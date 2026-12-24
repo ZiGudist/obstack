@@ -46,6 +46,13 @@ func newCumulativeSumMetrics(name string, value float64, startTime, ts time.Time
 	return md
 }
 
+// newUpDownMetrics is newCumulativeSumMetrics for a sum that can go down.
+func newUpDownMetrics(name string, value float64, startTime, ts time.Time) pmetric.Metrics {
+	md := newCumulativeSumMetrics(name, value, startTime, ts)
+	md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().SetIsMonotonic(false)
+	return md
+}
+
 // newCumulativeHistogramMetrics returns a payload holding one cumulative
 // histogram metric with one data point over the given explicit bounds.
 func newCumulativeHistogramMetrics(name string, bounds []float64, counts []uint64, sum float64, count uint64, startTime, ts time.Time) pmetric.Metrics {
@@ -423,6 +430,61 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	}
 }
 
+// A cumulative sum that can go down is a level: how long the queue is, how many
+// connections are open. It is stored as it is, from the first point on, and a
+// drop or a restart is not a counter reset.
+func TestNonMonotonicCumulativeSumIsStoredAsItsLevel(t *testing.T) {
+	cache := newTestCache(noCapPressure)
+	restarted := t0.Add(2 * time.Minute)
+	for i, point := range []struct {
+		value     float64
+		startTime time.Time
+	}{{10, t0}, {4, t0}, {4, t0}, {7, restarted}, {-1, restarted}} {
+		at := t0.Add(time.Duration(i) * time.Minute)
+		rows, rejected := mapping.MetricRows(workspaceID, newUpDownMetrics("queue.length", point.value, point.startTime, at), cache)
+		if len(rows) != 1 || rejected.Total() != 0 {
+			t.Fatalf("point %d: got %d rows, rejected %+v; want 1 and nothing", i, len(rows), rejected)
+		}
+		if rows[0].Value != point.value || rows[0].Type != mapping.MetricTypeGauge {
+			t.Errorf("point %d: stored %s %v, want gauge %v", i, rows[0].Type, rows[0].Value, point.value)
+		}
+	}
+
+	// The same series as a gauge of that name would be, so a sender that turns
+	// such sums into gauges itself sees no change.
+	asSum, _ := mapping.MetricRows(workspaceID, newUpDownMetrics("queue.length", 1, t0, t0), cache)
+	asGauge, _ := mapping.MetricRows(workspaceID, newGaugeMetrics("queue.length", 1, t0), cache)
+	if asSum[0].SeriesHash != asGauge[0].SeriesHash {
+		t.Error("an up-down counter and a gauge of the same name are two series")
+	}
+
+	// A delta one already says what changed, and stays a sum.
+	delta := newUpDownMetrics("queue.length", -6, t0, t0)
+	delta.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().
+		SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	rows, _ := mapping.MetricRows(workspaceID, delta, cache)
+	if len(rows) != 1 || rows[0].Type != mapping.MetricTypeSum || rows[0].Value != -6 {
+		t.Errorf("delta sum = %+v, want one sum row of -6", rows)
+	}
+}
+
+// Only what is stored as a difference needs its baseline held.
+func TestHasCumulativeIsAboutBaselines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		md   pmetric.Metrics
+		want bool
+	}{
+		"counter":         {newCumulativeSumMetrics("c", 1, t0, t0), true},
+		"histogram":       {newCumulativeHistogramMetrics("h", []float64{1}, []uint64{1, 0}, 1, 1, t0, t0), true},
+		"up-down counter": {newUpDownMetrics("u", 1, t0, t0), false},
+		"gauge":           {newGaugeMetrics("g", 1, t0), false},
+	} {
+		if got := mapping.HasCumulative(tc.md); got != tc.want {
+			t.Errorf("%s: HasCumulative = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // An export can lose points for more than one reason, and the sender has to act on
 // each. A metric's name is the sender's own bytes: the message has to stay short,
 // and valid UTF-8, or gRPC cannot send it.
@@ -574,6 +636,7 @@ func TestTwoResourcesWithIdenticalPointAttrsAreIndependentSeries(t *testing.T) {
 		metric.SetName("requests.total")
 		sum := metric.SetEmptySum()
 		sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		sum.SetIsMonotonic(true)
 		dp := sum.DataPoints().AppendEmpty()
 		dp.Attributes().PutStr("route", "/a") // identical point attrs on both resources
 		dp.SetDoubleValue(value)

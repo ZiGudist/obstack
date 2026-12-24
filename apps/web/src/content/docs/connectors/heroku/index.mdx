@@ -59,8 +59,8 @@ otherwise. In our test, a running total that rose by 4,000 was stored as 7,600.
 
 Add metrics if your app sends none of its own, or if its SDK is set to
 [delta](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/).
-Even with delta, counters that can go down, such as a queue length, stay running
-totals and are stored wrong.
+Counters that can go down, such as a queue length, are right either way: obstack
+keeps their level, as a gauge.
 
 ```sh
 heroku telemetry -a my-app        # shows the drain id

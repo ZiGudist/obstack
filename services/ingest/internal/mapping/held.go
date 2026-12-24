@@ -62,7 +62,7 @@ func HasCumulative(md pmetric.Metrics) bool {
 			for _, m := range sm.Metrics().All() {
 				switch m.Type() {
 				case pmetric.MetricTypeSum:
-					if m.Sum().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
+					if m.Sum().IsMonotonic() && m.Sum().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
 						return true
 					}
 				case pmetric.MetricTypeHistogram:

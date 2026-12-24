@@ -505,6 +505,32 @@ func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
 	}
 }
 
+// A queue that goes from 10 to 4 is stored as 10 and 4, in the columns that charts
+// and alerts read for a gauge.
+func TestServerlessStoresTheLevelOfAnUpDownCounter(t *testing.T) {
+	e := startServerless(t)
+	minute := time.Now().Add(-10 * time.Minute).Truncate(time.Minute)
+	for i, length := range []int{10, 4} {
+		body := strings.Replace(counterJSON(minute.Add(-time.Hour), minute.Add(time.Duration(i+1)*time.Second), length),
+			`"isMonotonic":true`, `"isMonotonic":false`, 1)
+		if rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", body)); rejected != 0 {
+			t.Fatalf("length %d: rejected %d (%q)", length, rejected, message)
+		}
+	}
+
+	var kind string
+	var low, high, average, last float64
+	e.store.Read(t, `
+		SELECT toString(type), min(gauge_min), max(gauge_max), avgMerge(gauge_avg), argMaxMerge(gauge_last)
+		FROM obstack.metric_points_1m WHERE workspace_id = ? AND name = 'sls.counter' GROUP BY type`, `
+		SELECT type::text, gauge_min, gauge_max, sum_delta / points, gauge_last
+		FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		WHERE workspace_id = $1 AND name = 'sls.counter'`, []any{e.workspace}, &kind, &low, &high, &average, &last)
+	if kind != "gauge" || low != 4 || high != 10 || average != 7 || last != 4 {
+		t.Errorf("stored a %s with min %v, max %v, avg %v, last %v; want a gauge with 4, 10, 7, 4", kind, low, high, average, last)
+	}
+}
+
 // Done item 2: a paused telemetry store costs a retryable 503, the process survives,
 // and the sender's retry is stored and billed exactly once.
 func TestServerlessSurvivesAPausedStore(t *testing.T) {

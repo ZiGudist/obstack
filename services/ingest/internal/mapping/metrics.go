@@ -27,9 +27,12 @@
 // # Delta normalization (D363 packet §1)
 //
 // Every row obstack stores is DELTA. Gauges pass through untouched — a gauge
-// has no "since last report" to normalize. Cumulative sums and cumulative
-// histograms convert through the per-series SeriesCache below, keyed on the
-// previous value (or bucket snapshot) plus start_time:
+// has no "since last report" to normalize. So does a cumulative sum that is not
+// monotonic (a queue's length, open connections): its value is a level, a drop
+// in it is not a reset, and the readers know a level by the type gauge — so
+// that is the type it is stored and hashed under. Cumulative monotonic sums and
+// cumulative histograms convert through the per-series SeriesCache below, keyed
+// on the previous value (or bucket snapshot) plus start_time:
 //
 //   - a series' first observation registers the series in the cache and
 //     emits NO row — there is nothing to take a delta against yet;
@@ -186,7 +189,7 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 			for _, metric := range sm.Metrics().All() {
 				switch metric.Type() {
 				case pmetric.MetricTypeGauge:
-					rows = append(rows, gaugeRows(workspaceID, res, metric, cache, &rejected)...)
+					rows = append(rows, gaugeRows(workspaceID, res, metric, metric.Gauge().DataPoints(), cache, &rejected)...)
 				case pmetric.MetricTypeSum:
 					rows = append(rows, sumRows(workspaceID, res, metric, cache, &rejected)...)
 				case pmetric.MetricTypeHistogram:
@@ -247,9 +250,9 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 
 // gaugeRows passes every point through untouched (a gauge has no "since last
 // report" to normalize) — it still touches the cache so the series is
-// admitted and counts toward the workspace's active-series total.
-func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
-	dps := metric.Gauge().DataPoints()
+// admitted and counts toward the workspace's active-series total. dps are the
+// metric's: a gauge's, or those of a sum that is a level (sumRows).
+func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, dps pmetric.NumberDataPointSlice, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
 		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeGauge, dp.Attributes(), dp.Timestamp(), rejected)
@@ -267,12 +270,16 @@ func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, cache *S
 }
 
 // sumRows normalizes a cumulative sum to delta via the cache, or passes a
-// delta sum through unchanged (packet §1).
+// delta sum through unchanged (packet §1). A cumulative sum that can go down is
+// stored as the gauge it is.
 func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	sum := metric.Sum()
 	dps := sum.DataPoints()
-	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := sum.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
+	if cumulative && !sum.IsMonotonic() {
+		return gaugeRows(workspaceID, res, metric, dps, cache, rejected)
+	}
+	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
 		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp.Attributes(), dp.Timestamp(), rejected)
 		if !ok {

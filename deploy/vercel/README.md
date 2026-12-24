@@ -164,7 +164,7 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   counters are counted more than once, and a new instance drops the first point
   of each series. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`
   in the sender, or use the Collector's `cumulativetodelta` processor. Gauges,
-  traces and logs are not affected.
+  sums that can go down, traces and logs are not affected.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.

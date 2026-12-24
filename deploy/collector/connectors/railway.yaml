@@ -33,8 +33,8 @@ receivers:
 
 processors:
   # Sums that can go down (requests in flight, queue length) are a level, not a
-  # count. `cumulative_to_delta` skips them by design and ingest would then store
-  # their change, so they become gauges first.
+  # count. `cumulative_to_delta` skips them by design and older versions of obstack
+  # then store their change, so they become gauges first.
   transform/levels:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false and metric.aggregation_temporality == AGGREGATION_TEMPORALITY_CUMULATIVE

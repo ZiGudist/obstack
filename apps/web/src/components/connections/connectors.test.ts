@@ -8,7 +8,10 @@ import {
   OTLP_HTTP_PLACEHOLDER,
   categories,
   connectors,
+  guideHref,
+  type Connector,
 } from "./connectors";
+import { findDocsEntry } from "@/lib/docs/docs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
 const moduleSource = readFileSync(path.join(import.meta.dirname, "connectors.ts"), "utf8");
@@ -18,7 +21,14 @@ const composeFile = readFileSync(
 );
 
 const stepText = (): string[] =>
-  connectors.flatMap((c) => (c.connectSteps ?? []).flatMap((s) => [s.body ?? "", s.snippet ?? ""]));
+  connectors.flatMap(textOf);
+function textOf(c: Connector): string[] {
+  return (c.connectSteps ?? []).flatMap((s) => [s.body ?? "", s.snippet ?? ""]);
+}
+
+/** A guide's page, as the text its author wrote. */
+const guidePage = (guide: string) =>
+  readFileSync(path.join(import.meta.dirname, "../../content", guide, "index.mdx"), "utf8");
 
 // The T4 done-check, asserted rather than reviewed (S2.0 L1): the fabricated
 // key and the three endpoints that never existed (a chart repo, a published
@@ -53,11 +63,20 @@ test("OTLP steps carry the endpoint placeholders, never literal addresses", () =
   const text = stepText().join("\n");
   assert.ok(text.includes(OTLP_HTTP_PLACEHOLDER), "the OTLP HTTP step lost its endpoint slot");
   assert.ok(text.includes(OTLP_GRPC_PLACEHOLDER), "the OTLP gRPC step lost its endpoint slot");
-  assert.equal(
-    /127\.0\.0\.1:(4317|4318)/.test(text),
-    false,
-    "a connect step spells a loopback OTLP address literally — D281 moved those to placeholders",
-  );
+  // Codex is the one card with a loopback address of its own: it is where Codex
+  // reaches the reader's Collector, and the step before it publishes that port.
+  // The Collector still gets obstack's address from the placeholder.
+  for (const c of connectors.filter((x) => x.slug !== "codex")) {
+    assert.equal(
+      /127\.0\.0\.1:(4317|4318)/.test(textOf(c).join("\n")),
+      false,
+      `${c.slug}: a connect step spells a loopback OTLP address literally — D281 moved those to placeholders`,
+    );
+  }
+  const codex = connectors.find((c) => c.slug === "codex")?.connectSteps?.map((s) => s.snippet ?? "") ?? [];
+  assert.ok(codex[0].includes(`OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"`), "the Codex card lost obstack's endpoint slot");
+  assert.ok(codex[1].includes("-p 127.0.0.1:4318:4318"), "the Codex card no longer starts a Collector on the address it names");
+  assert.equal(/127\.0\.0\.1/.test(codex[0]), false, "the Codex card sends the Collector to a loopback address");
   for (const port of ["4317", "4318"]) {
     assert.ok(composeFile.includes(`"127.0.0.1:${port}:${port}"`), `compose no longer publishes ${port}`);
   }
@@ -101,31 +120,104 @@ test("the kubernetes card states the boundary in step 1", () => {
 // against one string.
 test("every key slot is the exported placeholder", () => {
   assert.equal(API_KEY_PLACEHOLDER, "<OBSTACK_API_KEY>");
-  const snippets = connectors.flatMap((c) =>
-    (c.connectSteps ?? []).map((s) => s.snippet ?? "").filter((s) => /API_KEY|apiKey|Bearer/.test(s)),
+  const naming = connectors.filter((c) => /API_KEY|apiKey|Bearer/.test(textOf(c).join("\n")));
+  // Every available card but Kubernetes targets this deployment's ingest (D214).
+  assert.deepEqual(
+    naming.map((c) => c.slug),
+    ["otlp", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
-  // Two OTLP env blocks + the Docker up.sh line — the only snippets that
-  // target this deployment's ingest (D214).
-  assert.equal(snippets.length, 3);
-  for (const s of snippets) {
-    assert.ok(s.includes(API_KEY_PLACEHOLDER), `a key slot without the placeholder: ${s}`);
+  for (const c of naming) {
+    const snippets = (c.connectSteps ?? []).map((s) => s.snippet ?? "").filter((s) => /API_KEY|apiKey|Bearer/.test(s));
+    // The first snippet that names a key is where the reader puts it. A later
+    // one may pass that key on by name (`docker run -e`, a workflow's secret),
+    // and then it holds no value at all.
+    assert.ok(snippets[0].includes(API_KEY_PLACEHOLDER), `${c.slug}: a key slot without the placeholder: ${snippets[0]}`);
+    for (const s of snippets) {
+      for (const [, value] of s.matchAll(/API_KEY="?([^"\s]*)/g)) {
+        assert.equal(value, API_KEY_PLACEHOLDER, `${c.slug}: a key is given a value that is not the placeholder: ${s}`);
+      }
+      for (const [, value] of s.matchAll(/Bearer(?:%20| )([^"\s]*)/g)) {
+        assert.ok([API_KEY_PLACEHOLDER, "$OBSTACK_API_KEY"].includes(value), `${c.slug}: a bearer value that is not the key slot: ${s}`);
+      }
+    }
   }
   // The OTel env var carries it URL-encoded — a raw space drops the header (D78).
   assert.ok(stepText().some((t) => t.includes(`Authorization=Bearer%20${API_KEY_PLACEHOLDER}`)));
 });
 
-// D101/D208: no receiving component exists for either, in EITHER mode.
-test("vercel and aws-cloudwatch are coming-soon with no connect flow", () => {
-  for (const slug of ["vercel", "aws-cloudwatch"]) {
-    const c = connectors.find((x) => x.slug === slug);
-    assert.ok(c, `${slug} card missing`);
-    assert.equal(c.status, "coming-soon");
-    assert.equal(c.connectSteps, undefined);
-  }
+// D101/D208: a card is `available` once somebody ran it with the real software
+// and read the stored data back. The others have a guide and no connect flow.
+test("the available cards are the proven ones, and a coming-soon card has no connect flow", () => {
   assert.deepEqual(
     connectors.filter((c) => c.status === "available").map((c) => c.slug),
-    ["otlp", "kubernetes", "docker"],
+    ["otlp", "kubernetes", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
+  assert.deepEqual(
+    connectors.filter((c) => c.status === "coming-soon").map((c) => c.slug),
+    ["vercel", "aws-cloudwatch", "gcp-logging", "azure-monitor", "railway", "flyio", "render", "heroku", "supabase", "cloudflare-workers", "openrouter", "vercel-ai-gateway"],
+  );
+  for (const c of connectors) {
+    if (c.status === "coming-soon") assert.equal(c.connectSteps, undefined, `${c.slug} is coming soon and has a connect flow`);
+    else assert.ok(c.connectSteps && c.connectSteps.length >= 1 && c.connectSteps.length <= 3, `${c.slug} is available with no steps, or too many`);
+  }
+});
+
+test("every card's guide is a page in the docs manifest", () => {
+  const guides = connectors.flatMap((c) => (c.guide ? [{ slug: c.slug, guide: c.guide }] : []));
+  assert.equal(guides.length, 19, "every card but the first three has a guide");
+  for (const { slug, guide } of guides) {
+    assert.ok(guide.startsWith("/docs/"), `${slug}: ${guide} is not written the way the docs write their links`);
+    assert.ok(findDocsEntry(guide.slice("/docs/".length).split("/")), `${slug}: ${guide} is not in content/docs/manifest.ts`);
+    assert.equal(guideHref(guide), `/app${guide}`);
+  }
+  assert.equal(new Set(guides.map((g) => g.guide)).size, guides.length, "two cards share a guide");
+});
+
+// The two states may not blur (D208). A coming-soon guide says on its own page,
+// in its status paragraph, that no live account was used; a proven one does not.
+test("a guide says it was not tried with a live account exactly when its card is coming soon", () => {
+  const untried = /\bnot (?:been )?(?:tried|checked) (?:with|in) a live [A-Za-z. ]+ yet\b/i;
+  for (const c of connectors) {
+    if (!c.guide) continue;
+    const status = /^\*\*Status[\s\S]*?(?=\n\n)/m.exec(guidePage(c.guide))?.[0].replace(/\s+/g, " ");
+    if (c.status === "coming-soon") {
+      assert.ok(status, `${c.guide} has no status paragraph`);
+      assert.match(status, untried, `${c.guide} does not say that no live account was used`);
+    } else {
+      assert.doesNotMatch(status ?? "", untried, `${c.guide} says it was not tried, and its card says available`);
+    }
+  }
+});
+
+// One set of commands per connector. A line with a slot in it, or an example
+// value, is checked by its variable's name; everything else is the guide's text.
+test("the commands on a card are the commands in its guide", () => {
+  for (const c of connectors) {
+    if (!c.guide || !c.connectSteps) continue;
+    const page = guidePage(c.guide);
+    for (const { title, snippet } of c.connectSteps) {
+      if (!snippet || page.includes(snippet)) continue;
+      const lines = snippet.split("\n").filter((l) => !page.includes(l));
+      for (const line of lines) {
+        const [, name, value] = /^(?:export )?([A-Z_]+)="?([^"]*)"?$/.exec(line) ?? [];
+        assert.ok(name, `${c.slug}, "${title}": this line is not in the guide: ${line}`);
+        assert.ok(page.includes(name), `${c.slug}, "${title}": the guide never names ${name}`);
+        assert.ok(
+          value === OTLP_HTTP_PLACEHOLDER || value === API_KEY_PLACEHOLDER || page.includes(value),
+          `${c.slug}, "${title}": the guide does not give ${name} the value ${value}`,
+        );
+      }
+      // Only a list of variables may differ. A command may not, not even in order.
+      assert.ok(snippet.includes(API_KEY_PLACEHOLDER), `${c.slug}, "${title}": the command is not the guide's, whole`);
+    }
+    // Everything a container is given by name is set, or explained, on the card.
+    const text = textOf(c);
+    text.forEach((t, i) => {
+      for (const [, name] of t.matchAll(/ -e ([A-Z_]+)\b(?!=)/g)) {
+        assert.ok(text.slice(0, i).some((earlier) => earlier.includes(name)), `${c.slug}: the container needs ${name}, and no earlier step mentions it`);
+      }
+    });
+  }
 });
 
 test("every card's category is a rendered category", () => {

@@ -60,9 +60,9 @@ Paste your obstack API key when the second line waits for it. It is not shown.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/gcp-logging.yaml
-read -rs OBSTACK_KEY
-printf %s "$OBSTACK_KEY" | gcloud secrets create obstack-api-key --data-file=-
-unset OBSTACK_KEY
+read -rs API_KEY
+printf %s "$API_KEY" | gcloud secrets create obstack-api-key --data-file=-
+unset API_KEY
 gcloud secrets create obstack-logs-config --data-file=gcp-logging.yaml
 
 for secret in obstack-api-key obstack-logs-config; do
@@ -97,8 +97,8 @@ Send one line by hand before you send real logs:
 gcloud pubsub topics publish obstack-logs --message='{"severity":"INFO","textPayload":"hello from Google Cloud","resource":{"type":"cloud_run_revision","labels":{"service_name":"obstack-test"}}}'
 ```
 
-Open **Logs** in obstack. The line should be there within a minute, from the
-service `obstack-test`. If it is not, read the collector's own log:
+Open **Logs** in obstack. The line `hello from Google Cloud` should be there within
+a minute. If it is not, read the collector's own log:
 
 ```sh
 gcloud run worker-pools logs read obstack-logs --region="$REGION"

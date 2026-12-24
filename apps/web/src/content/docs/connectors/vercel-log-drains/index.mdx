@@ -17,19 +17,21 @@ with a live Vercel drain yet.
 - Drains need a **Pro or Enterprise** Vercel plan. The Hobby plan and the Pro trial
   do not have them. Vercel charges
   [$0.50 per GB](https://vercel.com/docs/drains#usage-and-pricing) it sends.
-- You need an obstack API key. Issue one in the product, exactly as you would for
-  an SDK.
+- You need an obstack API key and the HTTP address of your ingest. The in-app
+  quickstart shows both. Vercel calls that address from the internet, so it must be
+  a public `https` address.
 - Every log line is one event on your obstack plan, and Vercel writes a line for
   each static file too. Start with one project and the function logs.
 
 ## Set it up
 
-With the [Vercel CLI](https://vercel.com/docs/cli/drains), and your key in the
-`OBSTACK_API_KEY` variable:
+With the [Vercel CLI](https://vercel.com/docs/cli/drains), your key in the
+`OBSTACK_API_KEY` variable, and the address of your ingest, with no path after it,
+in `OBSTACK_INGEST_ENDPOINT`:
 
 ```sh
 vercel drains create --name obstack --type logs \
-  --url https://ingest.obstack.dev/v1/integrations/vercel \
+  --url "$OBSTACK_INGEST_ENDPOINT/v1/integrations/vercel" \
   --header "Authorization: Bearer $OBSTACK_API_KEY" \
   --project <your-project> --source lambda --source edge
 ```
@@ -41,8 +43,8 @@ Or in the dashboard:
 
 1. Open **Team Settings → Drains** and click **Add Drain**.
 2. Choose **Logs**, then your projects.
-3. Choose **Custom Endpoint**. The endpoint is
-   `https://ingest.obstack.dev/v1/integrations/vercel`. JSON and NDJSON both work.
+3. Choose **Custom Endpoint**. The endpoint is the HTTP address of your ingest with
+   `/v1/integrations/vercel` at the end. JSON and NDJSON both work.
 4. **Custom Headers:** one line, with your key in it.
 
    ```
@@ -50,10 +52,6 @@ Or in the dashboard:
    ```
 
 5. Click **Create Drain**. Vercel tests the address first.
-
-**On your own obstack**, use your ingest's address with the same path,
-`/v1/integrations/vercel`. Vercel calls it from the internet, so it must be a
-public `https` address.
 
 ## Check that it works
 
@@ -108,8 +106,7 @@ these fields. What your own code logs is stored as it is.
 ## Traces
 
 Vercel can also drain [traces](https://vercel.com/docs/drains/reference/traces).
-That is a second drain, to a different address:
-`https://ingest.obstack.dev/v1/traces`, with the same header. Choose **Protobuf** as
-the format. The JSON example in Vercel's documentation writes one field in a way
-OpenTelemetry does not allow, and obstack refuses it. This too has not been checked
-with a live drain yet.
+That is a second drain, with `/v1/traces` at the end of the address and the same
+header. Choose **Protobuf** as the format. The JSON example in Vercel's
+documentation writes one field in a way OpenTelemetry does not allow, and obstack
+refuses it. This too has not been checked with a live drain yet.

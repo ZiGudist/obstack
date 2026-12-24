@@ -9,8 +9,8 @@
 #
 #   * Every tool result carries the full command and its output, whatever
 #     log_user_prompt says. Both are removed here, and so is the user's email.
-#   * Every log record has an empty body, so the Logs page shows blank lines. The
-#     event's name becomes the body.
+#   * Every log record has an empty body, so the Logs page shows only the event's
+#     name. The tool and the error are added to it.
 #   * One prompt that ran two commands made 765 spans, nearly all of them Codex's
 #     own internals. One span per turn is kept. It is the only one that has both
 #     the model and the tokens.

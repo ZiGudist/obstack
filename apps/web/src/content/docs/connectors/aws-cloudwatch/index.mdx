@@ -14,13 +14,13 @@ have not been checked in a live AWS account yet.**
 
 ## Before you start
 
-- You need an obstack API key. Issue one in the product, exactly as you would for an
-  SDK. The commands below read it from the `OBSTACK_API_KEY` variable.
+- You need an obstack API key and the HTTP address of your ingest. The in-app
+  quickstart shows both. The commands below read them from the `OBSTACK_API_KEY` and
+  `OBSTACK_INGEST_ENDPOINT` variables. The address has no path after it, and AWS must
+  be able to reach it.
 - Every log line is one event on your obstack plan. Start with one log group.
 - The log group must be in the **Standard** log class, and AWS allows five
   subscription filters on each.
-- **On your own obstack**, use your ingest's address instead of
-  `https://ingest.obstack.dev`. AWS must be able to reach it.
 
 There are two ways. With the Lambda, every log group gets a service name. The direct
 way has no code to run and AWS retries for longer, but it needs an encryption key and
@@ -64,7 +64,7 @@ aws lambda create-function \
   --runtime nodejs24.x \
   --timeout 60 \
   --memory-size 256 \
-  --environment "Variables={OBSTACK_INGEST_URL=https://ingest.obstack.dev/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
+  --environment "Variables={OBSTACK_INGEST_URL=$OBSTACK_INGEST_ENDPOINT/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
 
 # 3. let CloudWatch Logs invoke it for one log group
 aws lambda add-permission \
@@ -123,7 +123,7 @@ keeps trying for up to 24 hours.
      --filter-name obstack \
      --filter-pattern "" \
      --otlp-destination '{
-       "endpoint": "https://ingest.obstack.dev",
+       "endpoint": "<the HTTP address of your ingest>",
        "authentication": { "bearerToken": { "secretArn": "<secret-arn>" } }
      }'
    ```

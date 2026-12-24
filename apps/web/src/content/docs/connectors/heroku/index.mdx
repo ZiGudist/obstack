@@ -70,7 +70,7 @@ heroku telemetry:update <drain-id> --signals traces,logs,metrics
 `container.memory.available` are then right. Ignore `container.uptime`, which
 Heroku sends as a running total.
 
-### What you see
+### What you see from Fir
 
 Heroku [names each source](https://devcenter.heroku.com/articles/heroku-opentelemetry-signals-and-attributes-reference)
 as its own service:
@@ -155,7 +155,7 @@ service is called by the drain's token, such as `d.9173ea1f-…`.
 Repeat this step for each app. **Never add the drain to the forwarder itself**:
 it would send its own logs to itself without end.
 
-### What you see
+### What you see from Cedar
 
 Every line your app prints, one line for each request from the router, and
 Heroku's own messages, such as releases and restarts. Each has `heroku.source`,
@@ -169,8 +169,8 @@ not send one. The text is stored as it came.
 
 ## Check that it worked
 
-Open your app in a browser, wait a minute, then open **Logs** and pick the
-service. If nothing is there:
+Open your app in a browser, wait a minute, then open **Logs** and search for a
+line your app printed. If nothing is there:
 
 - **Fir:** run `heroku telemetry:info <drain-id>` and check the address, with no
   path after it, and the header.

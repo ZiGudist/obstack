@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "What obstack does not do",
-  description: "The twenty-six absences, written down so you do not have to discover them.",
+  description: "The twenty-seven absences, written down so you do not have to discover them.",
 };
 
 # What obstack does not do
@@ -62,30 +62,34 @@ SDK makes for you.
 
 {/* D101/D208 */}
 
-**The Vercel and CloudWatch receivers are built and CI-exercised but marked
-coming soon**, because the hosted endpoint a drain or a subscription filter
-would point at is not public until launch — self-hosters can use both today,
-against their own ingest.
+**Twelve connectors have not been tried with a live account**, so their cards say
+coming soon: Vercel, AWS CloudWatch Logs, Google Cloud Logging, Azure Monitor,
+Railway, Fly.io, Render, Heroku, Supabase, Cloudflare Workers, OpenRouter and
+Vercel AI Gateway. Each has [a guide you can follow today](/docs/connectors/overview),
+which says what was tested instead.
 
 {/* D254 */}
 
-**Log-drain and CloudWatch records carry no trace context of their own** — apart
-from the measured Vercel tracing fields — and obstack invents none: nothing is
+**Vercel log-drain and CloudWatch records carry no trace context of their own** —
+apart from Vercel's own tracing fields — and obstack invents none: nothing is
 parsed out of message text to manufacture a correlation.
 
 {/* D264b */}
 
-**Ingest receives OTLP, those two integration routes and the change-event
-route (`POST /v1/changes`), and nothing else:** there is no Pub/Sub or Event
-Hub receiver, no Heroku, Fly or Railway drain, no syslog listener, and no Loki
-or Elasticsearch compatibility endpoint.
+**Ingest receives OTLP, the Vercel and CloudWatch routes and the change-event
+route (`POST /v1/changes`), and nothing else:** it reads no Pub/Sub, no Event Hub,
+no syslog, and no Fly.io, Railway or Heroku Cedar logs, and it has no Loki or
+Elasticsearch compatibility endpoint. For Google Cloud, Azure, Fly.io, Render's
+logs and Heroku Cedar, the guide has you run a small program in between that turns
+them into OTLP.
 
 {/* S7.2 packet, scope fence */}
 
-**Change tracking is one generic route and one documented GitHub Actions
-step.** There is no connector catalog of deploy providers, no polling of a
-provider's API, no feature-flag SDK, and no manual entry — a change event is
-something a system reports, with an ingest key, or it is not recorded.
+**Change tracking is one generic route, one documented GitHub Actions step and
+an optional part of the Railway start script.** There is no connector catalog of
+deploy providers, no polling of a provider's API, no feature-flag SDK, and no
+manual entry — a change event is something a system reports, with an ingest key,
+or it is not recorded.
 
 {/* D264a */}
 

@@ -23,8 +23,9 @@ problems that the Collector solves:
   The Collector deletes both, and the user's email.
 - **It sends its own internals.** One prompt that ran two commands made 765 spans,
   and your plan counts every one. The Collector keeps one span per turn.
-- **It is hard to read.** Event lines arrive empty, and tokens arrive without a
-  model, so they have no price. The Collector fills in both.
+- **It is hard to read.** An event line is only a name, without the tool or the
+  error, and tokens arrive without a model, so they have no price. The Collector
+  fills in both.
 
 If your developers share one Collector, the obstack key also stays off their
 machines.

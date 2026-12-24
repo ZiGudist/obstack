@@ -12,9 +12,9 @@ off the product.
 
 ## The route
 
-Post one change event at a time to `POST /v1/changes`: on
-`https://ingest.obstack.dev` for the hosted service, or on your own ingest. It is the
-same listener the OTLP exporters use.
+Post one change event at a time to `POST /v1/changes` on the HTTP address of your
+ingest, hosted or your own. It is the same listener the OTLP exporters use. The
+in-app quickstart shows the address.
 
 An API key is what a client sends as `Authorization: Bearer <token>`, and it
 names the workspace every record in that request is written into. Issue the key
@@ -75,9 +75,9 @@ re-run job is a new deploy.
 
 In your repository, open **Settings → Secrets and variables → Actions** and add:
 
-- the **variable** `OBSTACK_INGEST_URL`: `https://ingest.obstack.dev`, or your own
-  ingest's OTLP/HTTP base URL. **No slash at the end.** With one, the step is green
-  and nothing is recorded, because `curl` does not follow the redirect it gets.
+- the **variable** `OBSTACK_INGEST_URL`: the HTTP address of your ingest. **No slash
+  at the end.** With one, the step is green and nothing is recorded, because `curl`
+  does not follow the redirect it gets.
 - the **secret** `OBSTACK_API_KEY`: your obstack API key.
 
 {/* recipe:start — the e2e drive extracts the `run:` block below and executes it verbatim against a real ingest (S7.2 T7); edit the step, and the proof runs the edit. */}

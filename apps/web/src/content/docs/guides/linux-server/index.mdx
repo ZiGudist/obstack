@@ -70,20 +70,20 @@ Metrics do not count as events on the hosted plans.
 ## 3. Make the two alerts
 
 In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
-Then choose **New rule**, write the metric's name, and leave the type on **gauge**:
+Then choose **New rule** and pick the metric from the list:
 
 | | A disk is filling up | A server went quiet |
 |---|---|---|
 | Metric | `system.filesystem.utilization` | `system.uptime` |
 | Rule | max over 15 minutes above 0.85 | min over 5 minutes below 300 |
 | If no data arrives | do nothing | **alert me** |
+| Filter | none | `host.name` = the server's name |
 
-The first one covers every disk of every server. The second one fires after 5 minutes of
-silence, and also when a server has just restarted.
+The first one covers every disk of every server. The second one fires after about 6
+minutes without data, and also when the server has just restarted.
 
-**With more than one server, the second alert is weaker.** A rule in the form looks at
-all servers together, so it calls silence only when none of them reports. It cannot be
-narrowed to one server yet.
+**Make the second rule once for each server.** Without the filter, a rule watches all
+servers together, and the data has stopped only when none of them reports.
 
 ## Before you do this in production
 

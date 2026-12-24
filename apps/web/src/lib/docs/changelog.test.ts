@@ -65,6 +65,7 @@ const RENDER_ORDER = [
   "2026-12-25-service-map-callers-left",
   "2026-12-25-prometheus-exporters",
   "2026-12-25-nextjs-model-calls",
+  "2026-12-25-map-and-users-on-postgres",
   "2026-12-25-kubernetes-card",
   "2026-12-25-explain-reads-errors-first",
   "2026-12-25-anthropic-beta-in-typescript",

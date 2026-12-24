@@ -214,8 +214,9 @@ FROM (${filteredSummariesSql(termCount)})`;
  * case over all of Unicode, as `positionCaseInsensitiveUTF8` does (D56).
  *
  * The two legs that read rows are bounded by the window, which changes no result:
- * a span starts no earlier than its trace, and a log's trace is looked up. Without
- * that, one word would read a workspace's every prompt.
+ * a span starts no earlier than its trace, and the logs are looked up by the traces
+ * of the window. Without that, one word would read a workspace's every prompt. Do
+ * not join the summaries for it: `trace-roots.ts` says what such a join can become.
  */
 function freeTextClausesPg(termCount: number): string {
   let sql = "";
@@ -230,12 +231,10 @@ function freeTextClausesPg(termCount: number): string {
             WHERE workspace_id = {workspace_id:String}
               AND start_time >= {since_ms:Int64} * 1000000
               AND (name ${contains} OR prompt ${contains} OR completion ${contains}))
-        OR trace_id IN (
-            SELECT l.trace_id
-            FROM telemetry.trace_summaries AS t
-            JOIN telemetry.logs AS l USING (workspace_id, trace_id)
-            WHERE t.workspace_id = {workspace_id:String}
-              AND t.min_start >= {since_ms:Int64} * 1000000
+        OR EXISTS (
+            SELECT 1 FROM telemetry.logs AS l
+            WHERE l.workspace_id = {workspace_id:String}
+              AND l.trace_id = trace_summaries.trace_id
               AND l.trace_id <> ''
               AND (l.body ${contains} OR l.prompt ${contains} OR l.completion ${contains})))`;
   }

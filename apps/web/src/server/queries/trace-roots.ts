@@ -30,30 +30,48 @@ WHERE workspace_id = {workspace_id:String}
 ORDER BY trace_id, parent_span_id != '', start_time, span_id
 LIMIT 1 BY trace_id`;
 
+/**
+ * The top span of each trace in `spans`, on Postgres: every column that `spans`
+ * selects, which has to have the four that say what is on top.
+ *
+ * Why these joins, and the map's, are FULL JOINs. Postgres guesses one row for a
+ * workspace that its statistics do not know yet, and for one row any other join
+ * may become a loop that reads the whole workspace again for each span. With
+ * 330,000 spans that ran past the 30 seconds a read may take. A full join cannot be
+ * such a loop: it is hashed or sorted, on all its conditions, whatever the
+ * statistics say. Nothing else here needs it to be full, so each WHERE drops the rows
+ * without a partner again, and the `coalesce` in it is what keeps Postgres from
+ * making a plain join of it.
+ */
+const topOfEachPg = (spans: string): string => `
+    WITH span AS MATERIALIZED (${spans}
+    )
+    SELECT DISTINCT ON (span.trace_id) span.*
+    FROM span
+    FULL JOIN (SELECT trace_id, span_id FROM span) AS parent
+        ON parent.trace_id = span.trace_id AND parent.span_id = span.parent_span_id
+    WHERE parent.trace_id IS NULL AND coalesce(span.trace_id <> '', false)
+    ORDER BY span.trace_id, span.parent_span_id <> '', span.start_time, span.span_id`;
+
 const TOP_SPANS_SQL_PG = `
-SELECT DISTINCT ON (trace_id)
-    trace_id,
-    name                                                AS root_name,
-    coalesce(attributes ->> 'http.request.method', '')  AS root_method,
-    service                                             AS root_service
-FROM telemetry.spans AS span
-WHERE workspace_id = {workspace_id:String}
-  AND trace_id = ANY ({trace_ids:Array(String)})
-  AND NOT EXISTS (
-      SELECT 1
-      FROM telemetry.spans AS parent
-      WHERE parent.workspace_id = {workspace_id:String}
-        AND parent.trace_id = ANY ({trace_ids:Array(String)})
-        AND parent.trace_id = span.trace_id
-        AND parent.span_id = span.parent_span_id
-  )
-ORDER BY trace_id, parent_span_id <> '', start_time, span_id`;
+SELECT trace_id, root_name, root_method, root_service
+FROM (${topOfEachPg(`
+        SELECT
+            trace_id, span_id, parent_span_id, start_time,
+            name                                                AS root_name,
+            coalesce(attributes ->> 'http.request.method', '')  AS root_method,
+            service                                             AS root_service
+        FROM telemetry.spans
+        WHERE workspace_id = {workspace_id:String}
+          AND trace_id = ANY ({trace_ids:Array(String)})`)}
+) AS tops`;
 
 /**
  * The top spans of a window, for the reads that count requests: one row for each
  * trace that began in the last `hours` hours and has no root, by the rule above.
  * A trace with a root is not here, its reader has it from `parent_span_id = ''`.
- * `columns` and `hours` are this app's own SQL, never a caller's value.
+ * `columns` and `hours` are this app's own SQL, never a caller's value. On Postgres
+ * the rows also have the trace, the span, its parent and its start.
  *
  * The summaries come first because they are one row a trace: a workspace whose
  * traces have roots reads no span here. They also know when a trace began. The
@@ -96,30 +114,27 @@ export const topSpansInWindow = (columns: string, hours: string | number): strin
     WHERE parent_span_id != ''`;
 };
 
-export const topSpansInWindowPg = (columns: string, hours: string | number): string => `
-    SELECT *
-    FROM (
-        SELECT DISTINCT ON (trace_id) ${columns}
-        FROM telemetry.spans AS span
-        WHERE workspace_id = {workspace_id:String}
-          AND start_time >= telemetry.seconds_ago(${hours} * 3600)
-          AND trace_id IN (
-              SELECT trace_id
-              FROM telemetry.trace_summaries
-              WHERE workspace_id = {workspace_id:String}
-                AND trace_id <> ''
-                AND min_start >= telemetry.seconds_ago(${hours} * 3600)
-                AND root_start IS NULL
-          )
-          AND NOT EXISTS (
-              SELECT 1
-              FROM telemetry.spans AS parent
-              WHERE parent.workspace_id = {workspace_id:String}
-                AND parent.trace_id = span.trace_id
-                AND parent.span_id = span.parent_span_id
-          )
-        ORDER BY trace_id, start_time, span_id
-    ) AS tops`;
+export const topSpansInWindowPg = (columns: string, hours: string | number): string => {
+  const rootless = `
+            FROM telemetry.trace_summaries
+            WHERE workspace_id = {workspace_id:String}
+              AND trace_id <> ''
+              AND min_start >= telemetry.seconds_ago(${hours} * 3600)
+              AND root_start IS NULL`;
+  return topOfEachPg(`
+        SELECT span.*
+        FROM (
+            SELECT trace_id, span_id, parent_span_id, start_time, ${columns}
+            FROM telemetry.spans
+            WHERE workspace_id = {workspace_id:String}
+              AND start_time >= telemetry.seconds_ago(${hours} * 3600)
+              AND EXISTS (SELECT 1${rootless})
+        ) AS span
+        FULL JOIN (
+            SELECT trace_id${rootless}
+        ) AS rootless ON rootless.trace_id = span.trace_id
+        WHERE coalesce(rootless.trace_id = span.trace_id, false)`);
+};
 
 interface Root {
   trace_id: string;

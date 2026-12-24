@@ -36,12 +36,14 @@ export function fmtCost(usd: number): string {
  * gets very small: four spans all day really is 0.003/min, and one decimal
  * would print that as "0.0" — a service that sent spans, rendered as silent.
  * There is no `<0.01` floor either: we hold the number, so we print it (D13).
+ * From a million on it is short, because the map's labels hold seven characters.
  *
  * The unit belongs to the CALL SITE — a table whose column header already says
  * "spans/min" would otherwise repeat it in every cell.
  */
 export function fmtPerMin(n: number): string {
   if (n === 0) return "0";
+  if (Math.round(n) >= 1_000_000) return fmtTokens(Math.round(n));
   if (n >= 10) return Math.round(n).toLocaleString("en-US");
   if (n >= 0.1) return n.toFixed(1);
   return n.toFixed(3);

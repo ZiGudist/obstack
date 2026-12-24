@@ -117,22 +117,23 @@ GROUP BY service
 ORDER BY count(*) DESC, service ASC
 LIMIT {node_cap:UInt32}`;
 
+/** One pass over the spans, each then matched with its parent. `trace-roots.ts` says why it is a full join. */
 const EDGES_SQL_PG = `
+WITH span AS MATERIALIZED (
+    SELECT trace_id, span_id, nullif(parent_span_id, '') AS parent_span_id, service, status_code
+    FROM telemetry.spans
+    WHERE workspace_id = {workspace_id:String}
+      AND start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+      AND ${NAMED_SERVICE}
+)
 SELECT
     p.service                                                AS from_service,
     c.service                                                AS to_service,
     count(*)::text                                           AS calls,
     (count(*) FILTER (WHERE c.status_code = 'error'))::text  AS error_calls
-FROM telemetry.spans AS c
-JOIN telemetry.spans AS p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id
-WHERE c.workspace_id = {workspace_id:String}
-  AND c.start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-  AND c.parent_span_id != ''
-  AND c.service != ''
-  AND p.workspace_id = {workspace_id:String}
-  AND p.start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-  AND p.service != ''
-  AND c.service != p.service
+FROM span AS c
+FULL JOIN span AS p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id
+WHERE coalesce(c.service != p.service, false)
 GROUP BY from_service, to_service
 ORDER BY count(*) DESC, from_service ASC, to_service ASC`;
 

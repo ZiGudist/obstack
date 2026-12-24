@@ -1,0 +1,76 @@
+# obstack-collector: the Railway connector (optional).
+#
+# A configuration over an unmodified upstream image, like the files one
+# directory up: `otel/opentelemetry-collector-contrib:0.158.0`, run as a private
+# service in a Railway project. The customer guide is
+# apps/web/src/content/docs/connectors/railway/index.mdx.
+#
+# Most Railway apps do not need it: they send straight to obstack. It earns its
+# place when an app speaks only gRPC, when an app cannot send its counters as
+# deltas, or when the obstack key should live in one service only.
+#
+# It does NOT describe the apps. A collector sees its own RAILWAY_* variables and
+# not those of the service that sent the data, so every app still states its own
+# environment, deployment, replica and region. Do not add `resource_detection`
+# here: it would put this collector's own identity on everybody's data.
+#
+# Railway has no way to mount a file next to an image, so the whole of this file
+# goes into a variable: `/otelcol-contrib --config=env:OTELCOL_CONFIG`.
+#
+# Run ONE replica. `cumulative_to_delta` keeps the last value of each counter in
+# memory, and two replicas would each see only some of them.
+
+receivers:
+  otlp:
+    protocols:
+      # The receiver's own default is `localhost`, which no other service can
+      # reach. Railway's private network is IPv6, and IPv6 only in environments
+      # made before 16 October 2025; `[::]` takes IPv6 and IPv4.
+      grpc:
+        endpoint: "[::]:4317"
+      http:
+        endpoint: "[::]:4318"
+
+processors:
+  # Sums that can go down (requests in flight, queue length) are a level, not a
+  # count. `cumulative_to_delta` skips them by design and ingest would then store
+  # their change, so they become gauges first.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false and metric.aggregation_temporality == AGGREGATION_TEMPORALITY_CUMULATIVE
+
+  # obstack's hosted ingest runs as several short-lived copies and cannot take
+  # the difference of a running total itself, so it is taken here.
+  #
+  # Not `0` (never forget) as for a single server: every deploy brings new series
+  # and the old ones would stay in memory for good. The default of one hour is too
+  # short: a counter that is quiet for longer would be sent as a whole again.
+  cumulative_to_delta:
+    max_staleness: 24h
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # Hosted ingest takes at most 4.5 MB in one request, and spans that carry
+    # prompts are large. Measured before compression, so with room to spare.
+    sending_queue:
+      batch:
+        flush_timeout: 5s
+        sizer: bytes
+        min_size: 1000000
+        max_size: 4000000
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [transform/levels, cumulative_to_delta]
+      exporters: [otlp_http]

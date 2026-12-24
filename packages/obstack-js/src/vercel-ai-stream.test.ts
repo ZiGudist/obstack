@@ -9,6 +9,7 @@ import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { init, traceAgent } from "./index";
 import { D8 } from "./testing/d8-contract";
 import { modelCalls } from "./testing/harness";
+import { partReader } from "./vercel-ai-stream";
 
 /**
  * `streamText` of the Vercel AI SDK is recorded as `generateText` is, on both legs, and
@@ -387,6 +388,17 @@ for (const leg of LEGS) {
     });
   });
 }
+
+test("the last part of ai 5 has plain numbers and a plain reason", () => {
+  const read = partReader("model", true);
+  const said = (finishReason: string, usage: Json) => {
+    const { inputTokens, outputTokens, finishReason: reason } = read({ type: "finish", finishReason, usage }).answer!;
+    return [inputTokens, outputTokens, reason];
+  };
+  assert.deepEqual(said("stop", { inputTokens: 31, outputTokens: 6, totalTokens: 37 }), [31, 6, "stop"]);
+  assert.deepEqual(said("other", { inputTokens: 31, outputTokens: undefined }), [31, undefined, "other"]);
+  assert.deepEqual(said("unknown", { inputTokens: undefined, outputTokens: undefined }), [undefined, undefined, ""]);
+});
 
 test("streamObject is recorded on ai 6", async () => {
   const leg = LEGS[0]!;

@@ -655,20 +655,21 @@ function RuleForm({
   );
 }
 
+/** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
 export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
   const [open, setOpen] = useState(slo !== undefined);
   return (
-    <div className="text-right">
+    <>
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
         {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
         {open ? "close" : "New rule"}
       </button>
       {open && (
-        <div className="text-left">
+        <div className="basis-full">
           <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 

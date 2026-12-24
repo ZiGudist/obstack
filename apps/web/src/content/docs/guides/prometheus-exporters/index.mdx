@@ -134,7 +134,7 @@ every 15 seconds, they make it 3 requests a minute instead of 5 to 9.
   scrape that exporter, and leave it out here.
 - **A new metric takes up to two minutes to appear.** Prometheus sends the types once a
   minute, apart from the values, and obstack waits for them. What a counter grew by in
-  the meantime is added when its type comes.
+  the meantime is added when its type comes. A gauge begins at that point.
 - **What never gets a type is a gauge**, like the results of your recording rules. A
   counter is still one if its name ends in `_total`. Types are part of what Prometheus
   sends, unless you turn `metadata_config` off.
@@ -143,8 +143,8 @@ every 15 seconds, they make it 3 requests a minute instead of 5 to 9.
   filter.
 - **Send every exporter once.** From one Prometheus of a pair, and not through the
   collector as well. Otherwise its counters are added up twice.
-- **An outage of obstack loses nothing** while Prometheus still has the values. It keeps
-  them for about two hours and sends them again.
+- **After an outage of obstack, Prometheus sends what was missed.** It keeps that for
+  about two hours.
 - **It is version 1.0 of remote write**, which is what Prometheus sends if you don't
   choose. Native histograms and exemplars are not stored.
 

@@ -63,7 +63,7 @@ export function ServiceMapMock() {
               {s === "ok" ? "healthy" : s === "warn" ? "degraded" : "erroring"}
             </span>
           ))}
-          <span>edge = live traffic · click anything to drill in</span>
+          <span>edge = calls per minute and their errors · click anything to drill in</span>
         </div>
       </div>
 

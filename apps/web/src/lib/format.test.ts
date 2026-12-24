@@ -55,6 +55,9 @@ test("fmtPerMin: a real but low rate is never printed as a zero (D13)", () => {
   // Past 10 the decimals stop carrying information and the separator starts
   // doing the reading: a busy edge on the map is "12,345/min", not "12345".
   assert.equal(fmtPerMin(12_345), "12,345");
+  assert.equal(fmtPerMin(999_999.4), "999,999");
+  assert.equal(fmtPerMin(999_999.6), "1.0M");
+  assert.equal(fmtPerMin(12_345_678), "12.3M");
 });
 
 const iso = (ms: number) => new Date(ms).toISOString();

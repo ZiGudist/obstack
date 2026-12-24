@@ -51,11 +51,16 @@ var (
 )
 
 func dueThisMinute(claim string) string {
+	return dueBy(claim, "< date_trunc('minute', now()) + interval '1 minute'")
+}
+
+// dueBy is a claim with another test for what is due.
+func dueBy(claim, bound string) string {
 	const loop = "next_eval_at <= now()"
 	if !strings.Contains(claim, loop) {
 		panic("alerting: the claim no longer states its due test as " + loop)
 	}
-	return strings.ReplaceAll(claim, loop, "next_eval_at < date_trunc('minute', now()) + interval '1 minute'")
+	return strings.ReplaceAll(claim, loop, "next_eval_at "+bound)
 }
 
 // tickOptions sizes the ClickHouse connection for ticks: a dial that hangs must

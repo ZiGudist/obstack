@@ -58,9 +58,14 @@ const claimLogsSQL = `
 	 LIMIT $1
 	   FOR UPDATE OF r SKIP LOCKED`
 
+// loopClaimLogsSQL is the loop's. There this claim starts when the other rules are
+// done, a little earlier or later in every tick. With `<= now()` a rule rescheduled
+// 60 seconds ahead would not be due yet in an earlier one, and wait another minute.
+var loopClaimLogsSQL = dueBy(claimLogsSQL, "<= now() + interval '10 seconds'")
+
 // EvaluateDueLogs is EvaluateDue for the rules on log lines.
 func (e *Evaluator) EvaluateDueLogs(ctx context.Context) error {
-	_, err := e.evaluateDue(ctx, claimLogsSQL, logBudget)
+	_, err := e.evaluateDue(ctx, loopClaimLogsSQL, logBudget)
 	return err
 }
 

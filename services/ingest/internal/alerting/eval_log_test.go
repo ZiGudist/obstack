@@ -309,6 +309,32 @@ func TestLogRulesWaitForNobodyElse(t *testing.T) {
 
 // A count that the store gave up on says nothing about the lines, and nothing
 // about the store.
+// The claim comes after those of the other rules, so a tick can start it a little
+// earlier than the last one did.
+func TestALogRuleDoesNotMissATickByAHair(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	f.seedRule(ctx, t, "errors", logCondition, "warning", f.channelID)
+	evaluated := 0
+	ev := &Evaluator{pool: f.pool, eval: func(context.Context, string, Condition) (observation, error) {
+		evaluated++
+		return observation{hasData: true}, nil
+	}}
+	for dueIn, want := range map[string]int{"5 seconds": 1, "30 seconds": 0} {
+		if _, err := f.pool.Exec(ctx, "UPDATE alert_rules SET next_eval_at = now() + $1::interval", dueIn); err != nil {
+			t.Fatal(err)
+		}
+		evaluated = 0
+		if err := ev.EvaluateDueLogs(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if evaluated != want {
+			t.Errorf("a rule due in %s was evaluated %d times, want %d", dueIn, evaluated, want)
+		}
+	}
+}
+
 func TestTooManyLinesToCountIsAnAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

@@ -71,9 +71,9 @@ const CONFIG = "https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy
  * placeholder and the rendering surface interpolates a real token against this
  * exact string (D210 — ConnectModal never issues a key of its own).
  *
- * D214: it appears ONLY in cards that target this deployment's ingest: every
- * available one except Kubernetes. The Helm chart authenticates against its own Postgres,
- * so a token issued here would be 401'd by the chart's ingest.
+ * It appears ONLY in cards that target this deployment's ingest, which every
+ * available one does. (D214 left Kubernetes out while that card installed the Helm
+ * chart, whose own ingest would answer a key from here with a 401.)
  */
 export const API_KEY_PLACEHOLDER = "<OBSTACK_API_KEY>";
 
@@ -120,11 +120,6 @@ export function resolveStepSnippet(
 /**
  * Does this connector's flow target THIS deployment's ingest, i.e. does any of
  * its snippets carry the token slot? Only those cards get the issue-a-key line.
- *
- * The Kubernetes card deliberately carries no placeholder (D214): the chart
- * brings up its own self-contained obstack and authenticates against its own
- * Postgres, so a key issued in this product would be 401'd there — offering one
- * beside those steps would be the fiction the card exists to avoid.
  */
 export const connectors: Connector[] = [
   /* ---------- available ---------- */
@@ -157,18 +152,33 @@ export const connectors: Connector[] = [
     name: "Kubernetes",
     category: "Containers & K8s",
     status: "available",
-    blurb: "One DaemonSet tails every container and attaches pod metadata.",
+    guide: "/docs/guides/monitor-kubernetes",
+    blurb: "One file for a cluster you already have: nodes, pods, restarts, limits, events and container logs.",
     mark: "K8",
     markColor: "var(--color-infra)",
     connectSteps: [
       {
-        title: "Install the chart",
-        body: "The chart brings up a self-contained obstack on your cluster — its own ingest, ClickHouse and Postgres — so the telemetry it collects lands in THAT stack, not in this workspace; connecting an external cluster to this deployment's ingest needs a network-reachable endpoint, which is the self-hosted surface M4 builds. The chart lives in this repo (there is no chart repository to add) and runs from this repo's own images, so build and load obstack-ingest:kind and obstack-demo-agent:kind into the cluster first — deploy/helm/obstack/README.md has the exact sequence. 900s covers a cold ClickHouse pull on install; a warm node is done in ~18s.",
-        snippet: `helm install obstack deploy/helm/obstack \\\n  --timeout 900s --wait`,
+        title: "Give the cluster your key",
+        body: "The nodes have to reach the address, so localhost does not work here. If obstack itself runs in this cluster from its Helm chart, stop: it brings this collector, and a second one stores everything twice.",
+        snippet: String.raw`export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+
+kubectl create namespace obstack-monitor
+kubectl create secret generic obstack --namespace obstack-monitor \
+  --from-literal=endpoint="$OBSTACK_INGEST_ENDPOINT" \
+  --from-literal=api-key="$OBSTACK_COLLECTOR_API_KEY"`,
       },
       {
-        title: "What runs",
-        body: "The obstack-collector DaemonSet on otel/opentelemetry-collector-k8s:0.158.0, running deploy/collector/config.yaml byte-for-byte: it tails container stdout/stderr, enriches with pod, namespace and container identity (k8s_attributes), and ships OTLP to ingest.",
+        title: "Add the collector",
+        body: "One pod on each node, and one for the whole cluster. They read, and change nothing. After a minute your nodes and pods are in Infrastructure.",
+        snippet: `kubectl apply -f ${CONFIG}/kubernetes.yaml
+kubectl get pods --namespace obstack-monitor`,
+      },
+      {
+        title: "Choose whose logs to send",
+        body: "Without this it sends the logs of every namespace, and clusters write a lot. On the hosted service every line is an event. Put your own namespaces in; one alone goes without the braces.",
+        snippet: String.raw`kubectl set env daemonset/obstack-node --namespace obstack-monitor \
+  OBSTACK_LOG_NAMESPACES='{shop,payments}'`,
       },
     ],
   },

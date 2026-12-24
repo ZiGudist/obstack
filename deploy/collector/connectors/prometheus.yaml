@@ -1,0 +1,102 @@
+# obstack-collector — what your Prometheus exporters already serve.
+#
+# A configuration over an unmodified upstream image. It works in
+# `otel/opentelemetry-collector-contrib:0.158.0` and in the smaller
+# `otel/opentelemetry-collector-k8s:0.158.0`. The customer guide is
+# apps/web/src/content/docs/guides/prometheus-exporters/index.mdx. On Kubernetes,
+# prometheus-kubernetes.yaml beside this file runs it.
+#
+# It scrapes like a Prometheus server, once a minute, and stores nothing itself.
+# Run ONE copy: a second one would send every gauge twice.
+#
+# Settings, all from the environment:
+#   OBSTACK_INGEST_ENDPOINT     the HTTP address of the ingest, no path
+#   OBSTACK_COLLECTOR_API_KEY   an obstack API key
+#   OBSTACK_SCRAPE_TARGETS      addresses, such as [server-1:9100, redis:9121]
+#   OBSTACK_SCRAPE_PODS         [{role: pod}] to find annotated pods in Kubernetes
+#   OBSTACK_DROP_METRICS        names to leave out, such as go_.*|process_.*
+
+receivers:
+  prometheus:
+    config:
+      global:
+        # obstack keeps one value a minute, so a shorter interval shows nothing more.
+        scrape_interval: 60s
+
+      # Jobs from a prometheus.yml of yours can go under this line as they are,
+      # except that a `$` is written twice here: `$1` becomes `$$1`.
+      scrape_configs:
+        # Addresses you know. The host becomes the service's name, and host and port
+        # its instance.
+        - job_name: exporters
+          static_configs:
+            - targets: ${env:OBSTACK_SCRAPE_TARGETS:-[]}
+          relabel_configs:
+            - source_labels: [__address__]
+              regex: "(.+):[0-9]+"
+              target_label: job
+
+        # Every pod with the annotation prometheus.io/scrape: "true". It can also say
+        # prometheus.io/port, prometheus.io/path and prometheus.io/scheme.
+        - job_name: kubernetes-pods
+          kubernetes_sd_configs: ${env:OBSTACK_SCRAPE_PODS:-[]}
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              regex: "true"
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_phase]
+              regex: Pending|Succeeded|Failed
+              action: drop
+            - source_labels: [__meta_kubernetes_pod_container_init]
+              regex: "true"
+              action: drop
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scheme]
+              regex: (https?)
+              target_label: __scheme__
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              regex: (.+)
+              target_label: __metrics_path__
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              regex: "([^:]+)(?::[0-9]+)?;([0-9]+)"
+              replacement: $$1:$$2
+              target_label: __address__
+            # The service's name: the label app.kubernetes.io/name, or else app, or
+            # else the pod's name. Pod, namespace and node are added by the receiver.
+            - source_labels: [__meta_kubernetes_pod_name]
+              target_label: job
+            - source_labels: [__meta_kubernetes_pod_label_app]
+              regex: (.+)
+              target_label: job
+            - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+              regex: (.+)
+              target_label: job
+
+processors:
+  # Left out here, a metric takes no place among the workspace's 25,000 series.
+  filter/names:
+    metric_conditions:
+      - IsMatch(metric.name, "^(${env:OBSTACK_DROP_METRICS:-none})$$")
+
+  # obstack takes 4.5 MB a request, and a large exporter serves more than that.
+  batch:
+    send_batch_size: 2000
+    send_batch_max_size: 4000
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  telemetry:
+    metrics:
+      # The collector would serve its own numbers on port 8888 of the machine, and
+      # not start where something else has that port.
+      level: none
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      # No cumulative_to_delta: obstack takes the difference of a counter itself.
+      processors: [filter/names, batch]
+      exporters: [otlp_http]

@@ -1,19 +1,11 @@
 import { SpanKind, context, trace, type Span } from "@opentelemetry/api";
-import {
-  GEN_AI_COMPLETION,
-  GEN_AI_FINISH_REASONS,
-  GEN_AI_INPUT_TOKENS,
-  GEN_AI_OUTPUT_TOKENS,
-  GEN_AI_PROMPT,
-  GEN_AI_REQUEST_MODEL,
-  GEN_AI_RESPONSE_MODEL,
-  GEN_AI_SYSTEM,
-  llmSpanName,
-} from "./attributes";
+import { GEN_AI_PROMPT, GEN_AI_REQUEST_MODEL, GEN_AI_SYSTEM, llmSpanName } from "./attributes";
 import { endSpan, recordFailure, swallowed } from "./fail-open";
-import { asRecord, reportedCount, setCachedInput, writtenForAnHour } from "./instrumentation/llm-span";
+import { asRecord, describe } from "./instrumentation/llm-span";
+import { StreamedAnswer } from "./instrumentation/llm-stream";
 import { SDK_NAME, SDK_VERSION } from "./scope";
 import { bareProvider } from "./vercel-ai";
+import { answerOf, followParts, partReader } from "./vercel-ai-stream";
 
 /**
  * The Vercel AI SDK leg for `ai` 7, which is a different mechanism from the
@@ -61,19 +53,11 @@ import { bareProvider } from "./vercel-ai";
  * retry attempt is one span, which is correct: each attempt is a real call to a
  * real provider that a customer is really billed for.
  *
- * `onStart` exists here only to remember one thing the wrapper is not told: the
- * operation kind. Streaming stays out this release (D259) and the wrapper is
- * invoked for `doStream` too (`stream-language-model-call.ts:349`) with nothing
- * in its options to distinguish it, so the marker has to come from somewhere.
- * `onStart` carries `operationId` (`ai.generateText` / `ai.streamText`) and the
- * same `callId` the wrapper receives — measured identical on every version in
- * the supported range — so a `Map` keyed on `callId` carries it across, and
- * `onEnd`/`onError`/`onAbort` delete the entry. Upstream's own `@ai-sdk/otel`
- * integration keeps per-call state exactly this way
- * (`open-telemetry.ts:123-128,185-199,319`); that package is never a dependency
- * here (D302 — it declares `ai` as an exact hard dependency, so depending on it
- * would drag a pinned second copy of `ai` into every install, ai@5/6 apps
- * included).
+ * `ai` calls the wrapper for a streamed call too, and the result says which one it was:
+ * it has a `stream`, and `ai` lets an integration put its own in that place
+ * (vercel-ai-stream.ts). The span then ends when the stream does. The operation's own
+ * callbacks would not do, because they come only if the application reads the stream to
+ * its end, and a client that disconnects does not.
  *
  * ## D92
  *
@@ -97,128 +81,29 @@ import { bareProvider } from "./vercel-ai";
 const INTEGRATIONS_KEY = "AI_SDK_TELEMETRY_INTEGRATIONS";
 
 /**
- * `onStart.operationId` for the streaming operations. A prefix rather than a
- * list because the marker is which FAMILY the operation belongs to, and a new
- * streaming entry point upstream should default to "no span", not to a span
- * with no tokens in it.
- *
- * In practice today only `ai.streamText` ever reaches the wrapper with this
- * prefix: `generateObject` and `streamObject` call the language model directly
- * rather than through `executeLanguageModelCall`, so neither draws an llm span
- * on this leg at all — measured, and symmetric with the v5/6 leg, which draws
- * none for `generateObject` either. So the `ai.streamObject` arm is unreachable
- * as upstream stands. It stays, because the value of a prefix test is exactly
- * that it is right about the entry point nobody has written yet.
+ * What `ai` hands the `executeLanguageModelCall` wrapper, declared structurally so this
+ * file compiles with no `ai` import: an optional peer must not appear in the type graph
+ * of a package that installs fine without it.
  */
-const STREAM_OPERATION_PREFIX = "ai.stream";
-
-/**
- * The `callId` map's ceiling. Entries are released by `onEnd`/`onError`/
- * `onAbort` — but ONLY for an operation that actually terminates, and a stream
- * that the consumer abandons never does: for `streamText` the terminal hooks
- * are dispatched from inside the stream's own `TransformStream` flush/pull
- * (`stream-text.ts:1468,1571-1607`), so a stream nobody drains — a client that
- * disconnects mid-answer, which is routine — leaves its entry behind, and
- * `stream-object.ts:891` never dispatches `onAbort` at all. An unbounded map
- * keyed on that is a leak with a customer's traffic as the input.
- *
- * 1024 in-flight operations is far past any real concurrency for one process,
- * and the eviction is insertion-order (the oldest entry, which is the one least
- * likely to still be running). Evicting costs the evicted call its span, never
- * its result — see the wrapper's rule below.
- */
-const MAX_TRACKED_OPERATIONS = 1024;
-
-/**
- * The event fields obstack reads, declared structurally so this file compiles
- * with no `ai` import — an optional peer must not appear in the type graph of a
- * package that installs fine without it. Everything is optional and everything
- * is `unknown` except `callId`, which `ai` types as required on both events: a
- * shape that lies about what upstream sends is worse than a shape that checks.
- */
-interface OperationStartEvent {
-  readonly callId?: unknown;
-  readonly operationId?: unknown;
-}
-
-/** The events whose only job here is to release the map entry. */
-interface OperationEndEvent {
-  readonly callId?: unknown;
-}
-
-/** What `ai` hands the `executeLanguageModelCall` wrapper. */
 interface LanguageModelCallOptions<T> {
   readonly callId: string;
   readonly provider?: unknown;
   readonly modelId?: unknown;
   readonly instructions?: unknown;
   readonly messages?: unknown;
+  /** The application's own setting of the call. Only `false` turns something off. */
+  readonly recordInputs?: unknown;
+  readonly recordOutputs?: unknown;
   readonly execute: () => PromiseLike<T>;
 }
 
 /**
- * The obstack integration. `ai` calls every method of this object from its own
- * dispatcher and awaits the callbacks, so no method may throw or be slow: a
- * telemetry integration that can fail an application's model call is the exact
- * thing D83 exists to prevent. Every body below is wrapped accordingly.
- *
- * The try/catch in `executeLanguageModelCall` is the load-bearing one. `ai`
- * error-isolates the notification hooks — `onStart`, `onEnd`, `onError`,
- * `onAbort` all go through `util/notify.ts` / `merge-callbacks.ts`, which
- * swallow what an integration throws — but the wrapper is awaited RAW
- * (`generate-text.ts:~1025`). An exception thrown out of it is an exception the
- * application sees instead of its answer. So the guards there are not belt and
- * braces; they are the only thing between a bug in this file and a broken model
- * call.
+ * The obstack integration. `ai` awaits the wrapper RAW (`generate-text.ts:~1025`): an
+ * exception thrown out of it is an exception the application sees instead of its
+ * answer. So the guards below are not belt and braces; they are the only thing between
+ * a bug in this file and a broken model call (D83).
  */
 export class ObstackVercelAiIntegration {
-  /**
-   * `callId` -> the operation's `operationId`, recorded in `onStart` because the
-   * wrapper is not told which operation it belongs to. All three of
-   * `onEnd`/`onError`/`onAbort` carry the `callId` and release the entry.
-   *
-   * What is NOT true — and was written here before it was measured — is that one
-   * of them always fires. For the streaming operations they fire from inside the
-   * stream's own machinery, so they fire only if the CONSUMER drains the stream:
-   * `stream-text.ts:1468,1571-1607` dispatches from the `TransformStream`
-   * flush/pull path, and `stream-object.ts:891` dispatches no `onAbort` at all.
-   * An abandoned stream therefore leaves its entry here forever. That is why the
-   * map is bounded (`MAX_TRACKED_OPERATIONS`) rather than merely tidy: bounded
-   * state is the honest cost of hooks whose completion is conditional on
-   * somebody else's behaviour.
-   */
-  private readonly operations = new Map<string, string>();
-
-  onStart(event: OperationStartEvent): void {
-    try {
-      const { callId, operationId } = event ?? {};
-      if (typeof callId === "string" && typeof operationId === "string") {
-        // Insertion order is `Map`'s own iteration order, so the first key is the
-        // oldest entry. Evicting it costs that operation its span and nothing
-        // else; keeping every entry ever seen would cost the process its memory.
-        if (this.operations.size >= MAX_TRACKED_OPERATIONS) {
-          const oldest = this.operations.keys().next().value;
-          if (oldest !== undefined) this.operations.delete(oldest);
-        }
-        this.operations.set(callId, operationId);
-      }
-    } catch (error) {
-      swallowed("recording a Vercel AI SDK operation", error);
-    }
-  }
-
-  onEnd(event: OperationEndEvent): void {
-    this.release(event);
-  }
-
-  onError(event: OperationEndEvent): void {
-    this.release(event);
-  }
-
-  onAbort(event: OperationEndEvent): void {
-    this.release(event);
-  }
-
   /**
    * The span. Returns the provider's own promise chained with the finalisation
    * — the caller here is `ai`'s dispatcher rather than the application, so
@@ -228,18 +113,20 @@ export class ObstackVercelAiIntegration {
   executeLanguageModelCall<T>(options: LanguageModelCallOptions<T>): PromiseLike<T> {
     const execute = options.execute;
 
+    const startedAt = performance.now();
     let started: { span: Span; requestModel: string } | undefined;
     try {
       started = this.start(options);
     } catch (error) {
       swallowed("starting a Vercel AI SDK v7 llm span", error);
     }
-    // No span: a streaming call (D259), a call this SDK could not describe, or a
-    // tracer that would not give us one. All three take the same exit — run the
-    // model call exactly as `ai` would have run it unwrapped.
+    // No span: a call this SDK could not describe, or a tracer that would not give us
+    // one. Both take the same exit — run the model call exactly as `ai` would have run
+    // it unwrapped.
     if (!started) return execute();
 
     const { span, requestModel } = started;
+    const hasText = options.recordOutputs !== false;
 
     let result: PromiseLike<T>;
     try {
@@ -257,7 +144,10 @@ export class ObstackVercelAiIntegration {
 
     return result.then(
       (value: T) => {
-        finish(span, requestModel, value);
+        const body = asRecord(value);
+        if (body?.stream) {
+          follow(body, new StreamedAnswer(span, partReader(requestModel, hasText), startedAt));
+        } else finish(span, requestModel, hasText, body);
         return value;
       },
       (error: unknown) => {
@@ -270,32 +160,9 @@ export class ObstackVercelAiIntegration {
     );
   }
 
-  private release(event: OperationEndEvent): void {
-    try {
-      const callId = event?.callId;
-      if (typeof callId === "string") this.operations.delete(callId);
-    } catch (error) {
-      swallowed("releasing a Vercel AI SDK operation", error);
-    }
-  }
-
   private start<T>(
     options: LanguageModelCallOptions<T>,
   ): { span: Span; requestModel: string } | undefined {
-    // The rule, D314, in one sentence: a span only when the `callId` entry
-    // EXISTS and its `operationId` does not start with `ai.stream`. A missing or
-    // evicted entry takes the same exit as a streaming one — the call runs
-    // exactly as `ai` would have run it unwrapped.
-    //
-    // Missing is the safe default rather than the cautious one. Without the
-    // entry this code cannot tell a `generateText` from a `streamText`, and
-    // guessing "not streaming" would put a zero-token llm span on the wire for a
-    // stream, which ingest prices at $0. A missing span is an honest gap; a
-    // wrong cost is not.
-    const operationId = this.operations.get(options.callId);
-    if (typeof operationId !== "string") return undefined;
-    if (operationId.startsWith(STREAM_OPERATION_PREFIX)) return undefined;
-
     // Without a model there is no `gen_ai.request.model`, no span name and no
     // cost — the span would land in ClickHouse classified as llm and carry none
     // of what makes an llm span worth having. `ai` requires `modelId` on every
@@ -303,10 +170,10 @@ export class ObstackVercelAiIntegration {
     const requestModel = options.modelId;
     if (typeof requestModel !== "string" || requestModel.length === 0) return undefined;
 
-    const attributes: Record<string, string> = {
-      [GEN_AI_REQUEST_MODEL]: requestModel,
-      [GEN_AI_PROMPT]: promptJson(options.instructions, options.messages),
-    };
+    const attributes: Record<string, string> = { [GEN_AI_REQUEST_MODEL]: requestModel };
+    if (options.recordInputs !== false) {
+      attributes[GEN_AI_PROMPT] = promptJson(options.instructions, options.messages);
+    }
     // `ai` reports the qualified provider ("openai.chat"); D82 wants the bare
     // vendor, because that is what ingest's price list and the UI's provider
     // column key on. The same function the v5/6 translation uses, imported
@@ -384,48 +251,33 @@ function promptJson(instructions: unknown, messages: unknown): string {
  * is whatever the provider actually set and falls back to the requested model,
  * which is what `ai` itself does one line later (`generate-text.ts:1042`).
  */
-function finish(span: Span, requestModel: string, result: unknown): void {
+function finish(
+  span: Span,
+  requestModel: string,
+  hasText: boolean,
+  result: Record<string, unknown> | undefined,
+): void {
   try {
-    const body = asRecord(result);
-    const response = asRecord(body?.["response"]);
-    const responseModel = response?.["modelId"];
-    span.setAttribute(
-      GEN_AI_RESPONSE_MODEL,
-      typeof responseModel === "string" ? responseModel : requestModel,
-    );
-
-    span.setAttribute(GEN_AI_COMPLETION, completionText(body?.["content"]));
-
-    // v7's token counts are nested one level deeper than v5/6's flat ints:
-    // `usage.inputTokens` is an object whose `total` is the number D8 wants, with
-    // the cached part of it named beside it. The reasoning breakdown has no D8 name
-    // and is not given one here (D81).
-    const usage = asRecord(body?.["usage"]);
-    const input = asRecord(usage?.["inputTokens"]);
-    // A count that the provider did not send stays absent: a 0 would be a price.
-    const inputTokens = reportedCount(input?.["total"]);
-    const outputTokens = reportedCount(asRecord(usage?.["outputTokens"])?.["total"]);
-    if (inputTokens !== undefined) span.setAttribute(GEN_AI_INPUT_TOKENS, inputTokens);
-    if (outputTokens !== undefined) span.setAttribute(GEN_AI_OUTPUT_TOKENS, outputTokens);
-    setCachedInput(span, {
-      read: reportedCount(input?.["cacheRead"]),
-      created: reportedCount(input?.["cacheWrite"]),
-      // `raw` is the provider's own usage, and only Anthropic's has this count.
-      createdForAnHour: writtenForAnHour(asRecord(usage?.["raw"])),
-    });
-
-    // Likewise the finish reason: v7 reports `{unified, raw}` where v5/6
-    // reported the scalar. `unified` is the cross-provider spelling and the one
-    // that matches what v6 put on the wire ("stop", "tool-calls", "length").
-    const finishReason = asRecord(body?.["finishReason"]);
-    const unified = finishReason?.["unified"];
-    if (typeof unified === "string" && unified.length > 0) {
-      span.setAttribute(GEN_AI_FINISH_REASONS, [unified]);
-    }
+    const responseModel = asRecord(result?.response)?.modelId;
+    const model = typeof responseModel === "string" ? responseModel : requestModel;
+    describe(span, answerOf(model, hasText ? completionText(result?.content) : "", result ?? {}));
   } catch (error) {
     swallowed("reading a Vercel AI SDK v7 response", error);
   }
   endSpan(span);
+}
+
+/** The same for a streamed call, when its stream is over. */
+function follow(result: Record<string, unknown>, answer: StreamedAnswer): void {
+  try {
+    const followed = followParts(result, answer, () => answer.finish());
+    if (!followed) return answer.end();
+    answer.endWithout(followed);
+    answer.watch(undefined);
+  } catch (error) {
+    swallowed("following a stream of the Vercel AI SDK", error);
+    answer.end();
+  }
 }
 
 /** The assistant's reply as the plain text a person reads: every `text` part of

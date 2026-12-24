@@ -87,7 +87,8 @@ export function fmtClock(iso: string): string {
 export function fmtBytes(n: number): string {
   if (n < 1024 ** 2) return `${Math.round(n / 1024)} KiB`;
   if (n < 1024 ** 3) return `${Math.round(n / 1024 ** 2)} MiB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GiB`;
+  if (n < 1024 ** 4) return `${(n / 1024 ** 3).toFixed(1)} GiB`;
+  return `${(n / 1024 ** 4).toFixed(1)} TiB`;
 }
 
 /**
@@ -102,6 +103,37 @@ export function fmtBytes(n: number): string {
 export function fmtCores(n: number): string {
   if (n < 1) return `${Math.round(n * 1000)}m`;
   return String(Number(n.toFixed(2)));
+}
+
+/**
+ * The part of a metric's unit that is a unit, or "". OpenTelemetry writes units
+ * in UCUM, where "1" means a plain number and curly braces hold a note on what
+ * was counted: `{restart}` is a plain number too, and `{request}/s` is "/s".
+ *
+ * The receiver writes the same units behind the numbers of an alert
+ * (`unitSuffix`, services/ingest/internal/alerting/event_text.go), and
+ * `testdata/unit-fixtures.json` there holds the two together.
+ */
+export function unitLabel(unit: string): string {
+  const bare = unit.replace(/\{[^{}]*\}/g, "").replace(/\/$/, "");
+  if (bare === "1") return "";
+  return bare.startsWith("1/") ? bare.slice(1) : bare;
+}
+
+/**
+ * A number beside a chart's axis, short enough for the room there: 10 200 547 328
+ * bytes are "9.5 GiB", and 1 250 000 of anything else is "1.25M". A billion is "G"
+ * and not "B", because a dashboard card does not know its metric's unit, and "12B"
+ * would read as twelve bytes.
+ */
+export function fmtTick(v: number, unit = ""): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v < 0) return `-${fmtTick(-v, unit)}`;
+  if (v >= 1024 && unitLabel(unit) === "By") return fmtBytes(v);
+  for (const [size, letter] of [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]] as const) {
+    if (v >= size * (size === 1e3 ? 10 : 1)) return `${Number((v / size).toPrecision(4))}${letter}`;
+  }
+  return Number(v.toPrecision(4)).toLocaleString("en-US", { maximumFractionDigits: 20 });
 }
 
 /** A chart value: whole above a thousand, two decimals below it. */

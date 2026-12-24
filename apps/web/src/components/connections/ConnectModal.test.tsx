@@ -39,13 +39,11 @@ const card = (slug: string) => {
 };
 
 // D210: the issue-a-key line appears exactly where a snippet has a slot to
-// fill. D214 is the case that makes this a function rather than a flag on the
-// card: Kubernetes is `available`, has real steps, and needs no key of ours —
-// the chart authenticates against its own Postgres.
-test("the key line follows the placeholder, so the K8s card gets none", () => {
+// fill, which is every card with steps.
+test("the key line follows the placeholder", () => {
   assert.equal(needsApiKey(card("otlp")), true);
   assert.equal(needsApiKey(card("docker")), true);
-  assert.equal(needsApiKey(card("kubernetes")), false);
+  assert.equal(needsApiKey(card("kubernetes")), true);
   // A coming-soon card has no steps at all.
   assert.equal(needsApiKey(card("vercel")), false);
 });

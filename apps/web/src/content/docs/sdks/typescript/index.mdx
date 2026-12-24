@@ -76,11 +76,11 @@ claimed.
 
 | | Auto-instrumented | Not covered |
 | --- | --- | --- |
-| `openai >=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see [below](#streaming-and-logs) for the token counts | `openai` below 4.85 |
+| `openai >=4.85 <8` | `chat.completions.create` and `chat.completions.parse()`, and every request of `chat.completions.runTools()`; streaming too, with `stream: true` or `chat.completions.stream()`, see [below](#streaming-and-logs) for the token counts. `openai` 4 has the three helpers in `beta.chat.completions` | `openai` below 4.85 |
 | `openai` from 4.87 | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })`, and the Responses API below 4.87 |
-| `@anthropic-ai/sdk >=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`: see [below](#streaming-and-logs) |
-| `ai >=5 <8`, on 5 and 6 | `generateText`, opted in per call | `streamText` |
-| `ai >=5 <8`, on 7 | `generateText`, on by default — no per-call option | `streamText`, and `ai` 7 on node below 22 |
+| `@anthropic-ai/sdk >=0.50 <2` | `messages.create` and `messages.parse`; streaming too, with `stream: true` or `messages.stream()`; the same on `client.beta.messages`, and so every request of its tool runner | every other way to get a message, such as `messages.batches` |
+| `ai >=5 <8`, on 5 and 6 | `generateText`, `streamText`, `generateObject`, `streamObject` and the agent classes, opted in per call | — |
+| `ai >=5 <8`, on 7 | `generateText`, `streamText` and the agent classes, on by default — no per-call option | `generateObject`, `streamObject`, and `ai` 7 on node below 22 |
 | `node:http` / `node:https` | server and client spans, always | — |
 
 The optional peer ranges obstack-js declares are `@anthropic-ai/sdk >=0.50 <2`,
@@ -96,7 +96,8 @@ why the range starts at 4.85 rather than at 4.
 
 `ai` 5 and 6 emit their own OpenTelemetry spans, and `init()` registers a span
 processor that rewrites the provider-call span into the attribute names obstack
-reads. On these versions telemetry is **opt-in, per call**:
+reads. In a streamed call obstack also hears the stream, because `ai` never ends its span
+when a reader leaves. On these versions telemetry is **opt-in, per call**:
 
 ```ts
 await generateText({ model, prompt, experimental_telemetry: { isEnabled: true } });
@@ -169,7 +170,7 @@ Below 4.87 the Responses module does not exist: `client.responses` is
 
 ## Streaming, and logs
 
-**Streamed calls are recorded too**, with `openai` and `@anthropic-ai/sdk`. The span
+**Streamed calls are recorded too**, with `openai`, `@anthropic-ai/sdk` and `ai`. The span
 ends when the stream does. It holds what the span of a plain call holds, as far as the
 provider sends it, and the seconds until the model said something, as
 `gen_ai.response.time_to_first_chunk`:
@@ -201,16 +202,36 @@ while.
 **A stream you read yourself**, through `.asResponse()`, has a span with what you asked
 and nothing of the answer.
 
-**`ai`'s `streamText` is not recorded**, on any version in the table, `ai` 7 included.
+**With `ai`**, a run with tools has one span for each step. `@ai-sdk/openai` asks for the
+token counts itself. `@ai-sdk/openai-compatible` does so only with `includeUsage: true`.
+What happens when a reader leaves depends on the version:
+
+- To stop the model when a reader leaves, pass a signal: in a route handler, that is
+  `abortSignal: req.signal`. The span then says `interrupted`.
+- Without a signal, `ai` 5 and 6 read the answer to its end themselves, so the span has
+  its counts. `ai` 7 stops asking for more, and the span says `interrupted` once Node
+  frees the stream.
+- On `ai` 5 and 6, an answer that your app didn't read to its end has no text in its span.
+  obstack can't see there whether the call has `recordOutputs: false`, so it leaves the
+  text out.
+
+**`generateObject` and `streamObject`** are recorded on `ai` 5 and 6. On `ai` 7 they call
+the model where no integration hears it, and have no span. `generateText` and `streamText`
+with `Output.object()` are recorded on all three.
+
+**When Anthropic sums up a long conversation** within a call, which it calls compaction,
+the tokens of that are in the span's counts. What its advisor tool takes is not: that is
+another model, with another price.
 
 **Anthropic's own spans.** From version 0.134, Anthropic's SDK creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 
-- For `messages.create` and `messages.stream`, obstack's span is the one you get. It
-  carries the prompt and the answer; Anthropic's doesn't by default.
-- For calls that obstack doesn't record, such as those of `client.beta.messages`, you
-  get Anthropic's own span.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off, and leaves obstack's.
+- For the calls in the table, obstack's span is the one you get. It carries the prompt
+  and the answer; Anthropic's doesn't by default.
+- With the tool runner, you also get Anthropic's spans for the run and for each tool.
+  Neither counts as a model call.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns all of Anthropic's spans off, and leaves
+  obstack's.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 
@@ -253,7 +274,9 @@ wire. obstack's ingest moves both into dedicated columns and removes them from
 the attributes map, so anything reading obstack's data takes them from the
 `prompt` and `completion` columns and never from the map.
 
-Content capture is on, in full, and has no off switch in this release. Cost is
+Content capture is on, in full, and obstack has no switch for it in this release. The
+switches of `ai` work: `recordInputs: false` and `recordOutputs: false`, in the
+telemetry options of a call, keep the prompt and the answer out of its span. Cost is
 not computed here: obstack derives it at ingest from the token counts and the
 model name, so the SDK carries no price list to go stale.
 
@@ -264,6 +287,46 @@ part is sent beside it as `gen_ai.usage.cache_read.input_tokens` and
 part of a write that Anthropic keeps for an hour costs more, and is sent as
 `anthropic.usage.cache_creation.ephemeral_1h_input_tokens`. The spans of `ai` 5
 and 6 keep the counts `ai` gave them.
+
+## Next.js
+
+Call `init()` in `instrumentation.ts`, in the root of your project, or in `src` if you use
+that folder. Next.js calls `register` once, when the server starts:
+
+```ts
+// instrumentation.ts
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { init } = await import("obstack-js");
+    init();
+  }
+}
+```
+
+With `ai` 7 that is all; `ai` 5 and 6 need
+[their option on each call](#the-vercel-ai-sdk-in-two-mechanisms) here too. In a route
+handler, pass the signal of the request on, so that the model stops when a reader leaves:
+
+```ts
+// app/api/chat/route.ts
+const result = streamText({ model, messages, abortSignal: req.signal });
+return result.toUIMessageStreamResponse();
+```
+
+If you call `openai` or `@anthropic-ai/sdk` yourself, keep them out of the bundle that
+Next.js makes, or pass the client to [`wrap()`](#when-init-doesnt-find-your-client):
+
+```ts
+// next.config.ts
+export default { serverExternalPackages: ["openai", "@anthropic-ai/sdk"] };
+```
+
+Otherwise obstack doesn't record these calls, and nothing warns you. Calls to `openai` have
+no span then. Those to newer versions of `@anthropic-ai/sdk` have Anthropic's own, without
+the prompt and the answer.
+
+Tested on Next.js 16.5, with `next build` and with `next dev`. The Edge runtime is not
+tested.
 
 ## Module systems
 
@@ -302,7 +365,8 @@ const openai = wrap(new OpenAI());
 You need it in these cases. Only the CommonJS case above prints a warning.
 
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is inside
-  the bundle. Or keep the packages outside: with esbuild that is `--packages=external`.
+  the bundle, as in [Next.js](#nextjs). Or keep the packages outside: with esbuild that is
+  `--packages=external`.
   An ES module bundle that has obstack-js inside stops with
   `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
 - **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on Node

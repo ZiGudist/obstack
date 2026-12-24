@@ -1,7 +1,10 @@
-import { SpanKind, type Attributes } from "@opentelemetry/api";
+import { SpanKind, trace, type Attributes, type Span, type Tracer } from "@opentelemetry/api";
 import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace";
 import {
   GEN_AI_COMPLETION,
+  GEN_AI_FINISH_REASONS,
+  GEN_AI_INPUT_TOKENS,
+  GEN_AI_OUTPUT_TOKENS,
   GEN_AI_PROMPT,
   GEN_AI_REQUEST_MODEL,
   GEN_AI_RESPONSE_MODEL,
@@ -9,6 +12,9 @@ import {
   llmSpanName,
 } from "./attributes";
 import { swallowed } from "./fail-open";
+import { asRecord } from "./instrumentation/llm-span";
+import { StreamedAnswer } from "./instrumentation/llm-stream";
+import { followParts, partReader } from "./vercel-ai-stream";
 
 /**
  * The Vercel AI SDK leg for `ai` 5 and 6. There are two Vercel-AI paths in this
@@ -18,10 +24,11 @@ import { swallowed } from "./fail-open";
  * and they never both fire for one call — the processor below keys on
  * `ai.operationId`, which `ai` 7 never sets.
  *
- * Nothing is patched here: `ai` already emits its own OTel spans when a call
- * passes `experimental_telemetry: { isEnabled: true }`, so the work is
- * translation, not instrumentation — this processor rewrites the provider-call
- * span in `onEnd`, which is before any exporter serialises it.
+ * `ai` already emits its own OTel spans when a call passes
+ * `experimental_telemetry: { isEnabled: true }`, so the work is translation, not
+ * instrumentation — this processor rewrites the provider-call span in `onEnd`,
+ * which is before any exporter serialises it. A streamed call needs one thing more:
+ * see `followVercelAiStreams` below.
  *
  * What `ai` emits, measured on 5.0.237 and 6.0.256 (`vercel-ai.test.ts` pins
  * every literal below against the installed version, because a silent rename
@@ -35,6 +42,10 @@ import { swallowed } from "./fail-open";
  *                                  gen_ai.usage.input_tokens/output_tokens and
  *                                  gen_ai.response.finish_reasons in exactly the
  *                                  D8 spelling.
+ *   ai.generateObject.doGenerate — the same for `generateObject`, with the answer in
+ *                                  `ai.response.object`.
+ *   ai.streamText.doStream,
+ *   ai.streamObject.doStream     — the same for a streamed call.
  *
  * So three things are missing or wrong on that span, and three things are what
  * this processor changes:
@@ -73,11 +84,13 @@ import { swallowed } from "./fail-open";
 
 /** Upstream's names. Theirs, not ours — hence not in `attributes.ts`. */
 const AI_OPERATION_ID = "ai.operationId";
-const AI_PROVIDER_CALL = "ai.generateText.doGenerate";
+const AI_STREAMED_CALLS: unknown[] = ["ai.streamText.doStream", "ai.streamObject.doStream"];
+const AI_PROVIDER_CALLS: unknown[] = ["ai.generateText.doGenerate", "ai.generateObject.doGenerate", ...AI_STREAMED_CALLS];
 const AI_MODEL_PROVIDER = "ai.model.provider";
 const AI_PROMPT = "ai.prompt";
 const AI_PROMPT_MESSAGES = "ai.prompt.messages";
 const AI_RESPONSE_TEXT = "ai.response.text";
+const AI_RESPONSE_OBJECT = "ai.response.object";
 
 /**
  * Every upstream attribute that can carry the user's input or the model's
@@ -106,7 +119,8 @@ const AI_CONTENT_ATTRIBUTES = [
   "ai.prompt.tools",
   "ai.prompt.toolChoice",
   AI_RESPONSE_TEXT,
-  "ai.response.object",
+  AI_RESPONSE_OBJECT,
+  "ai.response.reasoning",
   "ai.response.toolCalls",
   "ai.toolCall.args",
   "ai.toolCall.result",
@@ -148,14 +162,14 @@ function translate(span: ReadableSpan): void {
 
   const mutable = span as unknown as MutableSpan;
 
-  if (attributes[AI_OPERATION_ID] === AI_PROVIDER_CALL) {
+  if (AI_PROVIDER_CALLS.includes(attributes[AI_OPERATION_ID])) {
     const provider = attributes[AI_MODEL_PROVIDER];
     if (typeof provider === "string") mutable.attributes[GEN_AI_SYSTEM] = bareProvider(provider);
 
     const messages = attributes[AI_PROMPT_MESSAGES];
     if (typeof messages === "string") mutable.attributes[GEN_AI_PROMPT] = messages;
 
-    const text = attributes[AI_RESPONSE_TEXT];
+    const text = attributes[AI_RESPONSE_TEXT] ?? attributes[AI_RESPONSE_OBJECT];
     if (typeof text === "string") mutable.attributes[GEN_AI_COMPLETION] = text;
 
     const model = attributes[GEN_AI_RESPONSE_MODEL] ?? attributes[GEN_AI_REQUEST_MODEL];
@@ -176,4 +190,75 @@ function translate(span: ReadableSpan): void {
 export function bareProvider(provider: string): string {
   const dot = provider.indexOf(".");
   return dot === -1 ? provider : provider.slice(0, dot);
+}
+
+/**
+ * A streamed call of `ai` 5 and 6. `ai` ends its span when the application has read the
+ * stream to its end, and never when it stopped, aborted or lost the connection. What it
+ * says about the time to the first chunk, the counts and the finish reason is not what
+ * obstack says about other streams either. So obstack hears the stream itself.
+ *
+ * `ai` starts the span and makes the call in one function that it hands to its tracer,
+ * and the stream is in what that returns. The tracer is the one of this name that the
+ * provider of `init()` keeps. A call with a tracer of its own is only translated.
+ */
+export function followVercelAiStreams(): void {
+  const tracer = trace.getTracer("ai");
+  const { startActiveSpan } = tracer;
+  tracer.startActiveSpan = function (this: Tracer, ...args: unknown[]) {
+    const call = args.at(-1);
+    if (AI_STREAMED_CALLS.includes(args[0]) && typeof call === "function") {
+      args[args.length - 1] = async (span: Span) => {
+        const startedAt = performance.now();
+        const started: unknown = await call(span);
+        try {
+          follow(started, span, startedAt);
+        } catch (error) {
+          swallowed("following a stream of the Vercel AI SDK", error);
+        }
+        return started;
+      };
+    }
+    return Reflect.apply(startActiveSpan, this, args);
+  } as Tracer["startActiveSpan"];
+}
+
+function follow(started: unknown, span: Span, startedAt: number): void {
+  const call = asRecord(started);
+  const result = asRecord(call?.result);
+  if (!call || !result?.stream || !span.isRecording()) return;
+  const { attributes } = span as unknown as ReadableSpan;
+  // Only `ai` knows whether the application wants the answer recorded. It says so with
+  // its own attribute, at the end of a stream that was read to its end.
+  const read = partReader(String(attributes[GEN_AI_REQUEST_MODEL]), false);
+  const answer = new StreamedAnswer(span, read, startedAt);
+  const standIn = spanFor(span, answer);
+  if (!followParts(result, answer, () => {})) return;
+  call.doStreamSpan = standIn;
+  answer.endWithout(standIn);
+  answer.watch(undefined);
+}
+
+/** What `ai` gets for the span once the stream has begun. It adds what it knows, and says
+ *  when it is done. The counts and the finish reason are obstack's to say. */
+function spanFor(span: Span, answer: StreamedAnswer): Span {
+  const standIn: Span = new Proxy(span, {
+    get(target, name) {
+      if (name === "end") return () => answer.finish();
+      if (name === "setAttributes") {
+        return ({
+          [GEN_AI_FINISH_REASONS]: _reasons,
+          [GEN_AI_INPUT_TOKENS]: _input,
+          [GEN_AI_OUTPUT_TOKENS]: _output,
+          ...rest
+        }: Attributes) => {
+          target.setAttributes(rest);
+          return standIn;
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return standIn;
 }

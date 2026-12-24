@@ -127,7 +127,8 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "get_service_map",
     kind: "read",
-    description: "Current topology: services as nodes with per-edge rates and error percentages",
+    description:
+      "Current topology: services as nodes with per-edge rates and error percentages, and as peers the databases, queues, outside APIs and model providers they call, with calls, errors and p95 as each caller measured them",
     example: "get_service_map({})",
   },
   {

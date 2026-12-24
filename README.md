@@ -17,7 +17,7 @@ You can use either half without the other:
 | **Infrastructure**: servers with their disks, memory and load; Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
 | **Logs** of every container, searched by text, service and level | **Prompts and answers**, where your setup sends them |
 | **Metrics** of clusters, Linux servers, Redis, PostgreSQL, MongoDB and Kafka, in charts and dashboards | **Tokens and cost** for each call, model and service |
-| **Service map** and service pages, drawn from your traces | **Issues**: failed runs with the same shape, grouped |
+| **Service map** with the databases, queues and APIs your services call, and service pages, all drawn from your traces | **Issues**: failed runs with the same shape, grouped |
 | **Alerts** to Slack or a webhook, on a threshold or when data stops | **MCP**: your coding agent reads the same data |
 
 To start with infrastructure, follow the guide for

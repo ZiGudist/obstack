@@ -71,6 +71,8 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		call, moved = readModelCall(attrs)
 	}
 
+	peerSystem, peerName := peerOf(layer, call.system, span)
+
 	row := SpanRow{
 		WorkspaceID:   workspaceID,
 		TraceID:       span.TraceID().String(),
@@ -99,6 +101,9 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		K8sPod:       res.k8sPod,
 		K8sContainer: res.k8sContainer,
 		K8sNode:      res.k8sNode,
+
+		PeerSystem: peerSystem,
+		PeerName:   peerName,
 
 		Attributes:         flattenAttributes(attrs, append(moved, attrCostFree)...),
 		ResourceAttributes: res.attributes,

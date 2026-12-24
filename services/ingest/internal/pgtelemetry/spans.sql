@@ -10,13 +10,14 @@ WITH batch AS MATERIALIZED (
         $7::bigint[], $8::bigint[], $9::text[], $10::text[], $11::text[],
         $12::text[], $13::text[], $14::text[], $15::bigint[], $16::bigint[],
         $17::float8[], $18::text[], $19::text[], $20::text[],
-        $21::text[], $22::text[], $23::text[], $24::text[]
+        $21::text[], $22::text[], $23::text[], $24::text[],
+        $25::text[], $26::text[]
       ) AS s (
         workspace_id, trace_id, span_id, parent_span_id, name, service,
         start_time, duration_ns, status_code, status_message, layer,
         gen_ai_system, gen_ai_request_model, gen_ai_response_model, input_tokens, output_tokens,
         cost_usd, finish_reason, prompt, completion,
-        k8s_namespace, k8s_pod, k8s_node, attributes
+        k8s_namespace, k8s_pod, k8s_node, attributes, peer_system, peer_name
       )
 ), stored AS (
     INSERT INTO telemetry.spans (
@@ -24,13 +25,13 @@ WITH batch AS MATERIALIZED (
         start_time, duration_ns, status_code, status_message, layer,
         gen_ai_system, gen_ai_request_model, gen_ai_response_model, input_tokens, output_tokens,
         cost_usd, finish_reason, prompt, completion,
-        k8s_namespace, k8s_pod, k8s_node, attributes)
+        k8s_namespace, k8s_pod, k8s_node, attributes, peer_system, peer_name)
     SELECT
         workspace_id, trace_id, span_id, parent_span_id, name, service,
         start_time, duration_ns, status_code::telemetry.span_status, status_message, layer::telemetry.span_layer,
         gen_ai_system, gen_ai_request_model, gen_ai_response_model, input_tokens, output_tokens,
         cost_usd, finish_reason, prompt, completion,
-        k8s_namespace, k8s_pod, k8s_node, attributes::jsonb
+        k8s_namespace, k8s_pod, k8s_node, attributes::jsonb, peer_system, peer_name
       FROM batch
 )
 INSERT INTO telemetry.trace_summaries AS t (

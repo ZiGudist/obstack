@@ -15,9 +15,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -391,4 +393,34 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 			t.Errorf("%s keeps %d baselines and %d lock rows, want %d and %d", workspaceID, got[0], got[1], want[0], want[1])
 		}
 	}
+}
+
+// Each old series looks for its own points. As a join, a planner with stale statistics
+// read all points of the workspace for each series, and the delete ran out of time.
+func TestOldSeriesAreNotJoinedToThePoints(t *testing.T) {
+	telemetrytest.NeedPostgres(t)
+	if !telemetrytest.Postgres() {
+		t.Skip("the statement runs only where telemetry is in Postgres")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store := telemetrytest.Open(t)
+	for _, d := range telemetryDeletes {
+		if d.table != "metric_series" {
+			continue
+		}
+		rows, err := store.PG.Query(ctx, "EXPLAIN "+d.sql, "ws_ret_plan", int32(30))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(plan, "\n"); strings.Contains(text, "Join") || !strings.Contains(text, "SubPlan") {
+			t.Errorf("the plan joins the two tables:\n%s", text)
+		}
+		return
+	}
+	t.Fatal("metric_series is not swept")
 }

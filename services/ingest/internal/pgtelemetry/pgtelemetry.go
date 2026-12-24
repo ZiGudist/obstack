@@ -59,7 +59,7 @@ func StoreSpans(ctx context.Context, db DB, rows []mapping.SpanRow, with ...func
 		return store(ctx, db, "spans", with, "")
 	}
 	n := len(rows)
-	text := newColumns(n, 19)
+	text := newColumns(n, 21)
 	starts, durations := make([]int64, n), make([]int64, n)
 	inputTokens, outputTokens := make([]int64, n), make([]int64, n)
 	costs := make([]float64, n)
@@ -69,7 +69,7 @@ func StoreSpans(ctx context.Context, db DB, rows []mapping.SpanRow, with ...func
 			r.WorkspaceID, r.TraceID, r.SpanID, r.ParentSpanID, r.Name, r.Service,
 			r.StatusCode, r.StatusMessage, r.Layer,
 			r.GenAISystem, r.GenAIRequestModel, r.GenAIResponseModel, r.FinishReason, r.Prompt, r.Completion,
-			r.K8sNamespace, r.K8sPod, r.K8sNode, jsonMap(r.Attributes))
+			r.K8sNamespace, r.K8sPod, r.K8sNode, jsonMap(r.Attributes), r.PeerSystem, r.PeerName)
 		starts[i] = r.StartTime.UnixNano()
 		durations[i] = clampDuration(starts[i], r.DurationNS)
 		inputTokens[i], outputTokens[i] = int64(r.InputTokens), int64(r.OutputTokens)
@@ -80,7 +80,7 @@ func StoreSpans(ctx context.Context, db DB, rows []mapping.SpanRow, with ...func
 		starts, durations, text[6], text[7], text[8],
 		text[9], text[10], text[11], inputTokens, outputTokens,
 		costs, text[12], text[13], text[14],
-		text[15], text[16], text[17], text[18])
+		text[15], text[16], text[17], text[18], text[19], text[20])
 }
 
 // StoreLogs is StoreSpans for log records.

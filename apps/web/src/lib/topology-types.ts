@@ -21,6 +21,9 @@ export const WINDOW_MINUTES = WINDOW_HOURS * 60;
 /** D402: the map answers with at most this many services, ranked by span count, and says so. */
 export const NODE_CAP = 40;
 
+/** And with at most this many systems that are not services, ranked by calls. */
+export const PEER_CAP = 20;
+
 /** One service that has sent at least one span in the window. */
 export interface TopologyNode {
   /** `spans.service` — the identity, never a fabricated id. */
@@ -53,6 +56,38 @@ export interface TopologyEdge {
   errorPct: number;
 }
 
+/** Calls of one service to a system that is not one, as the service's own spans measured them. */
+export interface PeerCalls {
+  service: string;
+  calls: number;
+  /** `calls` / `WINDOW_MINUTES`. */
+  callsPerMin: number;
+  /** Calls that ended in an error ÷ calls × 100. */
+  errorPct: number;
+  p95Ms: number;
+}
+
+/**
+ * A database, a cache, a queue, an outside API or a model provider. It sends no spans,
+ * so everything here is from the callers' side. `services/ingest/internal/mapping/
+ * peers.go` says when two calls go to the same one.
+ */
+export interface TopologyPeer extends Omit<PeerCalls, "service"> {
+  /** `postgresql`, `redis`, `kafka` and so on, `api` for an outside API, `llm` for a model provider. */
+  system: string;
+  /** Which one: `shop@db.internal`, a topic, a host, a provider. Empty when the calls do not say. */
+  name: string;
+  /** The services shown that call it. Its own numbers count every service's calls. */
+  calledBy: PeerCalls[];
+}
+
+/** What to call a peer: its name, or what it is when the calls name nothing. */
+export const peerLabel = ({ system, name }: Pick<TopologyPeer, "system" | "name">): string =>
+  name || (system === "api" ? "IP addresses" : peerSystem(system));
+
+export const peerSystem = (system: string): string =>
+  system === "api" ? "outside API" : system === "llm" ? "model provider" : system;
+
 export interface Topology {
   /** Capped at `nodeCap`, ranked by span count. */
   nodes: TopologyNode[];
@@ -61,6 +96,10 @@ export interface Topology {
   /** Distinct services in the window BEFORE the cap — the banner's true N. */
   totalServices: number;
   nodeCap: number;
+  /** Capped at `peerCap`, ranked by calls. Only spans received since these columns exist count. */
+  peers: TopologyPeer[];
+  totalPeers: number;
+  peerCap: number;
 }
 
 export type TopologyStatus = "ok" | "warn" | "err";

@@ -58,7 +58,7 @@ const (
 		start_time, duration_ns, status_code, status_message, layer,
 		gen_ai_system, gen_ai_request_model, gen_ai_response_model,
 		input_tokens, output_tokens, cost_usd, finish_reason, prompt, completion,
-		k8s_namespace, k8s_pod, k8s_container, k8s_node,
+		k8s_namespace, k8s_pod, k8s_container, k8s_node, peer_system, peer_name,
 		attributes, resource_attributes)`
 
 	insertLogs = `INSERT INTO obstack.logs (
@@ -370,7 +370,7 @@ func insertSpanRows(ctx context.Context, conn batchPreparer, rows []mapping.Span
 			r.StartTime, r.DurationNS, r.StatusCode, r.StatusMessage, r.Layer,
 			r.GenAISystem, r.GenAIRequestModel, r.GenAIResponseModel,
 			r.InputTokens, r.OutputTokens, r.CostUSD, r.FinishReason, r.Prompt, r.Completion,
-			r.K8sNamespace, r.K8sPod, r.K8sContainer, r.K8sNode,
+			r.K8sNamespace, r.K8sPod, r.K8sContainer, r.K8sNode, r.PeerSystem, r.PeerName,
 			r.Attributes, r.ResourceAttributes,
 		); err != nil {
 			batch.Abort()

@@ -325,6 +325,11 @@
 // The layer is always set explicitly, on every row (D22): the column's zero
 // value is 'other', so an unset layer would be indistinguishable from a span
 // that genuinely matched nothing.
+//
+// # What a span calls
+//
+// peer_system and peer_name name the database, queue, outside API or model provider
+// that a span calls. Their rules are at the top of peers.go.
 package mapping
 
 import (
@@ -484,6 +489,10 @@ type SpanRow struct {
 	K8sPod       string
 	K8sContainer string
 	K8sNode      string
+
+	// What the span calls outside its service, both empty when it calls nothing.
+	PeerSystem string
+	PeerName   string
 
 	Attributes         map[string]string
 	ResourceAttributes map[string]string

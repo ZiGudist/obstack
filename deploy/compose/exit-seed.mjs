@@ -272,6 +272,9 @@ export const endUserIds = (label) => [`${label}-user-1`, `${label}-user-2`];
 export const CHAIN_SERVICES = ["exit-gateway", "exit-agent", "exit-tool"];
 const [GATEWAY_SERVICE, AGENT_SERVICE, TOOL_SERVICE] = CHAIN_SERVICES;
 
+/** The model provider the agent calls. */
+export const CALLED_PROVIDER = "openai";
+
 /**
  * `enduser.id` on a SUBSET of the root spans, two users per label (D405).
  *
@@ -367,6 +370,9 @@ function dataset(label) {
       gen_ai_system: "openai",
       gen_ai_request_model: "gpt-4o-mini",
       gen_ai_response_model: "gpt-4o-mini",
+      // As ingest writes it: the provider is a box on the map, and no service.
+      peer_system: "llm",
+      peer_name: CALLED_PROVIDER,
       input_tokens: 41,
       output_tokens: 17,
       cost_usd: 0.000031,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { layerOrder } from "@/lib/layers";
-import { NODE_CAP, WINDOW_HOURS, WINDOW_MINUTES } from "@/lib/topology-types";
+import { NODE_CAP, PEER_CAP, peerLabel, WINDOW_HOURS, WINDOW_MINUTES } from "@/lib/topology-types";
 import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { queryTopology } from "./topology";
@@ -46,6 +46,10 @@ function recorder(rowsFor: (sql: string) => unknown[]): { ch: ScopedClickHouse; 
 
 const isEdgeSql = (sql: string) => sql.includes("INNER JOIN");
 const isEntrySql = (sql: string) => sql.includes("SELECT DISTINCT");
+const isPeerSql = (sql: string) => sql.includes("GROUPING SETS");
+/** Rows for the node and edge reads; the other two find nothing. */
+const nodesAndEdges = (nodes: unknown[], edges: unknown[] = []) => (sql: string) =>
+  isEdgeSql(sql) ? edges : isEntrySql(sql) || isPeerSql(sql) ? [] : nodes;
 
 const nodeRow = (over: Record<string, unknown> = {}) => ({
   service: "gateway",
@@ -62,7 +66,7 @@ test("every read is scoped, bounded to the one 24h window, and name no workspace
   const { ch, calls } = recorder(() => []);
   await queryTopology(ch);
 
-  assert.equal(calls.length, 3, "the map is three reads: nodes, edges and entries");
+  assert.equal(calls.length, 4, "the map is four reads: nodes, edges, entries and peers");
   for (const call of calls) {
     assert.ok(call.sql.includes("{workspace_id:"), "a statement carried no workspace placeholder");
     assert.ok(
@@ -111,7 +115,7 @@ test("D403: BOTH sides of the self-join carry the workspace predicate", async ()
 
 test("every side of the entry read is scoped and bounded, and its services are entries too", async () => {
   const { ch, calls } = recorder((sql) =>
-    isEntrySql(sql) ? [{ service: "web" }, { service: "beyond-the-cap" }] : isEdgeSql(sql) ? [] : [nodeRow({ service: "web", is_entry: 0 }), nodeRow({ service: "db", is_entry: 0 })],
+    isEntrySql(sql) ? [{ service: "web" }, { service: "beyond-the-cap" }] : nodesAndEdges([nodeRow({ service: "web", is_entry: 0 }), nodeRow({ service: "db", is_entry: 0 })])(sql),
   );
   const { nodes } = await queryTopology(ch);
   assert.deepEqual(nodes.map((n) => [n.service, n.isEntry]), [["web", true], ["db", false]]);
@@ -141,13 +145,18 @@ test("the node read caps at NODE_CAP by span count and asks the engine for the p
 // ---- how the rows are mapped (D396's arithmetic) ---------------------------
 
 test("rows map to the contract exactly: rates over the window, the child's error rate on the edge", async () => {
-  const { ch } = recorder((sql) =>
-    isEdgeSql(sql)
-      ? [{ from_service: "gateway", to_service: "agent", calls: "720", error_calls: "72" }]
-      : [
-          nodeRow({ service: "gateway", spans: "1440", error_spans: "144", p95_ms: 328, is_entry: 1 }),
-          nodeRow({ service: "agent", spans: "720", error_spans: "0", p95_ms: 40, is_entry: 0, layer: "agent" }),
-        ].filter(() => !isEntrySql(sql)),
+  const { ch } = recorder(
+    nodesAndEdges(
+      [
+        nodeRow({ service: "gateway", spans: "1440", error_spans: "144", p95_ms: 328, is_entry: 1 }),
+        nodeRow({ service: "agent", spans: "720", error_spans: "0", p95_ms: 40, is_entry: 0, layer: "agent" }),
+      ],
+      // The same edge, by the two names its calls went by.
+      [
+        { from_service: "gateway", to_service: "agent", via: "agent.internal", calls: "700", error_calls: "70" },
+        { from_service: "gateway", to_service: "agent", via: null, calls: "20", error_calls: "2" },
+      ],
+    ),
   );
 
   const topology = await queryTopology(ch);
@@ -179,8 +188,8 @@ test("rows map to the contract exactly: rates over the window, the child's error
 });
 
 test("totalServices is the engine's pre-cap count, never the number of rows that survived it", async () => {
-  const { ch } = recorder((sql) =>
-    isEdgeSql(sql) ? [] : [nodeRow({ service: "a", total_services: "77" }), nodeRow({ service: "b", total_services: "77" })],
+  const { ch } = recorder(
+    nodesAndEdges([nodeRow({ service: "a", total_services: "77" }), nodeRow({ service: "b", total_services: "77" })]),
   );
   const topology = await queryTopology(ch);
   assert.equal(topology.totalServices, 77);
@@ -188,14 +197,15 @@ test("totalServices is the engine's pre-cap count, never the number of rows that
 });
 
 test("an edge naming a service the cap dropped is not drawn (D396: edges are between rendered nodes)", async () => {
-  const { ch } = recorder((sql) =>
-    isEdgeSql(sql)
-      ? [
-          { from_service: "gateway", to_service: "agent", calls: "10", error_calls: "0" },
-          { from_service: "gateway", to_service: "capped-out", calls: "9", error_calls: "9" },
-          { from_service: "capped-out", to_service: "agent", calls: "8", error_calls: "0" },
-        ]
-      : [nodeRow({ service: "gateway" }), nodeRow({ service: "agent", layer: "agent" })],
+  const { ch } = recorder(
+    nodesAndEdges(
+      [nodeRow({ service: "gateway" }), nodeRow({ service: "agent", layer: "agent" })],
+      [
+        { from_service: "gateway", to_service: "agent", via: null, calls: "10", error_calls: "0" },
+        { from_service: "gateway", to_service: "capped-out", via: null, calls: "9", error_calls: "9" },
+        { from_service: "capped-out", to_service: "agent", via: null, calls: "8", error_calls: "0" },
+      ],
+    ),
   );
   const topology = await queryTopology(ch);
   assert.deepEqual(
@@ -211,5 +221,106 @@ test("a workspace that has sent nothing answers empty, never a fabricated node",
     edges: [],
     totalServices: 0,
     nodeCap: NODE_CAP,
+    peers: [],
+    totalPeers: 0,
+    peerCap: PEER_CAP,
   });
+});
+
+// ---- what a service calls that is not a service -----------------------------
+
+const peerRow = (system: string, name: string, service: string, over: Record<string, unknown> = {}) => ({
+  system,
+  name,
+  service,
+  calls: "10",
+  error_calls: "0",
+  p95_ms: 5,
+  total: "1",
+  ...over,
+});
+
+const withPeers = (peers: unknown[], edges: unknown[] = []) =>
+  recorder((sql) =>
+    isPeerSql(sql) ? peers : nodesAndEdges([nodeRow({ service: "web" }), nodeRow({ service: "Billing" })], edges)(sql),
+  ).ch;
+
+test("both reads of the calls are scoped, bounded and capped", async () => {
+  const { ch, calls } = recorder(() => []);
+  await queryTopology(ch);
+  const { sql, params } = calls.find((c) => isPeerSql(c.sql))!;
+  assert.equal((sql.match(/FROM obstack\.spans/g) ?? []).length, 2);
+  assert.equal((sql.match(/\{workspace_id:/g) ?? []).length, 2);
+  assert.equal((sql.match(/now\(\) - toIntervalHour\(\{window_hours:UInt32\}\)/g) ?? []).length, 2);
+  assert.ok(sql.includes("place <= {peer_limit:UInt32}"));
+  assert.ok((params.peer_limit as number) > PEER_CAP, "room for those that turn out to be services");
+});
+
+test("a database is one peer with the services that call it, in its callers' numbers", async () => {
+  const { peers, totalPeers } = await queryTopology(
+    withPeers([
+      peerRow("postgresql", "shop@db", "", { calls: "1440", error_calls: "144", p95_ms: 12 }),
+      peerRow("postgresql", "shop@db", "web", { calls: "720", error_calls: "144", p95_ms: 20 }),
+      peerRow("postgresql", "shop@db", "Billing", { calls: "700", p95_ms: 3 }),
+      peerRow("postgresql", "shop@db", "beyond-the-cap", { calls: "20" }),
+    ]),
+  );
+  assert.equal(totalPeers, 1);
+  assert.deepEqual(peers, [
+    {
+      system: "postgresql",
+      name: "shop@db",
+      calls: 1440,
+      callsPerMin: 1440 / WINDOW_MINUTES,
+      errorPct: 10,
+      p95Ms: 12,
+      calledBy: [
+        { service: "web", calls: 720, callsPerMin: 720 / WINDOW_MINUTES, errorPct: 20, p95Ms: 20 },
+        { service: "Billing", calls: 700, callsPerMin: 700 / WINDOW_MINUTES, errorPct: 0, p95Ms: 3 },
+      ],
+    },
+  ]);
+});
+
+test("an API that is one of the workspace's own services is no second box", async () => {
+  const both = (system: string, name: string) => [
+    peerRow(system, name, "", { total: "6" }),
+    peerRow(system, name, "web", { total: "6" }),
+  ];
+  const { peers, totalPeers } = await queryTopology(
+    withPeers(
+      [
+        ...both("api", "agent.internal"), // a call to it led to the agent's span
+        ...both("api", "billing"), // it goes by the service's name
+        ...both("api", "api.stripe.com"),
+        ...both("api", ""), // an address without a name
+        ...both("kafka", "agent.internal"), // a topic keeps its box
+        ...both("postgresql", "billing"),
+      ],
+      [
+        { from_service: "web", to_service: "agent", via: "agent.internal", calls: "9", error_calls: "0" },
+        { from_service: "web", to_service: "Billing", via: null, calls: "9", error_calls: "0" },
+      ],
+    ),
+  );
+  assert.deepEqual(peers.map((p) => `${p.system} ${p.name}`), ["api api.stripe.com", "api ", "kafka agent.internal", "postgresql billing"]);
+  assert.equal(totalPeers, 4);
+  assert.deepEqual(peers.map(peerLabel), ["api.stripe.com", "IP addresses", "agent.internal", "billing"]);
+});
+
+test("no more than PEER_CAP peers are drawn, and none that only a hidden service calls", async () => {
+  const total = String(PEER_CAP + 6);
+  const { peers, totalPeers } = await queryTopology(
+    withPeers([
+      peerRow("redis", "hidden", "", { total }),
+      peerRow("redis", "hidden", "beyond-the-cap", { total }),
+      ...Array.from({ length: PEER_CAP + 5 }, (_, i) => [
+        peerRow("api", `host-${i}`, "", { total }),
+        peerRow("api", `host-${i}`, "web", { total }),
+      ]).flat(),
+    ]),
+  );
+  assert.equal(peers.length, PEER_CAP);
+  assert.equal(peers[0].name, "host-0");
+  assert.equal(totalPeers, PEER_CAP + 6);
 });

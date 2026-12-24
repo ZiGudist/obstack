@@ -4,10 +4,13 @@ import { layerColor, layerLabel, layerOrder } from "@/lib/layers";
 import { TRACES_PATH } from "@/lib/traces-filter";
 import {
   ERR_ERROR_PCT,
+  peerLabel,
+  peerSystem,
   topologyStatus,
   WARN_ERROR_PCT,
   WINDOW_HOURS,
   type Topology,
+  type TopologyPeer,
   type TopologyStatus,
 } from "@/lib/topology-types";
 
@@ -29,8 +32,11 @@ const statusLegend: Record<TopologyStatus, string> = {
   err: `erroring ≥${ERR_ERROR_PCT}%`,
 };
 
+/** No service has this id: a service and a database can both be called `postgres`. */
+const peerId = ({ system, name }: TopologyPeer) => `\u0000${system}\u0000${name}`;
+
 export function ServiceMapLive({ topology }: { topology: Topology }) {
-  const { nodes, edges, totalServices, nodeCap } = topology;
+  const { nodes, edges, totalServices, nodeCap, peers, totalPeers } = topology;
   const present = new Set(nodes.map((n) => n.layer));
   const layers = layerOrder.filter((l) => present.has(l));
 
@@ -55,12 +61,26 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
         the same trace; it carries the child&apos;s error rate. Rates are counts over the{" "}
         {WINDOW_HOURS}h window; error % is error spans ÷ spans; p95 is over the same window.
       </p>
+      {peers.length > 0 && (
+        <p className="mb-3 max-w-prose text-[12.5px] leading-relaxed text-mid">
+          A dashed box is what they call that sends no spans: a database, a queue, an outside API or
+          a model provider. Its calls, errors and p95 are measured by the services that call it.
+        </p>
+      )}
 
       {totalServices > nodeCap && (
         <div className="mb-3 rounded-lg border border-line-strong bg-overlay px-3.5 py-2.5">
           <p className="font-mono text-[11.5px] text-ink">
             showing {nodeCap} of {totalServices} services by span volume — the edges drawn are those
             between the services shown.
+          </p>
+        </div>
+      )}
+
+      {totalPeers > peers.length && (
+        <div className="mb-3 rounded-lg border border-line-strong bg-overlay px-3.5 py-2.5">
+          <p className="font-mono text-[11.5px] text-ink">
+            showing {peers.length} of {totalPeers} databases, queues, APIs and model providers by calls.
           </p>
         </div>
       )}
@@ -74,6 +94,12 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
             </span>
           ))}
           <span>color = layer (the layer most of the service&apos;s spans carry)</span>
+          {peers.length > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-3 rounded-[2px] border border-dashed border-line-strong" />
+              not a service
+            </span>
+          )}
         </div>
       )}
 
@@ -84,19 +110,32 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
           </p>
         ) : (
           <MapPicture
-            nodes={nodes.map((n) => ({
-              id: n.service,
-              lines: [
-                `${fmtPerMin(n.spansPerMin)}/min · p95 ${fmtMs(n.p95Ms)}`,
-                `${n.errorPct.toFixed(1)}% err${n.isEntry ? " · entry" : ""}`,
-              ],
-              layer: n.layer,
-              status: topologyStatus(n.errorPct),
-              isEntry: n.isEntry,
-              href: `${TRACES_PATH}?service=${encodeURIComponent(n.service)}&range=${WINDOW_HOURS}h`,
-              title: `${n.service} — ${n.spans.toLocaleString("en-US")} spans, ${n.errorPct.toFixed(1)}% errors, p95 ${fmtMs(n.p95Ms)}${n.isEntry ? ", entry point" : ""}`,
-            }))}
-            calls={edges.map((e) => ({
+            nodes={[
+              ...nodes.map((n) => ({
+                id: n.service,
+                lines: [
+                  `${fmtPerMin(n.spansPerMin)}/min · p95 ${fmtMs(n.p95Ms)}`,
+                  `${n.errorPct.toFixed(1)}% err${n.isEntry ? " · entry" : ""}`,
+                ],
+                layer: n.layer,
+                status: topologyStatus(n.errorPct),
+                isEntry: n.isEntry,
+                href: `${TRACES_PATH}?service=${encodeURIComponent(n.service)}&range=${WINDOW_HOURS}h`,
+                title: `${n.service} — ${n.spans.toLocaleString("en-US")} spans, ${n.errorPct.toFixed(1)}% errors, p95 ${fmtMs(n.p95Ms)}${n.isEntry ? ", entry point" : ""}`,
+              })),
+              ...peers.map((p) => ({
+                id: peerId(p),
+                label: peerLabel(p),
+                lines: [
+                  `${fmtPerMin(p.callsPerMin)}/min · p95 ${fmtMs(p.p95Ms)}`,
+                  `${p.errorPct.toFixed(1)}% err · ${peerSystem(p.system)}`,
+                ],
+                status: topologyStatus(p.errorPct),
+                outside: true,
+                title: `${peerLabel(p)} (${peerSystem(p.system)}) — ${p.calls.toLocaleString("en-US")} calls, ${p.errorPct.toFixed(1)}% errors, p95 ${fmtMs(p.p95Ms)}, measured by its callers${p.name ? "" : ", which do not name it"}`,
+              })),
+            ]}
+            calls={[...edges, ...peers.flatMap((p) => p.calledBy.map((c) => ({ ...c, from: c.service, to: peerId(p) })))].map((e) => ({
               from: e.from,
               to: e.to,
               rate: `${fmtPerMin(e.callsPerMin)}/min`,
@@ -110,7 +149,7 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
       <p className="mt-2 max-w-prose font-mono text-[10.5px] leading-relaxed text-faint">
         Built from the traces this workspace sent — no manual config. An edge is drawn only when
         BOTH spans are stored, so a service that sends no telemetry between two of these draws
-        nothing at all. &ldquo;entry&rdquo; = a trace starts in this service, as far as its spans
+        nothing at all; when the call names its address, that address is a dashed box. &ldquo;entry&rdquo; = a trace starts in this service, as far as its spans
         arrived. A node links to its traces.
       </p>
     </div>

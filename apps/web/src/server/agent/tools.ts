@@ -22,7 +22,7 @@ import type { IssuesResult } from "@/lib/issues-types";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
 import type { MetricSeriesQuery, MetricSeriesResult } from "@/lib/metrics-types";
 import type { SloRow } from "@/lib/slo-types";
-import type { Topology } from "@/lib/topology-types";
+import { peerLabel, peerSystem, type Topology } from "@/lib/topology-types";
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
@@ -167,8 +167,12 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     layer: "infra",
     detail: () => "",
     panel: (result) => {
-      const { nodes, totalServices } = result as Topology;
-      return table("map", "Services", "/app/map", ["Service", "Spans a minute", "Errors", "95% finish within"], nodes.map((n) => ({ cells: [n.service, String(Number(n.spansPerMin.toFixed(1))), pct(n.errorPct), fmtMs(n.p95Ms)], href: `/app/services/${encodeURIComponent(n.service)}`, bad: n.errorPct >= 5 })), totalServices);
+      const { nodes, totalServices, peers, totalPeers } = result as Topology;
+      const row = (name: string, perMin: number, m: { errorPct: number; p95Ms: number }) => ({ cells: [name, String(Number(perMin.toFixed(1))), pct(m.errorPct), fmtMs(m.p95Ms)], bad: m.errorPct >= 5 });
+      return table("map", "Services and what they call", "/app/map", ["Name", "Spans a minute", "Errors", "95% finish within"], [
+        ...nodes.map((n) => ({ ...row(n.service, n.spansPerMin, n), href: `/app/services/${encodeURIComponent(n.service)}` })),
+        ...peers.map((p) => row(`${peerLabel(p)} (${peerSystem(p.system)})`, p.callsPerMin, p)),
+      ], totalServices + totalPeers);
     },
   },
   get_infrastructure: {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
-import { NODE_CAP, WINDOW_MINUTES } from "@/lib/topology-types";
+import { NODE_CAP, PEER_CAP, WINDOW_MINUTES } from "@/lib/topology-types";
 import { forWorkspace } from "@/server/clickhouse";
 import { seed } from "@/server/testing/telemetry";
 
@@ -56,6 +56,8 @@ function spanRow(over: {
   status_code?: string;
   duration_ns?: string;
   name?: string;
+  peer_system?: string;
+  peer_name?: string;
 }) {
   return {
     parent_span_id: "",
@@ -325,6 +327,107 @@ test("behind a caller that sent nothing, the top span's service is the entry", a
   const entries = async (ws: string) => (await queryTopology(forWorkspace(ws))).nodes.filter((n) => n.isEntry).map((n) => n.service).sort();
   assert.deepEqual(await entries(workspace_id), ["gateway", "lone", "web"]);
   assert.deepEqual(await entries(other), ["theirs"]);
+});
+
+test("what the services call that is not a service", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryTopology } = await import("./topology");
+  const workspace_id = `ws_itp_${randomBytes(4).toString("hex")}`;
+  const other = `ws_itq_${randomBytes(4).toString("hex")}`;
+  const trace_id = randomBytes(8).toString("hex");
+  /** `peer` is "system name". */
+  const span = (service: string, span_id: string, parent_span_id: string, peer = " ", over: { duration_ns?: string; status_code?: string; start_time?: string; workspace_id?: string; trace_id?: string } = {}) => {
+    const [peer_system, peer_name] = [peer.slice(0, peer.indexOf(" ")), peer.slice(peer.indexOf(" ") + 1)];
+    return spanRow({ workspace_id, trace_id, span_id, parent_span_id, service, start_time: minutesAgo(9), duration_ns: ms(10), peer_system, peer_name, ...over });
+  };
+
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      span("web", "w", ""),
+      // The ORM's span and the driver's inside it are one call.
+      span("web", "w1", "w", "postgresql shop@db"),
+      span("web", "w2", "w1", "postgresql shop@db"),
+      // So are a model call and its request.
+      span("web", "w3", "w", "llm anthropic"),
+      span("web", "w4", "w3", "api api.anthropic.com"),
+      // This host is a service. One call reached it, one did not.
+      span("web", "w5", "w", "api billing.internal"),
+      span("web", "w6", "w", "api billing.internal", { status_code: "error" }),
+      span("billing", "b1", "w5"),
+      // Its parent is a call too, but of another service.
+      span("billing", "b2", "w5", "postgresql shop@db", { duration_ns: ms(50) }),
+      // A queue stays, although the message led to a service.
+      span("web", "w7", "w", "kafka orders"),
+      span("worker", "k1", "w7"),
+      span("worker", "k2", "k1", "postgresql shop@db", { duration_ns: ms(30), status_code: "error" }),
+      span("worker", "k3", "k1", "api "),
+      span("worker", "old", "", "redis cache", { start_time: minutesAgo(25 * 60) }),
+      // The same id in another trace, where `w` is a call.
+      span("web", "w", "", "kafka orders", { trace_id: other }),
+      // Sent again, as a retry does. The query below it is still one.
+      span("web", "w", "", "kafka orders", { trace_id: other }),
+      span("worker", "k4", "w", "postgresql shop@db", { trace_id: other }),
+      // The same ids elsewhere, where `w` is a call. That makes nothing of ours part of it.
+      span("web", "w", "", "redis theirs", { workspace_id: other }),
+      span("web", "x", "w", "redis inner", { workspace_id: other }),
+      span("web", "w5", "", "api shop.example.com", { workspace_id: other }),
+    ],
+  });
+
+  const map = await queryTopology(forWorkspace(workspace_id));
+  const said = (m: { calls: number; errorPct: number; p95Ms: number }) => `${m.calls} calls, ${m.errorPct.toFixed(0)}% errors, p95 ${m.p95Ms.toFixed(0)}`;
+  assert.deepEqual(
+    Object.fromEntries(map.peers.map((p) => [`${p.system} ${p.name}`, [said(p), ...p.calledBy.map((c) => `${c.service}: ${said(c)}`)]])),
+    {
+      "postgresql shop@db": [
+        "4 calls, 25% errors, p95 47",
+        "worker: 2 calls, 50% errors, p95 29",
+        "billing: 1 calls, 0% errors, p95 50",
+        "web: 1 calls, 0% errors, p95 10",
+      ],
+      "api ": ["1 calls, 0% errors, p95 10", "worker: 1 calls, 0% errors, p95 10"],
+      "kafka orders": ["3 calls, 0% errors, p95 10", "web: 3 calls, 0% errors, p95 10"],
+      "llm anthropic": ["1 calls, 0% errors, p95 10", "web: 1 calls, 0% errors, p95 10"],
+    },
+  );
+  assert.equal(map.peers[0].callsPerMin, 4 / WINDOW_MINUTES);
+  assert.equal(map.totalPeers, 4);
+  assert.deepEqual(
+    map.edges.map((e) => [e.from, e.to, e.calls]).sort(),
+    [["web", "billing", 2], ["web", "worker", 3]],
+  );
+
+  const theirs = await queryTopology(forWorkspace(other));
+  assert.deepEqual(theirs.peers.map((p) => p.name).sort(), ["shop.example.com", "theirs"]);
+});
+
+test("the busiest PEER_CAP systems are drawn with every caller, and the total counts them all", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryTopology } = await import("./topology");
+  const workspace_id = `ws_itr_${randomBytes(4).toString("hex")}`;
+  const trace_id = randomBytes(8).toString("hex");
+  const systems = PEER_CAP * 10 + 30; // more than one read brings back
+  const values = Array.from({ length: systems }, (_, i) => {
+    const call = (service: string, n: number) =>
+      spanRow({ workspace_id, trace_id, span_id: `${service}-${i}-${n}`, service, start_time: minutesAgo(5), peer_system: "redis", peer_name: `r${String(i).padStart(3, "0")}` });
+    return i < 2 ? [call("web", 1), call("web", 2), call("rare", 1)] : [call("web", 1)];
+  }).flat();
+  await seed.insert({ table: "spans", format: "JSONEachRow", values });
+
+  const { peers, totalPeers } = await queryTopology(forWorkspace(workspace_id));
+  assert.equal(peers.length, PEER_CAP);
+  assert.equal(totalPeers, systems);
+  assert.deepEqual(peers.slice(0, 3).map((p) => [p.name, p.calls, p.calledBy.map((c) => c.service)]), [
+    ["r000", 3, ["web", "rare"]],
+    ["r001", 3, ["web", "rare"]],
+    ["r002", 1, ["web"]],
+  ]);
 });
 
 test("the span topology (D396) against a seeded ClickHouse", async (t) => {

@@ -100,6 +100,19 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
   );
 });
 
+test("both tables keep a number on its line, and a name that is cut can still be read", () => {
+  for (const [label, src] of [["pods", LIVE], ["servers", SERVERS]] as const) {
+    assert.match(src, /<table className="[^"]*\bwhitespace-nowrap\b[^"]*">/, `${label}: a cell can break into several lines`);
+    assert.match(src, /overflow-x-auto[^"]*">[\s\S]*?<table/, `${label}: what does not fit cannot be scrolled to`);
+    for (const [tag] of src.matchAll(/<(?:span|Link)\s(?:(?!=>)[^>]|=>)*?\btruncate\b(?:(?!=>)[^>]|=>)*>/g)) {
+      assert.match(tag, /title=/, `${label}: a cut name nobody can read: ${tag}`);
+    }
+  }
+  // Without a width of its own the cell grows with the name, and pushes the numbers out.
+  assert.match(LIVE, /<th className="w-full min-w-\[190px\][^"]*">pod<\/th>/);
+  assert.match(LIVE, /<td className="max-w-0 [^"]*">\s*<span\s+className="block truncate/);
+});
+
 test("D459: the states of the cluster are on the live surface with their exact sentences", () => {
   // (a) no server and neither leg — the empty state, both guides, and no table at all.
   assert.ok(

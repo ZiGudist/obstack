@@ -23,7 +23,7 @@ function Share({ share, href, label, of }: { share: number | null; href: string;
   if (share === null) return <span className="text-faint">{MISSING}</span>;
   return (
     <Link href={href} prefetch={false} aria-label={label} className="group flex items-center gap-2">
-      <span className="w-12 shrink-0">
+      <span className="w-10 shrink-0">
         <UtilBar pct={pct(share)} />
       </span>
       <span className="text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
@@ -42,7 +42,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   const none = <span className="text-faint">{MISSING}</span>;
   return (
     <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
-      <td className="py-2.5 pr-4 pl-3.5">
+      <td className="py-2.5 pr-3 pl-3.5">
         <span className="flex items-center gap-2">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -58,14 +58,14 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         </span>
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap text-faint">
+      <td className="py-2.5 pr-3 text-faint">
         {s.quiet ? (
           <span style={{ color: "var(--color-err)" }}>{`quiet since ${minuteUtc(s.lastSeen)}`}</span>
         ) : (
           s.lastSeen.slice(11, 16)
         )}
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap">
+      <td className="py-2.5 pr-3">
         {s.uptimeSeconds === null ? (
           none
         ) : (
@@ -74,13 +74,13 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         )}
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share share={s.cpuUsed} href={serverChartHref(s, "cpu")} label={`Processor of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share share={s.memoryUsed} href={serverChartHref(s, "memory")} label={`Memory of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share
           share={s.fullestDisk?.used ?? null}
           of={s.fullestDisk?.mountpoint}
@@ -88,7 +88,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           label={`Disks of ${s.name}`}
         />
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap">
+      <td className="py-2.5 pr-3">
         {s.load5m === null ? (
           none
         ) : (
@@ -103,7 +103,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
         )}
       </td>
       {[s.networkInBytesPerSecond, s.networkOutBytesPerSecond].map((rate, i) => (
-        <td key={i} className="py-2.5 pr-4 text-right whitespace-nowrap">
+        <td key={i} className="py-2.5 pr-3 text-right">
           {rate === null ? (
             none
           ) : (
@@ -151,18 +151,18 @@ export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
       {totalServers > 0 && (
         <>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="w-full min-w-[980px] border-collapse">
+            <table className="w-full border-collapse whitespace-nowrap">
               <thead>
                 <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
-                  <th className="py-2 pl-3.5 font-medium">server</th>
-                  <th className="py-2 font-medium">last seen</th>
-                  <th className="py-2 font-medium">uptime</th>
-                  <th className="py-2 font-medium">cpu</th>
-                  <th className="py-2 font-medium">memory</th>
-                  <th className="py-2 font-medium">fullest disk</th>
-                  <th className="py-2 font-medium">load / cores</th>
-                  <th className="py-2 pr-4 text-right font-medium">net in</th>
-                  <th className="py-2 pr-4 text-right font-medium">net out</th>
+                  <th className="py-2 pr-3 pl-3.5 font-medium">server</th>
+                  <th className="py-2 pr-3 font-medium">last seen</th>
+                  <th className="py-2 pr-3 font-medium">uptime</th>
+                  <th className="py-2 pr-3 font-medium">cpu</th>
+                  <th className="py-2 pr-3 font-medium">memory</th>
+                  <th className="py-2 pr-3 font-medium">fullest disk</th>
+                  <th className="py-2 pr-3 font-medium">load / cores</th>
+                  <th className="py-2 pr-3 text-right font-medium">net in</th>
+                  <th className="py-2 pr-3 text-right font-medium">net out</th>
                   <th className="py-2 pr-3.5 text-right font-medium">logs</th>
                 </tr>
               </thead>

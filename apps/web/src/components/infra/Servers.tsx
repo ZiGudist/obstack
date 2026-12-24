@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { fmtByteRate, fmtUptime } from "@/lib/format";
 import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
+import { Containers, CONTAINERS_NOTE } from "./Containers";
 import { MISSING, UtilBar } from "./parts";
 
 /**
@@ -41,7 +43,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   const text = "text-mid hover:text-ink";
   const none = <span className="text-faint">{MISSING}</span>;
   return (
-    <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
+    <tr className={`font-mono text-[10.5px] ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}>
       <td className="py-2.5 pr-3 pl-3.5">
         <span className="flex items-center gap-2">
           <span
@@ -168,12 +170,24 @@ export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
               </thead>
               <tbody>
                 {servers.map((server) => (
-                  <ServerRow key={server.name} server={server} />
+                  <Fragment key={server.name}>
+                    <ServerRow server={server} />
+                    {server.containers !== null && (
+                      <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
+                        <td colSpan={10} className="pr-3.5 pb-2.5 pl-7">
+                          <Containers server={server} containers={server.containers} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="mt-2 font-mono text-[10px] leading-relaxed text-faint">{ORDER_NOTE}</p>
+          <div className="mt-2 max-w-[880px] space-y-1 font-mono text-[10px] leading-relaxed text-faint">
+            <p>{ORDER_NOTE}</p>
+            {servers.some((s) => s.containers?.list.length) && <p>{CONTAINERS_NOTE}</p>}
+          </div>
         </>
       )}
     </section>

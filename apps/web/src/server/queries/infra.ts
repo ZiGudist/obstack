@@ -1,7 +1,13 @@
 import "server-only";
 import {
   CLUSTER_METRICS,
+  CONTAINER_METRICS,
   HOST_METRICS,
+  INFRA_CONTAINER_CAP,
+  INFRA_CONTAINER_KEEP_HOURS,
+  INFRA_CONTAINER_MIN_MINUTES,
+  INFRA_CONTAINER_PAGE_CAP,
+  INFRA_CONTAINER_STOPPED_MINUTES,
   INFRA_NODE_CAP,
   INFRA_POD_CAP,
   INFRA_RECS_CAP,
@@ -16,6 +22,8 @@ import {
   REC_MEMORY_OVERSIZED_BELOW,
   SERVER_METRICS,
   SERVER_NETWORK_METRIC,
+  type InfraContainer,
+  type InfraContainers,
   type InfraNode,
   type InfraPod,
   type InfraServer,
@@ -24,6 +32,7 @@ import {
   type RecKind,
   type RightsizingRec,
 } from "@/lib/infra-types";
+import { CONTAINER_ATTR as DOCKER_CONTAINER_ATTR, HOST_ATTR } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
 import { queryHostsWithLogs } from "./logs";
@@ -35,14 +44,16 @@ import { queryHostsWithLogs } from "./logs";
  * in the rollup's MERGED `attributes` map (D375) rather than in columns of its
  * own.
  *
- * Four statements, all `GROUP BY` the series key with the matching combinators
+ * Five statements, all `GROUP BY` the series key with the matching combinators
  * (never FINAL, never a bare SELECT — the D7 house rule the 0005 DDL restates):
  * the FRESH state of every series, the 24h peaks the right-sizing
- * recommendations are made of, who reported in the last days, and the servers'
- * network traffic. Everything after that — which series belongs to which server,
- * node, pod and container, the caps, the totals and the recs — is TypeScript over
- * at most a few thousand rows (the ingest series cap is 25k per workspace per
- * day, and this reads a slice of it by name).
+ * recommendations are made of, who reported in the last days, the servers'
+ * network traffic, and the Docker containers of the last day. Everything after
+ * that — which series belongs to which server, node, pod and container, the caps,
+ * the totals and the recs — is TypeScript over at most a few thousand rows (the
+ * ingest series cap is 25k per workspace per day, and this reads a slice of it by
+ * name). Two more are asked about what is shown only: who has logs, and how often
+ * a container restarted.
  *
  * There is NO `service` predicate anywhere below, deliberately: none of the
  * three receivers emits a `service.name`, so every series here has
@@ -54,10 +65,11 @@ import { queryHostsWithLogs } from "./logs";
  */
 
 /** The whole whitelist (D450), bound as one parameter — never spelled into the SQL (D11). */
-const FRESH_NAMES = [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS];
+const CONTAINER_GAUGES = [CONTAINER_METRICS.memory, CONTAINER_METRICS.memoryLimit, CONTAINER_METRICS.cpu, CONTAINER_METRICS.uptime];
+const FRESH_NAMES = [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS, ...CONTAINER_GAUGES];
 
-/** Who reported: a host by what only a host sends, and a node by one series of each leg. */
-const REPORTED_NAMES = [...HOST_METRICS, "k8s.node.cpu.usage", "k8s.node.condition_ready"];
+/** Who reported: a host by what only a host sends or by its containers, and a node by one series of each leg. */
+const REPORTED_NAMES = [...HOST_METRICS, CONTAINER_METRICS.memory, "k8s.node.cpu.usage", "k8s.node.condition_ready"];
 
 /** The two container gauges the recs read over 24h; the type pins both to the whitelist (condition 13). */
 const WINDOW_NAMES: (typeof KUBELET_METRICS)[number][] = [
@@ -69,6 +81,7 @@ const KUBELET_NAMES = new Set<string>(KUBELET_METRICS);
 const CLUSTER_NAMES = new Set<string>(CLUSTER_METRICS);
 const SERVER_NAMES = new Set<string>(SERVER_METRICS);
 const HOST_NAMES = new Set<string>(HOST_METRICS);
+const CONTAINER_NAMES = new Set<string>(CONTAINER_GAUGES);
 
 /**
  * One row per fresh series. `gauge_last` is an `AggregateFunction(argMax, …)`,
@@ -245,6 +258,122 @@ WHERE workspace_id = {workspace_id:String}
   AND per_second IS NOT NULL
 GROUP BY host, direction`;
 
+/**
+ * Every Docker container of the last day, with its last minute and how many
+ * minutes it was there. On a machine that builds software most of them ran for a
+ * minute and are gone, so those stay in the store.
+ *
+ * Postgres counts no further than it has to.
+ */
+const CONTAINERS_SQL = `
+SELECT
+    host,
+    container,
+    formatDateTime(max(seen), '%Y-%m-%dT%H:%iZ', 'UTC') AS last_seen_iso,
+    toUInt32(sum(present))                              AS minutes
+FROM (
+    SELECT
+        anyLast(attributes)['host.name']      AS host,
+        anyLast(attributes)['container.name'] AS container,
+        max(bucket)                           AS seen,
+        uniqExact(bucket)                     AS present
+    FROM obstack.metric_points_1m
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND bucket >= now() - INTERVAL {window_hours:UInt32} HOUR
+      AND NOT mapContains(attributes, 'k8s.pod.name')
+    GROUP BY series_hash
+)
+WHERE host != '' AND container != ''
+GROUP BY host, container
+HAVING minutes >= {min_minutes:UInt32} OR max(seen) >= now() - INTERVAL {stale_minutes:UInt32} MINUTE`;
+
+const CONTAINERS_SQL_PG = `
+SELECT
+    host,
+    container,
+    telemetry.utc_text(max(seen), 'YYYY-MM-DD"T"HH24:MI"Z"') AS last_seen_iso,
+    sum(present)::int                                        AS minutes
+FROM (
+    SELECT
+        attributes ->> 'host.name'      AS host,
+        attributes ->> 'container.name' AS container,
+        last_seen                       AS seen,
+        lived.present
+    FROM telemetry.metric_series AS series
+    CROSS JOIN LATERAL (
+        SELECT count(*) AS present
+        FROM (
+            SELECT 1
+            FROM telemetry.metric_points_1m
+            WHERE workspace_id = series.workspace_id
+              AND series_hash = series.series_hash
+              AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+            ORDER BY bucket DESC
+            LIMIT {min_minutes:UInt32}
+        ) AS newest
+    ) AS lived
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND last_seen >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+      AND NOT attributes ? 'k8s.pod.name'
+) AS containers
+WHERE host != '' AND container != ''
+GROUP BY host, container
+HAVING sum(present) >= {min_minutes:UInt32} OR max(seen) >= telemetry.seconds_ago({stale_minutes:UInt32} * 60)`;
+
+/** The restarts of a day are 1,440 minutes for each container, so only the listed ones are asked about. */
+const RESTARTS_SQL = `
+SELECT host, container, sum(added) AS restarts
+FROM (
+    SELECT
+        anyLast(attributes)['host.name']      AS host,
+        anyLast(attributes)['container.name'] AS container,
+        sum(sum_delta)                        AS added
+    FROM obstack.metric_points_1m
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND type = 'sum'
+      AND bucket >= now() - INTERVAL {window_hours:UInt32} HOUR
+    GROUP BY series_hash
+)
+WHERE host IN {hosts:Array(String)} AND container IN {containers:Array(String)}
+GROUP BY host, container`;
+
+const RESTARTS_SQL_PG = `
+SELECT
+    attributes ->> 'host.name'      AS host,
+    attributes ->> 'container.name' AS container,
+    sum(added)                      AS restarts
+FROM telemetry.metric_series AS series
+CROSS JOIN LATERAL (
+    SELECT sum(sum_delta) AS added
+    FROM telemetry.metric_points_1m
+    WHERE workspace_id = series.workspace_id
+      AND series_hash = series.series_hash
+      AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+) AS day
+WHERE workspace_id = {workspace_id:String}
+  AND name = {metric:String}
+  AND type = 'sum'
+  AND attributes ->> 'host.name' = ANY ({hosts:Array(String)})
+  AND attributes ->> 'container.name' = ANY ({containers:Array(String)})
+  AND added IS NOT NULL
+GROUP BY host, container`;
+
+interface ContainerRow {
+  host: string;
+  container: string;
+  last_seen_iso: string;
+  minutes: number;
+}
+
+interface RestartsRow {
+  host: string;
+  container: string;
+  restarts: number;
+}
+
 interface ReportedRow {
   host: string;
   node: string;
@@ -278,7 +407,6 @@ const NODE_ATTR = "k8s.node.name";
 const NAMESPACE_ATTR = "k8s.namespace.name";
 const POD_ATTR = "k8s.pod.name";
 const CONTAINER_ATTR = "k8s.container.name";
-const HOST_ATTR = "host.name";
 
 /** A space cannot occur in a k8s name, so a composite key can never collide. */
 const key = (...parts: string[]): string => parts.join(" ");
@@ -457,7 +585,13 @@ const mean = (values: number[]): number | null =>
  * processor: a collector that does not fold them sends one per core, and their
  * mean is the machine.
  */
-function serverFrom(name: string, lastSeen: string, rows: FreshRow[], network: NetworkRow[]): InfraServer {
+function serverFrom(
+  name: string,
+  lastSeen: string,
+  rows: FreshRow[],
+  network: NetworkRow[],
+  containers: InfraContainers | null,
+): InfraServer {
   const newest = (metric: string): number | null => {
     let found: FreshRow | null = null;
     for (const row of rows) {
@@ -482,7 +616,8 @@ function serverFrom(name: string, lastSeen: string, rows: FreshRow[], network: N
     }
   }
 
-  const quiet = rows.length === 0;
+  // A server can report its containers and nothing else.
+  const quiet = rows.length === 0 && (containers === null || containers.quietSince !== null);
   const rate = (direction: string): number | null =>
     quiet ? null : (network.find((row) => row.direction === direction)?.bytes_per_second ?? null);
   const idle = inState("system.cpu.utilization", "idle");
@@ -499,7 +634,88 @@ function serverFrom(name: string, lastSeen: string, rows: FreshRow[], network: N
     networkInBytesPerSecond: rate("receive"),
     networkOutBytesPerSecond: rate("transmit"),
     hasLogs: false,
+    containers: quiet ? null : containers,
   };
+}
+
+const minutesBetween = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / 60_000;
+
+/**
+ * The containers of one server.
+ *
+ * Docker is asked about running containers only, so one that stopped is one that
+ * the others went on without. When all of them end together it is the collector
+ * that ended, and nothing can be said about a single one.
+ *
+ * Docker gives a container without a limit the machine's memory as its limit, and
+ * never more. The two containers that read Docker have no limit, so the largest
+ * one here is the machine, and only what is below it is a limit.
+ */
+function containersFrom(rows: ContainerRow[], fresh: FreshRow[], staleIso: string): InfraContainers | null {
+  if (rows.length === 0) return null;
+  const newest = rows.map((row) => row.last_seen_iso).reduce(later);
+  if (newest < staleIso) return { total: 0, stopped: 0, quietSince: newest, list: [] };
+
+  // Of several series of one container (another collector may send its id too) the newest reading.
+  const readings = new Map<string, FreshRow>();
+  for (const row of fresh) {
+    const id = key(row.attributes[DOCKER_CONTAINER_ATTR], row.name);
+    const known = readings.get(id);
+    if (known === undefined || row.last_seen_iso > known.last_seen_iso) readings.set(id, row);
+  }
+
+  const drafts = rows.flatMap((row): InfraContainer[] => {
+    const stopped = minutesBetween(row.last_seen_iso, newest) >= INFRA_CONTAINER_STOPPED_MINUTES;
+    if (stopped && row.minutes < INFRA_CONTAINER_MIN_MINUTES) return [];
+    const reading = (metric: string) => (stopped ? null : (readings.get(key(row.container, metric))?.value ?? null));
+    return [
+      {
+        name: row.container,
+        stoppedSince: stopped ? row.last_seen_iso : null,
+        memoryBytes: reading(CONTAINER_METRICS.memory),
+        memoryLimitBytes: reading(CONTAINER_METRICS.memoryLimit),
+        cpuPercent: reading(CONTAINER_METRICS.cpu),
+        restarts: null,
+        uptimeSeconds: reading(CONTAINER_METRICS.uptime),
+        hasLogs: false,
+      },
+    ];
+  });
+  const machine = Math.max(...drafts.map((c) => c.memoryLimitBytes ?? 0));
+  const list = drafts
+    .map((c) => ({ ...c, memoryLimitBytes: c.memoryLimitBytes && c.memoryLimitBytes < machine ? c.memoryLimitBytes : null }))
+    .sort(compareContainers);
+  return { total: list.length, stopped: list.filter((c) => c.stoppedSince !== null).length, quietSince: null, list };
+}
+
+/** The biggest first; after the running ones, the last one to stop first. */
+export function compareContainers(a: InfraContainer, b: InfraContainer): number {
+  return (
+    Number(a.stoppedSince !== null) - Number(b.stoppedSince !== null) ||
+    (b.stoppedSince ?? "").localeCompare(a.stoppedSince ?? "") ||
+    (b.memoryBytes ?? -1) - (a.memoryBytes ?? -1) ||
+    a.name.localeCompare(b.name)
+  );
+}
+
+/** What the page has room for, with the same share for every server. The totals stay. */
+function capContainers(servers: InfraServer[]): InfraServer[] {
+  const having = servers.filter((s) => s.containers !== null).length;
+  const each = Math.min(INFRA_CONTAINER_CAP, Math.floor(INFRA_CONTAINER_PAGE_CAP / Math.max(1, having)));
+  return servers.map((s) => (s.containers ? { ...s, containers: { ...s.containers, list: s.containers.list.slice(0, each) } } : s));
+}
+
+/** The restarts of the containers that are listed. A count that never arrived is unknown, not none. */
+async function restartsOf(ch: ScopedClickHouse, servers: InfraServer[]): Promise<Map<string, number>> {
+  const listed = servers.filter((s) => s.containers?.list.length);
+  if (listed.length === 0) return new Map();
+  const rows = await ch.queryRows<RestartsRow>(forStore(RESTARTS_SQL, RESTARTS_SQL_PG), {
+    metric: CONTAINER_METRICS.restarts,
+    hosts: listed.map((s) => s.name),
+    containers: [...new Set(listed.flatMap((s) => s.containers?.list.map((c) => c.name) ?? []))],
+    window_hours: INFRA_CONTAINER_KEEP_HOURS,
+  });
+  return new Map(rows.map((row) => [key(row.host, row.container), row.restarts]));
 }
 
 function byHost<Row>(rows: Row[], hostOf: (row: Row) => string): Map<string, Row[]> {
@@ -517,27 +733,43 @@ function byHost<Row>(rows: Row[], hostOf: (row: Row) => string): Map<string, Row
  * collector in the cluster can send host metrics too: its series carry the node's
  * name, or their `host.name` is a node's.
  */
-function buildServers(reported: ReportedRow[], fresh: FreshRow[], network: NetworkRow[]): InfraServer[] {
+function buildServers(
+  reported: ReportedRow[],
+  fresh: FreshRow[],
+  network: NetworkRow[],
+  containers: ContainerRow[],
+  freshContainers: FreshRow[],
+): InfraServer[] {
   const nodeNames = new Set(reported.map((row) => row.node).filter((name) => name !== ""));
   const freshByHost = byHost(fresh, (row) => row.attributes[HOST_ATTR]);
   const networkByHost = byHost(network, (row) => row.host);
+  const containersByHost = byHost(containers, (row) => row.host);
+  const readingsByHost = byHost(freshContainers, (row) => row.attributes[HOST_ATTR]);
+  const staleIso = new Date(Date.now() - INFRA_STALE_MINUTES * 60_000).toISOString();
   return reported
     .filter((row) => row.host !== "" && row.node === "" && !nodeNames.has(row.host))
     .map((row) =>
-      serverFrom(row.host, row.last_seen_iso, freshByHost.get(row.host) ?? [], networkByHost.get(row.host) ?? []),
+      serverFrom(
+        row.host,
+        row.last_seen_iso,
+        freshByHost.get(row.host) ?? [],
+        networkByHost.get(row.host) ?? [],
+        containersFrom(containersByHost.get(row.host) ?? [], readingsByHost.get(row.host) ?? [], staleIso),
+      ),
     )
     .sort(compareServers(new Date(Date.now() - 86_400_000).toISOString()));
 }
 
 /**
- * The whole page in four reads, and a fifth when there are servers: which of them
- * have logs. Nodes, pods and containers are assembled from the fresh set; the
+ * The whole page in five reads, and two when there are servers: which of them have
+ * logs, and the restarts of their containers. Nodes, pods and containers are
+ * assembled from the fresh set; the
  * recs join that set's LATEST limits against the window's peaks, so a limit that
  * stopped being reported takes its recommendations with it rather than leaving a
  * stale one on the page.
  */
 export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSnapshot> {
-  const [fresh, windowRows, reported, network] = await Promise.all([
+  const [fresh, windowRows, reported, network, containerRows] = await Promise.all([
     ch.queryRows<FreshRow>(forStore(FRESH_SERIES_SQL, FRESH_SERIES_SQL_PG), {
       names: FRESH_NAMES,
       stale_minutes: INFRA_STALE_MINUTES,
@@ -554,6 +786,12 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
       metric: SERVER_NETWORK_METRIC,
       stale_minutes: INFRA_STALE_MINUTES,
     }),
+    ch.queryRows<ContainerRow>(forStore(CONTAINERS_SQL, CONTAINERS_SQL_PG), {
+      metric: CONTAINER_METRICS.memory,
+      window_hours: INFRA_CONTAINER_KEEP_HOURS,
+      min_minutes: INFRA_CONTAINER_MIN_MINUTES,
+      stale_minutes: INFRA_STALE_MINUTES,
+    }),
   ]);
 
   const nodes = new Map<string, InfraNode>();
@@ -565,6 +803,7 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
   let hasClusterMetrics = false;
   let hasUnnamedServers = false;
   const serverSeries: FreshRow[] = [];
+  const containerSeries: FreshRow[] = [];
 
   for (const row of fresh) {
     const attrs = row.attributes ?? {};
@@ -576,6 +815,15 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
       if ((attrs[HOST_ATTR] ?? "") !== "") serverSeries.push({ ...row, attributes: attrs });
       else if (HOST_NAMES.has(row.name)) hasUnnamedServers = true;
       else continue;
+      asOf = asOf === null ? row.last_seen_iso : later(asOf, row.last_seen_iso);
+      continue;
+    }
+
+    // A cluster's own collector can send a metric of the same name, about a pod.
+    if (CONTAINER_NAMES.has(row.name)) {
+      if (nodeName !== "" || podName !== "" || (attrs[DOCKER_CONTAINER_ATTR] ?? "") === "") continue;
+      if ((attrs[HOST_ATTR] ?? "") !== "") containerSeries.push({ ...row, attributes: attrs });
+      else hasUnnamedServers = true;
       asOf = asOf === null ? row.last_seen_iso : later(asOf, row.last_seen_iso);
       continue;
     }
@@ -673,15 +921,17 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     }))
     .sort(comparePods);
 
-  const servers = buildServers(reported, serverSeries, network);
-  const shown = servers.slice(0, INFRA_SERVER_CAP);
-  const withLogs =
+  const servers = buildServers(reported, serverSeries, network, containerRows, containerSeries);
+  const shown = capContainers(servers.slice(0, INFRA_SERVER_CAP));
+  const [logs, restarts] = await Promise.all([
     shown.length === 0
-      ? new Set<string>()
-      : await queryHostsWithLogs(
+      ? new Map<string, Set<string>>()
+      : queryHostsWithLogs(
           ch,
           shown.map((server) => server.name),
-        );
+        ),
+    restartsOf(ch, shown),
+  ]);
 
   const nodeTimes = reported.filter((row) => row.node !== "").map((row) => row.last_seen_iso);
   const clusterIsQuiet = !hasKubeletMetrics && !hasClusterMetrics && nodeTimes.length > 0;
@@ -696,7 +946,18 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     hasKubeletMetrics,
     hasClusterMetrics,
     clusterQuietSince: clusterIsQuiet ? nodeTimes.reduce(later) : null,
-    servers: shown.map((server) => ({ ...server, hasLogs: withLogs.has(server.name) })),
+    servers: shown.map((server) => ({
+      ...server,
+      hasLogs: logs.has(server.name),
+      containers: server.containers && {
+        ...server.containers,
+        list: server.containers.list.map((c) => ({
+          ...c,
+          restarts: restarts.get(key(server.name, c.name)) ?? null,
+          hasLogs: logs.get(server.name)?.has(c.name) ?? false,
+        })),
+      },
+    })),
     totalServers: servers.length,
     quietServers: servers.filter((server) => server.quiet).length,
     hasUnnamedServers,

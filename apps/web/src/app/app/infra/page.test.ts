@@ -12,10 +12,19 @@ import {
 } from "@/lib/infra-types";
 import { readExploreUrl } from "@/lib/explore-query";
 import { fmtUptime } from "@/lib/format";
-import { countLine, minuteUtc, SERVER_CHARTS, serverChartHref } from "@/lib/infra-words";
+import {
+  CONTAINER_CHARTS,
+  containerChartHref,
+  containersLine,
+  containersMemoryHref,
+  countLine,
+  minuteUtc,
+  SERVER_CHARTS,
+  serverChartHref,
+} from "@/lib/infra-words";
 import { parseLogsUrl } from "@/lib/logs-filter";
 import { serverSeries } from "@/mock/servers";
-import { compareServers } from "@/server/queries/infra";
+import { compareContainers, compareServers } from "@/server/queries/infra";
 import { resolvedImports } from "@/test-utils/import-specifiers";
 
 // run with: npm test --workspace apps/web
@@ -47,6 +56,8 @@ const MOCK = code(read("../../../components/infra/InfraMock.tsx"));
 const LIVE = code(read("../../../components/infra/InfraLive.tsx"));
 const SERVERS_PATH = resolve("../../../components/infra/Servers.tsx");
 const SERVERS = code(read("../../../components/infra/Servers.tsx"));
+const CONTAINERS_PATH = resolve("../../../components/infra/Containers.tsx");
+const CONTAINERS = code(read("../../../components/infra/Containers.tsx"));
 
 test("the page branches on dataMode and returns the demo's page first (D367)", () => {
   assert.match(
@@ -79,6 +90,7 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
     ["infra/page.tsx", PAGE, PAGE_PATH],
     ["InfraLive.tsx", LIVE, LIVE_PATH],
     ["Servers.tsx", SERVERS, SERVERS_PATH],
+    ["Containers.tsx", CONTAINERS, CONTAINERS_PATH],
   ] as const) {
     assert.equal(
       resolvedImports(src, filePath).some((spec) => /(^|\/)mock\//.test(spec)),
@@ -86,7 +98,7 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
       `${label} must not depend on any mock module — InfraMock owns that import`,
     );
   }
-  for (const [label, src] of [["InfraLive", LIVE], ["Servers", SERVERS]] as const) {
+  for (const [label, src] of [["InfraLive", LIVE], ["Servers", SERVERS], ["Containers", CONTAINERS]] as const) {
     assert.equal(
       src.includes('"use client"'),
       false,
@@ -100,10 +112,11 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
   );
 });
 
-test("both tables keep a number on its line, and a name that is cut can still be read", () => {
-  for (const [label, src] of [["pods", LIVE], ["servers", SERVERS]] as const) {
+test("the tables keep a number on its line, and a name that is cut can still be read", () => {
+  for (const [label, src] of [["pods", LIVE], ["servers", SERVERS], ["containers", CONTAINERS]] as const) {
     assert.match(src, /<table className="[^"]*\bwhitespace-nowrap\b[^"]*">/, `${label}: a cell can break into several lines`);
-    assert.match(src, /overflow-x-auto[^"]*">[\s\S]*?<table/, `${label}: what does not fit cannot be scrolled to`);
+    // The containers are inside the servers' table and scroll with it.
+    if (label !== "containers") assert.match(src, /overflow-x-auto[^"]*">[\s\S]*?<table/, `${label}: what does not fit cannot be scrolled to`);
     for (const [tag] of src.matchAll(/<(?:span|Link)\s(?:(?!=>)[^>]|=>)*?\btruncate\b(?:(?!=>)[^>]|=>)*>/g)) {
       assert.match(tag, /title=/, `${label}: a cut name nobody can read: ${tag}`);
     }
@@ -207,6 +220,47 @@ test("the servers' table: its columns, what it says about names and order, and w
   assert.equal(parseLogsUrl({ host: "db-1.example" }).host, "db-1.example", "the logs page does not read what the link says");
   // Two hundred rows of links would all be fetched ahead.
   assert.equal(SERVERS.match(/<Link/g)?.length, (SERVERS.match(/prefetch=\{false\}/g)?.length ?? 0) + 1, "only the guide's link may be fetched ahead");
+});
+
+test("the containers under a server: their columns, what is said of a stopped or a silent one, and where a click goes", async () => {
+  const headers = [...CONTAINERS.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
+  assert.deepEqual(headers, ["container", "memory", "cpu", "restarts 24h", "uptime", "logs"]);
+  assert.ok(SERVERS.includes("{server.containers !== null && ("), "a row without Docker has an empty line under it");
+  assert.ok(SERVERS.includes("<td colSpan={10}"), "the part is as wide as the servers' ten columns");
+  assert.ok(CONTAINERS.includes("`stopped since ${minuteUtc(c.stoppedSince)}`"));
+  assert.ok(CONTAINERS.includes("`No numbers about its containers since ${minuteUtc(containers.quietSince)}. Look at the collector that reads Docker.`"));
+  assert.ok(CONTAINERS.includes("containers.total > containers.list.length &&"));
+  assert.ok(CONTAINERS.includes("`showing the ${containers.list.length} biggest by memory of ${containers.total} containers · `"));
+  assert.ok(CONTAINERS.includes("c.memoryLimitBytes !== null && <span"), "a limit is said where there is one, and nothing where there is none");
+  assert.ok(CONTAINERS.includes("{c.hasLogs && ("), "a link to logs that are not there");
+  assert.deepEqual([parseLogsUrl({ host: "web-1", service: "db" }).host, parseLogsUrl({ host: "web-1", service: "db" }).service], ["web-1", "db"]);
+  assert.equal(CONTAINERS.match(/<Link/g)?.length, CONTAINERS.match(/prefetch=\{false\}/g)?.length, "a thousand rows of links would be fetched ahead");
+  assert.equal(containersLine({ total: 1, stopped: 0, quietSince: null, list: [] }), "1 container");
+  assert.equal(containersLine({ total: 14, stopped: 2, quietSince: null, list: [] }), "14 containers, 2 stopped");
+});
+
+test("a container's readings lead to its own charts, and the demo has every one of them", async () => {
+  const { serverCatalog, servers } = await import("@/mock/servers");
+  const having = servers.filter((s) => s.containers !== null);
+  assert.ok(having.length > 0, "the demo has no containers to show");
+  for (const server of having) {
+    const { list, total, stopped } = server.containers!;
+    assert.deepEqual([total, stopped], [list.length, list.filter((c) => c.stoppedSince !== null).length]);
+    assert.deepEqual([...list].sort(compareContainers), list, `${server.name}: the page's query would answer in another order`);
+    for (const container of list) {
+      for (const [name, chart] of Object.entries(CONTAINER_CHARTS)) {
+        const { query } = readExploreUrl(Object.fromEntries(new URL(containerChartHref(server.name, container, name as keyof typeof CONTAINER_CHARTS), "http://x").searchParams), serverCatalog);
+        const range = name === "restarts" || container.stoppedSince !== null ? "24h" : "1h";
+        assert.deepEqual(query, { ...chart, range, filters: { "host.name": server.name, "container.name": container.name } }, `${name} opens another chart`);
+        const [{ points }] = serverSeries(query!).series;
+        const read = { memory: container.memoryBytes, cpu: container.cpuPercent, uptime: container.uptimeSeconds, restarts: container.restarts }[name];
+        const drawn = name === "restarts" ? points.reduce((sum, p) => sum + (p.v ?? 0), 0) : points.at(-1)!.v;
+        assert.equal(drawn, read, `${container.name}: the ${name} chart does not end at the row's number`);
+      }
+    }
+    const all = readExploreUrl(Object.fromEntries(new URL(containersMemoryHref(server.name), "http://x").searchParams), serverCatalog).query!;
+    assert.deepEqual(serverSeries(all).series.map((s) => s.group), list.map((c) => c.name));
+  }
 });
 
 test("a server's readings lead to its own charts, and Explore opens every one of them", async () => {

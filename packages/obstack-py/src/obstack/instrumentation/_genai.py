@@ -23,6 +23,7 @@ from opentelemetry.trace import SpanKind, Tracer
 
 from .._span import Scope
 from ..attributes import (
+    ANTHROPIC_CACHE_WRITE_1H_TOKENS,
     GEN_AI_CACHE_CREATION_TOKENS,
     GEN_AI_CACHE_READ_TOKENS,
     GEN_AI_COMPLETION,
@@ -52,6 +53,8 @@ class Completion:
     # written to it. None when the provider does not say.
     cache_read_tokens: int | None = None
     cache_creation_tokens: int | None = None
+    # The part of the write that is kept for an hour. Only Anthropic says.
+    cache_creation_1h_tokens: int | None = None
 
 
 # Turns one provider's response object into a Completion. Called inside the
@@ -214,6 +217,8 @@ def _record(scope: Scope, kwargs: dict[str, Any], read: Reader, response: Any) -
         scope.set(GEN_AI_CACHE_READ_TOKENS, completion.cache_read_tokens)
     if completion.cache_creation_tokens is not None:
         scope.set(GEN_AI_CACHE_CREATION_TOKENS, completion.cache_creation_tokens)
+    if completion.cache_creation_1h_tokens is not None:
+        scope.set(ANTHROPIC_CACHE_WRITE_1H_TOKENS, completion.cache_creation_1h_tokens)
     if completion.finish_reason:
         # The semantic conventions' array form, single element. D8's amendment
         # accepts it or the scalar; ingest takes element [0] either way.

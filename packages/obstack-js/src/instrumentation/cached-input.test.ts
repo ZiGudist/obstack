@@ -62,6 +62,21 @@ const cases = [
     expected: [1211, 1000, 200],
   },
   {
+    name: "anthropic, a part of the write kept for an hour",
+    ask: claude,
+    body: {
+      ...MESSAGE,
+      usage: {
+        input_tokens: 11,
+        output_tokens: 7,
+        cache_read_input_tokens: 1000,
+        cache_creation_input_tokens: 200,
+        cache_creation: { ephemeral_5m_input_tokens: 150, ephemeral_1h_input_tokens: 50 },
+      },
+    },
+    expected: [1211, 1000, 200, 50],
+  },
+  {
     // A reported 0 is an answer; null and an absent field are not.
     name: "anthropic, nothing cached",
     ask: claude,
@@ -92,7 +107,9 @@ for (const { name, ask, body, expected } of cases) {
     const made = spans.finishedSpans().slice(before).filter((span) => span.attributes[D8.system] !== undefined);
     assert.equal(made.length, 1);
     const { attributes } = made[0]!;
-    assert.deepEqual([attributes[D8.inputTokens], attributes[D8.cacheRead], attributes[D8.cacheCreation]], expected);
+    const [input, read, created, createdForAnHour] = expected;
+    assert.deepEqual([attributes[D8.inputTokens], attributes[D8.cacheRead], attributes[D8.cacheCreation]], [input, read, created]);
+    assert.equal(attributes[D8.cacheCreationForAnHour], createdForAnHour);
     assert.equal(attributes[D8.outputTokens], 7);
   });
 }

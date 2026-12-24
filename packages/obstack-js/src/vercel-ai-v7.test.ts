@@ -173,6 +173,8 @@ test("a v7 span names the cached part of the input", async () => {
       const usage = {
         inputTokens: { total: 1211, noCache: 11, cacheRead: 1000, cacheWrite: 200 },
         outputTokens: { total: OUTPUT_TOKENS },
+        // What @ai-sdk/anthropic passes on, cut to the part that is read.
+        raw: { cache_creation: { ephemeral_5m_input_tokens: 150, ephemeral_1h_input_tokens: 50 } },
       };
       return { ...(await model.doGenerate()), usage };
     },
@@ -181,8 +183,8 @@ test("a v7 span names the cached part of the input", async () => {
 
   const [span] = llmSpans(since());
   assert.deepEqual(
-    [D8.inputTokens, D8.cacheRead, D8.cacheCreation].map((name) => span?.attributes[name]),
-    [1211, 1000, 200],
+    [D8.inputTokens, D8.cacheRead, D8.cacheCreation, D8.cacheCreationForAnHour].map((name) => span?.attributes[name]),
+    [1211, 1000, 200, 50],
   );
 });
 

@@ -3,6 +3,7 @@ package mapping_test
 import (
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -165,6 +166,111 @@ func TestCachedInputThatIsNotCertain(t *testing.T) {
 		a.PutInt("gen_ai.usage.output_tokens", 100)
 		for k, v := range tc.extra {
 			if err := a.PutEmpty(k).FromRaw(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows := mapping.SpanRows(workspaceID, td, tc.prices)
+		if got := rows[0].CostUSD; math.Abs(got-tc.want) > 1e-12 {
+			t.Errorf("%s: cost_usd = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// testdata/claude-code-one-hour-cache.json is every model call of two real Claude
+// Code 2.1.352 sessions, with new ids and only the model, the counts, the cache's
+// lifetime and Claude Code's own price kept.
+func TestClaudeCodeSessionCostsWhatClaudeCodeSays(t *testing.T) {
+	body, err := os.ReadFile("testdata/claude-code-one-hour-cache.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ptraceotlp.NewExportRequest()
+	if err := req.UnmarshalJSON(body); err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for _, row := range mapping.SpanRows(workspaceID, req.Traces(), pricing.Default) {
+		own, err := strconv.ParseFloat(row.Attributes["cost_usd"], 64)
+		if err != nil || math.Abs(row.CostUSD-own) > 1e-12 {
+			t.Errorf("%s: cost_usd = %v, Claude Code says %v (%v)", row.SpanID, row.CostUSD, own, err)
+		}
+		total += row.CostUSD
+	}
+	if math.Abs(total-0.00320106) > 1e-12 {
+		t.Errorf("both sessions cost %v, Claude Code says 0.00320106", total)
+	}
+}
+
+// Every call here reports 3100 input tokens, 2000 of them read from the cache and
+// 1000 written to it. What differs is how it says how long the write is kept.
+func TestCacheWritesKeptForAnHour(t *testing.T) {
+	type attrs = map[string]any
+	const (
+		hour      = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+		fiveMin   = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens"
+		metadata  = "ai.response.providerMetadata"
+		anthropic = "com.anthropic.sdk.python"
+		code      = "com.anthropic.claude_code.tracing"
+
+		hourBill = claudeBill + 1000*(2-1.25)/1e6
+		mixBill  = claudeBill + 400*(2-1.25)/1e6
+	)
+	request := func(label string) attrs { return attrs{"span.type": "llm_request", "cache_ttl": label} }
+	// The AI SDK's own names for the counts, beside the usage it passes on.
+	aiSDK := func(usage string) attrs {
+		return attrs{
+			"gen_ai.usage.cache_read.input_tokens": nil, "gen_ai.usage.cache_write.input_tokens": nil,
+			"ai.usage.inputTokens": 3100, "ai.usage.inputTokenDetails.cacheReadTokens": 2000, "ai.usage.inputTokenDetails.cacheWriteTokens": 1000,
+			metadata: usage,
+		}
+	}
+	workspace := pricing.Default.WithOverrides([]pricing.Rate{{Match: "claude-haiku-4-5", InputPerMTok: 0.5, OutputPerMTok: 2}})
+	for _, tc := range []struct {
+		name, scope string
+		prices      *pricing.Table
+		extra       attrs // nil takes an attribute away
+		want        float64
+	}{
+		{"no split", anthropic, pricing.Default, nil, claudeBill},
+		{"all for five minutes", anthropic, pricing.Default, attrs{fiveMin: 1000, hour: 0}, claudeBill},
+		{"all for an hour", anthropic, pricing.Default, attrs{fiveMin: 0, hour: 1000}, hourBill},
+		{"some of each", anthropic, pricing.Default, attrs{fiveMin: 600, hour: 400}, mixBill},
+		{"a split that leaves some out", anthropic, pricing.Default, attrs{fiveMin: 0, hour: 400}, mixBill},
+		{"a split over the total", anthropic, pricing.Default, attrs{fiveMin: 600, hour: 5000}, hourBill},
+		{"a split below zero", anthropic, pricing.Default, attrs{hour: -400}, claudeBill},
+		{"a split without a total", anthropic, pricing.Default, attrs{"gen_ai.usage.cache_write.input_tokens": nil, hour: 1000}, (1100*1.00 + 2000*0.10 + 20*5.00) / 1e6},
+		{"obstack's own SDKs", "obstack", pricing.Default, attrs{hour: 400}, mixBill},
+		{"a tool nobody read", "my.own.tracer", pricing.Default, attrs{hour: 400}, (3100*1.00 + 20*5.00) / 1e6},
+
+		{"Claude Code, an hour", code, pricing.Default, request("1h"), hourBill},
+		{"Claude Code, five minutes or both", code, pricing.Default, request("5m"), claudeBill},
+		{"Claude Code before it said", code, pricing.Default, attrs{"span.type": "llm_request"}, claudeBill},
+		{"the same label from another tool", anthropic, pricing.Default, attrs{"cache_ttl": "1h"}, claudeBill},
+
+		{"AI SDK 6, some of each", "ai", pricing.Default, aiSDK(`{"anthropic":{"usage":{"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":600,"ephemeral_1h_input_tokens":400}}}}`), mixBill},
+		{"AI SDK 6, over the total", "ai", pricing.Default, aiSDK(`{"anthropic":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":5000}}}}`), hourBill},
+		{"AI SDK 6, below zero", "ai", pricing.Default, aiSDK(`{"anthropic":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":-400}}}}`), claudeBill},
+		{"AI SDK 6, no split", "ai", pricing.Default, aiSDK(`{"anthropic":{"usage":{"cache_creation":null}}}`), claudeBill},
+		{"AI SDK 6, not JSON", "ai", pricing.Default, aiSDK(`{"anthropic":{"usage"`), claudeBill},
+
+		// Bedrock charges 10% more in a region, for an hour too.
+		{"Bedrock", code, pricing.Default, attrs{"span.type": "llm_request", "cache_ttl": "1h", "gen_ai.request.model": haiku}, hourBill * 1.1},
+		{"Bedrock everywhere", code, pricing.Default, attrs{"span.type": "llm_request", "cache_ttl": "1h", "gen_ai.request.model": "global.anthropic.claude-haiku-4-5-20251001-v1:0"}, hourBill},
+		{"a model without a price for an hour", anthropic, pricing.Default, attrs{"gen_ai.request.model": "us.anthropic.claude-opus-4-1", hour: 1000}, claudeBill * 15},
+		{"a workspace's price", anthropic, workspace, attrs{hour: 1000}, (3100*0.5 + 20*2) / 1e6},
+	} {
+		td, span := newSpan(t)
+		td.ResourceSpans().At(0).ScopeSpans().At(0).Scope().SetName(tc.scope)
+		a := span.Attributes()
+		a.PutStr("gen_ai.request.model", "claude-haiku-4-5")
+		a.PutInt("gen_ai.usage.input_tokens", 3100)
+		a.PutInt("gen_ai.usage.output_tokens", 20)
+		a.PutInt("gen_ai.usage.cache_read.input_tokens", 2000)
+		a.PutInt("gen_ai.usage.cache_write.input_tokens", 1000)
+		for k, v := range tc.extra {
+			if v == nil {
+				a.Remove(k)
+			} else if err := a.PutEmpty(k).FromRaw(v); err != nil {
 				t.Fatal(err)
 			}
 		}

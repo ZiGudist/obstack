@@ -46,6 +46,9 @@ GEN_AI_OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
 # it. Both are part of GEN_AI_INPUT_TOKENS as well, as the conventions ask.
 GEN_AI_CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens"
 GEN_AI_CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens"
+# The part of the cache write that Anthropic keeps for an hour instead of five
+# minutes, at a higher price. Anthropic's own name: the conventions have none.
+ANTHROPIC_CACHE_WRITE_1H_TOKENS = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 GEN_AI_PROMPT = "gen_ai.prompt"
 GEN_AI_COMPLETION = "gen_ai.completion"
 GEN_AI_FINISH_REASONS = "gen_ai.response.finish_reasons"

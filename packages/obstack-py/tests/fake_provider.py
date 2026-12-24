@@ -41,6 +41,8 @@ ANTHROPIC_STOP_REASON = "end_turn"
 CACHED_MODEL = "cached"
 CACHE_READ_TOKENS = 1000
 CACHE_WRITE_TOKENS = 200
+# How much of the write Anthropic keeps for an hour. The rest, for five minutes.
+CACHE_WRITE_1H_TOKENS = 50
 
 # Ask for this model and the endpoint answers 500, so the client raises the way
 # a real outage makes it raise.
@@ -129,6 +131,10 @@ def _anthropic_cached_body() -> dict[str, Any]:
     body = _anthropic_body()
     body["usage"]["cache_read_input_tokens"] = CACHE_READ_TOKENS
     body["usage"]["cache_creation_input_tokens"] = CACHE_WRITE_TOKENS
+    body["usage"]["cache_creation"] = {
+        "ephemeral_5m_input_tokens": CACHE_WRITE_TOKENS - CACHE_WRITE_1H_TOKENS,
+        "ephemeral_1h_input_tokens": CACHE_WRITE_1H_TOKENS,
+    }
     return body
 
 

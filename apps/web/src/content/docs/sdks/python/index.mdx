@@ -147,6 +147,7 @@ The LLM span carries the attribute set ingest reads:
 | `gen_ai.completion` | the assistant's text |
 | `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
 | `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | how much of that write Anthropic keeps for an hour, which costs more, when Anthropic says |
 | `gen_ai.response.finish_reasons` | single-element array, the provider's own word |
 
 Content capture is on and complete: the whole prompt, the whole completion, no

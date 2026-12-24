@@ -143,8 +143,23 @@
 //	Claude on Bedrock, AI SDK 5 or 6  their versions disagree
 //	Claude on Bedrock, LangChain      likewise
 //
-// Not told apart: a write that Anthropic keeps for an hour, or OpenAI for 12,
-// costs more than the default one, and is priced as the default one.
+// Anthropic keeps a write for five minutes, or for an hour at a higher price. The
+// part kept for an hour is read from:
+//
+//	Anthropic's SDKs,  anthropic.usage.cache_creation.ephemeral_1h_input_tokens
+//	obstack's SDKs
+//	AI SDK 6           the same count in ai.response.providerMetadata, which is
+//	                   JSON. AI SDK 7 sends that only when asked to
+//	Claude Code        cache_ttl, one label for the whole request. It says 1h
+//	                   when nothing was written for five minutes, or when an
+//	                   hour was asked for and the answer does not say. A request
+//	                   that wrote both kinds says 5m, and is priced as if all of
+//	                   it was. The api_request log event has both counts, but
+//	                   costs come from spans
+//
+// OpenInference, OpenLLMetry, OpenTelemetry's botocore and LiteLLM do not send it,
+// and semconv has no name for it. Without it a write is priced as the default one,
+// and so is a write that OpenAI keeps for 12 hours.
 //
 // # Gateways (span attributes)
 //
@@ -347,6 +362,9 @@ const (
 	attrGenAICompletion    = "gen_ai.completion"
 	attrGenAIFinishReason  = "gen_ai.response.finish_reason"
 	attrGenAIFinishReasons = "gen_ai.response.finish_reasons"
+
+	// Anthropic's own name for a count that semconv has no name for.
+	attrAnthropicCacheWrite1h = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 
 	attrAgentStep  = "obstack.agent.step"
 	attrToolName   = "obstack.tool.name"

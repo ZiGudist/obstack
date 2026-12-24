@@ -1,6 +1,7 @@
 package mapping
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -10,8 +11,8 @@ import (
 )
 
 // This file is the package doc's "Cached input" section: how many of a call's
-// input tokens came from or went to the provider's cache, and whether the input
-// count holds them.
+// input tokens came from or went to the provider's cache, for how long, and
+// whether the input count holds them.
 
 // cachedNames are one convention's names for the cached counts, next to its names
 // for the input count they belong to.
@@ -37,6 +38,9 @@ const (
 	attrAICacheRead   = "ai.usage.inputTokenDetails.cacheReadTokens"
 	attrAICacheWrite  = "ai.usage.inputTokenDetails.cacheWriteTokens"
 	attrAICachedInput = "ai.usage.cachedInputTokens"
+
+	attrAIProviderMetadata = "ai.response.providerMetadata"
+	attrClaudeCodeCacheTTL = "cache_ttl"
 )
 
 // cacheCounting is how a producer's input count treats cached tokens.
@@ -171,8 +175,39 @@ func tokensUsed(scope pcommon.InstrumentationScope, attrs pcommon.Map, call mode
 		}
 		if counting != countingUnknown {
 			used.CacheRead, used.CacheWrite, used.CacheOutside = read, write, counting == omitsCached
+			used.CacheWrite1h = writtenForAnHour(attrs, write)
 		}
 		break
 	}
 	return used
+}
+
+// writtenForAnHour is how many of the written tokens Anthropic keeps for an hour,
+// as far as the span says. 0 prices them all at the default lifetime.
+func writtenForAnHour(attrs pcommon.Map, written int64) int64 {
+	if _, ok := attrs.Get(attrAnthropicCacheWrite1h); ok {
+		return int64(attrUint32(attrs, attrAnthropicCacheWrite1h))
+	}
+	if isClaudeCodeRequest(attrs) {
+		// One label for the whole request, and 1h only when none of it was written
+		// for five minutes.
+		if attrText(attrs, attrClaudeCodeCacheTTL) == "1h" {
+			return written
+		}
+		return 0
+	}
+	// The AI SDK's own names have no split, but it passes on Anthropic's usage.
+	var metadata struct {
+		Anthropic struct {
+			Usage struct {
+				CacheCreation struct {
+					Hour int64 `json:"ephemeral_1h_input_tokens"`
+				} `json:"cache_creation"`
+			} `json:"usage"`
+		} `json:"anthropic"`
+	}
+	if written == 0 || json.Unmarshal([]byte(attrText(attrs, attrAIProviderMetadata)), &metadata) != nil {
+		return 0
+	}
+	return metadata.Anthropic.Usage.CacheCreation.Hour
 }

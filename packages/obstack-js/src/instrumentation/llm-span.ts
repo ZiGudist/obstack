@@ -1,5 +1,6 @@
 import { SpanKind, context, trace, type Span, type Tracer } from "@opentelemetry/api";
 import {
+  ANTHROPIC_CACHE_WRITE_1H_TOKENS,
   GEN_AI_CACHE_CREATION_TOKENS,
   GEN_AI_CACHE_READ_TOKENS,
   GEN_AI_COMPLETION,
@@ -42,6 +43,8 @@ export interface LlmRequest {
 export interface CachedInput {
   readonly read: number | undefined;
   readonly created: number | undefined;
+  /** The part of `created` that is kept for an hour. Only Anthropic says. */
+  readonly createdForAnHour?: number | undefined;
 }
 
 /** A provider response reduced to what D8 asks for. */
@@ -233,9 +236,15 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** Names the cached counts there are, on any span that carries an input count. */
-export function setCachedInput(span: Span, { read, created }: CachedInput): void {
+export function setCachedInput(span: Span, { read, created, createdForAnHour }: CachedInput): void {
   if (read !== undefined) span.setAttribute(GEN_AI_CACHE_READ_TOKENS, read);
   if (created !== undefined) span.setAttribute(GEN_AI_CACHE_CREATION_TOKENS, created);
+  if (createdForAnHour !== undefined) span.setAttribute(ANTHROPIC_CACHE_WRITE_1H_TOKENS, createdForAnHour);
+}
+
+/** `createdForAnHour`, from the usage in an answer of Anthropic's. */
+export function writtenForAnHour(usage: Record<string, unknown> | undefined): number | undefined {
+  return reportedCount(asRecord(usage?.cache_creation)?.ephemeral_1h_input_tokens);
 }
 
 /** A count the provider may leave out, which is not the same as one that is 0. */

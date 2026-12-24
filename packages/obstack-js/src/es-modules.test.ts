@@ -107,6 +107,8 @@ before(async () => {
     RESPONSES_URL: `${providers[1]!.baseURL}/v1`,
     ANTHROPIC_URL: providers[2]!.baseURL,
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1",
+    // The request metrics of the HTTP instrumentation would be sent there, and again and again.
+    OTEL_METRICS_EXPORTER: "none",
   };
   // This suite runs under tsx, and the applications must not.
   delete env.NODE_OPTIONS;
@@ -308,6 +310,23 @@ test("an ES module without the clients runs as before", async () => {
   const { answers, spans } = await record({ "app.mjs": app }, { installed: {} });
   assert.deepEqual(answers, ["done"]);
   assert.deepEqual(spans.map((span) => span.name), ["agent.answer"]);
+});
+
+test("an ES module gets the span of a request it serves", async () => {
+  const app = `
+    import { createServer } from "node:http";
+    ${IMPORT_REST}
+    obstack.init();
+    const server = createServer((request, response) => response.end("served"));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = "http://127.0.0.1:" + server.address().port + "/chat";
+    await run(obstack, [() => fetch(url).then((response) => response.text())]);
+    server.close();
+    server.closeAllConnections();`;
+  const { answers, spans } = await record({ "app.mjs": app }, { installed: {} });
+  assert.deepEqual(answers, ["served"]);
+  const served = spans.filter((span) => span.attributes["http.request.method"] === "GET");
+  assert.deepEqual(served.map((span) => span.attributes["url.path"]), ["/chat"]);
 });
 
 test("a CommonJS application that loads a client before init() is told so, once", async () => {

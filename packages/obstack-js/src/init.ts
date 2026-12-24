@@ -84,8 +84,15 @@ export function init(): ObstackSDK {
 
     // The instrumentations above patch what is required from here on. An ES module
     // requires nothing, and has loaded its imports before it gets here.
-    if (isImported()) patchImported(clients);
-    else warnAboutRequired(clients);
+    if (isImported()) {
+      patchImported(clients);
+      // The same for the HTTP instrumentation, which is told about node:http when
+      // something requires it. The module is the one that `import` gives.
+      require("node:http");
+      require("node:https");
+    } else {
+      warnAboutRequired(clients);
+    }
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed
     // onto `globalThis.AI_SDK_TELEMETRY_INTEGRATIONS`. Not an instrumentation

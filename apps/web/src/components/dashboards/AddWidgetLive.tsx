@@ -9,6 +9,7 @@ import {
   WIDGET_KINDS,
   type WidgetKind,
 } from "@/lib/dashboard-types";
+import { unitLabel } from "@/lib/format";
 import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry, type MetricRange } from "@/lib/metrics-types";
 import { addWidget } from "./actions";
 
@@ -132,7 +133,7 @@ export function AddWidgetLive({
                 {catalog.map((m, i) => (
                   <option key={`${m.name}\u0000${m.type}`} value={i}>
                     {m.name} · {m.type}
-                    {m.unit ? ` · ${m.unit}` : ""}
+                    {unitLabel(m.unit) && ` · ${unitLabel(m.unit)}`}
                   </option>
                 ))}
               </select>

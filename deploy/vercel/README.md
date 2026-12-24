@@ -124,6 +124,16 @@ To count visits, open the website project's **Analytics** page, press **Enable**
 and redeploy. It is billed per event. Only the website's production build loads the
 script: the web app, previews and self-hosted copies never do.
 
+The website also counts six events, which need the Pro plan: a sign-up link clicked,
+setup copied, a section of the landing page reached, a question asked in the demo, a
+GitHub or Discord link clicked, and a look chosen. `apps/web/src/lib/website-events.ts`
+lists their names and every value they carry. An event never holds what somebody
+typed, asked or copied, nor the query string of the page.
+
+To leave your own browser out of both, open the website once with `?count=off` at the
+end of the address, and with `?count=on` to be counted again. A short message on the
+page confirms it. Automated browsers are never counted.
+
 **6. DNS.** Add each domain to its Vercel project and create the record Vercel
 shows.
 

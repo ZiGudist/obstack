@@ -253,6 +253,7 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "components/shell/StructuredData.tsx": "the schema.org script tag, which the landing page renders too",
   "lib/structured-data.ts": "what that tag says — `app/search.test.ts` guards it",
   "lib/site.ts": "the website's address, for canonical links and previews — `lib/site.test.ts` guards it",
+  "lib/website-events.ts": "what the public website counts when a prompt is copied or a look is chosen — `lib/website-events.test.ts` guards it",
   "lib/website-analytics.ts": "which build is the public website, which decides that address",
   "lib/ingest-endpoint.ts": "the compose default OTLP addresses (D215) the snippets interpolate",
   "lib/layers.ts": "the layer palette the mark draws",

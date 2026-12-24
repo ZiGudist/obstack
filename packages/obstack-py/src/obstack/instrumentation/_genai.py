@@ -13,11 +13,14 @@ calls are redacted answers no question anyone opens obstack to ask.
 
 from __future__ import annotations
 
+import functools
 import inspect
 import json
 import logging
+import time
+import weakref
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, AsyncIterator, Callable, Iterator
 
 from opentelemetry.trace import SpanKind, Tracer
 
@@ -45,9 +48,10 @@ class Completion:
 
     model: str | None
     text: str
-    # All of the input, cached or not. Not every provider's own count is that.
-    input_tokens: int
-    output_tokens: int
+    # All of the input, cached or not. Not every provider's own count is that. None
+    # when the answer has no counts: a zero would be priced.
+    input_tokens: int | None
+    output_tokens: int | None
     finish_reason: str | None
     # The part of it that came from the provider's cache and the part that was
     # written to it. None when the provider does not say.
@@ -60,6 +64,28 @@ class Completion:
 # Turns one provider's response object into a Completion. Called inside the
 # span's own error handling, so it may index and attribute-access freely.
 Reader = Callable[[Any], Completion]
+
+# Finds the messages in the parameters of a call. Called under the same protection.
+Messages = Callable[[dict[str, Any]], Any]
+
+
+def _messages(kwargs: dict[str, Any]) -> Any:
+    return kwargs.get("messages")
+
+
+@dataclass(frozen=True)
+class Event:
+    """What one event of a stream adds to the answer, provider-independently."""
+
+    text: str = ""
+    # The whole answer, on the event that ends the stream with one.
+    response: Any = None
+    # Why there will be no answer, when the provider says so in an event.
+    error: str | None = None
+
+
+# Turns one event of a provider's stream into an Event.
+EventReader = Callable[[Any], Event]
 
 # What both clients send with `with_raw_response` and `with_streaming_response`,
 # and the value that means the second: the body is still unread when they return.
@@ -102,6 +128,7 @@ def call(
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
+    messages: Messages = _messages,
 ) -> Any:
     """Run a synchronous provider call inside one LLM span."""
     # Describing the call is the last thing that happens before the provider is
@@ -111,7 +138,7 @@ def call(
     # callee happens to touch a customer object today — nothing obstack does
     # ahead of wrapped() may surface in the application as an exception.
     try:
-        scope = _span(tracer, system, kwargs)
+        scope = _span(tracer, system, kwargs, messages)
     except Exception:  # noqa: BLE001
         _log.warning(
             "obstack could not describe the call; it runs untraced", exc_info=True
@@ -119,8 +146,33 @@ def call(
         return wrapped(*args, **kwargs)
     with scope:
         response = wrapped(*args, **kwargs)
-        _record(scope, kwargs, read, response)
+        _record(scope, kwargs.get("model"), read, response)
         return response
+
+
+def call_streamed(
+    tracer: Tracer,
+    system: str,
+    read: Reader,
+    read_event: EventReader,
+    wrapped: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    messages: Messages = _messages,
+) -> Any:
+    """Run a synchronous call whose LLM span ends when its stream does."""
+    # Same guard, same reason as `call` above.
+    try:
+        scope = _span(tracer, system, kwargs, messages, outlives_block=True)
+    except Exception:  # noqa: BLE001
+        _log.warning(
+            "obstack could not describe the call; it runs untraced", exc_info=True
+        )
+        return wrapped(*args, **kwargs)
+    with scope:
+        response = wrapped(*args, **kwargs)
+    _follow(_StreamedAnswer(scope, kwargs.get("model"), read, read_event), response)
+    return response
 
 
 def _is_raw(response: Any) -> bool:
@@ -137,11 +189,12 @@ async def acall(
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
+    messages: Messages = _messages,
 ) -> Any:
     """Run an asynchronous provider call inside one LLM span."""
     # Same guard, same reason as `call` above.
     try:
-        scope = _span(tracer, system, kwargs)
+        scope = _span(tracer, system, kwargs, messages)
     except Exception:  # noqa: BLE001
         _log.warning(
             "obstack could not describe the call; it runs untraced", exc_info=True
@@ -149,8 +202,172 @@ async def acall(
         return await wrapped(*args, **kwargs)
     with scope:
         response = await wrapped(*args, **kwargs)
-        _record(scope, kwargs, read, await _aparsed(response))
+        _record(scope, kwargs.get("model"), read, await _aparsed(response))
         return response
+
+
+async def acall_streamed(
+    tracer: Tracer,
+    system: str,
+    read: Reader,
+    read_event: EventReader,
+    wrapped: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    messages: Messages = _messages,
+) -> Any:
+    """Run an asynchronous call whose LLM span ends when its stream does."""
+    # Same guard, same reason as `call` above.
+    try:
+        scope = _span(tracer, system, kwargs, messages, outlives_block=True)
+    except Exception:  # noqa: BLE001
+        _log.warning(
+            "obstack could not describe the call; it runs untraced", exc_info=True
+        )
+        return await wrapped(*args, **kwargs)
+    with scope:
+        response = await wrapped(*args, **kwargs)
+    answer = _StreamedAnswer(scope, kwargs.get("model"), read, read_event)
+    _follow(answer, await _aparsed(response))
+    return response
+
+
+class _StreamedAnswer:
+    """What a stream has said so far, and the span that waits for the rest."""
+
+    def __init__(
+        self, scope: Scope, model: Any, read: Reader, read_event: EventReader
+    ) -> None:
+        self._scope = scope
+        self._model = model
+        self._read = read
+        self._read_event = read_event
+        self._text: list[str] = []
+        self._response: Any = None
+        # The call is over when its last event arrives. The application can take
+        # its time with an event, or keep a stream it has stopped reading.
+        self._last_heard = time.time_ns()
+        self._ended = False
+        self.on_end: Callable[[], None] | None = None
+
+    def hear(self, event: Any) -> None:
+        if self._ended:
+            return
+        self._last_heard = time.time_ns()
+        try:
+            said = self._read_event(event)
+        except Exception:  # noqa: BLE001 — the event is the application's all the same
+            _log.debug("obstack could not read a stream event", exc_info=True)
+            return
+        if said.text:
+            self._text.append(said.text)
+        if said.response is not None:
+            self._response = said.response
+        if said.error is not None:
+            self._scope.fail(said.error)
+
+    def fail(self, error: Exception) -> None:
+        if self._ended:
+            return
+        self._last_heard = time.time_ns()
+        self._scope.fail(f"{type(error).__name__}: {error}", error)
+
+    def end(self) -> None:
+        """Write down what there is and end the span. Only the first call counts."""
+        if self._ended:
+            return
+        self._ended = True
+        if self._response is not None:
+            _record(self._scope, self._model, self._read, self._response)
+        elif self._text:
+            # Cut short. The counts never came, and the span does not make them up.
+            self._scope.set(GEN_AI_COMPLETION, "".join(self._text))
+        self._scope.end(self._last_heard)
+        self._response = None
+        self._text = []
+        if self.on_end is not None:
+            self.on_end()
+
+
+def _follow(answer: _StreamedAnswer, response: Any) -> None:
+    """Listen in on the stream a call returned, without taking its place.
+
+    The application keeps the client's own object. What changes is the iterator
+    inside, which every way of reading a stream goes through, on both clients and
+    in the helpers built on them.
+    """
+    try:
+        stream = response.parse() if _is_raw(response) else response
+        events = stream._iterator
+        listening = (_alisten if hasattr(events, "__anext__") else _listen)(
+            events, answer
+        )
+        stream._iterator = listening
+        _end_when_closed(answer, stream.response, listening)
+        # And when nobody reads it, closes it or keeps it.
+        weakref.finalize(stream, answer.end)
+    except Exception:  # noqa: BLE001 — not a stream this module knows
+        _log.debug("obstack could not follow the stream", exc_info=True)
+        answer.end()
+
+
+def _listen(events: Iterator[Any], answer: _StreamedAnswer) -> Iterator[Any]:
+    try:
+        for event in events:
+            answer.hear(event)
+            yield event
+            # Not kept while waiting for the next one, which can take long.
+            del event
+    except Exception as error:
+        answer.fail(error)
+        raise
+    finally:
+        answer.end()
+
+
+async def _alisten(
+    events: AsyncIterator[Any], answer: _StreamedAnswer
+) -> AsyncIterator[Any]:
+    try:
+        async for event in events:
+            answer.hear(event)
+            yield event
+            del event
+    except Exception as error:
+        answer.fail(error)
+        raise
+    finally:
+        answer.end()
+        # Closing this generator has to close the client's, which nothing else
+        # refers to any more.
+        close = getattr(events, "aclose", None)
+        if close is not None:
+            await close()
+
+
+def _end_when_closed(answer: _StreamedAnswer, response: Any, listening: Any) -> None:
+    """End the span when the application closes a stream before its last event.
+
+    Every way to do that closes the HTTP response, and only some of them close the
+    iterator. The client closes the response as well, on its way to the last events;
+    then the iterator is running, and will end the span itself.
+    """
+    name = "aclose" if hasattr(listening, "__anext__") else "close"
+    running = "ag_running" if name == "aclose" else "gi_running"
+    close = getattr(response, name)
+    # Weak, because the iterator can lead back to the stream, and the finalizer that
+    # waits for the stream to go leads here.
+    iterator = weakref.ref(listening)
+
+    @functools.wraps(close)
+    def closing(*args: Any, **kwargs: Any) -> Any:
+        if not getattr(iterator(), running, False):
+            answer.end()
+        return close(*args, **kwargs)
+
+    setattr(response, name, closing)
+    # The response would otherwise hold on to itself, and to the request in it.
+    answer.on_end = functools.partial(vars(response).pop, name, None)
 
 
 async def _aparsed(response: Any) -> Any:
@@ -167,19 +384,31 @@ async def _aparsed(response: Any) -> Any:
     return response
 
 
-def _span(tracer: Tracer, system: str, kwargs: dict[str, Any]) -> Scope:
+def _span(
+    tracer: Tracer,
+    system: str,
+    kwargs: dict[str, Any],
+    messages: Messages,
+    outlives_block: bool = False,
+) -> Scope:
     model = kwargs.get("model")
     attributes: dict[str, Any] = {GEN_AI_SYSTEM: system}
     if model:
         attributes[GEN_AI_REQUEST_MODEL] = model
-    prompt = _prompt(kwargs.get("messages"))
+    prompt = _prompt(messages(kwargs))
     if prompt is not None:
         attributes[GEN_AI_PROMPT] = prompt
     # CLIENT because the span covers a call leaving this process for a model
     # provider; `chat <model>` is the span name the GenAI conventions specify and
     # the one demo/agent-app already produces, so an obstack trace reads the same
     # whichever produced it.
-    return Scope(_name(model), SpanKind.CLIENT, attributes, tracer=tracer)
+    return Scope(
+        _name(model),
+        SpanKind.CLIENT,
+        attributes,
+        tracer=tracer,
+        outlives_block=outlives_block,
+    )
 
 
 def _name(model: Any) -> str:
@@ -200,7 +429,7 @@ def _prompt(messages: Any) -> str | None:
         return None
 
 
-def _record(scope: Scope, kwargs: dict[str, Any], read: Reader, response: Any) -> None:
+def _record(scope: Scope, model: Any, read: Reader, response: Any) -> None:
     try:
         completion = read(response.parse() if _is_raw(response) else response)
     except Exception:  # noqa: BLE001
@@ -209,7 +438,7 @@ def _record(scope: Scope, kwargs: dict[str, Any], read: Reader, response: Any) -
         _log.warning("obstack could not read the provider response", exc_info=True)
         return
 
-    scope.set(GEN_AI_RESPONSE_MODEL, completion.model or kwargs.get("model"))
+    scope.set(GEN_AI_RESPONSE_MODEL, completion.model or model)
     scope.set(GEN_AI_COMPLETION, completion.text)
     scope.set(GEN_AI_INPUT_TOKENS, completion.input_tokens)
     scope.set(GEN_AI_OUTPUT_TOKENS, completion.output_tokens)

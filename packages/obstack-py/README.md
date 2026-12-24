@@ -99,17 +99,30 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async | streaming (`stream=True`), the Responses API |
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async | streaming (`stream=True`) |
+| OpenAI's Responses API, `openai` 1.66 and newer | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
 | Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async | streaming (`stream=True`, `messages.stream()`), see below |
 | API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |
 | Logs | what reaches the root logger, tied to the active span | loggers with `propagate = False` |
 
 The tests drive the real client libraries against a local server, at both ends:
-`openai` 1.0.0 and 3.76.1, `anthropic` 0.30.0 and 2.25.0.
+`openai` 1.0.0 and 3.76.1, `anthropic` 0.30.0 and 2.25.0. For the Responses API the
+lower end is `openai` 1.66.0.
 
-**obstack does not record streamed calls.** A streamed answer is read after the
-call returns, so a span closed around the call would have no token counts and
-would be priced at zero.
+**obstack does not record streamed chat completions and Anthropic messages.** A
+streamed answer is read after the call returns, so a span closed around the call
+would have no token counts and would be priced at zero.
+
+**Streamed Responses are recorded**, because the last event of the stream always has
+the counts. The span ends when the stream does. If your app stops reading before
+that, the span has the text so far and no counts.
+
+**A background response** (`background=True`) is recorded when you start it, with the
+status `queued` and no counts. The answer you fetch later is not recorded, unless you
+stream it from the start.
+
+**An answer you read yourself**, through `with_streaming_response`, is recorded only
+for a Responses call with `stream=True`.
 
 **Anthropic's own spans.** From version 1.14, `anthropic` creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
@@ -130,12 +143,12 @@ spans itself once tracing is set up. obstack keeps one model call per real call:
 | `gen_ai.system` | `openai` or `anthropic` |
 | `gen_ai.request.model` | the model you asked for |
 | `gen_ai.response.model` | the model the provider answered with |
-| `gen_ai.prompt` | the request's messages array, as JSON |
+| `gen_ai.prompt` | the request's messages array, as JSON; for the Responses API, `instructions` as the system message and then `input` |
 | `gen_ai.completion` | the assistant's text |
 | `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
 | `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | how much of that write Anthropic keeps for an hour, which costs more, when Anthropic says |
-| `gen_ai.response.finish_reasons` | an array of one, in the provider's own words |
+| `gen_ai.response.finish_reasons` | an array of one, in the provider's own words; the Responses API has no finish reason, so it is the response's `status` |
 
 **The whole prompt and the whole completion are sent.** There is no switch to
 turn that off. If your prompts must not leave your systems, don't call `init()`

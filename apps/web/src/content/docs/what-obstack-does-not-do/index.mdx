@@ -47,9 +47,10 @@ through `diag`.
 
 {/* D87 */}
 
-**obstack-py instruments the chat-completions API and FastAPI, and nothing
-else:** the Responses API is not covered on Python, and any web framework other
-than FastAPI needs the stock OpenTelemetry instrumentation for it.
+**obstack-py instruments two model clients and FastAPI, and nothing else:** the
+clients are OpenAI's and Anthropic's. Any other client, and any web framework other
+than FastAPI, needs the stock OpenTelemetry instrumentation for it. Of the streamed
+calls it records those of the OpenAI Responses API and no others.
 
 {/* D78 */}
 

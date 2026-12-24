@@ -1,0 +1,52 @@
+{
+  "terms": [
+    { "text": "out of memory", "terms": ["out", "of", "memory"] },
+    { "text": "  panic:\truntime \n error ", "terms": ["panic:", "runtime", "error"] },
+    { "text": "no\u00a0break\u2003and\u3000wide\ufeffspaces", "terms": ["no", "break", "and", "wide", "spaces"] },
+    { "text": "next\u0085line", "terms": ["next\u0085line"] },
+    { "text": " \ufeff ", "terms": [] }
+  ],
+  "links": [
+    {
+      "name": "every filter, and text that means something in a URL and in Slack",
+      "condition": { "source": "log", "service": "shop & co/api", "minSeverity": "error", "text": "100% <b> a+b?c=d#e café", "window": "5m", "op": ">", "threshold": 5 },
+      "at": "2026-12-24T21:00:00Z",
+      "filters": { "q": "100% <b> a+b?c=d#e café", "sev": "error", "service": "shop & co/api", "from": "2026-12-24T20:55:00Z", "to": "2026-12-24T21:00:01Z" }
+    },
+    {
+      "name": "one filter, over midnight",
+      "condition": { "source": "log", "service": null, "minSeverity": null, "text": "panic", "window": "1h", "op": ">", "threshold": 0 },
+      "at": "2026-12-25T00:10:30Z",
+      "filters": { "q": "panic", "sev": "debug", "service": "", "from": "2026-12-24T23:10:30Z", "to": "2026-12-25T00:10:31Z" }
+    }
+  ],
+  "lines": [
+    { "id": "info by number", "severity_number": 9, "severity_text": "INFO", "service": "nginx", "body": "GET /orders 200" },
+    { "id": "error by number", "severity_number": 17, "severity_text": "", "service": "nginx", "body": "upstream timed out" },
+    { "id": "error by number, named info", "severity_number": 18, "severity_text": "INFO", "service": "nginx", "body": "connect() failed" },
+    { "id": "warning by name in capitals", "severity_number": 0, "severity_text": "WARNING", "service": "checkout", "body": "retry 2 of 3" },
+    { "id": "error by name", "severity_number": 0, "severity_text": "Error", "service": "checkout", "body": "Out of memory: killed process 4121" },
+    { "id": "fatal by name", "severity_number": 0, "severity_text": "critical", "service": "checkout", "body": "memory ran out, of all things" },
+    { "id": "no severity", "severity_number": 0, "severity_text": "", "service": "worker", "body": "100% of the disk_used" },
+    { "id": "a severity nobody knows", "severity_number": 0, "severity_text": "loud", "service": "worker", "body": "100 of the disk used" },
+    { "id": "debug", "severity_number": 5, "severity_text": "DEBUG", "service": "worker", "body": "CAFÉ is open" },
+    { "id": "a prompt and no line", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "", "prompt": "out of memory" },
+    { "id": "a line with a prompt", "severity_number": 9, "severity_text": "INFO", "service": "agent", "body": "asked", "prompt": "out of memory" },
+    { "id": "an empty line", "severity_number": 17, "severity_text": "ERROR", "service": "", "body": "" },
+    { "id": "last hour's error", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "upstream timed out", "minutes_ago": 40 }
+  ],
+  "matches": [
+    { "name": "one service", "service": "nginx", "minSeverity": null, "text": null, "ids": ["info by number", "error by number", "error by number, named info"] },
+    { "name": "one service at error or above", "service": "nginx", "minSeverity": "error", "text": null, "ids": ["error by number", "error by number, named info"] },
+    { "name": "a service is a whole name in its own case", "service": "Nginx", "minSeverity": null, "text": null, "ids": [] },
+    { "name": "info or above leaves out debug and keeps what has no severity", "service": "worker", "minSeverity": "info", "text": null, "ids": ["no severity", "a severity nobody knows"] },
+    { "name": "warn or above, by number and by name", "service": "checkout", "minSeverity": "warn", "text": null, "ids": ["warning by name in capitals", "error by name", "fatal by name"] },
+    { "name": "error or above in every service", "service": null, "minSeverity": "error", "text": null, "ids": ["error by number", "error by number, named info", "error by name", "fatal by name", "an empty line"] },
+    { "name": "fatal alone", "service": null, "minSeverity": "fatal", "text": null, "ids": ["fatal by name"] },
+    { "name": "every word, in any order and case, and never in a prompt", "service": null, "minSeverity": null, "text": "out of MEMORY", "ids": ["error by name", "fatal by name"] },
+    { "name": "a percent sign is a percent sign", "service": null, "minSeverity": null, "text": "100%", "ids": ["no severity"] },
+    { "name": "an underscore is an underscore", "service": null, "minSeverity": null, "text": "k_u", "ids": ["no severity"] },
+    { "name": "case folds outside ASCII", "service": null, "minSeverity": null, "text": "café", "ids": ["debug"] },
+    { "name": "all three together", "service": "checkout", "minSeverity": "error", "text": "killed", "ids": ["error by name"] }
+  ]
+}

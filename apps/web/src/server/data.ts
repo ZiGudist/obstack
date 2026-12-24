@@ -193,9 +193,10 @@ export function mockLogMatches(line: LogLine, q: string): boolean {
  * grows carriers turns red here rather than rendering blank lines).
  */
 export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResult {
-  const sinceMs = NOW - (filter.rangeMs ?? DEFAULT_LOG_RANGE_MS);
+  const sinceMs = filter.span?.fromMs ?? NOW - (filter.rangeMs ?? DEFAULT_LOG_RANGE_MS);
+  const untilMs = filter.span?.toMs ?? Infinity;
   const minRank = SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY);
-  const inWindow = all.filter((line) => line.ts >= sinceMs);
+  const inWindow = all.filter((line) => line.ts >= sinceMs && line.ts < untilMs);
   const matched = inWindow.filter(
     (line) =>
       SEVERITY_ORDER.indexOf(line.severity) >= minRank &&

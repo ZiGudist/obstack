@@ -58,3 +58,16 @@ function storable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(storable);
   return typeof value === "string" ? value.replaceAll("\0", "\uFFFD") : value;
 }
+
+/** The store stopped a read because it ran longer than it was given. */
+export class ReadTimeout extends Error {
+  constructor(cause: unknown) {
+    super("the read took longer than it was given", { cause });
+    this.name = "ReadTimeout";
+  }
+}
+
+/** By either store's code: ClickHouse's TIMEOUT_EXCEEDED or Postgres's query_canceled. */
+export function isTimeout(error: unknown): boolean {
+  return ["159", "57014"].includes((error as { code?: string }).code ?? "");
+}

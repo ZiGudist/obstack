@@ -7,6 +7,7 @@ import {
   DEFAULT_LOG_SEVERITY,
   SEVERITY_ORDER,
   logRangeMs,
+  type LogSpan,
 } from "@/lib/logs-filter";
 import { parseLogLineId } from "@/lib/log-line";
 import type { Severity } from "@/lib/types";
@@ -60,6 +61,8 @@ export interface LogFilter {
   onTraceOnly?: boolean;
   /** window back from the reference clock (D50); default `DEFAULT_LOG_RANGE_MS` */
   rangeMs?: number;
+  /** a window with a fixed start and end, in place of `rangeMs` */
+  span?: LogSpan;
 }
 
 /**
@@ -109,7 +112,7 @@ export interface LogSearchResult {
  * trace-detail read path, which resolves it in JS after the rows are chosen;
  * this restatement exists because a filter cannot run there.
  */
-const SEVERITY_RANK = `multiIf(
+export const SEVERITY_RANK = `multiIf(
         severity_number >= 21, 4,
         severity_number >= 17, 3,
         severity_number >= 13, 2,
@@ -122,7 +125,7 @@ const SEVERITY_RANK = `multiIf(
         1)`;
 
 /** The same table on Postgres. Collation "C" lowers ASCII only, as ClickHouse's `lower` does. */
-const SEVERITY_RANK_PG = `CASE
+export const SEVERITY_RANK_PG = `CASE
         WHEN severity_number >= 21 THEN 4
         WHEN severity_number >= 17 THEN 3
         WHEN severity_number >= 13 THEN 2
@@ -148,7 +151,7 @@ const SEVERITY_RANK_PG = `CASE
  * Same shape as the rail's `isContentCarrier` (`adapters.ts`), applied here in
  * SQL because this surface never loads the rows it excludes.
  */
-const NOT_CONTENT_CARRIER = `NOT ((prompt != '' OR completion != '') AND body = '')`;
+export const NOT_CONTENT_CARRIER = `NOT ((prompt != '' OR completion != '') AND body = '')`;
 
 /**
  * Free text, this surface's reach: the log **`body` only** (D51(e)). Terms are
@@ -186,13 +189,24 @@ const LINE_PRINT_PG = `md5(concat(severity_number, '|', severity_text, '|', serv
  */
 const ROW_ORDER = "timestamp DESC, trace_id, k8s_pod, body, service, severity_number, severity_text";
 
+/** The end of a window that has one (`LogFilter.span`), as one more clause. */
+const UNTIL = `
+      AND timestamp < fromUnixTimestamp64Milli({until_ms:Int64})`;
+const UNTIL_PG = `
+      AND timestamp < {until_ms:Int64} * 1000000`;
+
 /**
  * The window read. `severity_rank` is referenced by name in the WHERE clause —
  * ClickHouse substitutes the alias, which is what keeps the filter and the
  * label a single expression. The print is taken outside the LIMIT, so it costs
  * the rows that are kept and not the window.
+ *
+ * In three parts, because `countLogLines` counts with the second. The alert
+ * evaluator counts by the same rule in Go (`logLinesSQL`, services/ingest/internal/
+ * alerting/eval_log.go); `log-rule.parity.test.ts` and one fixture hold the two
+ * together.
  */
-const logRowsSql = (termCount: number): string => `
+const logRowsSql = (termCount: number, span: boolean): [string, string, string] => [`
 SELECT
     toString(toUnixTimestamp64Nano(timestamp)) AS at_ns,
     trace_id,
@@ -203,21 +217,23 @@ SELECT
     ${LINE_PRINT} AS print
 FROM (
     SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
-        ${SEVERITY_RANK} AS severity_rank
+        ${SEVERITY_RANK} AS severity_rank`,
+`
     FROM obstack.logs
     WHERE workspace_id = {workspace_id:String}
-      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
+      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})${span ? UNTIL : ""}
       AND ${NOT_CONTENT_CARRIER}
       AND severity_rank >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
-      AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}
+      AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}`,
+`
     ORDER BY ${ROW_ORDER}
     LIMIT {fetch_limit:UInt32}
 )
-ORDER BY ${ROW_ORDER}`;
+ORDER BY ${ROW_ORDER}`];
 
-const logRowsSqlPg = (termCount: number): string => `
+const logRowsSqlPg = (termCount: number, span: boolean): [string, string, string] => [`
 SELECT
     timestamp::text AS at_ns,
     trace_id,
@@ -228,10 +244,11 @@ SELECT
     ${LINE_PRINT_PG} AS print
 FROM (
     SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
-        ${SEVERITY_RANK_PG} AS severity_rank
+        ${SEVERITY_RANK_PG} AS severity_rank`,
+`
     FROM telemetry.logs
     WHERE workspace_id = {workspace_id:String}
-      AND timestamp >= {since_ms:Int64} * 1000000
+      AND timestamp >= {since_ms:Int64} * 1000000${span ? UNTIL_PG : ""}
       AND ${NOT_CONTENT_CARRIER}
       AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
@@ -239,11 +256,12 @@ FROM (
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
         { length: termCount },
         (_, i) => `\n      AND body ILIKE telemetry.containing({q${i}:String})`,
-      ).join("")}
+      ).join("")}`,
+`
     ORDER BY ${ROW_ORDER}
     LIMIT {fetch_limit:UInt32}
 ) kept
-ORDER BY ${ROW_ORDER}`;
+ORDER BY ${ROW_ORDER}`];
 
 /**
  * The service and pod filters' options, drawn from the data (D13 — the mock
@@ -321,6 +339,26 @@ export function optionNames(names: string[]): string[] {
   return [...new Set(names)].filter((name) => name !== "").sort();
 }
 
+/** What `logRowsSql` binds for a filter, and the clock its window is measured from. */
+function searchParams(filter: LogFilter) {
+  const terms = splitSearchTerms(filter.q ?? "");
+  const nowMs = Date.now();
+  const sinceMs = filter.span?.fromMs ?? nowMs - (filter.rangeMs ?? DEFAULT_LOG_RANGE_MS);
+  const params: Record<string, unknown> = {
+    since_ms: sinceMs,
+    until_ms: filter.span?.toMs ?? 0,
+    min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
+    service: filter.service ?? "",
+    pod: filter.pod ?? "",
+    on_trace_only: filter.onTraceOnly ? 1 : 0,
+    fetch_limit: LOG_SEARCH_CAP + 1,
+  };
+  terms.forEach((term, i) => {
+    params[`q${i}`] = term;
+  });
+  return { params, nowMs, terms: terms.length, span: filter.span !== undefined };
+}
+
 /**
  * One `/app/logs` request: the capped window and its filter options, over one
  * reference clock sampled here and bound into both reads (D50) — two `now()`
@@ -333,23 +371,13 @@ export async function queryLogSearch(
   ch: ScopedClickHouse,
   filter: LogFilter,
 ): Promise<LogSearchResult> {
-  const terms = splitSearchTerms(filter.q ?? "");
-  const nowMs = Date.now();
-  const sinceMs = nowMs - (filter.rangeMs ?? DEFAULT_LOG_RANGE_MS);
-  const params: Record<string, unknown> = {
-    since_ms: sinceMs,
-    min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
-    service: filter.service ?? "",
-    pod: filter.pod ?? "",
-    on_trace_only: filter.onTraceOnly ? 1 : 0,
-    fetch_limit: LOG_SEARCH_CAP + 1,
-  };
-  terms.forEach((term, i) => {
-    params[`q${i}`] = term;
-  });
+  const { params, nowMs, terms, span } = searchParams(filter);
   const [rows, options] = await Promise.all([
-    ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms.length), logRowsSqlPg(terms.length)), params),
-    ch.queryRows<{ service: string; k8s_pod: string }>(forStore(OPTIONS_SQL, OPTIONS_SQL_PG), { since_ms: sinceMs }),
+    ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms, span).join(""), logRowsSqlPg(terms, span).join("")), params),
+    ch.queryRows<{ service: string; k8s_pod: string }>(
+      forStore(OPTIONS_SQL + (span ? UNTIL : ""), OPTIONS_SQL_PG + (span ? UNTIL_PG : "")),
+      { since_ms: params.since_ms, until_ms: params.until_ms },
+    ),
   ]);
   return {
     ...capLogRows(toLogLines(rows)),
@@ -357,6 +385,39 @@ export async function queryLogSearch(
     pods: optionNames(options.map((row) => row.k8s_pod)),
     nowMs,
   };
+}
+
+// ---- how many ---------------------------------------------------------------
+
+/** How long the alert form waits for a count: as long as the evaluator does (`logEvalTimeout`, eval_log.go). */
+export const LOG_COUNT_TIMEOUT_S = 5;
+
+/**
+ * How many lines match, all of them: there is no cap on a count. It stops after
+ * `LOG_COUNT_TIMEOUT_S` with a `ReadTimeout`, because a count that takes longer is
+ * one that the rule would not get either.
+ */
+export async function countLogLines(ch: ScopedClickHouse, filter: LogFilter): Promise<number> {
+  const { params, terms, span } = searchParams(filter);
+  const [row] = await ch.queryRows<{ lines: number | string }>(
+    forStore(
+      `WITH ${SEVERITY_RANK} AS severity_rank SELECT count() AS lines${logRowsSql(terms, span)[1]}`,
+      `SELECT count(*) AS lines${logRowsSqlPg(terms, span)[1]}`,
+    ),
+    params,
+    LOG_COUNT_TIMEOUT_S,
+  );
+  return Number(row.lines);
+}
+
+/** The services that wrote a line in the last hour. */
+export async function logServices(ch: ScopedClickHouse): Promise<string[]> {
+  const rows = await ch.queryRows<{ service: string }>(
+    forStore(OPTIONS_SQL, OPTIONS_SQL_PG),
+    { since_ms: Date.now() - logRangeMs("1h") },
+    LOG_COUNT_TIMEOUT_S,
+  );
+  return optionNames(rows.map((row) => row.service));
 }
 
 // ---- one line ---------------------------------------------------------------

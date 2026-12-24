@@ -1,0 +1,84 @@
+# obstack-prometheus — scrape the annotated pods of a Kubernetes cluster.
+#
+# What prometheus.yaml beside this file needs to run in a cluster. The customer
+# guide is apps/web/src/content/docs/guides/prometheus-exporters/index.mdx.
+#
+# It needs the namespace `obstack-monitor`, and in it, both made in the guide:
+#   - a Secret named `obstack`, with the keys `endpoint` (the HTTP address of the
+#     ingest, no path) and `api-key`;
+#   - a ConfigMap named `obstack-prometheus` that holds prometheus.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: obstack-prometheus
+  namespace: obstack-monitor
+---
+# Read only, and pods only: where they are, their labels and their annotations.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: obstack-prometheus
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: obstack-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: obstack-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: obstack-prometheus
+    namespace: obstack-monitor
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: obstack-prometheus
+  namespace: obstack-monitor
+spec:
+  # Not a size. Two copies would send every gauge twice, which is also why the old
+  # one stops before the new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: obstack-prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: obstack-prometheus
+    spec:
+      serviceAccountName: obstack-prometheus
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-k8s:0.158.0
+          args: ["--config", "/etc/otelcol/prometheus.yaml"]
+          env:
+            - name: OBSTACK_INGEST_ENDPOINT
+              valueFrom:
+                secretKeyRef: { name: obstack, key: endpoint }
+            - name: OBSTACK_COLLECTOR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: obstack, key: api-key }
+            - name: OBSTACK_SCRAPE_PODS
+              value: "[{role: pod}]"
+            # - name: OBSTACK_SCRAPE_TARGETS
+            #   value: "[server-1.example.com:9100]"
+            # - name: OBSTACK_DROP_METRICS
+            #   value: "go_.*|process_.*"
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            # No processor limit: the start is busy, and a limit would only slow it.
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: obstack-prometheus }

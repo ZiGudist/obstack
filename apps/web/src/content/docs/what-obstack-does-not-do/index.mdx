@@ -95,7 +95,8 @@ them into OTLP.
 calls native. Gauges, sums, summaries and histograms with explicit buckets
 [are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
 many data points were rejected and why, and an OpenTelemetry Collector logs that
-as the warning `Partial success response`.
+as the warning `Partial success response`. There is no PromQL, no remote write and no
+recording rule: [a collector scrapes your exporters](/docs/guides/prometheus-exporters).
 
 {/* S7.2 packet, scope fence */}
 

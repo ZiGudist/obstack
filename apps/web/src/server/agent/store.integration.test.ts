@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { after, test } from "node:test";
 import { createIncident } from "@/server/incidents";
 import { getPool, queryRows, withTransaction } from "@/server/postgres";
@@ -110,6 +112,17 @@ test("a test notification is not something to investigate", { skip }, () =>
     await alert(a, { ruleId: null, severity: "info", title: "Test notification" });
     assert.equal(await claim(a), null);
     assert.equal((await store.readInbox(a, "ann", queryRows)).items.length, 1, "it is still in the bell");
+  }),
+);
+
+test("a rule that resolved is not something to investigate, and a loud or a quiet one that fired is", { skip }, () =>
+  withTwoWorkspaces(async (a) => {
+    const source = readFileSync(path.join(import.meta.dirname, "../../../../../services/ingest/internal/alerting/event_text.go"), "utf8");
+    assert.ok(source.includes('title = ruleName + ": resolved"'), "the evaluator titles a resolution differently now");
+    await alert(a, { severity: "info", title: "Queue depth: resolved" });
+    assert.equal(await claim(a), null);
+    await alert(a, { severity: "info", title: "Queue depth: 140 > 100" });
+    assert.equal((await claim(a))?.title, "Queue depth: 140 > 100");
   }),
 );
 

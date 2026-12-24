@@ -24,33 +24,20 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
-// The compose stack from deploy/compose by default, overridable for CI, matching
-// the writer's and the migrator's integration tests. The Postgres one is the
-// same set of fixing values internal/pgmigrate documents its `docker run
-// postgres:17.11` with.
-const (
-	defaultDSN         = "clickhouse://obstack_ingest:obstack_ingest_dev@127.0.0.1:9000/obstack"
-	defaultPostgresDSN = "postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack"
-)
+// The stores these tests may use are the ones the environment names. There is no
+// default: a usual port can be another program's database. CONTRIBUTING.md has the
+// addresses of the compose stack from deploy/compose.
+func testDSN() string { return os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN") }
 
-func testDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultDSN
-}
+func testPostgresDSN() string { return os.Getenv("OBSTACK_TEST_POSTGRES_DSN") }
 
-func testPostgresDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_POSTGRES_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultPostgresDSN
-}
-
-// requirePostgres skips rather than fails when no server is reachable, for the
-// same reason requireClickHouse does.
+// requirePostgres skips rather than fails when no server is named or reachable,
+// for the same reason requireClickHouse does.
 func requirePostgres(t *testing.T) context.Context {
 	t.Helper()
+	if testPostgresDSN() == "" {
+		t.Skip("OBSTACK_TEST_POSTGRES_DSN is not set; it names the Postgres that these tests may use")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
@@ -65,12 +52,15 @@ func requirePostgres(t *testing.T) context.Context {
 	return ctx
 }
 
-// requireClickHouse skips rather than fails when no server is reachable: a
+// requireClickHouse skips rather than fails when no server is named or reachable: a
 // laptop without the compose stack up should not report a broken binary. It
 // pings `default` rather than the DSN's database, so a fresh volume — the case
 // the migrate subcommand exists for — runs the tests instead of skipping them.
 func requireClickHouse(t *testing.T) context.Context {
 	t.Helper()
+	if testDSN() == "" {
+		t.Skip("OBSTACK_TEST_CLICKHOUSE_DSN is not set; it names the ClickHouse that these tests may use")
+	}
 
 	opts, err := clickhouse.ParseDSN(testDSN())
 	if err != nil {

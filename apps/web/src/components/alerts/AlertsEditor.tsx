@@ -1,21 +1,19 @@
 "use client";
 
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import {
   ALERT_OPS,
   ALERT_WINDOWS,
   METRIC_TYPES,
-  ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
-  type AlertCondition,
   type AlertRuleRow,
   type AlertSeverity,
   type NotificationChannelKind,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
-import { VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
+import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -26,6 +24,16 @@ import {
   setNotificationChannelEnabled,
   updateAlertRule,
 } from "./actions";
+import {
+  conditionFrom,
+  draftFrom,
+  EMPTY_DRAFT,
+  filterHint,
+  NO_DATA_CHOICES,
+  noDataHint,
+  type ConditionDraft,
+  type FilterDraft,
+} from "./condition-draft";
 
 /**
  * The client controls of the live alerts surface (the `DashboardEditor.tsx`
@@ -37,9 +45,7 @@ import {
  *
  * No `@/mock/` import (D391). The condition form writes the STRUCTURED shape
  * (D481) — the human-readable string is `formatAlertCondition`'s render and is
- * never composed or parsed here. No filters editor in v1: the form always
- * submits `filters: {}` — a narrower input, not a narrower truth (the store
- * accepts filters; a later run gives them a UI).
+ * never composed or parsed here.
  */
 const NO_WORKSPACE = "alerts belong to a workspace, and this session has none";
 const UNREACHABLE = "that change could not be confirmed — reload to see what the store holds";
@@ -93,99 +99,154 @@ function Notice({ text }: { text: string | null }) {
 
 // ---- the rule form (create and edit are the one form, D481) -----------------
 
-/** What the form offers for `onNoData`; the first is the key left out. */
-const NO_DATA_CHOICES = ["do nothing", "alert me"] as const;
+const ATTRIBUTES_PATH = "/app/alerts/attributes";
 
-type ConditionDraft = {
-  source: "metric" | "trace";
-  metric: string;
-  metricType: MetricCatalogEntry["type"];
-  agg: string;
-  signal: (typeof TRACE_SIGNALS)[number];
-  service: string;
-  window: (typeof ALERT_WINDOWS)[number];
-  op: (typeof ALERT_OPS)[number];
-  threshold: string;
-  onNoData: (typeof NO_DATA_CHOICES)[number];
-};
-
-const EMPTY_DRAFT: ConditionDraft = {
-  source: "metric",
-  metric: "",
-  metricType: "gauge",
-  agg: VALID_AGGS.gauge[0],
-  signal: "error_rate_pct",
-  service: "",
-  window: "5m",
-  op: ">",
-  threshold: "",
-  onNoData: "do nothing",
-};
-
-function draftFrom(condition: AlertCondition): ConditionDraft {
-  const onNoData = condition.onNoData === ON_NO_DATA_ALERT ? "alert me" : "do nothing";
-  if (condition.source === "metric") {
-    return {
-      ...EMPTY_DRAFT,
-      source: "metric",
-      metric: condition.metric,
-      metricType: condition.type,
-      agg: condition.agg,
-      window: condition.window,
-      op: condition.op,
-      threshold: String(condition.threshold),
-      onNoData,
+/** What a GET answers: `data` is null until it is here, and `failed` says that it will not come. */
+function useRead<T>(url: string | null): { data: T | null; failed: boolean } {
+  const [answer, setAnswer] = useState<{ url: string; data: T | null } | null>(null);
+  useEffect(() => {
+    if (url === null) return;
+    let stopped = false;
+    void (async () => {
+      const response = await fetch(url, { cache: "no-store" }).catch(() => null);
+      const data = response?.ok ? ((await response.json().catch(() => null)) as T | null) : null;
+      if (!stopped) setAnswer({ url, data });
+    })();
+    return () => {
+      stopped = true;
     };
-  }
-  return {
-    ...EMPTY_DRAFT,
-    source: "trace",
-    signal: condition.signal,
-    service: condition.service ?? "",
-    window: condition.window,
-    op: condition.op,
-    threshold: String(condition.threshold),
-    onNoData,
-  };
+  }, [url]);
+  const current = answer?.url === url ? answer : null;
+  return { data: current?.data ?? null, failed: current !== null && current.data === null };
 }
 
-/** The structured condition the draft states. The store re-validates (D483's
- *  web half) — this builds, it never judges. */
-function conditionFrom(draft: ConditionDraft): unknown {
-  const threshold = Number(draft.threshold);
-  const onNoData = draft.onNoData === "alert me" ? { onNoData: ON_NO_DATA_ALERT } : {};
-  if (draft.source === "metric") {
-    return {
-      source: "metric",
-      metric: draft.metric.trim(),
-      type: draft.metricType,
-      agg: draft.agg,
-      window: draft.window,
-      op: draft.op,
-      threshold,
-      filters: {},
-      ...onNoData,
-    };
-  }
-  return {
-    source: "trace",
-    signal: draft.signal,
-    service: draft.service.trim() === "" ? null : draft.service.trim(),
-    window: draft.window,
-    op: draft.op,
-    threshold,
-    ...onNoData,
-  };
+/** The filters of a metric rule: an attribute that the metric has, and one of its values. */
+function FiltersField({ draft, onChange }: { draft: ConditionDraft; onChange: (filters: FilterDraft[]) => void }) {
+  const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(ATTRIBUTES_PATH);
+  const { filters } = draft;
+  const entry = catalog?.find((m) => m.name === draft.metric.trim() && m.type === draft.metricType);
+  const free = (entry?.attrKeys ?? []).filter((key) => !filters.some((f) => f.key === key));
+
+  return (
+    <fieldset className="mt-3">
+      <legend className="font-mono text-[10px] uppercase tracking-wide text-faint">filters (optional)</legend>
+      {filters.map((filter, i) => (
+        <div key={i} className="mt-1.5 flex items-start gap-2">
+          <select
+            aria-label="attribute"
+            className={`${FIELD} min-w-0 flex-1`}
+            value={filter.key}
+            onChange={(e) => onChange(filters.with(i, { key: e.target.value, value: null }))}
+            required
+          >
+            {filter.key === "" && <option value="">choose an attribute</option>}
+            {[...free, filter.key].filter(Boolean).sort().map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </select>
+          <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
+          <FilterValue
+            key={filter.key}
+            url={
+              entry?.attrKeys.includes(filter.key)
+                ? `${ATTRIBUTES_PATH}?${new URLSearchParams({ metric: entry.name, type: entry.type, key: filter.key })}`
+                : null
+            }
+            filter={filter}
+            onChange={(value) => onChange(filters.with(i, { ...filter, value }))}
+          />
+          <button
+            type="button"
+            className={`${ICON_BUTTON} mt-1`}
+            title="remove filter"
+            onClick={() => onChange(filters.toSpliced(i, 1))}
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      ))}
+      <div className="mt-1.5 flex items-center gap-2.5">
+        <button
+          type="button"
+          className={`${QUIET} shrink-0`}
+          onClick={() => onChange([...filters, { key: "", value: null }])}
+          disabled={free.length === 0 || filters.some((f) => f.key === "")}
+        >
+          add filter
+        </button>
+        <p className="min-w-0 break-words text-[11.5px] leading-relaxed text-mid" aria-live="polite">
+          {filterHint(draft, catalog, failed)}
+        </p>
+      </div>
+    </fieldset>
+  );
 }
 
-/** What the choice means, in the form, for the draft as it stands. */
-function noDataHint(draft: ConditionDraft): string {
-  if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
-  const starts =
-    draft.source === "metric"
-      ? "the metric has arrived twice in 24 hours, so a wrong name never alerts"
-      : "traces have arrived twice in 24 hours";
-  return `Alerts when nothing arrives for ${draft.window}, or for longer if longer gaps are usual. It starts once ${starts}. If the data stops every night, it alerts then too.`;
+const TYPED = "typed";
+
+/** One value: picked from those that arrived, or typed, for one that is not in the list. */
+function FilterValue({
+  url,
+  filter,
+  onChange,
+}: {
+  url: string | null;
+  filter: FilterDraft;
+  onChange: (value: string) => void;
+}) {
+  const { data, failed } = useRead<AttributeValues>(url);
+  // The value the rule came with stays on offer, also when it no longer arrives.
+  const [stored] = useState(filter.value);
+  const [typing, setTyping] = useState(false);
+  const label = `value of ${filter.key || "the attribute"}`;
+
+  if (typing) {
+    return (
+      <input
+        aria-label={label}
+        className={`${FIELD} min-w-0 flex-1`}
+        value={filter.value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="the exact value"
+        autoFocus
+        required
+      />
+    );
+  }
+
+  const arrived = data?.values ?? [];
+  const offered = [...new Set([...arrived, stored, filter.value])].filter((value) => value !== null);
+  const gone = (value: string) => data !== null && !data.more && !arrived.includes(value);
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <select
+        aria-label={label}
+        className={`${FIELD} w-full`}
+        value={filter.value === null ? "" : JSON.stringify(filter.value)}
+        onChange={(e) => (e.target.value === TYPED ? setTyping(true) : onChange(JSON.parse(e.target.value)))}
+        disabled={filter.key === ""}
+        required
+      >
+        {filter.value === null && (
+          <option value="">{url !== null && data === null && !failed ? "reading the values" : "choose a value"}</option>
+        )}
+        {offered.sort().map((value) => (
+          // As JSON, so that an empty value is not the option above.
+          <option key={value} value={JSON.stringify(value)}>
+            {value === "" ? "(empty)" : value}
+            {gone(value) ? " (none in 24 hours)" : ""}
+          </option>
+        ))}
+        <option value={TYPED}>another value…</option>
+      </select>
+      {data?.more && (
+        <p className="text-[11px] leading-relaxed text-faint">The ten with the most data in the last 24 hours.</p>
+      )}
+      {failed && <p className="text-[11px] leading-relaxed text-faint">The values could not be read.</p>}
+    </div>
+  );
 }
 
 function RuleForm({
@@ -329,6 +390,7 @@ function RuleForm({
           {noDataHint(draft)}
         </p>
       </div>
+      {draft.source === "metric" && <FiltersField draft={draft} onChange={(filters) => set("filters", filters)} />}
 
       <div className="mt-3 flex items-center gap-2">
         <button type="submit" className={BUTTON} disabled={pending || channels.length === 0}>

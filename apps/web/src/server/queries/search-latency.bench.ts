@@ -16,6 +16,7 @@
  *
  *   1) cd deploy/compose && docker compose down -v \
  *        && docker compose up -d --wait clickhouse ingest
+ *      then export CLICKHOUSE_URL=http://127.0.0.1:8123
  *   2) npx tsx --conditions react-server src/server/queries/search-latency.bench.ts seed
  *   3) docker restart obstack-clickhouse   # empty ClickHouse's own caches for the cold run
  *   4) npx tsx --conditions react-server src/server/queries/search-latency.bench.ts measure
@@ -23,15 +24,17 @@
  *         cache is NOT purged — stated, not hidden), warm = median of the
  *         following runs
  *
- * Env (defaults match deploy/compose/README.md's dev credentials):
- * CLICKHOUSE_URL, CLICKHOUSE_USER/CLICKHOUSE_PASSWORD (web read path),
+ * Env: CLICKHOUSE_URL, which has no default because `seed` writes there; and, with
+ * deploy/compose/README.md's dev credentials as defaults,
+ * CLICKHOUSE_USER/CLICKHOUSE_PASSWORD (web read path),
  * OBSTACK_TEST_CLICKHOUSE_INGEST_PASSWORD (seeding side channel).
  */
 import os from "node:os";
 import { performance } from "node:perf_hooks";
 import { createClient } from "@clickhouse/client";
 
-const CLICKHOUSE_URL = process.env.CLICKHOUSE_URL ?? "http://127.0.0.1:8123";
+const CLICKHOUSE_URL = process.env.CLICKHOUSE_URL;
+if (!CLICKHOUSE_URL) throw new Error("CLICKHOUSE_URL is unset: it names the ClickHouse to seed and measure");
 const INGEST_PASSWORD =
   process.env.OBSTACK_TEST_CLICKHOUSE_INGEST_PASSWORD ?? "obstack_ingest_dev";
 
@@ -45,7 +48,6 @@ const WORKSPACE_ID = "ws_bench_d46";
 
 // The web read path resolves its client lazily on the first query — set env
 // before the first `queryRows` runs (the integration test's pattern).
-process.env.CLICKHOUSE_URL = CLICKHOUSE_URL;
 process.env.CLICKHOUSE_USER = process.env.CLICKHOUSE_USER ?? "obstack_web";
 process.env.CLICKHOUSE_PASSWORD = process.env.CLICKHOUSE_PASSWORD ?? "obstack_web_dev";
 

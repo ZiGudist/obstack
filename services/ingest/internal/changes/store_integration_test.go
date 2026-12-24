@@ -26,14 +26,9 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
-const defaultPostgresDSN = "postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack"
-
-func pgTestDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_POSTGRES_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultPostgresDSN
-}
+// pgTestDSN is the Postgres the environment names. There is no default: a usual
+// port can be another program's database.
+func pgTestDSN() string { return os.Getenv("OBSTACK_TEST_POSTGRES_DSN") }
 
 // connectPostgres pings the server, skips without one, and then hands the test
 // a pool scoped to a schema of its own with the whole embedded migration set
@@ -52,6 +47,9 @@ func pgTestDSN() string {
 // CASCADE, not a DELETE per row the test wrote.
 func connectPostgres(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
+	if pgTestDSN() == "" {
+		t.Skip("OBSTACK_TEST_POSTGRES_DSN is not set; it names the Postgres that these tests may use")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 

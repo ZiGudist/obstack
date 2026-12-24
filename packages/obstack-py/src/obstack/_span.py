@@ -20,7 +20,7 @@ import logging
 from typing import Any, Mapping
 
 from opentelemetry import trace
-from opentelemetry.trace import SpanKind, Tracer
+from opentelemetry.trace import SpanKind, Status, StatusCode, Tracer
 
 from . import __version__
 
@@ -39,6 +39,7 @@ class Scope:
         kind: SpanKind,
         attributes: Mapping[str, Any],
         tracer: Tracer | None = None,
+        outlives_block: bool = False,
     ) -> None:
         self._name = name
         self._kind = kind
@@ -47,6 +48,9 @@ class Scope:
         # pass none and resolve globally at call time, because the application
         # is free to call init() long after `import obstack` ran.
         self._tracer = tracer
+        # A streamed call returns before its answer: that span stays open when the
+        # block ends well, and whoever reads the stream calls end().
+        self._outlives_block = outlives_block
         self._cm: Any = None
         self.span: trace.Span | None = None
 
@@ -54,7 +58,10 @@ class Scope:
         try:
             tracer = self._tracer or trace.get_tracer(TRACER_NAME, __version__)
             self._cm = tracer.start_as_current_span(
-                self._name, kind=self._kind, attributes=dict(self._attributes)
+                self._name,
+                kind=self._kind,
+                attributes=dict(self._attributes),
+                end_on_exit=not self._outlives_block,
             )
             self.span = self._cm.__enter__()
         except Exception:  # noqa: BLE001 — the whole point is to catch everything
@@ -80,6 +87,8 @@ class Scope:
                     self._name,
                     exc_info=True,
                 )
+        if self._outlives_block and exc_type is not None:
+            self.end()
         # Always False: an exception raised by the wrapped code belongs to the
         # application, and instrumentation that swallowed it would be a bug far
         # worse than a missing span.
@@ -93,3 +102,27 @@ class Scope:
             self.span.set_attribute(key, value)
         except Exception:  # noqa: BLE001
             _log.warning("obstack could not set attribute %r", key, exc_info=True)
+
+    def fail(self, description: str, error: Exception | None = None) -> None:
+        """Mark the span failed, the way the stock context manager does."""
+        if self.span is None:
+            return
+        try:
+            if error is not None:
+                self.span.record_exception(error)
+            self.span.set_status(Status(StatusCode.ERROR, description))
+        except Exception:  # noqa: BLE001
+            _log.warning("obstack could not record a failure", exc_info=True)
+
+    def end(self, at: int | None = None) -> None:
+        """End a span that outlived its block, at a time in nanoseconds or now."""
+        if self.span is None:
+            return
+        try:
+            self.span.end(at)
+        except Exception:  # noqa: BLE001
+            _log.warning(
+                "obstack could not finish span %r; the call is unaffected",
+                self._name,
+                exc_info=True,
+            )

@@ -8,6 +8,7 @@ each test see the same starting point as the first one.
 from __future__ import annotations
 
 import importlib.util
+import signal
 from typing import Iterator
 
 import fake_provider
@@ -58,6 +59,7 @@ def _clean_globals() -> Iterator[None]:
     yield
     _sdk._handle = None
     _logs._handler = None
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
     instrumentors = [OpenAIInstrumentor(), AnthropicInstrumentor()]
     if importlib.util.find_spec("opentelemetry.instrumentation.fastapi") is not None:
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor

@@ -15,6 +15,8 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
@@ -261,6 +263,41 @@ func TestCloudWatchLandsRowsInClickHouse(t *testing.T) {
 	if service != "CloudTrail" {
 		t.Errorf("service = %q, want the log group's name", service)
 	}
+}
+
+// A record with no time at all is stored at the time it arrived, whichever
+// transport brought it.
+func TestLogsWithoutATimestampLandInClickHouse(t *testing.T) {
+	conn := connectReceiveClickHouse(t)
+	workspace := newReceiveWorkspace(t, conn)
+	srv := startWritingServer(t, workspace)
+
+	export := func(body string) plogotlp.ExportRequest {
+		ld := plog.NewLogs()
+		ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr(body)
+		return plogotlp.NewExportRequestFromLogs(ld)
+	}
+	before := time.Now()
+
+	resp := post(t, srv, httpRequest{
+		path: "/v1/logs", contentType: contentTypeProto, bearer: "Bearer " + testKey,
+		body: mustMarshal(t, export("over http").MarshalProto),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	ctx, cancel := exportContext(t, "Bearer "+testKey)
+	defer cancel()
+	if _, err := plogotlp.NewGRPCClient(dial(t, srv)).Export(ctx, export("over grpc")); err != nil {
+		t.Fatalf("grpc export: %v", err)
+	}
+
+	if got := awaitLogRows(t, conn, workspace, 2); got != 2 {
+		t.Fatalf("landed %d rows in obstack.logs, want one from each transport", got)
+	}
+	awaitAnswer(t, conn, workspace, fmt.Sprintf(
+		"SELECT count() FROM obstack.logs WHERE workspace_id = ? AND toUnixTimestamp64Nano(timestamp) BETWEEN %d AND %d",
+		before.UnixNano(), time.Now().UnixNano()), uint64(2))
 }
 
 // newReceiveMetricsWorkspace is newReceiveWorkspace for the D363 metrics

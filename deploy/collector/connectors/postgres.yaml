@@ -80,7 +80,8 @@ processors:
 
   # Sizes, row counts and connection counts leave the receiver typed as
   # cumulative sums that can go down. `cumulative_to_delta` skips these by
-  # design, and ingest would store their change instead of their level.
+  # design, and older versions of obstack store their change instead of their
+  # level.
   transform/levels:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false

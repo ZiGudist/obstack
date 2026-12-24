@@ -51,9 +51,10 @@ through `diag`.
 
 {/* D87 */}
 
-**obstack-py instruments the chat-completions API and FastAPI, and nothing
-else:** the Responses API is not covered on Python, and any web framework other
-than FastAPI needs the stock OpenTelemetry instrumentation for it.
+**obstack-py instruments two model clients and FastAPI, and nothing else:** the
+clients are OpenAI's and Anthropic's. Any other client, and any web framework other
+than FastAPI, needs the stock OpenTelemetry instrumentation for it. Of the streamed
+calls it records those of the OpenAI Responses API and no others.
 
 {/* D78 */}
 
@@ -86,6 +87,13 @@ no syslog, and no Fly.io, Railway or Heroku Cedar logs, and it has no Loki or
 Elasticsearch compatibility endpoint. For Google Cloud, Azure, Fly.io, Render's
 logs and Heroku Cedar, the guide has you run a small program in between that turns
 them into OTLP.
+
+{/* D363 */}
+
+**Two kinds of metric are not stored: summaries and exponential histograms.**
+Gauges, sums and histograms with explicit buckets are. The answer to an export
+says how many data points were rejected and why, and an OpenTelemetry Collector
+logs that as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 
@@ -134,7 +142,11 @@ availability or latency, scoped by service, against a target over a 7- or
 no route-level scope and no burn-rate alerting — an SLO says healthy, at risk
 or breached, and notifies on the change. Alerts evaluate the workspace's own
 telemetry (S7.1), change tracking records what its systems post (S7.2), and
-issues group its own error spans (S6.2).
+issues group its own error spans (S6.2). When data stops arriving, an alert rule
+says nothing unless you set "if no data arrives" to "alert me" on it. Such a rule
+never calls data missing that did not arrive at least twice in the last 24 hours,
+or that usually comes less often than about every eight hours. It does alert on
+data that stops every night. An SLO says nothing when its traces stop.
 
 {/* M7 */}
 

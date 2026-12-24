@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
@@ -35,6 +36,7 @@ func vercelFixture(t *testing.T, name string) []byte {
 // about, in arrival order.
 type drainRecord struct {
 	body        string
+	timestamp   pcommon.Timestamp
 	severity    plog.SeverityNumber
 	traceID     string
 	spanID      string
@@ -81,6 +83,7 @@ func drainRecords(t *testing.T, rec *recorder) []drainRecord {
 					}
 					out = append(out, drainRecord{
 						body:          r.Body().AsString(),
+						timestamp:     r.Timestamp(),
 						severity:      r.SeverityNumber(),
 						traceID:       traceID,
 						spanID:        spanID,
@@ -253,9 +256,8 @@ func TestVercelDrainKeepsWhatARequestLineSays(t *testing.T) {
 // D291's "metering, health rows and drops ride free" made checkable: the route
 // hands its records to the same consumeLogs the OTLP path uses, so the meter
 // behind the per-key health rows (D99/D100) sees drain traffic attributed to
-// the same workspace and key — and an entry the mapping refuses is counted in
-// the same drop vocabulary rather than silently omitted.
-func TestVercelDrainMetersAcceptedAndDropped(t *testing.T) {
+// the same workspace and key.
+func TestVercelDrainMetersWhatItAccepts(t *testing.T) {
 	srv, _, meter := startMetered(t, false, nil)
 
 	body := append(vercelFixture(t, "logs.ndjson"), []byte("\n"+`{"id":"c","level":"info","message":"no time"}`)...)
@@ -277,11 +279,11 @@ func TestVercelDrainMetersAcceptedAndDropped(t *testing.T) {
 		t.Errorf("metered as (%q, %q), want (%q, %q)",
 			accepted[0].workspaceID, accepted[0].keyID, workspaceID, keyID)
 	}
-	if accepted[0].logs != 2 || accepted[0].spans != 0 {
-		t.Errorf("metered %d logs / %d spans, want 2/0", accepted[0].logs, accepted[0].spans)
+	if accepted[0].logs != 3 || accepted[0].spans != 0 {
+		t.Errorf("metered %d logs / %d spans, want 3/0", accepted[0].logs, accepted[0].spans)
 	}
-	if got := meter.droppedRecords(t, metering.DropDecode); got != 1 {
-		t.Errorf("metered %d decode drops, want the timestampless entry's 1", got)
+	if got := meter.droppedRecords(t, metering.DropDecode); got != 0 {
+		t.Errorf("metered %d decode drops, want none: an entry with no time is kept", got)
 	}
 }
 
@@ -335,9 +337,9 @@ func TestVercelDrainRefusesMalformedPayload(t *testing.T) {
 	}
 }
 
-// An entry with no usable timestamp cannot be a row; the rest of the delivery
-// still lands.
-func TestVercelDrainSkipsTimestamplessEntries(t *testing.T) {
+// An entry with no usable timestamp is handed on without one, for the mapping to
+// store at the time it arrived.
+func TestVercelDrainKeepsTimestamplessEntries(t *testing.T) {
 	srv, rec := startServer(t)
 	resp := post(t, srv, httpRequest{
 		path:        vercelPath,
@@ -349,12 +351,15 @@ func TestVercelDrainSkipsTimestamplessEntries(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	records := drainRecords(t, rec)
-	if len(records) != 1 {
-		t.Fatalf("consumed %d records, want only the timestamped one", len(records))
+	bodies := map[string]pcommon.Timestamp{}
+	for _, record := range drainRecords(t, rec) {
+		bodies[record.body] = record.timestamp
 	}
-	if records[0].severity != plog.SeverityNumberError {
-		t.Errorf("severity = %v, want ERROR", records[0].severity)
+	if at, ok := bodies["no time"]; !ok || at != 0 {
+		t.Errorf("the entry with no time: consumed %v at %v, want it with no timestamp", ok, at)
+	}
+	if at, ok := bodies["has time"]; !ok || at.AsTime().UnixMilli() != 1573817187330 {
+		t.Errorf("the entry with a time: consumed %v at %v, want its own timestamp", ok, at.AsTime())
 	}
 }
 

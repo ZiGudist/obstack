@@ -1,7 +1,9 @@
 package receive_test
 
 import (
+	"io"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -112,7 +115,7 @@ func TestMetricsNeverConsultsOverQuota(t *testing.T) {
 // both the Prometheus counter and the health column (via the fake Meter)
 // fire from that one call.
 func TestCardinalityDropsAreCountedInPrometheusAndTheHealthRow(t *testing.T) {
-	rec, meter := &recorder{metricDrops: 3}, &fakeMeter{}
+	rec, meter := &recorder{rejected: overCap(1)}, &fakeMeter{}
 	srv := start(t, serverOptions{consumer: rec, meter: meter})
 
 	dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonCardinality)
@@ -120,11 +123,118 @@ func TestCardinalityDropsAreCountedInPrometheusAndTheHealthRow(t *testing.T) {
 
 	exportMetrics(t, srv, metricsFixture())
 
-	if delta := testutil.ToFloat64(dropped) - before; delta != 3 {
-		t.Fatalf("obstack_ingest_dropped_total{reason=cardinality} delta = %v, want 3", delta)
+	if delta := testutil.ToFloat64(dropped) - before; delta != 1 {
+		t.Fatalf("obstack_ingest_dropped_total{reason=cardinality} delta = %v, want 1", delta)
 	}
-	if got := meter.droppedRecords(t, metering.DropCardinality); got != 3 {
-		t.Fatalf("dropped_cardinality metered = %d, want 3", got)
+	if got := meter.droppedRecords(t, metering.DropCardinality); got != 1 {
+		t.Fatalf("dropped_cardinality metered = %d, want 1", got)
+	}
+}
+
+// What cannot be stored shows in the key's health, for each signal that can hold
+// such a record: a key whose every record is refused is a broken connection, not
+// one that nobody uses.
+func TestUnstorableRecordsShowInTheKeysHealth(t *testing.T) {
+	rec, meter := &recorder{rejected: mapping.Rejected{
+		Unsupported: mapping.RejectedRecords{Count: 1, First: "router.service"},
+		Attributes:  mapping.RejectedRecords{Count: 1, First: "queue.depth"},
+	}}, &fakeMeter{}
+	srv := start(t, serverOptions{consumer: rec, meter: meter})
+	dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
+	before := testutil.ToFloat64(dropped)
+
+	exportMetrics(t, srv, metricsFixture())
+	if got := meter.droppedRecords(t, metering.DropUnsupported); got != 2 {
+		t.Errorf("dropped_unsupported metered = %d after the metrics, want 2", got)
+	}
+
+	rec.rejected = mapping.Rejected{Spans: mapping.RejectedRecords{Count: 1, First: "op"}}
+	exportSpans(t, srv, traceFixture())
+	if got := meter.droppedRecords(t, metering.DropUnsupported); got != 3 {
+		t.Errorf("dropped_unsupported metered = %d after the span, want 3", got)
+	}
+	if delta := testutil.ToFloat64(dropped) - before; delta != 3 {
+		t.Errorf("obstack_ingest_dropped_total{reason=mapping} delta = %v, want 3", delta)
+	}
+}
+
+// overCap is what a consumer reports when the series cap rejected points.
+func overCap(points int) mapping.Rejected {
+	return mapping.Rejected{
+		NewSeries: mapping.RejectedRecords{Count: points, First: "queue.depth"},
+		SeriesCap: 25000,
+	}
+}
+
+// The sender is told what was rejected, as OTLP's partial success: a 200 over
+// HTTP and an OK over gRPC, because an exporter must not send those points again.
+func TestRejectedPointsAreAPartialSuccess(t *testing.T) {
+	const want = `Data points rejected. 1 (first metric: "queue.depth"): each would start a new series, and the ` +
+		`workspace is at its limit of 25000 active series. Send fewer series, for example without ids or URLs ` +
+		`as attributes. The count starts again at 00:00 UTC.`
+	srv := startServerWith(t, &recorder{rejected: overCap(1)})
+	req := pmetricotlp.NewExportRequestFromMetrics(metricsFixture())
+
+	check := func(name string, resp pmetricotlp.ExportResponse) {
+		t.Helper()
+		if got := resp.PartialSuccess(); got.RejectedDataPoints() != 1 || got.ErrorMessage() != want {
+			t.Errorf("%s: rejected %d, %q; want 1, %q", name, got.RejectedDataPoints(), got.ErrorMessage(), want)
+		}
+	}
+
+	for contentType, enc := range map[string]struct {
+		marshal   func() ([]byte, error)
+		unmarshal func(pmetricotlp.ExportResponse, []byte) error
+	}{
+		contentTypeProto: {req.MarshalProto, pmetricotlp.ExportResponse.UnmarshalProto},
+		contentTypeJSON:  {req.MarshalJSON, pmetricotlp.ExportResponse.UnmarshalJSON},
+	} {
+		httpResp := post(t, srv, httpRequest{
+			path: "/v1/metrics", contentType: contentType, body: mustMarshal(t, enc.marshal), bearer: "Bearer " + testKey,
+		})
+		if httpResp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", contentType, httpResp.StatusCode)
+		}
+		raw, err := io.ReadAll(httpResp.Body)
+		if err != nil {
+			t.Fatalf("read response: %v", err)
+		}
+		resp := pmetricotlp.NewExportResponse()
+		if err := enc.unmarshal(resp, raw); err != nil {
+			t.Fatalf("%s: unreadable response %q: %v", contentType, raw, err)
+		}
+		check(contentType, resp)
+	}
+
+	ctx, cancel := exportContext(t, "Bearer "+testKey)
+	defer cancel()
+	resp, err := pmetricotlp.NewGRPCClient(dial(t, srv)).Export(ctx, req)
+	if err != nil {
+		t.Fatalf("grpc export: %v", err)
+	}
+	check("grpc", resp)
+}
+
+// What is rejected was not accepted, so an export that lost every point leaves the
+// key without an accepted record.
+func TestRejectedPointsAreNotAccepted(t *testing.T) {
+	for rejected, want := range map[int][]acceptedMetricsCall{
+		1: {{workspaceID, keyID, 1}},
+		2: nil,
+	} {
+		meter := &fakeMeter{}
+		srv := start(t, serverOptions{consumer: &recorder{rejected: overCap(rejected)}, meter: meter})
+		accepted := metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics)
+		before := testutil.ToFloat64(accepted)
+
+		exportMetrics(t, srv, metricsFixture())
+
+		if delta := testutil.ToFloat64(accepted) - before; int(delta) != 2-rejected {
+			t.Errorf("%d of 2 rejected: accepted_total moved by %v, want %d", rejected, delta, 2-rejected)
+		}
+		if got := meter.acceptedMetricsCalls(); !slices.Equal(got, want) {
+			t.Errorf("%d of 2 rejected: metered %v, want %v", rejected, got, want)
+		}
 	}
 }
 

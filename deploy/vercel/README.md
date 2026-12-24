@@ -124,6 +124,17 @@ To count visits, open the website project's **Analytics** page, press **Enable**
 and redeploy. It is billed per event. Only the website's production build loads the
 script: the web app, previews and self-hosted copies never do.
 
+The website also counts six events, which need the Pro plan: a sign-up link clicked,
+setup copied, a section of the landing page reached, a question asked in the demo, a
+GitHub or Discord link clicked, and a look chosen. `apps/web/src/lib/website-events.ts`
+lists their names and every value they carry. An event never holds what somebody
+typed, asked or copied. Events and page views leave without the query string of the
+page, so Vercel's UTM reports stay empty.
+
+To leave your own browser out of both, open the website once with `?count=off` at the
+end of the address, and with `?count=on` to be counted again. A short message on the
+page confirms it. Automated browsers are never counted.
+
 **6. DNS.** Add each domain to its Vercel project and create the record Vercel
 shows.
 
@@ -150,8 +161,9 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
 
 ## Limits
 
-- **4.5 MB per request.** Vercel answers `413` above that; ingest itself allows
-  16 MB. An exporter does not retry a `413`, so keep batches small.
+- **4.5 MB per request.** Vercel answers `413` above that, before ingest sees the
+  request. Ingest allows 16 MiB, counted once a compressed body is unpacked. An
+  exporter does not retry a `413`, so keep batches small.
 - **OTLP over HTTP only**, no gRPC.
 - **When Postgres does not answer for 7 seconds, an export gets `503`** with
   `Retry-After`. So does one whose usage cannot be written: its rows and its usage
@@ -163,7 +175,7 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   counters are counted more than once, and a new instance drops the first point
   of each series. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`
   in the sender, or use the Collector's `cumulativetodelta` processor. Gauges,
-  traces and logs are not affected.
+  sums that can go down, traces and logs are not affected.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.

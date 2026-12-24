@@ -24,9 +24,9 @@ package alerting
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // firingText composes the `ok -> firing` event.
@@ -64,11 +64,59 @@ func resolutionText(ruleName string, c Condition, obs observation) (title, detai
 	return title, detail
 }
 
+// noDataSuffix ends the title of a "no data" event, and firedOnSilence knows the
+// event by it. A threshold's title ends in a number and its unit.
+const noDataSuffix = ": no data"
+
+// noDataText composes the `ok -> firing` event of a rule whose data stopped. It
+// carries no value, because there is none.
+//
+//	title:  "Queue depth: no data"
+//	detail: "No data arrived for worker.queue.depth in the last 7m. The rule
+//	         cannot check its threshold until data is back."
+func noDataText(ruleName string, c Condition, quiet time.Duration) (title, detail string) {
+	what := "No data arrived for " + c.Metric + filterScope(c)
+	if c.Source == SourceTrace {
+		what = "No traces arrived from any service"
+		if c.Service != nil {
+			what = "No traces arrived from service " + *c.Service
+		}
+	}
+	return ruleName + noDataSuffix, fmt.Sprintf(
+		"%s in the last %s. The rule cannot check its threshold until data is back.", what, formatQuiet(quiet))
+}
+
+// dataIsBackText opens whatever is said next about a rule that fired on silence.
+const dataIsBackText = "Data is arriving again. "
+
+// dataBackDetail is the detail of the resolution of such a rule. It does not say
+// "back within": the threshold was not crossed, only unknown.
+func dataBackDetail(c Condition, obs observation) string {
+	if !obs.hasData {
+		return dataIsBackText + conditionScope(c) + " has nothing to measure yet."
+	}
+	return fmt.Sprintf("%s%s measured %s, within the %s threshold.",
+		dataIsBackText,
+		conditionScope(c),
+		formatObserved(obs.value, obs.unit),
+		formatObserved(c.Threshold, obs.unit))
+}
+
+// formatQuiet renders whole minutes: "7m", "1h", "2h 5m".
+func formatQuiet(d time.Duration) string {
+	h, m := int(d.Hours()), int(d.Minutes())%60
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%dm", m)
+	case m == 0:
+		return fmt.Sprintf("%dh", h)
+	default:
+		return fmt.Sprintf("%dh %dm", h, m)
+	}
+}
+
 // conditionScope names WHAT was measured, over what window, under what scope —
 // the sentence fragment both event details are built on.
-//
-// Filters render sorted by key so the same condition always produces the same
-// sentence regardless of the JSONB document's key order.
 func conditionScope(c Condition) string {
 	if c.Source == SourceTrace {
 		scope := "across all services"
@@ -78,20 +126,20 @@ func conditionScope(c Condition) string {
 		return fmt.Sprintf("%s %s over the last %s", c.Signal, scope, c.Window)
 	}
 
-	scope := fmt.Sprintf("%s (%s %s) over the last %s", c.Metric, c.Type, c.Agg, c.Window)
+	return fmt.Sprintf("%s (%s %s) over the last %s", c.Metric, c.Type, c.Agg, c.Window) + filterScope(c)
+}
+
+// filterScope renders the filters sorted by key, so the same condition always
+// produces the same sentence regardless of the JSONB document's key order.
+func filterScope(c Condition) string {
 	if len(c.Filters) == 0 {
-		return scope
+		return ""
 	}
-	keys := make([]string, 0, len(c.Filters))
-	for k := range c.Filters {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	pairs := make([]string, 0, len(keys))
-	for _, k := range keys {
+	pairs := make([]string, 0, len(c.Filters))
+	for _, k := range filterKeys(c) {
 		pairs = append(pairs, k+"="+c.Filters[k])
 	}
-	return scope + " filtered to " + strings.Join(pairs, ", ")
+	return " filtered to " + strings.Join(pairs, ", ")
 }
 
 // conditionSummary is what a webhook receiver is told the rule watches for. See
@@ -101,7 +149,11 @@ func conditionSummary(c Condition) string {
 	if c.Op == "<" {
 		direction = "below"
 	}
-	return fmt.Sprintf("%s, alerting when %s %s", conditionScope(c), direction, formatNumber(c.Threshold))
+	summary := fmt.Sprintf("%s, alerting when %s %s", conditionScope(c), direction, formatNumber(c.Threshold))
+	if c.OnNoData == OnNoDataAlert {
+		summary += " or when no data arrives"
+	}
+	return summary
 }
 
 // formatObserved renders a number with its unit, for humans.

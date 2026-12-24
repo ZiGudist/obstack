@@ -152,8 +152,8 @@ export async function answer(question: string) {
 - **`init()` comes first.** In Python, a library imported before it isn't recorded,
   and nothing warns you. The TypeScript page says when the order matters in Node.
 - **Prompts and answers are sent in full.** There is no switch to turn that off.
-- **Streaming LLM calls aren't recorded.** Your app works as before, but the call
-  is missing from the trace.
+- **Streaming LLM calls aren't recorded**, except those of OpenAI's Responses API in
+  Python. Your app works as before, but the call is missing from the trace.
 - If obstack can't be reached, your app keeps working. The SDKs never raise an
   error into it.
 

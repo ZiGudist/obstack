@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import {
   metricCatalog,
@@ -9,9 +10,12 @@ import {
   type ExploreQuery,
   type GroupBy,
 } from "@/mock/explore";
+import { readExploreUrl } from "@/lib/explore-query";
 import { layerLabel, layerOrder } from "@/lib/layers";
+import { serverCatalog, serverSeries } from "@/mock/servers";
 import { useWorkspace } from "@/state/workspace-store";
 import { ExploreChart } from "@/components/explore/ExploreChart";
+import { ExploreLive } from "@/components/explore/ExploreLive";
 import { SaveToDashboardModal } from "@/components/explore/SaveToDashboardModal";
 
 const GROUP_OPTIONS: { value: GroupBy; label: string }[] = [
@@ -67,7 +71,30 @@ function ChipGroup<T extends string | number>({
   );
 }
 
+/**
+ * A server's row on the demo's Infrastructure page leads here with the server in
+ * the address, and then this is the product's own page over that server's sample
+ * charts. The address is read in the browser because the demo is prerendered; the
+ * fallback is the page as it is built (`CostsMock`).
+ */
 export function ExploreMock() {
+  return (
+    <Suspense fallback={<SampleMetrics />}>
+      <AskedMetrics />
+    </Suspense>
+  );
+}
+
+function AskedMetrics() {
+  const params = Object.fromEntries(useSearchParams());
+  const { offered, query } = readExploreUrl(params, serverCatalog);
+  if (!params.host || !query) return <SampleMetrics />;
+  return (
+    <ExploreLive catalog={offered} query={query} result={serverSeries(query)} seriesCap={Infinity} capReached={false} dashboards={null} />
+  );
+}
+
+function SampleMetrics() {
   const { addWidget, dashboards } = useWorkspace();
   const [query, setQuery] = useState<ExploreQuery>({
     metricId: metricCatalog[0].id,

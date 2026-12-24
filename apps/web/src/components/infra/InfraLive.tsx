@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { fmtBytes, fmtClock, fmtCores } from "@/lib/format";
+import { fmtBytes, fmtCores } from "@/lib/format";
 import {
   INFRA_NODE_CAP,
   INFRA_POD_CAP,
   INFRA_RECS_CAP,
+  INFRA_STALE_MINUTES,
   type InfraSnapshot,
   type RightsizingRec,
 } from "@/lib/infra-types";
+import { count, countLine, minuteUtc } from "@/lib/infra-words";
+import { MISSING, UtilBar } from "./parts";
+import { Servers } from "./Servers";
 
 /**
  * The infrastructure surface, live (D367/D459): a SERVER component — every
@@ -17,20 +21,29 @@ import {
  * would be a number nobody here holds (D362 — the figure is ABSENT, not
  * marked as sample).
  *
- * FOUR states, because the two collector legs fail independently (D13/D459):
- * neither leg reporting is the empty state; the kubelet leg alone gives usage
- * without readiness, phase, restarts or limits; the cluster leg alone gives
- * those without usage; both is the full render. The missing leg is NAMED in
- * prose above the tables, and every cell it would have filled shows `—`.
+ * Servers first, and the cluster under them, each only when the workspace has
+ * one: nobody who runs three servers reads about pods, and a page with a cluster
+ * alone has no word about servers.
+ *
+ * The cluster has FOUR states, because its two collector legs fail independently
+ * (D13/D459): neither leg reporting is the empty state, or a line that says when
+ * it stopped; the kubelet leg alone gives usage without readiness, phase, restarts
+ * or limits; the cluster leg alone gives those without usage; both is the full
+ * render. The missing leg is NAMED in prose above the tables, and every cell it
+ * would have filled shows `—`.
  *
  * `n.pool`, the node's age and a cluster name are absent for the usual reason
  * (D13): the metric stream carries no counterpart, so they are not rendered
  * rather than invented.
  */
 
-/** D459(a): neither leg has reported inside the freshness window. */
+/** D459(a): no server and neither leg has ever reported. */
 const NO_METRICS_SENTENCE =
-  "No cluster metrics yet. Add one file to your cluster, and a minute later its nodes and pods are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.";
+  "No server and no cluster metrics yet. Start one collector on each server, or add one file to your cluster, and a minute later they are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.";
+const GUIDES = [
+  { href: "/app/docs/guides/linux-server", label: "How to monitor a Linux server" },
+  { href: "/app/docs/guides/monitor-kubernetes", label: "How to monitor a Kubernetes cluster" },
+];
 /** D459(b): the kubelet leg alone. */
 const KUBELET_ONLY_NOTE =
   "Readiness, pod phase, restarts, requests and limits come from the cluster collector (the obstack-cluster deployment; in the Helm chart, collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.";
@@ -43,23 +56,6 @@ const RECS_BASIS =
 const RECS_EMPTY = "Nothing to right-size in the last 24h.";
 const RECS_NEEDS_LIMITS = "Right-sizing needs container limits from the cluster collector.";
 const RECS_NEEDS_USAGE = "Right-sizing needs usage from the node collector.";
-
-/** Every missing metric renders as this, and never as a zero (D13). */
-const MISSING = "—";
-
-function UtilBar({ pct }: { pct: number }) {
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-overlay">
-      <div
-        className="h-full rounded-full"
-        style={{
-          width: `${Math.min(100, pct)}%`,
-          background: pct >= 80 ? "var(--color-warn)" : "var(--color-api)",
-        }}
-      />
-    </div>
-  );
-}
 
 /**
  * A node meter: a bar as a percentage of allocatable, and — when the cluster
@@ -111,7 +107,6 @@ function usageCell(used: number | null, limit: number | null, fmt: (n: number) =
   return `${observed} / ${fmt(limit)}${ratio}`;
 }
 
-/** D458's three sentences, each stated with its window and its basis. */
 /** How long a container has been seen: a new one for minutes, and never for "0h". */
 function observedSpan(hours: number): string {
   if (hours >= 1) return `${Math.round(hours)}h`;
@@ -119,31 +114,26 @@ function observedSpan(hours: number): string {
   return minutes > 1 ? `${minutes} minutes` : "minute";
 }
 
+/** D458's three sentences, each stated with its window and its basis. */
 function recSentence(r: RightsizingRec): string {
   const target = `${r.namespace}/${r.pod}/${r.container}`;
   const pct = Math.round(r.ratio * 100);
   const span = observedSpan(r.observedHours);
+  // A container can use more than its processor limit for a moment, and be slowed down for it.
+  const closeness = pct > 100 ? "above its limit" : "near its limit";
   if (r.kind === "cpu-near-limit") {
-    return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${span} — near its limit`;
+    return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${span} — ${closeness}`;
   }
-  const verdict = r.kind === "memory-limit-oversized" ? "the limit is oversized" : "near its limit";
+  const verdict = r.kind === "memory-limit-oversized" ? "the limit is oversized" : closeness;
   return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;
 }
 
 export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
-  const {
-    nodes,
-    totalNodes,
-    pods,
-    totalPods,
-    recs,
-    totalRecs,
-    hasKubeletMetrics,
-    hasClusterMetrics,
-    asOf,
-  } = snapshot;
+  const { hasKubeletMetrics, hasClusterMetrics, clusterQuietSince } = snapshot;
+  const hasServers = snapshot.totalServers > 0 || snapshot.hasUnnamedServers;
+  const hasCluster = hasKubeletMetrics || hasClusterMetrics;
 
-  if (!hasKubeletMetrics && !hasClusterMetrics) {
+  if (!hasServers && !hasCluster && clusterQuietSince === null) {
     return (
       <div className="px-5 py-4">
         <h1 className="mb-4 font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
@@ -151,28 +141,47 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
           <p className="mx-auto max-w-[620px] text-[13px] leading-relaxed text-mid">
             {NO_METRICS_SENTENCE}
           </p>
-          <Link
-            href="/app/docs/guides/monitor-kubernetes"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
-          >
-            How to monitor a Kubernetes cluster
-          </Link>
+          <p className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-2">
+            {GUIDES.map((guide) => (
+              <Link key={guide.href} href={guide.href} className="font-mono text-[12px] text-faint hover:text-ink">
+                {guide.label}
+              </Link>
+            ))}
+          </p>
         </section>
       </div>
     );
   }
 
+  return (
+    <div className="px-5 py-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 className="font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
+        <span className="font-mono text-[11px] text-faint">{countLine(snapshot)}</span>
+      </div>
+
+      {hasServers && <Servers snapshot={snapshot} />}
+
+      {clusterQuietSince !== null && (
+        <p className="mb-4 max-w-[880px] text-[12px] leading-relaxed text-mid">
+          {`No metrics from the cluster in the last ${INFRA_STALE_MINUTES} minutes. The last ones came at ${minuteUtc(clusterQuietSince)}.`}
+        </p>
+      )}
+
+      {hasCluster && hasServers && (
+        <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">kubernetes</h2>
+      )}
+      {hasCluster && <Cluster snapshot={snapshot} />}
+    </div>
+  );
+}
+
+function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
+  const { nodes, totalNodes, pods, totalPods, recs, totalRecs, hasKubeletMetrics, hasClusterMetrics } = snapshot;
   const note = !hasClusterMetrics ? KUBELET_ONLY_NOTE : !hasKubeletMetrics ? CLUSTER_ONLY_NOTE : null;
 
   return (
-    <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
-        <span className="font-mono text-[11px] text-faint">
-          {`${totalNodes} nodes · ${totalPods} pods · as of ${asOf === null ? MISSING : fmtClock(asOf)}`}
-        </span>
-      </div>
-
+    <>
       {note !== null && (
         <p className="mb-4 max-w-[880px] font-mono text-[10.5px] leading-relaxed text-faint">
           {note}
@@ -203,7 +212,7 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
                 }}
               />
             </div>
-            <p className="mt-0.5 font-mono text-[10px] text-faint">{`${n.podCount} pods`}</p>
+            <p className="mt-0.5 font-mono text-[10px] text-faint">{count(n.podCount, "pod")}</p>
             <div className="mt-2.5 space-y-1.5">
               <NodeMeter
                 label="cpu"
@@ -321,6 +330,6 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
           </div>
         </section>
       </div>
-    </div>
+    </>
   );
 }

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { addWidget, createDashboard } from "@/components/dashboards/actions";
 import { MAX_WIDGETS_PER_DASHBOARD, type Dashboard } from "@/lib/dashboard-types";
-import type { MetricSeriesQuery } from "@/lib/metrics-types";
+import { HOST_ATTR, type MetricSeriesQuery } from "@/lib/metrics-types";
 
 /**
  * Explore's "save to dashboard" modal, live-wired (D433). Markup and styling
@@ -134,6 +134,16 @@ export function SaveToDashboardLive({
         {refused && (
           <div className="border-b border-line bg-overlay px-4 py-2.5">
             <p className="font-mono text-[11.5px] text-ink">{refused}</p>
+          </div>
+        )}
+
+        {/* A stored widget has no filters (`DashboardWidget`), and dropping one silently would save another chart. */}
+        {query.filters[HOST_ATTR] && (
+          <div className="border-b border-line px-4 py-2.5">
+            <p className="text-[12px] leading-relaxed text-mid">
+              {`A dashboard chart cannot be for one server yet. This one will show every server, not only ${query.filters[HOST_ATTR]}.`}
+              {query.groupBy !== HOST_ATTR && ` Group by ${HOST_ATTR} first to tell them apart.`}
+            </p>
           </div>
         )}
 

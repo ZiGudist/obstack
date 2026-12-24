@@ -2800,13 +2800,13 @@ try {
   step("/app/infra for a workspace with no collector: the ruled sentence, and no cluster invented for it (D459)");
   const bobInfra = await pageFor(bob, "/app/infra");
   check(
-    "bob's infra page says no cluster metrics have arrived, renders no table at all, and carries none of her nodes",
+    "bob's infra page says no server and no cluster metrics have arrived, renders no table at all, and carries none of her nodes",
     bobInfra.status === 200 &&
-      bobInfra.html.includes("No cluster metrics yet.") &&
+      bobInfra.html.includes("No server and no cluster metrics yet.") &&
       !bobInfra.html.includes("<table") &&
       !bobInfra.html.includes("exit-node") &&
       !bobInfra.html.includes("SAMPLE DATA"),
-    `HTTP ${bobInfra.status} · sentence ${bobInfra.html.includes("No cluster metrics yet.")} · ` +
+    `HTTP ${bobInfra.status} · sentence ${bobInfra.html.includes("No server and no cluster metrics yet.")} · ` +
       `table ${bobInfra.html.includes("<table")} · her nodes ${bobInfra.html.includes("exit-node")}`,
   );
 

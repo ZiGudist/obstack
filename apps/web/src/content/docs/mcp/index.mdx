@@ -11,8 +11,8 @@ import { McpClientSetups, McpScopes, McpSetupSteps, McpToolsTable } from "@/comp
 obstack serves a Model Context Protocol endpoint at `/mcp` on the same host as
 the product. A coding agent — Claude Code, Claude Desktop, Cursor, or any
 client that speaks Streamable HTTP — connects to it with a workspace key and
-reads that workspace: traces, logs, the service map, issues, metrics, SLOs,
-incidents, alerts and change events. It never writes, with one exception a
+reads that workspace: traces, logs, the service map, servers and the Kubernetes
+cluster, issues, metrics, SLOs, incidents, alerts and change events. It never writes, with one exception a
 `setup`-scoped key unlocks: minting an ingest key for an app being set up.
 
 ## Connect

@@ -69,12 +69,13 @@ export const MCP_KEY_NAME_PREFIX = "mcp:";
 
 // ------------------------------------------------------------ the tools (T2)
 
-/** Twelve reads over the frozen query contracts (D648) and three setup tools (D665–D667). */
+/** Thirteen reads over the frozen query contracts (D648) and three setup tools (D665–D667). */
 export type McpToolName =
   | "query_traces"
   | "get_trace"
   | "search_logs"
   | "get_service_map"
+  | "get_infrastructure"
   | "list_issues"
   | "list_metrics"
   | "get_metric_series"
@@ -120,7 +121,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "search_logs",
     kind: "read",
     description:
-      "Log lines with a severity floor, an exact pod, trace-only and a window — capped at 200, with the truncation stated",
+      "Log lines with a severity floor, an exact pod, an exact server, trace-only and a window — capped at 200, with the truncation stated",
     example: 'search_logs({ minSeverity: "error", pod: "agent-worker-7d9f", rangeMs: 21600000 })',
   },
   {
@@ -128,6 +129,13 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     kind: "read",
     description: "Current topology: services as nodes with per-edge rates and error percentages",
     example: "get_service_map({})",
+  },
+  {
+    name: "get_infrastructure",
+    kind: "read",
+    description:
+      "Servers and the Kubernetes cluster as last reported: each server's processor, memory, fullest disk, load, traffic and uptime, and since when a quiet one is quiet; nodes; pods with restarts and limits; right-sizing advice. Shares run from 0 to 1, and null was not reported: it is not 0. notListed counts what the caps left out. hasUnnamedServers means that some servers send no host.name and are in no list",
+    example: "get_infrastructure({})",
   },
   {
     name: "list_issues",

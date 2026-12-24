@@ -56,6 +56,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-map-and-users-on-postgres" },
   { slug: "2026-12-25-nextjs-model-calls" },
   { slug: "2026-12-25-prometheus-exporters" },
+  { slug: "2026-12-25-servers" },
   { slug: "2026-12-25-service-map-callers-left" },
   { slug: "2026-12-25-vercel-ai-streams" },
 ];

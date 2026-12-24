@@ -161,3 +161,15 @@ test("D444: an empty dashboards list says so, above \"new dashboard…\"", () =>
     "the empty list slot must print the exact D444 sentence, not a blank strip",
   );
 });
+
+test("one server's charts: the filter is on the page, can be taken off, and is not said to be saved", () => {
+  assert.ok(PAGE.includes("readExploreUrl(await searchParams, catalog)"), "the page reads its address in a way of its own");
+  assert.ok(PAGE.includes("catalog={offered}"));
+  assert.ok(LIVE.includes("onClick={() => navigate({ ...query, filters: {} })}"), "the server filter cannot be taken off");
+  // Every other control keeps it: they all start from the chart that is shown.
+  assert.equal(LIVE.match(/navigate\(\{/g)?.length, LIVE.match(/navigate\(\{ \.\.\.query,/g)?.length);
+  assert.equal(LIVE.match(/filters:/g)?.length, 1, "another control changes the filter");
+  // A stored widget has no filters, so the dialog says what it will show instead.
+  assert.ok(SAVE_LIVE.includes("A dashboard chart cannot be for one server yet. This one will show every server, not only ${query.filters[HOST_ATTR]}."));
+  assert.match(SAVE_LIVE, /\{query\.filters\[HOST_ATTR\] && \(/);
+});

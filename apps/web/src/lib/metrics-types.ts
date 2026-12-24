@@ -39,6 +39,9 @@ export const VALID_AGGS: Record<MetricCatalogEntry["type"], readonly MetricAgg[]
   histogram: ["p50", "p90", "p95", "p99", "avg"],
 };
 
+/** What tells one server's series from another's: the filter behind Explore's `host` parameter. */
+export const HOST_ATTR = "host.name";
+
 export interface MetricSeriesQuery {
   metric: string;
   /**

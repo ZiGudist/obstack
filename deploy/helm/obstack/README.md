@@ -109,6 +109,9 @@ seconds after it stopped answering, in the same cluster. It leaves its Service a
 11 to 18 seconds, where it was 8 to 11. Postgres' check gives up after 3 seconds by
 itself, which is the default of `pg_isready`.
 
+**An alert's message can link to the app.** The ingest pods get `OBSTACK_APP_URL`, with
+the value of `web.betterAuthUrl`. Set that to the address your browser uses.
+
 It is **additive**: no value is new, and no object is added, removed or renamed. The
 CPU-request budget is unchanged.
 

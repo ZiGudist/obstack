@@ -164,7 +164,7 @@ func TestRemoteWriteIsOffInServerlessMode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if on := metricTypes(cfg, nil) != nil; on != (value == "true") {
+		if on := remoteWrite(cfg, nil, nil) != nil; on != (value == "true") {
 			t.Errorf("%s=%q: on is %v", config.EnvRemoteWrite, value, on)
 		}
 	}

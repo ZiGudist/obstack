@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/collector/pdata/pmetric"
+
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -45,6 +47,30 @@ func (f *fakeTypes) Kinds(_ context.Context, _ string, names []string) (map[stri
 	f.asked = names
 	return f.kinds, f.err
 }
+
+// fakeStore takes the points, and refuses what it is told to.
+type fakeStore struct {
+	mu        sync.Mutex
+	workspace string
+	stored    []pmetric.Metrics
+	rejected  mapping.Rejected
+	err       error
+	panics    bool
+}
+
+func (f *fakeStore) StoreMetrics(_ context.Context, workspaceID string, md pmetric.Metrics, _ metering.Usage) (mapping.Rejected, error) {
+	if f.panics {
+		panic("a sample that breaks the mapping")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err == nil {
+		f.workspace, f.stored = workspaceID, append(f.stored, md)
+	}
+	return f.rejected, f.err
+}
+
+func (f *fakeStore) CountsUsage() bool { return false }
 
 type written struct {
 	status  int
@@ -82,9 +108,9 @@ func samples(series ...remotewrite.Series) []byte {
 }
 
 func TestRemoteWrite(t *testing.T) {
-	rec, meter := &recorder{}, &fakeMeter{}
+	store, meter := &fakeStore{}, &fakeMeter{}
 	types := &fakeTypes{kinds: map[string]remotewrite.Kind{"http_requests_total": remotewrite.Counter, "x_count": remotewrite.Waiting}}
-	srv := start(t, serverOptions{consumer: rec, meter: meter, metricTypes: types})
+	srv := start(t, serverOptions{meter: meter, remoteWrite: &receive.RemoteWrite{Types: types, Store: store}})
 	now := time.Now().UnixMilli()
 
 	got := remoteWrite(t, srv, testKey, samples(
@@ -101,8 +127,8 @@ func TestRemoteWrite(t *testing.T) {
 	if want := []string{"http_requests_total", "up", "x_count"}; !slices.Equal(types.asked, want) {
 		t.Errorf("asked for the types of %v, want %v", types.asked, want)
 	}
-	if rec.metricsCount() != 1 || rec.metrics[0].DataPointCount() != 3 || rec.lastWorkspace() != workspaceID {
-		t.Fatalf("the consumer has not been given the 3 points of %s", workspaceID)
+	if len(store.stored) != 1 || store.stored[0].DataPointCount() != 3 || store.workspace != workspaceID {
+		t.Fatalf("the store has not been given the 3 points of %s", workspaceID)
 	}
 	// The one that waits for its type is not counted: it may never be stored.
 	if calls := meter.acceptedMetricsCalls(); len(calls) != 1 || calls[0].points != 2 || calls[0].keyID != keyID {
@@ -114,23 +140,23 @@ func TestRemoteWrite(t *testing.T) {
 }
 
 func TestRemoteWriteTypes(t *testing.T) {
-	rec, types := &recorder{}, &fakeTypes{}
-	srv := start(t, serverOptions{consumer: rec, metricTypes: types})
+	store, types := &fakeStore{}, &fakeTypes{}
+	srv := start(t, serverOptions{remoteWrite: &receive.RemoteWrite{Types: types, Store: store}})
 	got := remoteWrite(t, srv, testKey, remotewritetest.Body(remotewrite.Request{Types: map[string]string{"up": "gauge"}}))
 	if got.status != http.StatusNoContent || types.learned["up"] != "gauge" {
 		t.Errorf("the answer is %+v and learned was %v", got, types.learned)
 	}
-	if types.asked != nil || rec.metricsCount() != 0 {
-		t.Error("a request without samples asked for types or reached the consumer")
+	if types.asked != nil || store.stored != nil {
+		t.Error("a request without samples asked for types or reached the store")
 	}
 }
 
 // Some refused: the others are stored, and the body says why. Never a 429 for the
 // series cap, which Prometheus treats like the 400 but is told to a person as load.
 func TestRemoteWriteRefusedSamples(t *testing.T) {
-	rec, meter := &recorder{}, &fakeMeter{}
-	rec.rejected = mapping.Rejected{SeriesCap: 25_000, NewSeries: mapping.RejectedRecords{Count: 2, First: "up"}, Unsupported: mapping.RejectedRecords{Count: 1, First: "rpc"}}
-	srv := start(t, serverOptions{consumer: rec, meter: meter, metricTypes: &fakeTypes{}})
+	store, meter := &fakeStore{}, &fakeMeter{}
+	store.rejected = mapping.Rejected{SeriesCap: 25_000, NewSeries: mapping.RejectedRecords{Count: 2, First: "up"}, Unsupported: mapping.RejectedRecords{Count: 1, First: "rpc"}}
+	srv := start(t, serverOptions{meter: meter, remoteWrite: &receive.RemoteWrite{Types: &fakeTypes{}, Store: store}})
 	now := time.Now().UnixMilli()
 	native := remotewritetest.Series("rpc", now, 1)
 	native.Samples, native.Histograms = nil, []int64{now}
@@ -139,8 +165,8 @@ func TestRemoteWriteRefusedSamples(t *testing.T) {
 	if got.status != http.StatusBadRequest || got.samples != "1" || !strings.Contains(got.body, "limit of 25000 active series") {
 		t.Errorf("the answer is %+v, want 400, 1 sample and the reason", got)
 	}
-	if rec.metricsCount() != 1 {
-		t.Error("the other samples did not reach the consumer")
+	if len(store.stored) != 1 {
+		t.Error("the other samples did not reach the store")
 	}
 	if n := meter.droppedRecords(t, metering.DropCardinality); n != 2 {
 		t.Errorf("%d dropped at the cap, want 2", n)
@@ -165,18 +191,18 @@ func TestRemoteWriteUnreadable(t *testing.T) {
 		{"too large", bytes.Repeat([]byte("x"), 16<<20+1), nil, http.StatusRequestEntityTooLarge, "16MiB"},
 		{"too large once unpacked", []byte{0xff, 0xff, 0xff, 0xff, 0x0f}, nil, http.StatusRequestEntityTooLarge, "once decompressed"},
 	} {
-		rec, meter := &recorder{}, &fakeMeter{}
-		srv := start(t, serverOptions{consumer: rec, meter: meter, metricTypes: &fakeTypes{}})
+		store, meter := &fakeStore{}, &fakeMeter{}
+		srv := start(t, serverOptions{meter: meter, remoteWrite: &receive.RemoteWrite{Types: &fakeTypes{}, Store: store}})
 		got := remoteWrite(t, srv, testKey, tc.body, tc.headers...)
 		if got.status != tc.status || got.samples != "0" || !strings.Contains(got.body, tc.says) {
 			t.Errorf("%s: the answer is %+v, want %d and %q", tc.name, got, tc.status, tc.says)
 		}
-		if rec.metricsCount() != 0 || len(meter.dropped) != 1 {
-			t.Errorf("%s: %d exports consumed and drops %+v, want none and 1", tc.name, rec.metricsCount(), meter.dropped)
+		if len(store.stored) != 0 || len(meter.dropped) != 1 {
+			t.Errorf("%s: %d exports stored and drops %+v, want none and 1", tc.name, len(store.stored), meter.dropped)
 		}
 	}
 	// The long name of version 1.0.
-	srv := start(t, serverOptions{consumer: &recorder{}, metricTypes: &fakeTypes{}})
+	srv := start(t, serverOptions{remoteWrite: &receive.RemoteWrite{Types: &fakeTypes{}, Store: &fakeStore{}}})
 	if got := remoteWrite(t, srv, testKey, good, "Content-Type", "application/x-protobuf;proto=prometheus.WriteRequest"); got.status != http.StatusNoContent {
 		t.Errorf("version 1.0 by its name: %+v, want 204", got)
 	}
@@ -186,12 +212,22 @@ func TestRemoteWriteUnreadable(t *testing.T) {
 func TestRemoteWriteRetries(t *testing.T) {
 	body := samples(remotewritetest.Series("up", time.Now().UnixMilli(), 1))
 
-	srv := start(t, serverOptions{consumer: &recorder{}, metricTypes: &fakeTypes{err: errors.New("no Postgres")}})
-	if got := remoteWrite(t, srv, testKey, body); got.status != http.StatusServiceUnavailable || got.header.Get("Retry-After") == "" || strings.Contains(got.body, "Postgres") {
-		t.Errorf("with the types away the answer is %+v, want 503 with Retry-After", got)
+	away, meter := errors.New("no Postgres"), &fakeMeter{}
+	for what, opts := range map[string]receive.RemoteWrite{
+		"types": {Types: &fakeTypes{err: away}, Store: &fakeStore{}},
+		"store": {Types: &fakeTypes{}, Store: &fakeStore{err: away}},
+	} {
+		srv := start(t, serverOptions{meter: meter, remoteWrite: &opts})
+		if got := remoteWrite(t, srv, testKey, body); got.status != http.StatusServiceUnavailable || got.samples != "0" || got.header.Get("Retry-After") == "" || strings.Contains(got.body, "Postgres") {
+			t.Errorf("with the %s away the answer is %+v, want 503 with Retry-After", what, got)
+		}
+	}
+	// It is counted when it is stored, and that is once.
+	if len(meter.acceptedMetricsCalls()) != 0 || len(meter.dropped) != 0 {
+		t.Errorf("accepted = %+v, dropped = %+v; want nothing", meter.acceptedMetricsCalls(), meter.dropped)
 	}
 	// The same bytes would panic again.
-	srv = start(t, serverOptions{consumer: panicker{}, metricTypes: &fakeTypes{}})
+	srv := start(t, serverOptions{remoteWrite: &receive.RemoteWrite{Types: &fakeTypes{}, Store: &fakeStore{panics: true}}})
 	if got := remoteWrite(t, srv, testKey, body); got.status != http.StatusBadRequest || got.samples != "0" {
 		t.Errorf("after a panic the answer is %+v, want 400", got)
 	}
@@ -201,7 +237,7 @@ func TestRemoteWriteRetries(t *testing.T) {
 }
 
 func TestRemoteWriteOff(t *testing.T) {
-	srv := start(t, serverOptions{consumer: &recorder{}})
+	srv := start(t, serverOptions{})
 	got := remoteWrite(t, srv, testKey, samples(remotewritetest.Series("up", time.Now().UnixMilli(), 1)))
 	if got.status != http.StatusNotFound || !strings.Contains(got.body, "/docs/guides/prometheus-exporters") {
 		t.Errorf("the answer is %+v, want 404 and the guide", got)

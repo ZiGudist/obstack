@@ -66,9 +66,14 @@ type Consumer interface {
 type DurableConsumer interface {
 	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) (mapping.Rejected, error)
 	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (mapping.Rejected, error)
+	MetricStore
+}
+
+// MetricStore is the part of a DurableConsumer that stores metrics.
+type MetricStore interface {
 	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
 
-	// CountsUsage reports whether those calls also write the usage they are handed,
+	// CountsUsage reports whether the calls above also write the usage they are handed,
 	// in the transaction that stores the rows. If so the receivers must not record
 	// it in the Meter, which would write it a second time.
 	CountsUsage() bool
@@ -144,9 +149,9 @@ type Config struct {
 	// honest answer to give it.
 	Changes changes.Store
 
-	// MetricTypes turns on Prometheus remote write. Nil answers it with a 404 that says
+	// RemoteWrite turns on Prometheus remote write. Nil answers it with a 404 that says
 	// what to use instead.
-	MetricTypes MetricTypes
+	RemoteWrite *RemoteWrite
 
 	// Rand draws the sampling verdict for a log record that carries no trace id
 	// — the one record class with no trace to be whole with. Nil uses the
@@ -345,24 +350,19 @@ func logsResponse(rejected mapping.Rejected) plogotlp.ExportResponse {
 func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pmetricotlp.ExportRequest) (rejected mapping.Rejected, err error) {
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
 	md := req.Metrics()
-	return s.consumePoints(ctx, identity, md, md.DataPointCount())
-}
+	if s.cfg.Durable != nil {
+		return s.storeMetrics(ctx, s.cfg.Durable, identity, md, md.DataPointCount())
+	}
 
-// consumePoints is consumeMetrics with the number of points to count as accepted,
-// which is less than there are when some are kept back (mapping.KeptBack).
-func (s *Server) consumePoints(ctx context.Context, identity auth.Identity, md pmetric.Metrics, points int) (rejected mapping.Rejected, err error) {
-	if md.DataPointCount() == 0 {
+	points := md.DataPointCount()
+	if points == 0 {
 		return rejected, nil
 	}
-	if s.cfg.Durable != nil {
-		return s.storeMetrics(ctx, identity, md, points)
-	}
-
-	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, identity.WorkspaceID, md)
+	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
 	s.countDrop(identity, dropCardinality, rejected.NewSeries.Count)
 	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
 	if accepted := points - rejected.Total(); accepted > 0 {
-		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalMetrics).Add(float64(accepted))
+		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
 		s.meterAcceptedMetrics(identity, int64(accepted))
 	}
 	return rejected, nil

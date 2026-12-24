@@ -136,9 +136,9 @@ const (
 const EnvAppURL = "OBSTACK_APP_URL"
 
 // EnvRemoteWrite turns the route for Prometheus remote write on or off. Unset it is on,
-// and off in serverless mode: one Prometheus sends at least 12 requests a minute, day
-// and night, and there each request is paid for. The OpenTelemetry Collector brings
-// the same metrics with one or two.
+// and off in serverless mode: one Prometheus sends 5 to 12 requests a minute, day and
+// night, and more with more to send, and there each request is paid for. The
+// OpenTelemetry Collector brings the same metrics with one or two.
 const EnvRemoteWrite = "OBSTACK_PROMETHEUS_REMOTE_WRITE"
 
 // EnvCronSecret is the name Vercel Cron reads its bearer secret from, so it is

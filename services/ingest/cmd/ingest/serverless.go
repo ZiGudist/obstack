@@ -145,7 +145,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		Meter:             meter,
 		Settle:            func(ctx context.Context) { settle(ctx, meter) },
 		Changes:           changes.NewPGStore(pool),
-		MetricTypes:       metricTypes(cfg, pool),
+		RemoteWrite:       remoteWrite(cfg, pool, writer),
 		VercelDrainSecret: cfg.VercelDrainSecret,
 	})
 

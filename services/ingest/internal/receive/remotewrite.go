@@ -21,6 +21,15 @@ import (
 // that a Prometheus server has for the same thing.
 const RemoteWritePath = "/api/v1/write"
 
+// RemoteWrite is what the route works with.
+type RemoteWrite struct {
+	Types MetricTypes
+	// Store stores before the answer, also where the other exports are only queued
+	// (Consumer): Prometheus keeps what was not stored and sends it again, if it is
+	// told, and after an outage it sends as fast as it gets answers.
+	Store MetricStore
+}
+
 // MetricTypes knows what each metric that arrives by remote write is.
 // *remotewrite.Types is the one there is.
 type MetricTypes interface {
@@ -46,7 +55,7 @@ const (
 // body says why, which Prometheus writes into its log. It never gets a 429, which it
 // would take for the same as a 400.
 func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.MetricTypes == nil {
+	if s.cfg.RemoteWrite == nil {
 		http.Error(w, remoteWriteOff, http.StatusNotFound)
 		return
 	}
@@ -128,19 +137,19 @@ func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) writeSamples(ctx context.Context, identity auth.Identity, req remotewrite.Request) (rejected mapping.Rejected, err error) {
-	if err := s.cfg.MetricTypes.Learn(ctx, identity.WorkspaceID, req.Types); err != nil {
+	if err := s.cfg.RemoteWrite.Types.Learn(ctx, identity.WorkspaceID, req.Types); err != nil {
 		return rejected, err
 	}
 	names := req.Names()
 	if len(names) == 0 {
 		return rejected, nil
 	}
-	kinds, err := s.cfg.MetricTypes.Kinds(ctx, identity.WorkspaceID, names)
+	kinds, err := s.cfg.RemoteWrite.Types.Kinds(ctx, identity.WorkspaceID, names)
 	if err != nil {
 		return rejected, err
 	}
 	md, waiting := req.Metrics(kinds)
-	return s.consumePoints(ctx, identity, md, md.DataPointCount()-waiting)
+	return s.storeMetrics(ctx, s.cfg.RemoteWrite.Store, identity, md, md.DataPointCount()-waiting)
 }
 
 // remoteWriteUnsupported says why the request cannot be read, going by its headers.

@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "new",
+  title: "streamText of the Vercel AI SDK is recorded",
+};
+
+obstack-js now records streamText of the Vercel AI SDK, the call that most chat apps are built on, on versions 5, 6 and 7. A run with tools has one model call for each step, with the prompt, the answer, the model, the token counts, the cost and the time to the first output. The agent classes and structured output with Output.object() are recorded the same way, and so is streamObject on versions 5 and 6. When a reader closes the page and your route passes its abort signal on, the trace says that the answer was interrupted. An answer that broke off is an error, with the message. Your app gets the same stream, the same callbacks and the same errors it got before. On version 7 there is nothing to add; on 5 and 6 you ask for it on each call, as for generateText. Calls that set recordInputs or recordOutputs to false now keep the prompt and the answer out of their span on version 7 too. Before, obstack recorded them all the same.

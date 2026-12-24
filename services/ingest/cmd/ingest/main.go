@@ -276,6 +276,7 @@ func run() error {
 	writer, err := write.New(connectCtx, write.Config{
 		DSN:    cfg.ClickHouseDSN,
 		Prices: pricesFor(keys),
+		Pool:   pool,
 	})
 	if err != nil {
 		return err

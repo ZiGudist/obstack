@@ -286,3 +286,27 @@ that span's trace context. That is what fills the logs rail beside a trace.
 Logs that arrive without trace context are not orphaned: they join by time and
 service as the *nearby* class. obstack never parses a trace id out of message
 text to invent a correlation.
+
+## Metrics
+
+Explore, dashboards and alerts find a metric under the name it was sent with, and
+what they can do with it depends on its type:
+
+| What you send | What obstack stores |
+|---|---|
+| gauge, or a sum that can go down | the value, as a gauge |
+| counter, as deltas or as a running total | how much it grew |
+| histogram with explicit buckets | how much each bucket grew |
+| summary | three metrics, see below |
+| exponential histogram | nothing: the points are rejected, and the answer says so |
+
+A summary becomes the metrics that Prometheus shows for one. Many exporters send
+them, such as Go's `go_gc_duration_seconds`:
+
+- `go_gc_duration_seconds_count` and `go_gc_duration_seconds_sum`, two counters
+- `go_gc_duration_seconds`, a gauge with the attribute `quantile`. Group or filter
+  by it: without that, a chart mixes the median with the slowest. A quantile
+  without a value, because nothing was measured lately, is left out.
+
+Each of these is a series, once for every combination of attributes. A summary with
+five quantiles is seven, and all count towards the workspace's 25,000 active series.

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
@@ -104,7 +105,10 @@ func newWriterWithCap(t *testing.T, store *telemetrytest.Store, cap int) exporte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	w, err := New(ctx, Config{DSN: telemetrytest.ClickHouseDSN(), FlushInterval: 100 * time.Millisecond, SeriesCap: cap})
+	w, err := New(ctx, Config{
+		DSN: telemetrytest.ClickHouseDSN(), Pool: accountstest.Pool(t, accountstest.DSN(t)),
+		FlushInterval: 100 * time.Millisecond, SeriesCap: cap,
+	})
 	if err != nil {
 		t.Fatalf("new writer with cap %d: %v", cap, err)
 	}

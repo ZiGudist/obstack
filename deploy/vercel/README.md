@@ -251,7 +251,7 @@ what the old store holds stays there. Change ingest and the web app together.
 An enabled alert rule or SLO keeps ClickHouse awake, day and night. With none, only
 the daily retention job wakes it, and exports get `503` until it has woken, which
 can take longer than an SDK keeps trying. With two or more replicas, a read can
-trail a write briefly. **Send metrics as deltas here:** with ClickHouse, each
-instance keeps the running totals in its own memory, so with several of them
-counters are counted more than once. This path was rehearsed on one machine and has not run on
-ClickHouse Cloud yet.
+trail a write briefly. Counters count right here too, because what each stood at is
+in Neon. An export whose write to ClickHouse fails halfway loses what its running
+totals grew by, instead of risking to count it twice. This path was rehearsed on one
+machine and has not run on ClickHouse Cloud yet.

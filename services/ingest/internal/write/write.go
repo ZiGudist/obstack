@@ -13,7 +13,7 @@
 // fail, because the OTLP response has already been earned by passing auth and
 // decode. A write that never lands is a counted drop, not an exporter error — an
 // error would only make the client re-send data that is very likely already in
-// the table.
+// the table. Running totals are the exception to the retry too: totals.go says why.
 package write
 
 import (
@@ -23,11 +23,13 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 )
 
@@ -113,6 +115,11 @@ type Config struct {
 	// yet, which is the fail-open state the workspace cache hands back (D164) —
 	// means the embedded list.
 	Prices func(workspaceID string) *pricing.Table
+
+	// Pool is the Postgres that has the accounts. The writers to ClickHouse keep
+	// the baselines of running totals there (totals.go); NewPostgres is handed its
+	// pool.
+	Pool *pgxpool.Pool
 }
 
 // Writer is the receive.Consumer that lands telemetry in ClickHouse.
@@ -122,7 +129,10 @@ type Writer struct {
 	spans       *batcher[mapping.SpanRow]
 	logs        *batcher[mapping.LogRow]
 	metrics     *batcher[mapping.MetricRow]
+	totals      *batcher[mapping.MetricRow] // of metrics, those that wait for Postgres
+	sending     chan struct{}               // holds the one INSERT that totals has under way
 	seriesCache *mapping.SeriesCache
+	baselines   pgtelemetry.Baselines
 }
 
 // New connects and starts the per-table batchers. It pings: a DSN that cannot
@@ -164,13 +174,18 @@ func New(ctx context.Context, cfg Config) (*Writer, error) {
 		return nil, fmt.Errorf("seed series cache: %w", err)
 	}
 
-	w := &Writer{conn: conn, prices: pricesFor(cfg), seriesCache: seriesCache}
+	w := &Writer{conn: conn, prices: pricesFor(cfg), seriesCache: seriesCache, sending: make(chan struct{}, 1)}
+	w.baselines = pgtelemetry.Baselines{Pool: cfg.Pool, HasRows: func(ctx context.Context, workspaceID string, series []uint64) (map[uint64]bool, error) {
+		return hasRows(ctx, conn, workspaceID, series)
+	}}
 	w.spans = newBatcher("spans", maxRows, interval,
 		func(r mapping.SpanRow) string { return r.WorkspaceID }, w.insertSpans)
 	w.logs = newBatcher("logs", maxRows, interval,
 		func(r mapping.LogRow) string { return r.WorkspaceID }, w.insertLogs)
 	w.metrics = newBatcher("metric_points", maxRows, interval,
 		func(r mapping.MetricRow) string { return r.WorkspaceID }, w.insertMetrics)
+	w.totals = newBatcher("metric_points (totals)", maxRows, interval,
+		func(r mapping.MetricRow) string { return r.WorkspaceID }, w.insertTotals)
 	return w, nil
 }
 
@@ -243,10 +258,27 @@ func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs
 // lets receive.go tell the sender and lets its countDrop fire both drop surfaces
 // (the Prometheus counter and the api_key_health.dropped_cardinality column)
 // from one call site, using the API key identity only receive.go has.
+//
+// Running totals have a queue of their own, so that nothing else waits for the
+// Postgres that they need.
 func (w *Writer) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
 	rows, rejected := mapping.MetricRows(workspaceID, md, w.seriesCache)
-	w.metrics.enqueue(rows)
+	totals, others := split(rows)
+	w.metrics.enqueue(others)
+	w.totals.enqueue(totals)
 	return rejected
+}
+
+// split tells the running totals among an export's rows from the rest.
+func split(rows []mapping.MetricRow) (totals, others []mapping.MetricRow) {
+	for _, r := range rows {
+		if r.Cumulative {
+			totals = append(totals, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	return totals, others
 }
 
 // Close flushes all three tables and closes the connection. Callers stop the
@@ -261,15 +293,20 @@ func (w *Writer) ConsumeMetrics(_ context.Context, workspaceID string, md pmetri
 // the 45s grace the chart and compose are sized on. Published together, the
 // group's worst case is the one batcher.close states — the deadline for
 // everything queued, plus the single in-flight attempt no batcher can abort,
-// and all of them run concurrently. Rows still unwritten when ctx ends are
-// counted dropped rather than lost quietly; see batcher.send.
+// and all of them run concurrently. Only that of the running totals can outlast
+// the grace, because its INSERT gets its full time after Postgres and the INSERT
+// before it (totals.go). Rows still unwritten when ctx ends are counted dropped
+// rather than lost quietly; see batcher.send.
 func (w *Writer) Close(ctx context.Context) error {
 	w.spans.beginClose(ctx)
 	w.logs.beginClose(ctx)
 	w.metrics.beginClose(ctx)
+	w.totals.beginClose(ctx)
 	<-w.spans.stopped
 	<-w.logs.stopped
 	<-w.metrics.stopped
+	<-w.totals.stopped
+	w.sending <- struct{}{}
 	return w.conn.Close()
 }
 
@@ -335,6 +372,13 @@ func insertMetricRows(ctx context.Context, conn batchPreparer, rows []mapping.Me
 	batch, err := conn.PrepareBatch(ctx, insertMetrics)
 	if err != nil {
 		return fmt.Errorf("prepare metric_points batch: %w", err)
+	}
+	return sendMetricRows(batch, rows)
+}
+
+func sendMetricRows(batch driver.Batch, rows []mapping.MetricRow) error {
+	if len(rows) == 0 {
+		return batch.Abort()
 	}
 	for _, r := range rows {
 		if err := batch.Append(

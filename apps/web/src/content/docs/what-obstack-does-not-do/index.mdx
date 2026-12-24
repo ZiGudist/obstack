@@ -91,10 +91,11 @@ them into OTLP.
 
 {/* D363 */}
 
-**Two kinds of metric are not stored: summaries and exponential histograms.**
-Gauges, sums and histograms with explicit buckets are. The answer to an export
-says how many data points were rejected and why, and an OpenTelemetry Collector
-logs that as the warning `Partial success response`.
+**One kind of metric is not stored: exponential histograms**, which Prometheus
+calls native. Gauges, sums, summaries and histograms with explicit buckets
+[are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
+many data points were rejected and why, and an OpenTelemetry Collector logs that
+as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 

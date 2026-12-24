@@ -229,7 +229,7 @@ func TestWriterCloseSharesOneDeadlineAcrossEveryBatcher(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	w := &Writer{conn: fakeConn{}}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
 	w.spans = newBatcher("spans", 1000, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID },
 		func(ctx context.Context, _ []mapping.SpanRow) error { return blockUntilDone(ctx) })
@@ -239,10 +239,14 @@ func TestWriterCloseSharesOneDeadlineAcrossEveryBatcher(t *testing.T) {
 	w.metrics = newBatcher("metric_points", 1000, time.Hour,
 		func(r mapping.MetricRow) string { return r.WorkspaceID },
 		func(ctx context.Context, _ []mapping.MetricRow) error { return blockUntilDone(ctx) })
+	w.totals = newBatcher("totals", 1000, time.Hour,
+		func(r mapping.MetricRow) string { return r.WorkspaceID },
+		func(ctx context.Context, _ []mapping.MetricRow) error { return blockUntilDone(ctx) })
 
 	w.spans.enqueue(spanRows(1))
 	w.logs.enqueue([]mapping.LogRow{{WorkspaceID: "ws_test"}})
 	w.metrics.enqueue([]mapping.MetricRow{{WorkspaceID: "ws_test"}})
+	w.totals.enqueue([]mapping.MetricRow{{WorkspaceID: "ws_test"}})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
@@ -294,12 +298,15 @@ func TestWriterCloseDeadlineReachesBothBatchersBeforeEitherDrains(t *testing.T) 
 		return errors.New("clickhouse is down")
 	}
 
-	w := &Writer{conn: fakeConn{}}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
 	w.spans = newBatcher("spans", 1, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID }, spansInsert)
 	w.logs = newBatcher("logs", 1, time.Hour,
 		func(r mapping.LogRow) string { return r.WorkspaceID }, logsInsert)
 	w.metrics = newBatcher("metric_points", 1, time.Hour,
+		func(r mapping.MetricRow) string { return r.WorkspaceID },
+		func(context.Context, []mapping.MetricRow) error { return nil })
+	w.totals = newBatcher("totals", 1, time.Hour,
 		func(r mapping.MetricRow) string { return r.WorkspaceID },
 		func(context.Context, []mapping.MetricRow) error { return nil })
 

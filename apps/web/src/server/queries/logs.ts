@@ -387,39 +387,6 @@ export async function queryLogSearch(
   };
 }
 
-// ---- how many ---------------------------------------------------------------
-
-/** How long the alert form waits for a count: as long as the evaluator does (`logEvalTimeout`, eval_log.go). */
-export const LOG_COUNT_TIMEOUT_S = 5;
-
-/**
- * How many lines match, all of them: there is no cap on a count. It stops after
- * `LOG_COUNT_TIMEOUT_S` with a `ReadTimeout`, because a count that takes longer is
- * one that the rule would not get either.
- */
-export async function countLogLines(ch: ScopedClickHouse, filter: LogFilter): Promise<number> {
-  const { params, terms, span } = searchParams(filter);
-  const [row] = await ch.queryRows<{ lines: number | string }>(
-    forStore(
-      `WITH ${SEVERITY_RANK} AS severity_rank SELECT count() AS lines${logRowsSql(terms, span)[1]}`,
-      `SELECT count(*) AS lines${logRowsSqlPg(terms, span)[1]}`,
-    ),
-    params,
-    LOG_COUNT_TIMEOUT_S,
-  );
-  return Number(row.lines);
-}
-
-/** The services that wrote a line in the last hour. */
-export async function logServices(ch: ScopedClickHouse): Promise<string[]> {
-  const rows = await ch.queryRows<{ service: string }>(
-    forStore(OPTIONS_SQL, OPTIONS_SQL_PG),
-    { since_ms: Date.now() - logRangeMs("1h") },
-    LOG_COUNT_TIMEOUT_S,
-  );
-  return optionNames(rows.map((row) => row.service));
-}
-
 // ---- one line ---------------------------------------------------------------
 
 /** One stored line, whole. */
@@ -560,4 +527,37 @@ export async function queryLogLine(ch: ScopedClickHouse, id: string): Promise<Lo
   // The store orders by what it can compare; the attributes decide the rest.
   const distinct = [...lines].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, line]) => line);
   return { lines: distinct, total: Number(rows[0].total) };
+}
+
+// ---- how many ---------------------------------------------------------------
+
+/** How long the alert form waits for a count: as long as the evaluator does (`logEvalTimeout`, eval_log.go). */
+export const LOG_COUNT_TIMEOUT_S = 5;
+
+/**
+ * How many lines match, all of them: there is no cap on a count. It stops after
+ * `LOG_COUNT_TIMEOUT_S` with a `ReadTimeout`, because a count that takes longer is
+ * one that the rule would not get either.
+ */
+export async function countLogLines(ch: ScopedClickHouse, filter: LogFilter): Promise<number> {
+  const { params, terms, span } = searchParams(filter);
+  const [row] = await ch.queryRows<{ lines: number | string }>(
+    forStore(
+      `WITH ${SEVERITY_RANK} AS severity_rank SELECT count() AS lines${logRowsSql(terms, span)[1]}`,
+      `SELECT count(*) AS lines${logRowsSqlPg(terms, span)[1]}`,
+    ),
+    params,
+    LOG_COUNT_TIMEOUT_S,
+  );
+  return Number(row.lines);
+}
+
+/** The services that wrote a line in the last hour. */
+export async function logServices(ch: ScopedClickHouse): Promise<string[]> {
+  const rows = await ch.queryRows<{ service: string }>(
+    forStore(OPTIONS_SQL, OPTIONS_SQL_PG),
+    { since_ms: Date.now() - logRangeMs("1h") },
+    LOG_COUNT_TIMEOUT_S,
+  );
+  return optionNames(rows.map((row) => row.service));
 }

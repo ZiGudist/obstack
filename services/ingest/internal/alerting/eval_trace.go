@@ -103,7 +103,7 @@ func (e *Evaluator) evalTrace(ctx context.Context, workspaceID string, c Conditi
 	// one row of zeros, and reading that as a rate of 0% or a p95 of 0ms is
 	// exactly the D13 lie this gate exists to refuse.
 	if row.TraceCount == 0 {
-		return observation{}, nil
+		return observation{silent: true}, nil
 	}
 
 	switch c.Signal {

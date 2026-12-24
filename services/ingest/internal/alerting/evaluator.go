@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -84,7 +85,7 @@ var (
 	// into successful evaluations (nothing was measured).
 	evalsNoData = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "obstack_ingest_alert_evals_nodata_total",
-		Help: "Rule evaluations whose window held no data at all; no transition is taken and no event is emitted.",
+		Help: "Rule evaluations whose window held no data at all. Only a rule set to alert when no data arrives can fire on one.",
 	})
 )
 
@@ -95,10 +96,15 @@ var (
 // hasData is not a nicety. Every caller must branch on it before reading value,
 // because a `false` observation carries a zero that means "nothing was
 // measured" — the exact number a threshold like `< 1` would fire on.
+//
+// silent is the stronger statement: nothing arrived. A histogram whose points
+// carry no samples has nothing to measure and is not silent, because its sender
+// is alive and saying that nothing happened.
 type observation struct {
 	value   float64
 	unit    string
 	hasData bool
+	silent  bool
 }
 
 // Config describes one evaluator.
@@ -127,6 +133,15 @@ type Evaluator struct {
 	// implementation is in eval_metric.go / eval_trace.go.
 	eval func(ctx context.Context, workspaceID string, c Condition) (observation, error)
 
+	// arrivals is the second read of a rule that alerts when no data arrives
+	// (silence.go), a seam of its own so that a rule which does not ask for it
+	// is evaluated by exactly the read above. readArrivals is the real one.
+	arrivals func(ctx context.Context, workspaceID string, c Condition) (minutesAgo []int64, err error)
+
+	// settlesAt is when, in Unix nanoseconds, an empty window may again be called
+	// silence after an outage of our own (silence.go).
+	settlesAt atomic.Int64
+
 	// evalSLO is the SLO read's seam (S7.3, D510), the same reasoning: the
 	// SLO state machine's proof stubs it; eval_slo.go is the real one.
 	evalSLO func(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCounts, error)
@@ -146,6 +161,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	if cfg.PostgresTelemetry {
 		e := &Evaluator{pool: cfg.Pool, store: postgresStore{cfg.Pool}}
 		e.eval = e.evaluateCondition
+		e.arrivals = e.readArrivals
 		e.evalSLO = e.evaluateSLOCounts
 		return e, nil
 	}
@@ -170,6 +186,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	}
 
 	e.eval = e.evaluateCondition
+	e.arrivals = e.readArrivals
 	e.evalSLO = e.evaluateSLOCounts
 	return e, nil
 }
@@ -318,11 +335,18 @@ func (e *Evaluator) evaluateDue(ctx context.Context, claimSQL string, budget tic
 			return 0, err
 		}
 	}
+	if len(claimed) > 0 {
+		if err := e.settleAfterPause(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
 	stop := budget.start()
+	evaluated := 0
 	for _, r := range claimed {
 		if stop() {
 			break
 		}
+		evaluated++
 		read, err := e.evaluateRule(ctx, tx, r)
 		if err != nil {
 			// A Postgres failure aborts the whole transaction anyway, so there
@@ -334,6 +358,11 @@ func (e *Evaluator) evaluateDue(ctx context.Context, claimSQL string, budget tic
 		if !read {
 			unread++
 		}
+	}
+	// Not one answer is the store being down. Some answers and some timeouts are
+	// heavy rules, and those must not hold back what the others say.
+	if unread > 0 && unread == evaluated {
+		e.settle()
 	}
 	return unread, tx.Commit(ctx)
 }
@@ -387,13 +416,40 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 	// D13, and the single most dangerous line in this package if it were
 	// missing: an empty window is not a measured zero. A rule watching for an
 	// error rate BELOW a threshold would fire on every silent minute — and
-	// "your service is healthy" is exactly the alert nobody can act on.
+	// "your service is healthy" is exactly the alert nobody can act on. A rule can
+	// ask to be told that the data stopped, which is a different alert and says so
+	// (silence.go); one that is firing already says nothing more, whatever it
+	// fired for.
 	if !obs.hasData {
 		evalsNoData.Inc()
+	}
+	if obs.silent {
+		if cond.OnNoData == OnNoDataAlert && r.state == stateOK {
+			return e.evaluateSilence(ctx, tx, r, cond)
+		}
+		return true, e.reschedule(ctx, tx, r.id)
+	}
+	dataIsBack := false
+	if r.state == stateFiring {
+		if dataIsBack, err = firedOnSilence(ctx, tx, r); err != nil {
+			return true, err
+		}
+	}
+	if !obs.hasData && !dataIsBack {
 		return true, e.reschedule(ctx, tx, r.id)
 	}
 
-	switch crossing := crossed(cond.Op, obs.value, cond.Threshold); {
+	switch crossing := obs.hasData && crossed(cond.Op, obs.value, cond.Threshold); {
+	case crossing && dataIsBack:
+		// The one time a firing rule speaks again. What it said was "no data", and
+		// leaving it there would hide from its reader that the service came back
+		// broken. The event is about the threshold, so this happens once.
+		title, detail := firingText(r.name, cond, obs)
+		if err := insertEvent(ctx, tx, r, r.severity, title, dataIsBackText+detail); err != nil {
+			return true, err
+		}
+		return true, exec(ctx, tx, fireSQL, r.id, EvalInterval)
+
 	case crossing && r.state == stateOK:
 		title, detail := firingText(r.name, cond, obs)
 		// The RULE's severity, not a per-event guess (D484): the author of the
@@ -401,14 +457,17 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		if err := insertEvent(ctx, tx, r, r.severity, title, detail); err != nil {
 			return true, err
 		}
-		return true, exec(ctx, tx, fireSQL, r.id)
+		return true, exec(ctx, tx, fireSQL, r.id, EvalInterval)
 
 	case !crossing && r.state == stateFiring:
 		title, detail := resolutionText(r.name, cond, obs)
+		if dataIsBack {
+			detail = dataBackDetail(cond, obs)
+		}
 		if err := insertEvent(ctx, tx, r, severityInfo, title, detail); err != nil {
 			return true, err
 		}
-		return true, exec(ctx, tx, resolveSQL, r.id)
+		return true, exec(ctx, tx, resolveSQL, r.id, EvalInterval)
 
 	default:
 		// Still firing, or still fine. Either way nothing happened, and an
@@ -418,11 +477,12 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 }
 
 func (e *Evaluator) reschedule(ctx context.Context, tx pgx.Tx, ruleID string) error {
-	return exec(ctx, tx, rescheduleSQL, ruleID)
+	return exec(ctx, tx, rescheduleSQL, ruleID, EvalInterval)
 }
 
-func exec(ctx context.Context, tx pgx.Tx, sql, ruleID string) error {
-	if _, err := tx.Exec(ctx, sql, ruleID, EvalInterval.Seconds()); err != nil {
+// exec runs one of the rule writes; the rule is due again after next.
+func exec(ctx context.Context, tx pgx.Tx, sql, ruleID string, next time.Duration) error {
+	if _, err := tx.Exec(ctx, sql, ruleID, next.Seconds()); err != nil {
 		return fmt.Errorf("update alert rule %s: %w", ruleID, err)
 	}
 	return nil
@@ -451,15 +511,8 @@ func crossed(op string, observed, threshold float64) bool {
 // workspace_id-first; neither ever sees a workspace other than the one on the
 // claimed row.
 func (e *Evaluator) evaluateCondition(ctx context.Context, workspaceID string, c Condition) (observation, error) {
-	ctx, cancel := context.WithTimeout(ctx, evalTimeout)
+	ctx, cancel := evalContext(ctx)
 	defer cancel()
-	// The timeout is sent to the server as well as held as a deadline, the
-	// retention posture: the deployed obstack_ingest profile sets its own
-	// max_execution_time default, and an alert read should live under the
-	// bound this package states rather than one sized for the hot path.
-	ctx = clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
-		"max_execution_time": int(evalTimeout / time.Second),
-	}))
 
 	switch c.Source {
 	case SourceMetric:
@@ -471,6 +524,19 @@ func (e *Evaluator) evaluateCondition(ctx context.Context, workspaceID string, c
 		// rather than a panic keeps the D480 posture even here.
 		return observation{}, fmt.Errorf("%w: unknown source %q", ErrInvalidCondition, c.Source)
 	}
+}
+
+// evalContext holds one read of an evaluation to evalTimeout.
+//
+// The timeout is sent to the server as well as held as a deadline, the
+// retention posture: the deployed obstack_ingest profile sets its own
+// max_execution_time default, and an alert read should live under the
+// bound this package states rather than one sized for the hot path.
+func evalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, evalTimeout)
+	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
+		"max_execution_time": int(evalTimeout / time.Second),
+	})), cancel
 }
 
 // windowSeconds turns the D482 vocabulary into the number both legs bind.

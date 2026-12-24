@@ -85,7 +85,7 @@ export const LINK_PREVIEW = {
   path: "/link-preview.png",
   width: 1200,
   height: 630,
-  alt: "obstack: one trace from the API call through the agent, its tools and the LLM to the pod it ran on",
+  alt: "obstack. Agents run deep. See to the bottom. A glass sea creature rises from the water in front of a ringed planet.",
 } as const;
 
 /**

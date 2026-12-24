@@ -11,7 +11,7 @@ import { MISSING, UtilBar } from "./parts";
  * each reading leads to its own chart in Explore, for this server only.
  */
 
-const ORDER_NOTE = `A server that went quiet is first, then the one closest to a limit. A quiet one stays here for ${INFRA_SERVER_KEEP_DAYS} days.`;
+const ORDER_NOTE = `A server that went quiet in the last day is first, then the one closest to a limit. A quiet one stays here for ${INFRA_SERVER_KEEP_DAYS} days.`;
 /** Two servers without a name write into the same series, so the store holds one. */
 const UNNAMED_NOTE =
   "Some server metrics arrive without a host.name. If more than one server sends them, obstack cannot tell them apart, so they are not in this list.";

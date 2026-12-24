@@ -385,8 +385,10 @@ spec:
             - { name: health, containerPort: 13133 }
           readinessProbe:
             httpGet: { path: /, port: health }
+            timeoutSeconds: 5
           livenessProbe:
             httpGet: { path: /, port: health }
+            timeoutSeconds: 5
             initialDelaySeconds: 15
           volumeMounts:
             - { name: config, mountPath: /etc/otelcol, readOnly: true }
@@ -444,8 +446,10 @@ spec:
             - { name: health, containerPort: 13133 }
           readinessProbe:
             httpGet: { path: /, port: health }
+            timeoutSeconds: 5
           livenessProbe:
             httpGet: { path: /, port: health }
+            timeoutSeconds: 5
             initialDelaySeconds: 15
           volumeMounts:
             - { name: config, mountPath: /etc/otelcol, readOnly: true }

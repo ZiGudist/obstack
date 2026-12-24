@@ -406,11 +406,9 @@ func numberValue(dp pmetric.NumberDataPoint) float64 {
 // 25k-series cap is admitted (D376). See the package doc's "Cardinality and
 // admission" and "Activity window" sections for the full contract.
 type SeriesCache struct {
-	mu  sync.Mutex
-	cap int
-	// byWS is when each series was last seen, by the cache's own ingest wall-clock
-	// (D380), never by the point's timestamp.
-	byWS map[string]map[uint64]time.Time
+	mu   sync.Mutex
+	cap  int
+	byWS map[string]*workspaceSeries
 
 	// Now returns the current time. A field, not a direct time.Now() call, so
 	// the D377 24h idle-eviction and current-UTC-day active window are
@@ -419,13 +417,45 @@ type SeriesCache struct {
 	Now func() time.Time
 }
 
+type workspaceSeries struct {
+	// lastSeen is when each series was last seen, by the cache's own ingest wall-clock
+	// (D380), never by the point's timestamp.
+	lastSeen map[uint64]time.Time
+	// active counts the ones last seen on day or later. A workspace at its cap asks
+	// for every point that it sends, and counting them each time holds the lock that
+	// all workspaces share.
+	active int
+	day    time.Time
+}
+
+// see records a series as seen now.
+func (s *workspaceSeries) see(hash uint64, now time.Time) {
+	if s.countActive(now); s.lastSeen[hash].Before(s.day) {
+		s.active++
+	}
+	s.lastSeen[hash] = now
+}
+
+// countActive is how many series were last seen on now's day in UTC.
+func (s *workspaceSeries) countActive(now time.Time) int {
+	if today := startOfUTCDay(now); !today.Equal(s.day) {
+		s.day, s.active = today, 0
+		for _, lastSeen := range s.lastSeen {
+			if !lastSeen.Before(today) {
+				s.active++
+			}
+		}
+	}
+	return s.active
+}
+
 // NewSeriesCache returns an empty, ready-to-use cache admitting at most cap
 // active series per workspace (D376). One instance is shared for the ingest
 // process's lifetime.
 func NewSeriesCache(cap int) *SeriesCache {
 	return &SeriesCache{
 		cap:  cap,
-		byWS: make(map[string]map[uint64]time.Time),
+		byWS: make(map[string]*workspaceSeries),
 		Now:  time.Now,
 	}
 }
@@ -436,18 +466,7 @@ func NewSeriesCache(cap int) *SeriesCache {
 func (c *SeriesCache) ActiveCount(workspaceID string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.activeCountLocked(workspaceID)
-}
-
-func (c *SeriesCache) activeCountLocked(workspaceID string) int {
-	today := startOfUTCDay(c.Now())
-	n := 0
-	for _, lastSeen := range c.byWS[workspaceID] {
-		if !lastSeen.Before(today) {
-			n++
-		}
-	}
-	return n
+	return c.workspaceLocked(workspaceID).countActive(c.Now())
 }
 
 func startOfUTCDay(t time.Time) time.Time {
@@ -466,10 +485,12 @@ func (c *SeriesCache) reap(workspaceID string) {
 	if ws == nil {
 		return
 	}
-	cutoff := c.Now().Add(-24 * time.Hour)
-	for hash, lastSeen := range ws {
+	now := c.Now()
+	ws.countActive(now) // none that goes is counted from here on
+	cutoff := now.Add(-24 * time.Hour)
+	for hash, lastSeen := range ws.lastSeen {
 		if lastSeen.Before(cutoff) {
-			delete(ws, hash)
+			delete(ws.lastSeen, hash)
 		}
 	}
 }
@@ -487,16 +508,16 @@ func (c *SeriesCache) Seed(workspaceID string, hashes []uint64) {
 	now := c.Now()
 	today := startOfUTCDay(now)
 	for _, h := range hashes {
-		if lastSeen, ok := ws[h]; !ok || lastSeen.Before(today) {
-			ws[h] = now
+		if ws.lastSeen[h].Before(today) {
+			ws.see(h, now)
 		}
 	}
 }
 
-func (c *SeriesCache) workspaceLocked(workspaceID string) map[uint64]time.Time {
+func (c *SeriesCache) workspaceLocked(workspaceID string) *workspaceSeries {
 	ws := c.byWS[workspaceID]
 	if ws == nil {
-		ws = make(map[uint64]time.Time)
+		ws = &workspaceSeries{lastSeen: make(map[uint64]time.Time)}
 		c.byWS[workspaceID] = ws
 	}
 	return ws
@@ -510,11 +531,11 @@ func (c *SeriesCache) workspaceLocked(workspaceID string) map[uint64]time.Time {
 func (c *SeriesCache) touch(workspaceID string, seriesHash uint64) (admitted bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ws := c.workspaceLocked(workspaceID)
-	if _, ok := ws[seriesHash]; !ok && c.activeCountLocked(workspaceID) >= c.cap {
+	ws, now := c.workspaceLocked(workspaceID), c.Now()
+	if _, ok := ws.lastSeen[seriesHash]; !ok && ws.countActive(now) >= c.cap {
 		return false
 	}
-	ws[seriesHash] = c.Now()
+	ws.see(seriesHash, now)
 	return true
 }
 

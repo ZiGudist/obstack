@@ -1,8 +1,11 @@
 package mapping_test
 
 import (
+	"maps"
 	"math"
+	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -782,6 +785,85 @@ func TestSeedCountsASeriesKnownFromYesterday(t *testing.T) {
 	cache.Seed(workspaceID, []uint64{1})
 	if got := cache.ActiveCount(workspaceID); got != 1 {
 		t.Errorf("ActiveCount = %d after the store named it again, want 1", got)
+	}
+}
+
+// The active count is kept, not taken again for every question. Over days of exports
+// and reads of the store it stays what counting would give, and admits the same series.
+func TestTheActiveCountIsWhatCountingGives(t *testing.T) {
+	const capacity, series = 10, 25
+	random := rand.New(rand.NewPCG(1, 2))
+	now := t0
+	cache := mapping.NewSeriesCache(capacity)
+	cache.Now = func() time.Time { return now }
+	lastSeen := map[uint64]time.Time{}
+	active := func() (n int) {
+		for _, at := range lastSeen {
+			if !at.Before(now.Truncate(24 * time.Hour)) {
+				n++
+			}
+		}
+		return n
+	}
+
+	for step := range 5000 {
+		now = now.Add(time.Duration(random.IntN(90)) * time.Minute)
+		md := newGaugeMetrics("metric."+strconv.Itoa(random.IntN(series)), 1, t0)
+		rows, _ := mapping.MetricRows(workspaceID, md, newTestCache(1))
+		hash := rows[0].SeriesHash
+		if random.IntN(4) == 0 {
+			cache.Seed(workspaceID, []uint64{hash})
+			if lastSeen[hash].Before(now.Truncate(24 * time.Hour)) {
+				lastSeen[hash] = now
+			}
+		} else {
+			maps.DeleteFunc(lastSeen, func(_ uint64, at time.Time) bool { return at.Before(now.Add(-24 * time.Hour)) })
+			_, known := lastSeen[hash]
+			want := known || active() < capacity
+			if rows, _ := mapping.MetricRows(workspaceID, md, cache); (len(rows) == 1) != want {
+				t.Fatalf("step %d: admitted = %t, want %t", step, !want, want)
+			}
+			if want {
+				lastSeen[hash] = now
+			}
+		}
+		if got, want := cache.ActiveCount(workspaceID), active(); got != want {
+			t.Fatalf("step %d: ActiveCount = %d, counting gives %d", step, got, want)
+		}
+	}
+}
+
+// All workspaces share one lock. One that is at its cap and sends new series must not
+// hold it for a walk through all of its active ones at every point.
+func TestAFullCapCostsNothingPerPoint(t *testing.T) {
+	refuse := func(capacity int) time.Duration {
+		cache := newTestCache(capacity)
+		hashes := make([]uint64, capacity)
+		for i := range hashes {
+			hashes[i] = uint64(i)
+		}
+		cache.Seed(workspaceID, hashes)
+		md := newGaugeMetrics("metric.new", 1, t0)
+		points := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints()
+		for i := range 5000 {
+			dp := points.AppendEmpty()
+			dp.SetTimestamp(pcommon.NewTimestampFromTime(t0))
+			dp.Attributes().PutInt("i", int64(i))
+		}
+		fastest := time.Hour
+		for range 3 {
+			began := time.Now()
+			if rows, _ := mapping.MetricRows(workspaceID, md, cache); len(rows) != 0 {
+				t.Fatalf("%d points of new series admitted at a cap of %d", len(rows), capacity)
+			}
+			fastest = min(fastest, time.Since(began))
+		}
+		return fastest
+	}
+	small, large := refuse(1), refuse(25_000)
+	t.Logf("5,000 new series refused at a cap of 1 in %s, at a cap of 25,000 in %s", small, large)
+	if large > 10*small {
+		t.Errorf("the cap of 25,000 took %s and the cap of 1 only %s", large, small)
 	}
 }
 

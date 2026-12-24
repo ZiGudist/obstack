@@ -88,6 +88,10 @@ const K8S_METRICS_TIMEOUT_MS = 180_000;
  *  at first sight, so the cost of the headroom is zero on a healthy run. */
 const EVENTS_TIMEOUT_MS = 90_000;
 
+/** How the kubelet's `Killing` message starts when a pod is deleted, one event
+ *  for each container: "Stopping container demo-agent". */
+const KILLING_MESSAGE = "Stopping container";
+
 /**
  * The ceiling on the rendered chart's total CPU **requests**, in millicores.
  *
@@ -807,11 +811,15 @@ async function clusterEvents(traceId: string, pod: string): Promise<void> {
   let event: K8sEvent | undefined;
   for (;;) {
     trace = await data.getTrace(traceId);
-    // First event ON THIS POD, in the query's timestamp order. Deliberately
-    // not "first event whose kind is restart": narrowing the poll to the
+    // The `Killing` event ON THIS POD, found by the kubelet's own message. It
+    // is not always the pod's first event: the readiness probe can fail while
+    // the pod shuts down, and that `Unhealthy` warning may land before it.
+    // Deliberately not found by kind or severity: narrowing the poll to the
     // answer we want would turn a mis-mapped reason into a timeout instead of
     // the specific red check below.
-    event = trace?.k8sEvents?.find((e) => e.pod === pod);
+    event = trace?.k8sEvents?.find(
+      (e) => e.pod === pod && e.label.startsWith(KILLING_MESSAGE),
+    );
     if (event) break;
     if (Date.now() > deadline) break;
     await sleep(1_000);
@@ -856,7 +864,7 @@ LIMIT 10`;
           : trace.k8sEvents === undefined
             ? "absent (no event mapped for this trace)"
             : trace.k8sEvents
-                .map((e) => `${e.kind}/${e.severity} on ${e.pod} at +${e.atMs}ms`)
+                .map((e) => `${e.kind}/${e.severity} on ${e.pod} at +${e.atMs}ms: ${JSON.stringify(e.label)}`)
                 .join("; ")
       }`,
     );
@@ -869,7 +877,7 @@ LIMIT 10`;
       );
     }
     fail(
-      `no k8s event for pod ${pod} reached trace ${traceId} within ${EVENTS_TIMEOUT_MS / 1000}s`,
+      `no "${KILLING_MESSAGE} …" event for pod ${pod} reached trace ${traceId} within ${EVENTS_TIMEOUT_MS / 1000}s`,
     );
   }
 
@@ -886,7 +894,6 @@ LIMIT 10`;
     problems.push(`severity = ${JSON.stringify(event.severity)}, want "info" (a Normal-Type event)`);
   }
   if (event.id === "") problems.push("id is empty — k8s.event.uid did not survive the pipeline");
-  if (event.label === "") problems.push("label is empty — neither the event message nor its reason arrived");
   // The window the query itself binds (NEARBY_LOG_WINDOW_NS), restated on the
   // rendered offsets: an event outside it is one K8S_EVENTS_SQL should never
   // have returned.

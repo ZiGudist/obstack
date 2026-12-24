@@ -1,0 +1,164 @@
+export const frontmatter = {
+  title: "Cloudflare Workers",
+  description: "Send Workers traces and logs to obstack with Cloudflare's own export: the settings, what you see, model calls, and the limits.",
+};
+
+# Cloudflare Workers
+
+Cloudflare can send the traces and logs of your Workers to obstack. You add two
+destinations in the Cloudflare dashboard and a few lines to your Wrangler
+configuration. Your Worker's code does not change.
+
+**Status.** Not tried with a live Cloudflare account yet. obstack's side is tested
+with published copies of real Cloudflare exports, and with traces and logs sent by
+`workerd` 2026-12-08, Cloudflare's open-source Workers runtime.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both. Cloudflare calls that address from the internet, so it must be a
+  public `https` address.
+- Permission to add a destination in your Cloudflare account and to deploy the
+  Worker.
+- Probably the Workers Paid plan. Cloudflare
+  [announced the export](https://blog.cloudflare.com/workers-tracing-now-in-open-beta/)
+  for paid plans only. Its current
+  [export](https://developers.cloudflare.com/observability/export/opentelemetry/)
+  and [pricing](https://developers.cloudflare.com/observability/pricing/) pages do
+  not say whether the Free plan has it.
+
+## 1. Add two destinations
+
+In the Cloudflare dashboard, open **Observability → Destinations** and select **Add
+destination**. Add one for traces and one for logs:
+
+| | traces | logs |
+|---|---|---|
+| **Destination name** | `obstack-traces` | `obstack-logs` |
+| **Destination type** | Traces | Logs |
+| **OTLP endpoint** | `<your ingest address>/v1/traces` | `<your ingest address>/v1/logs` |
+| **Custom header name** | `Authorization` | `Authorization` |
+| **Custom header value** | `Bearer <your obstack API key>` | `Bearer <your obstack API key>` |
+
+The key lives only in the destination. Do not put it in your Wrangler file.
+Cloudflare sends a test export before it saves.
+
+## 2. Turn the export on
+
+Name both destinations in `wrangler.jsonc`, then deploy the Worker again:
+
+```jsonc
+{
+  "observability": {
+    "redact_query_string": true,
+    "traces": {
+      "enabled": true,
+      "destinations": ["obstack-traces"]
+    },
+    "logs": {
+      "enabled": true,
+      "destinations": ["obstack-logs"]
+    }
+  }
+}
+```
+
+`redact_query_string` removes the query from request URLs, which can hold tokens
+and personal data. It is off unless you set it.
+
+Two optional settings go inside `traces` and `logs`. `head_sampling_rate`, from 0
+to 1, sends only a share of the requests. `"persist": false` stops Cloudflare from
+keeping its own copy, which counts toward
+[its charges](https://developers.cloudflare.com/workers/observability/opentelemetry-export/).
+
+## 3. Check that it worked
+
+Send your Worker a request and wait a few minutes. In obstack, look for a service
+with your Worker's name. A web request is a trace named after its method, such as
+`GET`. Its path is in the `url.path` attribute.
+
+You may also see a service called `cloudflare-workers-observability`. That is
+Cloudflare's test export.
+
+If nothing arrives, look at the destination in the Cloudflare dashboard:
+
+| it says | what to check |
+|---|---|
+| `Error` | the address and the header. obstack answers 401 to a wrong key |
+| `Never run` | that the Worker has traffic, that you deployed it again, and the sampling rate |
+
+## What you see
+
+- **Traces.** One step for the request, and one for each `fetch`, KV, D1, R2, Queue
+  or Durable Object call that Cloudflare
+  [records](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/).
+- **Logs.** Your `console` lines, and one line for each request. The lines from a
+  request are attached to its trace.
+- **Failures.** `cloudflare.outcome` on the request says how it ended, for example
+  `ok`, `exception` or `exceededCpu`. Uncaught errors, 500 answers and a `fetch`
+  that got an error code count as errors in obstack. So does a client that leaves
+  in the middle of an answer, as `responseStreamDisconnected`.
+- **Version.** `cloudflare.script_version.id` says which version of the Worker ran.
+  Hosted obstack keeps it on log lines, not on trace steps. To find the version
+  behind a trace, open one of its log lines.
+
+Cloudflare also sends the caller's city, country, network and browser with each
+request.
+
+## Model calls
+
+**A plain call to OpenAI or Anthropic** is a `fetch` step. You see the address, the
+status and the time. You do not see the model, tokens or cost, because Cloudflare
+does not read the answer.
+
+**To see them, put the call in a span of your own.** obstack reads these attributes
+as a model call and works out the cost:
+
+```ts
+import { tracing } from "cloudflare:workers";
+
+const answer = await tracing.enterSpan("chat gpt-4o-mini", async (span) => {
+  span.setAttribute("gen_ai.operation.name", "chat");
+  span.setAttribute("gen_ai.provider.name", "openai");
+  span.setAttribute("gen_ai.request.model", "gpt-4o-mini");
+
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + env.OPENAI_API_KEY,
+    },
+    body: JSON.stringify({ model: "gpt-4o-mini", messages }),
+  });
+  const body = await response.json();
+
+  span.setAttribute("gen_ai.response.model", body.model);
+  span.setAttribute("gen_ai.usage.input_tokens", body.usage.prompt_tokens);
+  span.setAttribute("gen_ai.usage.output_tokens", body.usage.completion_tokens);
+  return body;
+});
+```
+
+**With the AI SDK or Cloudflare's Agents,** Cloudflare can record the model calls
+for you. Follow its
+[agent tracing](https://developers.cloudflare.com/agents/runtime/observability/tracing/)
+guide, and select `obstack-traces` in the agent tracing settings. obstack read the
+models, tokens, cost and tool calls from a published export of such an agent, made
+in October 2026. The setup has changed since then and is not checked. Prompts and
+answers are recorded unless you set `content: false`.
+
+The [obstack TypeScript SDK](/docs/sdks/typescript) is made for Node.js. It is not
+tested inside a Worker.
+
+## What it does not do
+
+- **No metrics.** Cloudflare
+  [does not export them](https://developers.cloudflare.com/workers/observability/opentelemetry-export/).
+- **No link to services outside Cloudflare.** Cloudflare
+  [does not pass its trace id on](https://developers.cloudflare.com/workers/observability/traces/known-limitations/),
+  so a Worker and the server it calls are two separate traces.
+- **Some steps show 0 ms.** The clock in a Worker moves only during network and
+  storage calls, so pure computing can look instant.
+- **Names can change.** Workers tracing is in open beta.
+- **Very large batches are refused.** Hosted obstack takes at most 4.5 MB in one
+  request, and Cloudflare has no setting for the size of a batch.

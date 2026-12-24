@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { AgentTools } from "@/components/marketing/AgentTools";
 import { CommunityLinks } from "@/components/marketing/CommunityLinks";
@@ -19,6 +20,7 @@ import { pageMetadata } from "@/lib/site";
 import { homeStructuredData } from "@/lib/structured-data";
 import { dataMode } from "@/server/data";
 import "./descent.css";
+import "./descent-looks.css";
 
 const DESCRIPTION =
   "Follow an AI agent run from the API call to the prompt, the tool call, the log line and the pod, in one " +
@@ -111,7 +113,7 @@ export default function Landing() {
 
       <header className="descent-header glass">
         <Link href="/" aria-label="obstack home">
-          <Wordmark mono />
+          <Wordmark mono bar />
         </Link>
         <nav aria-label="Main">
           <a href="#product">Product</a>
@@ -126,7 +128,8 @@ export default function Landing() {
         </nav>
         <div>
           {/* A phone has no room for these here. They are beside the hero's buttons. */}
-          <CommunityLinks className="max-sm:hidden" />
+          <CommunityLinks className="descent-community max-sm:hidden" />
+          <LookSwitch className="descent-look" />
           {/* One label for all three links to `/app`; `appLink` above says which. */}
           <Link href="/app" className="descent-quiet">
             {appLink}

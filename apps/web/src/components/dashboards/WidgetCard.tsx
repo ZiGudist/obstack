@@ -8,7 +8,7 @@ import type { Widget } from "@/mock/dashboards";
 
 /* tick/grid styling copied from src/components/dash/Charts.tsx for visual consistency */
 const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
-const GRID_COLOR = "rgba(59,67,137,0.45)";
+const GRID_COLOR = "var(--chart-grid)";
 
 /** units where "up" reads as bad (latency/error/cost-ish); everything else reads "up is good". */
 const BAD_UNITS = new Set(["%", "ms", "$/hr", "/hr"]);

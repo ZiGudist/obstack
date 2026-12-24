@@ -93,7 +93,7 @@ export function SlosLive({
                     s.status === "healthy" || s.status === "no-data"
                       ? "var(--color-line)"
                       : `color-mix(in srgb, ${st.color} 40%, var(--color-line))`,
-                  opacity: s.enabled ? 1 : 0.6,
+                  opacity: s.enabled ? 1 : "var(--dimmed, 0.6)",
                 }}
               >
                 <div className="flex flex-wrap items-center gap-2">

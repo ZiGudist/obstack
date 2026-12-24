@@ -43,14 +43,13 @@ function deployLines() {
   ));
 }
 
-/* chart series colors: the layer hues at chart strength. The pairs drawn together (blue with
-   red, blue with amber) pass the dataviz six checks against --color-surface, #0d1030. */
+/* chart series colors: the layer hues at chart strength, set for each look in globals.css and looks.css */
 const C = {
-  blue: "#4a90f7",
-  red: "#ef5a42",
-  amber: "#d98a12",
-  pink: "#e04f94",
-  grid: "rgba(59,67,137,0.45)",
+  blue: "var(--chart-blue)",
+  red: "var(--chart-red)",
+  amber: "var(--chart-amber)",
+  pink: "var(--chart-pink)",
+  grid: "var(--chart-grid)",
   tick: "var(--color-faint)",
 };
 
@@ -207,7 +206,7 @@ export function TokensChart({ data }: { data: MetricPoint[] }) {
           />
           <Tooltip
             content={<DarkTooltip fmt={(v) => `${(v / 1000).toFixed(0)}k tokens`} />}
-            cursor={{ fill: "rgba(48,56,69,0.25)" }}
+            cursor={{ fill: "var(--chart-cursor)" }}
           />
           <Bar dataKey="tokens" fill={C.pink} radius={[3, 3, 0, 0]} />
         </BarChart>

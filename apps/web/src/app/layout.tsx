@@ -2,6 +2,7 @@ import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import { Anybody, Instrument_Sans, Martian_Mono } from "next/font/google";
 import { GlassLens } from "@/components/shell/GlassLens";
+import { DEFAULT_LOOK, LOOK_SCRIPT } from "@/lib/look";
 import { countsVisits } from "@/lib/website-analytics";
 import "./globals.css";
 
@@ -42,7 +43,16 @@ export default function RootLayout({
     // and friends on :root, and a variable declared one element lower does not
     // exist there. It was on <body> until this change, so every screen quietly
     // fell back to the system font.
-    <html lang="en" className={`${display.variable} ${text.variable} ${mono.variable}`}>
+    // `LOOK_SCRIPT` puts the visitor's own look on this element before React sees it.
+    <html
+      lang="en"
+      data-look={DEFAULT_LOOK}
+      className={`${display.variable} ${text.variable} ${mono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
+      </head>
       <body className="font-sans antialiased">
         {children}
         <GlassLens />

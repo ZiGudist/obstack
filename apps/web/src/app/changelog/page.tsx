@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CommunityLinks } from "@/components/marketing/CommunityLinks";
+import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { formatEntryDate, type ChangelogKind } from "@/lib/docs/changelog";
 import { loadChangelog } from "@/lib/docs/changelog-load";
@@ -48,9 +49,9 @@ export default async function ChangelogPage() {
   return (
     <div className="min-h-screen bg-bg">
       <header className="glass glass-header">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3.5">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3.5 max-sm:px-4">
           <Link href="/" aria-label="obstack home">
-            <Wordmark />
+            <Wordmark bar />
           </Link>
           {/*
             "Open the app", not "the demo". `/app` is a demo in one of the two
@@ -58,15 +59,16 @@ export default async function ChangelogPage() {
             `/login` and a signed-in one lands in their own workspace. This page
             is the same bytes in both, so the label has to be true in both.
           */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:gap-1">
             {/* A phone has no room for these here. They are in the footer. */}
             <CommunityLinks className="text-mid max-sm:hidden" />
+            <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 [&>svg]:h-5 [&>svg]:w-5" />
             <Link
               href="/app"
-              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
               style={{ background: "var(--color-ink)" }}
             >
-              Open the app <ArrowRight className="h-3.5 w-3.5" />
+              Open the app <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
             </Link>
           </div>
         </div>

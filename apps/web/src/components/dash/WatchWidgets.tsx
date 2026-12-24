@@ -13,8 +13,7 @@ import {
   type WidgetType,
 } from "@/mock/watch";
 
-/* validated chart colors (dataviz six checks, dark surface) */
-const C = { blue: "#4a90f7", amber: "#d98a12", pink: "#e04f94", red: "#ef5a42" };
+const C = { blue: "var(--chart-blue)", amber: "var(--chart-amber)", pink: "var(--chart-pink)", red: "var(--chart-red)" };
 
 const toneColor = { ok: "var(--color-ok)", warn: "var(--color-warn)", err: "var(--color-err)" };
 
@@ -53,7 +52,7 @@ function Spark({ keys, colors }: { keys: string[]; colors: string[] }) {
               </div>
             ) : null
           }
-          cursor={{ stroke: "rgba(48,56,69,0.6)" }}
+          cursor={{ stroke: "var(--chart-cursor-line)" }}
         />
         {keys.map((_, idx) => (
           <Line

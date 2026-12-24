@@ -18,7 +18,7 @@ import { exploreSeries, metricCatalog, type ExploreQuery } from "@/mock/explore"
 
 /* tick/grid styling copied from src/components/dash/Charts.tsx for visual consistency */
 const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
-const GRID_COLOR = "rgba(59,67,137,0.45)";
+const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
   if (!Number.isFinite(v)) return "—";
@@ -99,7 +99,7 @@ export function ExploreChart({
           />
           <Tooltip
             content={<MiniTooltip />}
-            cursor={chartType === "bar" ? { fill: "rgba(48,56,69,0.25)" } : { stroke: GRID_COLOR }}
+            cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
           />
           {series.map((s) => {
             // dataKey as a function (not the raw name string) avoids recharts/lodash treating

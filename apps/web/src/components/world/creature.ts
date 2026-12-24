@@ -13,6 +13,14 @@ export function rng(seed: number) {
   };
 }
 
+/** A colour as both scenes name it: hex, or the exact numbers a shader was drawn with. */
+export type Paint = string | readonly [number, number, number];
+
+export function paint(color: THREE.Color, value: Paint): void {
+  if (typeof value === "string") color.set(value);
+  else color.setRGB(...value);
+}
+
 /** A bell: a dome that flares into a skirt. `uv.y` runs crown (0) to hem (1). */
 export function bellGeometry(around: number): THREE.LatheGeometry {
   const profile: THREE.Vector2[] = [];

@@ -1,0 +1,193 @@
+/*
+ * The landing page in Dark and in Light (`looks.css` says what they are). The
+ * scene's own colours are `WORLDS` in `components/marketing/strata.ts`; the
+ * sections repeat them as plain backgrounds for a page without WebGL.
+ *
+ * With no colour in the water, a layer is told by its line: `--layer` is that
+ * line, on the headline's number of things that point at the layer.
+ */
+
+:is([data-look="dark"], [data-look="light"]) .descent {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+[data-look="dark"] .descent {
+  --night: #0f1012;
+  --ink-blue: #f1f2f4;
+  --band: #16181b;
+  --band-deep: #1c1f23;
+  --sky-low: #30343b;
+  --water: #0c0d0f;
+}
+[data-look="light"] .descent {
+  --night: #ffffff;
+  --ink-blue: #15171c;
+  --band: #f1f3f6;
+  --band-deep: #e8ebf0;
+  --sky-low: #e6e9ef;
+  --water: #f5f6f8;
+}
+
+/* ── the water, and what floats in it */
+
+:is([data-look="dark"], [data-look="light"]) :is(#layer-api, #layer-agent, #layer-tool, #layer-llm, #layer-infra) {
+  --from: var(--band);
+  --to: var(--water);
+}
+:is([data-look="dark"], [data-look="light"]) .descent:not([data-world="on"]) .surface {
+  background: linear-gradient(var(--night), var(--sky-low) 76%, var(--water) 76%);
+}
+:is([data-look="dark"], [data-look="light"]) .descent:not([data-world="on"]) .ascent {
+  background: linear-gradient(var(--water), var(--band) 76%, var(--night) 76%, var(--sky-low) 94.2%, var(--water) 94.2%);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.surface-water, .ascent footer) {
+  color: var(--color-ink);
+  text-shadow: 0 0 0.5em var(--water), 0 0 0.9em var(--water);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.surface-water p, .descent-dive) {
+  text-shadow: none;
+}
+[data-look="dark"] :is(.surface-water p, .descent-dive, .stratum-text blockquote, .world-tag > span, .world-gauge, .descent-header) {
+  --glass-tint: rgb(28 31 35 / 0.7);
+  --glass-solid: #1c1f23;
+}
+[data-look="light"] :is(.surface-water p, .descent-dive, .stratum-text blockquote, .world-tag > span, .world-gauge, .descent-header) {
+  --glass-tint: rgb(255 255 255 / 0.76);
+  --glass-solid: #ffffff;
+}
+:is([data-look="dark"], [data-look="light"]) :is(.world-tag > span, .world-gauge) {
+  color: var(--color-ink);
+}
+[data-look="dark"] .world-tag[data-failed] > span {
+  --glass-tint: rgb(255 107 82 / 0.9);
+  --glass-solid: #ff6b52;
+  color: #210309;
+}
+[data-look="light"] .world-tag[data-failed] > span {
+  --glass-tint: rgb(176 28 5 / 0.92);
+  --glass-solid: #b01c05;
+  color: #fff;
+}
+:is([data-look="dark"], [data-look="light"]) .world-gauge::before {
+  background: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .world-gauge a[aria-current] {
+  color: var(--paper);
+}
+/* The contours are bright on a plain ground, so they fade out around the words. */
+:is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > p {
+  background: color-mix(in srgb, var(--water) 72%, transparent);
+  box-shadow: 0 0 1.4rem 0.7rem color-mix(in srgb, var(--water) 72%, transparent);
+  text-shadow: none;
+}
+@media (max-width: 819px) {
+  :is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > h2 {
+    background: color-mix(in srgb, var(--water) 72%, transparent);
+    box-shadow: 0 0 1.4rem 0.7rem color-mix(in srgb, var(--water) 72%, transparent);
+  }
+}
+:is([data-look="dark"], [data-look="light"]) .surface .stratum-text > .demo-note {
+  --note: color-mix(in srgb, var(--night) 86%, transparent);
+}
+
+/* ── header and buttons */
+
+[data-look="dark"] .descent[data-stratum="surface"] .descent-header.descent-header {
+  --glass-tint: rgb(28 31 35 / 0.7);
+  --glass-solid: #1c1f23;
+  --glass-shine: 0.36;
+}
+[data-look="light"] .descent[data-stratum="surface"] .descent-header.descent-header {
+  --glass-tint: rgb(255 255 255 / 0.76);
+  --glass-solid: #ffffff;
+}
+:is([data-look="dark"], [data-look="light"]) .descent .descent-header.descent-header.descent-header {
+  color: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .descent.descent .descent-button.descent-button.descent-button {
+  --glass-tint: var(--color-ink);
+  --glass-solid: var(--color-ink);
+  color: var(--paper);
+}
+[data-look="dark"] .descent.descent .descent-button.descent-button.descent-button[data-kind="quiet"] {
+  --glass-tint: rgb(42 45 51 / 0.72);
+  --glass-solid: #2a2d33;
+  color: var(--color-ink);
+}
+[data-look="light"] .descent.descent .descent-button.descent-button.descent-button[data-kind="quiet"] {
+  --glass-tint: rgb(255 255 255 / 0.8);
+  --glass-solid: #ffffff;
+  color: var(--color-ink);
+}
+
+/* ── solid ground: the bands stay, in shades of one ground */
+
+:is([data-look="dark"], [data-look="light"]) .ground-section[data-ground] {
+  --ground: var(--night);
+  --ground-text: var(--color-mid);
+  --ground-head: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .ground-section:is([data-ground="agent"], [data-ground="sun"]) {
+  --ground: var(--band);
+}
+:is([data-look="dark"], [data-look="light"]) .ground-section[data-ground="ink"] {
+  --ground: var(--band-deep);
+}
+:is([data-look="dark"], [data-look="light"]) .joined > :first-child li::before {
+  border-color: var(--color-line-strong);
+}
+:is([data-look="dark"], [data-look="light"]) .joined > :last-child ul::before {
+  border-color: var(--color-infra);
+}
+:is([data-look="dark"], [data-look="light"]) .joined > :last-child li::before {
+  background: var(--color-infra);
+}
+:is([data-look="dark"], [data-look="light"]) .agents pre {
+  background: var(--color-overlay);
+  color: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tools ul::before {
+  border-color: var(--color-agent);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tools button {
+  color: var(--color-mid);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tools button::before {
+  background: var(--color-agent);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tools button[aria-pressed="true"] {
+  color: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tools button[aria-pressed="true"]::before {
+  background: var(--color-tool);
+}
+:is([data-look="dark"], [data-look="light"]) .agent-tool-detail code,
+:is([data-look="dark"], [data-look="light"]) .steps li::before {
+  color: var(--color-tool);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.plans, .plans > div) {
+  border-color: var(--color-line-strong);
+}
+:is([data-look="dark"], [data-look="light"]) .plans > div {
+  border-color: var(--color-line);
+}
+:is([data-look="dark"], [data-look="light"]) .plans .plan-price {
+  color: var(--color-ink);
+}
+:is([data-look="dark"], [data-look="light"]) .plans .plan-price:is([data-planned], span) {
+  color: var(--color-mid);
+}
+:is([data-look="dark"], [data-look="light"]) .plans .plan-price span {
+  color: var(--color-mid);
+}
+:is([data-look="dark"], [data-look="light"]) .plans > div[data-hot] h3 {
+  color: var(--color-warn);
+}
+:is([data-look="dark"], [data-look="light"]) .plans li svg {
+  color: var(--color-ok);
+}
+@media (max-width: 819px) {
+  :is([data-look="dark"], [data-look="light"]) .surface .stratum-text > .demo-note {
+    background: color-mix(in srgb, var(--night) 86%, transparent);
+  }
+}

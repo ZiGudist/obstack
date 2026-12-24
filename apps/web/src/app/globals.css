@@ -2,6 +2,7 @@
 @import "./glass.css";
 @import "./lead.css";
 @import "./doorway.css";
+@import "./looks.css";
 
 @theme {
   /* night water: the app is the same ocean as the landing page, after dark */
@@ -28,6 +29,19 @@
   --font-display: var(--font-anybody);
   --font-sans: var(--font-instrument);
   --font-mono: var(--font-martian);
+}
+
+/* Chart series: the layer hues at chart strength. The pairs drawn together (blue
+   with red, blue with amber) pass the dataviz six checks on --color-surface, here
+   and in each look (`looks.css`). */
+:root {
+  --chart-blue: #4a90f7;
+  --chart-red: #ef5a42;
+  --chart-amber: #d98a12;
+  --chart-pink: #e04f94;
+  --chart-grid: rgb(59 67 137 / 0.45);
+  --chart-cursor: rgb(48 56 69 / 0.25);
+  --chart-cursor-line: rgb(48 56 69 / 0.6);
 }
 
 html {

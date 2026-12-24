@@ -3,6 +3,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Check, Copy } from "lucide-react";
 import { agentPrompt } from "@/lib/agent-prompt";
+import { sendEvent } from "@/lib/website-events";
 
 /** The page's own origin never changes, so there is nothing to subscribe to. */
 const unchanging = () => () => {};
@@ -42,6 +43,7 @@ export function AgentPrompt({
     try {
       await navigator.clipboard.writeText(prompt);
       setStatus("copied");
+      sendEvent("Setup copied", { what: "agent prompt" });
       setTimeout(() => setStatus("idle"), 1500);
     } catch {
       // A browser gives no clipboard to a page on plain http, which is how many

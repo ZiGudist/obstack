@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { NOW } from "@/mock/generate";
-import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, timeAgo, unitLabel } from "./format";
+import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, seriesUnit, timeAgo, unitLabel } from "./format";
 
 test("fmtCost never renders a real cost as zero", () => {
   // the smoke trace: a few hundred-thousandths of a dollar
@@ -117,11 +117,18 @@ test("a unit is shown the way the receiver writes it behind an alert's number", 
   for (const { unit, shown } of cases) assert.equal(unitLabel(unit), shown, unit);
 });
 
+test("a rate is per second, whatever it counts, and the other readings keep the metric's unit", () => {
+  assert.deepEqual(["By", "{packet}", "1", "", "ms"].map((unit) => seriesUnit(unit, "rate")), ["By/s", "/s", "/s", "/s", "ms/s"]);
+  for (const agg of ["sum", "avg", "max", "p95"]) assert.equal(seriesUnit("By", agg), "By", agg);
+});
+
 test("fmtTick is short enough for an axis, and never prints a small number as zero", () => {
   assert.equal(fmtTick(0, "By"), "0");
   assert.equal(fmtTick(600, "By"), "600");
   assert.equal(fmtTick(10_200_547_328, "By"), "9.5 GiB");
   assert.equal(fmtTick(-3_000_000_000, "By"), "-2.8 GiB");
+  // Two lines of one axis never carry the same number.
+  assert.deepEqual([650_000, 1_300_000, 1_950_000, 2_600_000].map((v) => fmtTick(v, "By")), ["635 KiB", "1.2 MiB", "1.9 MiB", "2.5 MiB"]);
   assert.equal(fmtTick(10_200_547_328), "10.2G");
   assert.equal(fmtTick(1_250_000), "1.25M");
   assert.equal(fmtTick(25_000, "ms"), "25k");

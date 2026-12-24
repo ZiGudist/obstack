@@ -27,7 +27,7 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { Dashboard } from "@/lib/dashboard-types";
-import { fmtTick, unitLabel } from "@/lib/format";
+import { fmtTick, seriesUnit, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
@@ -333,7 +333,7 @@ export function ExploreLive({
                 tickFormatter={(v: number) => fmtTick(v, selected.unit)}
                 width={66}
                 label={{
-                  value: unitLabel(selected.unit),
+                  value: seriesUnit(selected.unit, query.agg),
                   angle: -90,
                   position: "insideLeft",
                   fill: "var(--color-faint)",

@@ -173,3 +173,7 @@ test("one server's charts: the filter is on the page, can be taken off, and is n
   assert.ok(SAVE_LIVE.includes("A dashboard chart cannot be for one server yet. This one will show every server, not only ${query.filters[HOST_ATTR]}."));
   assert.match(SAVE_LIVE, /\{query\.filters\[HOST_ATTR\] && \(/);
 });
+
+test("the axis names the unit of what is drawn: a rate of bytes is bytes per second", () => {
+  assert.match(LIVE, /value: seriesUnit\(selected\.unit, query\.agg\)/);
+});

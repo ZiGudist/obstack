@@ -40,8 +40,14 @@ const SMALLEST = 0.8;
 /** SVG text neither wraps nor truncates; the title has the full name. */
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
-export function MapPicture({ nodes, calls }: { nodes: PictureNode[]; calls: PictureCall[] }) {
-  const layout = mapLayout(nodes, calls);
+export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }) {
+  const { calls } = props;
+  const layout = mapLayout(props.nodes, calls);
+  // The Tab key goes through the map the way it reads: column by column.
+  const nodes = [...props.nodes].sort((a, b) => {
+    const [p, q] = [layout.boxes.get(a.id)!, layout.boxes.get(b.id)!];
+    return p.x - q.x || p.y - q.y;
+  });
   const index = new Map(nodes.map((n, i) => [n.id, i]));
   const callOf = new Map(calls.map((c) => [`${c.from}\n${c.to}`, c]));
   const near = new Map(nodes.map((n, i) => [n.id, new Set([i])]));
@@ -52,7 +58,10 @@ export function MapPicture({ nodes, calls }: { nodes: PictureNode[]; calls: Pict
   // A service is `at-3`, and everything that stays lit with it carries `by-3`. So the
   // fading is a stylesheet, and the map needs no script in the browser.
   const by = (indexes: Iterable<number>) => ["map-part", ...[...indexes].map((i) => `by-${i}`)].join(" ");
-  const fade = nodes.map((_, i) => `.map-picture:has(.at-${i}:is(:hover,:focus-visible)) .map-part:not(.by-${i})`);
+  // Two selectors and not one with `:is`, which Safari does not update when the pointer moves.
+  const fade = nodes.flatMap((_, i) =>
+    [":hover", ":focus-visible"].map((on) => `.map-picture:has(.at-${i}${on}) .map-part:not(.by-${i})`),
+  );
 
   return (
     <svg
@@ -110,7 +119,9 @@ export function MapPicture({ nodes, calls }: { nodes: PictureNode[]; calls: Pict
         const box = (
           <g transform={`translate(${x}, ${y})`} fontSize={9}>
             <title>{n.title}</title>
+            {/* The focus ring is the box's own border: Safari draws no outline inside an SVG. */}
             <rect
+              className="group-focus-visible:stroke-api group-focus-visible:stroke-3"
               width={NODE_W}
               height={NODE_H}
               rx={7}
@@ -133,7 +144,13 @@ export function MapPicture({ nodes, calls }: { nodes: PictureNode[]; calls: Pict
         );
         const className = `at-${i} ${by(near.get(n.id)!)}`;
         return n.href ? (
-          <Link key={n.id} href={n.href} prefetch={false} className={className} aria-label={n.title}>
+          <Link
+            key={n.id}
+            href={n.href}
+            prefetch={false}
+            className={`group outline-none! ${className}`}
+            aria-label={n.title}
+          >
             {box}
           </Link>
         ) : (

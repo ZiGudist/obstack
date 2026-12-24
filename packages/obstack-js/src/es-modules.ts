@@ -79,6 +79,32 @@ export function patchImported(instrumentations: readonly InstrumentationBase[]):
   }
 }
 
+/** The classes with a call to record that a client is made of, whichever file they
+ *  came from: the prototype of each, and its name. */
+export function classesOf(client: unknown): Map<object, string> {
+  const classes = new Map<object, string>();
+  try {
+    const { chat, responses, messages } = (client ?? {}) as Record<string, { completions?: unknown } | undefined>;
+    const resources = { Completions: chat?.completions, Responses: responses, Messages: messages };
+    for (const [name, resource] of Object.entries(resources)) {
+      // The class that has the method, so that a subclass does not get a patch of its own on top.
+      let prototype = resource ? Object.getPrototypeOf(resource) : null;
+      while (prototype && !Object.hasOwn(prototype, "create")) prototype = Object.getPrototypeOf(prototype);
+      if (prototype) classes.set(prototype, name);
+    }
+  } catch (error) {
+    swallowed("wrapping a client", error);
+  }
+  return classes;
+}
+
+export function patchClasses(instrumentations: readonly InstrumentationBase[], classes: Map<object, string>): void {
+  for (const [prototype, name] of classes) {
+    const file = clientFiles(instrumentations).find((each) => each.specifier.endsWith(`/${name.toLowerCase()}.mjs`));
+    if (file) patch(file, { [name]: { prototype } });
+  }
+}
+
 /**
  * In CommonJS the require hook sees what is loaded after `init()` and nothing
  * before it. The application still works, so this is the only sign there is.
@@ -88,7 +114,7 @@ export function warnAboutRequired(instrumentations: readonly InstrumentationBase
   if (missed.length === 0) return;
   const names = [...new Set(missed.map((file) => file.client))].join(" and ");
   console.warn(
-    `obstack: calls to ${names} are not recorded, because init() ran after the import. Call init() in a file of its own, and import that file first.`,
+    `obstack: calls to ${names} are not recorded unless you pass the client to wrap(), because init() ran after the import. To record them all, call init() in a file of its own, and import that file first.`,
   );
 }
 

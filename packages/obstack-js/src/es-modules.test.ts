@@ -292,6 +292,47 @@ describe("one call is one model call", { concurrency: 4 }, () => {
   });
 });
 
+describe("a client that init() does not find", { concurrency: 4 }, () => {
+  // Installed for another package, as npm does when two of them need different versions.
+  const start = (rest: string) =>
+    record(
+      {
+        "app.mjs": `
+          import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+          ${IMPORT_REST}
+          mkdirSync("other");
+          renameSync("node_modules", "other/node_modules");
+          writeFileSync("other/clients.mjs", 'export { default as OpenAI } from "openai"; export { default as Anthropic } from "@anthropic-ai/sdk";');
+          const { OpenAI, Anthropic } = await import("./other/clients.mjs");
+          const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
+          ${rest}
+          ${SOME}`,
+      },
+    );
+
+  test("is not recorded by itself", async () => {
+    assert.deepEqual(recordedCalls(await start("obstack.init();")), []);
+  });
+
+  test("is recorded once with wrap(), after init() and before it", async () => {
+    const wrap = `for (const client of mine) if (obstack.wrap(client) !== client) throw new Error("another client");`;
+    assert.deepEqual(recordedCalls(await start(`obstack.init(); ${wrap} ${wrap}`)), PLAIN);
+    assert.deepEqual(recordedCalls(await start(`${wrap} obstack.init(); ${wrap}`)), PLAIN);
+  });
+});
+
+test("wrap() leaves a client alone that init() found, and anything that is no client", async () => {
+  const app = `${IMPORT_CLIENTS}${IMPORT_REST}
+    obstack.init();
+    class Mine extends OpenAI {}
+    const openai = obstack.wrap(openaiAt(Mine, process.env.OPENAI_URL));
+    const fake = { chat: { completions: { create: () => "fake" } } };
+    for (const other of [undefined, null, "openai", {}, fake]) if (obstack.wrap(other) !== other) throw new Error();
+    if (fake.chat.completions.create() !== "fake" || "create" in {}) throw new Error("the fake changed");
+    await run(obstack, plainCalls({ OpenAI, Anthropic, openai }));`;
+  assert.deepEqual(recordedCalls(await record({ "app.mjs": app })), PLAIN);
+});
+
 describe("openai 4 chooses its fetch while it loads", { concurrency: 4 }, () => {
   const installed = { ...CLIENTS, openai: "openai487" };
 
@@ -347,7 +388,7 @@ test("a CommonJS application that loads a client before init() is told so, once"
   const { stderr } = await start({ "app.cjs": app }, { entry: "app.cjs" });
   assert.equal(
     stderr,
-    "obstack: calls to openai are not recorded, because init() ran after the import. Call init() in a file of its own, and import that file first.\n",
+    "obstack: calls to openai are not recorded unless you pass the client to wrap(), because init() ran after the import. To record them all, call init() in a file of its own, and import that file first.\n",
   );
 });
 

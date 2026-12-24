@@ -31,9 +31,9 @@ reporting zero of them would be priced at $0.
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
 
-**obstack-js does not record a model client that is inside your bundle**, and
-nothing warns you. Keep `openai` and `@anthropic-ai/sdk` outside it: with esbuild
-that is `--packages=external`.
+**obstack-js does not find a model client that is inside your bundle**, and
+nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
+esbuild that is `--packages=external`.
 
 {/* D302 */}
 

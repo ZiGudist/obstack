@@ -4,7 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
-import { isImported, patchImported, warnAboutRequired } from "./es-modules";
+import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
 import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
@@ -21,10 +21,16 @@ export interface ObstackSDK {
   shutdown(): Promise<void>;
 }
 
-/** On the global object, so that a second copy of this package finds the first
- *  one's handle instead of recording every call again. */
-const HANDLE = Symbol.for("obstack-js.sdk");
-const shared = globalThis as { [HANDLE]?: ObstackSDK };
+type Clients = readonly (OpenAIInstrumentation | AnthropicInstrumentation)[];
+
+/** On the global object, so that a second copy of this package finds what the
+ *  first one started instead of recording every call again. */
+const STARTED = Symbol.for("obstack-js.sdk");
+const shared = globalThis as { [STARTED]?: { sdk: ObstackSDK; clients: Clients } };
+
+/** What `wrap()` got before `init()`. The classes and not the clients, because an
+ *  application may make a client for each request and never call `init()`. */
+const waiting = new Map<object, string>();
 
 /**
  * The second of the two lines. Configures tracing and logging from the standard
@@ -43,11 +49,12 @@ const shared = globalThis as { [HANDLE]?: ObstackSDK };
  * once on stderr.
  */
 export function init(): ObstackSDK {
-  if (shared[HANDLE]) return shared[HANDLE];
+  if (shared[STARTED]) return shared[STARTED].sdk;
 
   let sdk: ObstackSDK;
+  let clients: Clients = [];
   try {
-    const clients = [new OpenAIInstrumentation(), new AnthropicInstrumentation()];
+    clients = [new OpenAIInstrumentation(), new AnthropicInstrumentation()];
     // No OTEL_SEMCONV_STABILITY_OPT_IN default here, deliberately (D91).
     // @opentelemetry/instrumentation-http at the pinned range contains zero
     // references to that variable and emits the stable `http.request.method`
@@ -94,6 +101,7 @@ export function init(): ObstackSDK {
     } else {
       warnAboutRequired(clients);
     }
+    patchClasses(clients, waiting);
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed
     // onto `globalThis.AI_SDK_TELEMETRY_INTEGRATIONS`. Not an instrumentation
@@ -128,5 +136,19 @@ export function init(): ObstackSDK {
     sdk = { shutdown: async () => {} };
   }
 
-  return (shared[HANDLE] = sdk);
+  shared[STARTED] = { sdk, clients };
+  return sdk;
+}
+
+/**
+ * Records the calls of an `openai` or `@anthropic-ai/sdk` client that `init()` does
+ * not find by itself, and returns the same client. That is one inside a bundle, or a
+ * copy that belongs to another package. On any other client it changes nothing: a
+ * call is still recorded once. Before `init()` or after it, and never throws.
+ */
+export function wrap<T>(client: T): T {
+  const classes = classesOf(client);
+  if (shared[STARTED]) patchClasses(shared[STARTED].clients, classes);
+  else for (const [prototype, name] of classes) waiting.set(prototype, name);
+  return client;
 }

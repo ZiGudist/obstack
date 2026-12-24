@@ -74,26 +74,40 @@ GET                          api    from instrumentation-http (http.request.meth
 - **CommonJS** (`require()`, and TypeScript's `import` when it compiles to
   CommonJS): `init()` has to run before `openai`, `@anthropic-ai/sdk` and
   `node:http` are loaded. If one of the two clients was loaded earlier, one line on
-  the console says that its calls are not recorded.
+  the console says so.
 
 Tested on Node 20.19, 22, 24 and 26, with `tsx`, and with Node running TypeScript
 itself. Bun and Deno are not tested.
 
-In ES modules there are limits, and nothing warns you about them:
+### When `init()` doesn't find your client
 
-- **Bundles.** obstack can't reach a client that is inside your bundle, in either
-  module system. Keep `openai` and `@anthropic-ai/sdk` outside: with esbuild that is
-  `--packages=external`, and other bundlers have an option like it.
-- **`openai` 4.** Import it in the file that calls `init()`, or it is not recorded:
-  `import "openai";`. It chooses its `fetch` while it loads, so obstack doesn't load
-  it for you. It also needs Node 20.19 or 22.12. Version 5 and newer need neither.
-- **Node before 20.19, or 22 before 22.12.** Calls made in the first moment after
-  `init()` are missing.
-- **Two copies of a client.** obstack records the one that your entry point, the
-  working directory or obstack-js itself would import, and not one that is nested
-  in another package.
-- **`node:http`.** A request you make with `import { get } from "node:http"` has no
-  client span. With `import http from "node:http"` and `http.get` it has.
+Pass the client to `wrap()`, before `init()` or after it. You get the same client
+back, and each call is recorded once, also when `init()` had found it.
+
+```ts
+import { wrap } from "obstack-js";
+
+const openai = wrap(new OpenAI());
+```
+
+You need it in these cases. Only the CommonJS case above prints a warning.
+
+- **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is
+  inside the bundle. Or keep the packages outside: with esbuild that is
+  `--packages=external`. An ES module bundle that has obstack-js inside stops with
+  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+- **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on
+  Node 20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack
+  doesn't load it for you.
+- **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
+  first moment after `init()`.
+- **A second copy of a client in ES modules**, nested in another package. `init()`
+  finds the one that your entry point, the working directory or obstack-js itself
+  would import.
+
+`wrap()` is for these two clients only. In ES modules, a request you make with
+`import { get } from "node:http"` has no client span. With
+`import http from "node:http"` and `http.get` it has.
 
 ## Configuration
 
@@ -233,7 +247,7 @@ A broken telemetry setup never breaks the application:
   on the console says so:
 
   ```
-  obstack: calls to openai are not recorded, because init() ran after the import. Call init() in a file of its own, and import that file first.
+  obstack: calls to openai are not recorded unless you pass the client to wrap(), because init() ran after the import. To record them all, call init() in a file of its own, and import that file first.
   ```
 
 - `traceAgent` and `traceTool` run your function whether or not a span could be

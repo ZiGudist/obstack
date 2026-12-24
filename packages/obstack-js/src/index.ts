@@ -8,5 +8,5 @@
  * the steps worth seeing. Everything else — the api layer, the LLM spans, the
  * GenAI attributes, the OTLP export — follows from those two lines.
  */
-export { init, type ObstackSDK } from "./init";
+export { init, wrap, type ObstackSDK } from "./init";
 export { traceAgent, traceTool } from "./helpers";

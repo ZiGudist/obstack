@@ -9,7 +9,7 @@ import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
 import { OpenAIInstrumentation } from "./instrumentation/openai";
-import { VercelAiTranslationProcessor } from "./vercel-ai";
+import { VercelAiTranslationProcessor, followVercelAiStreams } from "./vercel-ai";
 import { registerVercelAiV7Integration } from "./vercel-ai-v7";
 
 /** What `init()` hands back. Holding it is optional; shutting down is not
@@ -102,6 +102,7 @@ export function init(): ObstackSDK {
       warnAboutRequired(clients);
     }
     patchClasses(clients, waiting);
+    followVercelAiStreams();
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed
     // onto `globalThis.AI_SDK_TELEMETRY_INTEGRATIONS`. Not an instrumentation

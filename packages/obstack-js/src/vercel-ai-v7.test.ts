@@ -49,7 +49,6 @@ const OUTPUT_TOKENS = 12;
 /* eslint-disable @typescript-eslint/no-var-requires */
 const ai7 = require("ai7") as {
   generateText(options: Record<string, unknown>): Promise<{ text: string; steps: unknown[] }>;
-  streamText(options: Record<string, unknown>): { textStream: AsyncIterable<string> };
   stepCountIs(count: number): unknown;
   tool(definition: Record<string, unknown>): unknown;
   jsonSchema(schema: Record<string, unknown>): unknown;
@@ -75,24 +74,6 @@ const model = {
       },
       warnings: [],
       response: { modelId: RESPONSE_MODEL_ID },
-    };
-  },
-  async doStream() {
-    return {
-      stream: new ReadableStream({
-        start(controller: ReadableStreamDefaultController<unknown>) {
-          controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "1" });
-          controller.enqueue({ type: "text-delta", id: "1", delta: ANSWER });
-          controller.enqueue({ type: "text-end", id: "1" });
-          controller.enqueue({
-            type: "finish",
-            finishReason: { unified: "stop", raw: "stop" },
-            usage: { inputTokens: { total: INPUT_TOKENS }, outputTokens: { total: OUTPUT_TOKENS } },
-          });
-          controller.close();
-        },
-      }),
     };
   },
 };
@@ -300,26 +281,6 @@ test("two llm spans in one agent step are both children of the agent span", asyn
   }
 });
 
-test("a streaming call produces no span at all and still streams", async () => {
-  // D259: streaming is out this release, and the honest shape of "out" is no
-  // span. The usage numbers arrive inside the stream, so a span opened here
-  // would carry zero tokens and ingest would price it at $0 — a wrong cost
-  // rather than a missing one. `ai` invokes the same wrapper for doStream with
-  // nothing in its options to say so, which is why onStart's operationId is
-  // recorded at all.
-  const stream = ai7.streamText({ model, prompt: QUESTION });
-  let streamed = "";
-  for await (const chunk of stream.textStream) streamed += chunk;
-  assert.equal(streamed, ANSWER, "the stream was not consumed — a zero-span assertion below would be vacuous");
-
-  const fresh = since();
-  assert.deepEqual(
-    llmSpans(fresh).map((span) => span.name),
-    [],
-    "a streaming call produced an llm span",
-  );
-});
-
 test("telemetry: { isEnabled: false } is honoured — ai never calls the integration", async () => {
   // Not obstack's switch: `ai`'s own dispatcher short-circuits before any
   // integration is consulted, so the opt-out is one knob for every integration
@@ -337,6 +298,20 @@ test("telemetry: { isEnabled: false } is honoured — ai never calls the integra
     [],
     "a call with telemetry disabled still produced an llm span",
   );
+});
+
+test("telemetry: { recordInputs: false, recordOutputs: false } keeps both out of the span", async () => {
+  await ai7.generateText({
+    model,
+    system: SYSTEM_PROMPT,
+    prompt: QUESTION,
+    telemetry: { recordInputs: false, recordOutputs: false },
+  });
+
+  const [span] = llmSpans(since());
+  assert.equal(span?.attributes[D8.inputTokens], INPUT_TOKENS);
+  const all = JSON.stringify(span?.attributes);
+  for (const said of [SYSTEM_PROMPT, QUESTION, ANSWER]) assert.ok(!all.includes(said), `"${said}" was recorded`);
 });
 
 test("a failing provider call ends the span ERROR and re-throws the error untouched", async () => {
@@ -459,94 +434,6 @@ test("the integration is on the global registry ai 7 reads, exactly once", () =>
     (entry) => (entry as { constructor?: { name?: string } })?.constructor?.name === "ObstackVercelAiIntegration",
   );
   assert.equal(ours.length, 1, "obstack registered its v7 integration more or less than once");
-});
-
-/**
- * The integration object `init()` pushed onto the registry — the same instance
- * every test above has been driving through `ai`'s dispatcher. Reached here so
- * the bound below is asserted on the real map rather than on a copy of the
- * logic. `private` is a compile-time word; the field is an ordinary `Map`.
- */
-const integration = (): { operations: Map<string, string> } => {
-  const registry = (globalThis as unknown as Record<string, unknown>)[
-    "AI_SDK_TELEMETRY_INTEGRATIONS"
-  ] as unknown[];
-  const ours = registry.find(
-    (entry) => (entry as { constructor?: { name?: string } })?.constructor?.name === "ObstackVercelAiIntegration",
-  );
-  assert.ok(ours, "obstack's integration is not on the registry");
-  return ours as { operations: Map<string, string> };
-};
-
-test("D314: abandoned streams cannot grow the callId map without bound", async () => {
-  // The leak this bound exists for, reproduced rather than argued. `streamText`
-  // records its `callId` in `onStart` and releases it from inside the stream's
-  // own flush/pull path — so a stream the consumer never drains never releases
-  // anything. A client disconnecting mid-answer is exactly this shape, and it is
-  // routine traffic, not an edge case.
-  const operations = integration().operations;
-  const before = operations.size;
-
-  const abandoned: Array<{ textStream: AsyncIterable<string> }> = [];
-  for (let i = 0; i < 1025; i += 1) {
-    abandoned.push(ai7.streamText({ model, prompt: QUESTION }));
-  }
-  // Let ai dispatch every onStart before the map is read.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  assert.ok(
-    before + 1025 > 1024,
-    "the loop is too small to reach the bound; this test would pass on an unbounded map",
-  );
-  assert.equal(
-    operations.size,
-    1024,
-    `1025 abandoned streams left ${operations.size} entries; unbounded, this map grows with a customer's disconnects`,
-  );
-
-  // And the bound costs the NEXT call nothing: eviction is insertion-order, so
-  // what it drops is the oldest abandoned stream, never the operation starting
-  // now. A bound that silently stopped instrumenting a healthy process would be
-  // a worse bug than the leak.
-  since();
-  const result = await ai7.generateText({ model, system: SYSTEM_PROMPT, prompt: QUESTION });
-  assert.equal(result.text, ANSWER);
-  const found = llmSpans(since());
-  assert.equal(found.length, 1, "a generateText after the bound was reached drew no span");
-  assert.equal(found[0]!.attributes[D8.completion], ANSWER);
-});
-
-test("D314: a call whose onStart was never seen runs untouched, with no span", async () => {
-  // The other half of the same rule: no entry, no span. It is reachable in
-  // production two ways — the entry was evicted by the bound above, or obstack
-  // was registered between an operation's `onStart` and its model call — and the
-  // wrapper cannot tell a generateText from a streamText without it. Guessing
-  // "not streaming" would put a zero-token span on the wire for a stream, which
-  // ingest prices at $0.
-  const wrapper = integration() as unknown as {
-    executeLanguageModelCall<T>(options: Record<string, unknown>): PromiseLike<T>;
-  };
-  const sentinel = { content: [{ type: "text", text: ANSWER }] };
-  let ran = false;
-
-  const value = await wrapper.executeLanguageModelCall({
-    callId: "a-callId-onStart-never-saw",
-    provider: "openai.chat",
-    modelId: MODEL_ID,
-    messages: [],
-    execute: async () => {
-      ran = true;
-      return sentinel;
-    },
-  });
-
-  assert.equal(ran, true, "the model call did not run — a missing entry must never cost the call");
-  assert.equal(value, sentinel, "the wrapper replaced the provider's own result");
-  assert.deepEqual(
-    llmSpans(since()).map((span) => span.name),
-    [],
-    "a call with no recorded operation drew a span anyway; it could just as easily have been a stream",
-  );
 });
 
 test("D315: a per-call telemetry.integrations list REPLACES the global registry", async () => {

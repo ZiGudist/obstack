@@ -159,6 +159,18 @@ function installed(specifier: string): Set<string> {
   return found;
 }
 
+/** Whether the application has this version of a client installed, and obstack records it. */
+export function hasInstalled(instrumentations: readonly InstrumentationBase[], client: string, version: string): boolean {
+  return clientFiles(instrumentations)
+    .filter((file) => file.client === client)
+    .some((file) =>
+      [...installed(file.specifier)].some((found) => {
+        const root = rootOf(found, file);
+        return versionIn(root) === version && isSupported(file, root);
+      }),
+    );
+}
+
 /** The directory of the package, from where one of its files was found, `.js` or `.mjs`. */
 function rootOf(found: string, { client, specifier }: ClientFile): string {
   const inside = path.dirname(specifier.slice(client.length + 1)).split("/");
@@ -166,12 +178,16 @@ function rootOf(found: string, { client, specifier }: ClientFile): string {
 }
 
 function isSupported({ versions }: ClientFile, root: string): boolean {
+  const version = versionIn(root);
+  return version !== undefined && versions.some((range) => inRange(version, range));
+}
+
+function versionIn(root: string): string | undefined {
   try {
-    const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
-    return versions.some((range) => inRange(version, range));
+    return (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
   } catch (error) {
     swallowed(`reading the version in ${root}`, error);
-    return false;
+    return undefined;
   }
 }
 

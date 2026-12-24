@@ -6,6 +6,7 @@ import {
 } from "@opentelemetry/instrumentation";
 import type { TracerProvider } from "@opentelemetry/api";
 import { SYSTEM_ANTHROPIC } from "../attributes";
+import { comesThrough } from "../bundled";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
 import {
@@ -17,7 +18,7 @@ import {
   type LlmResponse,
   type LlmShape,
 } from "./llm-span";
-import { yieldToObstack, yieldToObstacksCall } from "./self-tracing";
+import { anthropicsSpansAreChosen, yieldToObstack, yieldToObstacksCall } from "./self-tracing";
 
 /**
  * Auto-instrumentation for `@anthropic-ai/sdk`'s messages call — the same shape
@@ -92,6 +93,7 @@ export class AnthropicInstrumentation extends InstrumentationBase {
     const instrumentation = this;
     return (original: unknown) =>
       function patchedCreate(this: unknown, ...args: unknown[]): unknown {
+        comesThrough("@anthropic-ai/sdk");
         if (askedForOwnSpans(this)) return (original as (...a: unknown[]) => unknown).apply(this, args);
         return traceLlmCall(
           instrumentation.tracer,
@@ -113,7 +115,7 @@ export class AnthropicInstrumentation extends InstrumentationBase {
  * that was given other options, and then somebody still has to record the call.
  */
 function askedForOwnSpans(messages: unknown): boolean {
-  if (process.env.ANTHROPIC_OPEN_TELEMETRY?.trim().toLowerCase() !== "true") return false;
+  if (!anthropicsSpansAreChosen()) return false;
   const client = asRecord(asRecord(messages)?._client);
   return asRecord(asRecord(client?.openTelemetry)?.traces)?.enabled === true;
 }

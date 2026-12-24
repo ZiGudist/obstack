@@ -56,6 +56,7 @@ func (p *Postgres) StoreTraces(ctx context.Context, workspaceID string, td ptrac
 	defer cancel()
 	rows, rejected := mapping.SpanRows(workspaceID, td, p.prices(workspaceID))
 	usage.Spans -= int64(rejected.Total())
+	usage.DroppedUnsupported += int64(rejected.Unstorable())
 	return rejected, refused(pgtelemetry.StoreSpans(ctx, p.pool, rows, usage.Queue))
 }
 
@@ -73,6 +74,7 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, rejected mapping.Rejected) error {
 		usage.Points -= int64(rejected.Total())
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
+		usage.DroppedUnsupported += int64(rejected.Unstorable())
 		return refused(pgtelemetry.StoreMetrics(ctx, p.pool, rows, usage.Queue))
 	})
 }

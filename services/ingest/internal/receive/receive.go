@@ -279,6 +279,7 @@ func (s *Server) consumeTraces(ctx context.Context, workspaceID string, req ptra
 		return rejected, nil
 	}
 	rejected = s.cfg.Consumer.ConsumeTraces(ctx, workspaceID, td)
+	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
 	if accepted := spans - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalTraces).Add(float64(accepted))
 		s.meterAccepted(identity, int64(accepted), 0)
@@ -337,6 +338,7 @@ func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pme
 	}
 	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
 	s.countDrop(identity, dropCardinality, rejected.NewSeries.Count)
+	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
 	if accepted := points - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
 		s.meterAcceptedMetrics(identity, int64(accepted))
@@ -455,6 +457,7 @@ var (
 	dropDecode      = dropReason{metrics.ReasonDecode, metering.DropDecode}
 	dropUnsupported = dropReason{metrics.ReasonUnsupported, metering.DropUnsupported}
 	dropQuota       = dropReason{metrics.ReasonQuota, metering.DropQuota}
+	dropUnstorable  = dropReason{metrics.ReasonMapping, metering.DropUnsupported}
 	dropCardinality = dropReason{metrics.ReasonCardinality, metering.DropCardinality}
 )
 

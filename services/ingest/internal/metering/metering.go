@@ -145,7 +145,9 @@ type DropReason int
 const (
 	// DropDecode — an OTLP payload that could not be unmarshalled.
 	DropDecode DropReason = iota
-	// DropUnsupported — a Content-Type the OTLP/HTTP endpoint does not speak.
+	// DropUnsupported — something obstack does not take: a request in a Content-Type
+	// the endpoint does not speak, which counts as one, or a single record that
+	// cannot be stored, such as a summary metric's point or a span without an id.
 	DropUnsupported
 	// DropQuota — records shed by head sampling because the workspace is over
 	// its plan's quota (D165).

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -327,9 +326,6 @@ func TestRootSpanHasEmptyParent(t *testing.T) {
 }
 
 func TestUnmappableSpansAreDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	td := ptrace.NewTraces()
 	spans := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
 
@@ -357,9 +353,6 @@ func TestUnmappableSpansAreDroppedAndCounted(t *testing.T) {
 	}
 	if rejected.Total() != 3 || !strings.HasPrefix(rejected.Message(), "Spans rejected. 3 (first span:") {
 		t.Errorf("rejected %d, %q; want 3 spans", rejected.Total(), rejected.Message())
-	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 3 {
-		t.Errorf("mapping drop delta = %v, want 3", delta)
 	}
 }
 
@@ -421,9 +414,6 @@ func TestLogTimestampFallsBackToObserved(t *testing.T) {
 // A record with neither time is not a reason to lose it: it is stored at the time
 // it arrived, which one export's records share.
 func TestLogWithoutAnyTimestampIsStoredAtArrival(t *testing.T) {
-	dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	droppedBefore := testutil.ToFloat64(dropped)
-
 	ld := plog.NewLogs()
 	records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
 	records.AppendEmpty().Body().SetStr("first")
@@ -439,9 +429,6 @@ func TestLogWithoutAnyTimestampIsStoredAtArrival(t *testing.T) {
 	if at := rows[0].Timestamp; at.Before(before) || at.After(after) || !rows[1].Timestamp.Equal(at) {
 		t.Errorf("timestamps = %s and %s, want one arrival time between %s and %s",
 			at, rows[1].Timestamp, before, after)
-	}
-	if delta := testutil.ToFloat64(dropped) - droppedBefore; delta != 0 {
-		t.Errorf("mapping drop delta = %v, want 0", delta)
 	}
 }
 

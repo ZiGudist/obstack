@@ -95,7 +95,8 @@ export interface KeyHealth {
  * The workspace's ingest health: its keys, and the three totals the exit
  * criterion asks to be visible.
  *
- * `receiveErrors` is decode plus unsupported and deliberately NOT quota drops:
+ * `receiveErrors` is decode plus unsupported — a request of a type obstack does
+ * not read, or a record it cannot store — and deliberately NOT quota drops:
  * a sampled-out trace is degradation the customer's plan bought, not a fault in
  * their instrumentation, and summing the two would tell an operator their
  * exporter is broken when it is working exactly as designed. The basis is

@@ -7,13 +7,12 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
-	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 )
 
 // SpanRows maps a decoded trace payload to obstack.spans rows. A span that
-// cannot be mapped is dropped and counted (D6), and returned in rejected for the
-// sender to be told — the rest of the payload still lands, because one malformed
+// cannot be mapped is dropped (D6) and returned in rejected, to be counted and for
+// the sender to be told — the rest of the payload still lands, because one malformed
 // span in a batch of ten thousand is not a reason to lose the other 9,999.
 //
 // prices is the workspace's table — the embedded list with its D108 overrides
@@ -29,7 +28,6 @@ func SpanRows(workspaceID string, td ptrace.Traces, prices *pricing.Table) (rows
 				row, err := mapSpan(workspaceID, res, ss.Scope(), span, prices)
 				if err != nil {
 					rejected.Spans.add(span.Name(), 1)
-					metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
 					continue
 				}
 				rows = append(rows, row)

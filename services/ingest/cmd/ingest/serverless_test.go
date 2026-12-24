@@ -416,14 +416,16 @@ func partialSuccess(t *testing.T, resp *http.Response) (rejected int64, message 
 	return export.PartialSuccess().RejectedDataPoints(), export.PartialSuccess().ErrorMessage()
 }
 
-// droppedCardinality reads how many of the key's points the series cap refused.
-func (e *slsEnv) droppedCardinality(t *testing.T) (n int64) {
+// dropped reads what the key's health says was refused: by the series cap, and
+// because it cannot be stored.
+func (e *slsEnv) dropped(t *testing.T) (cardinality, unsupported int64) {
 	t.Helper()
 	if err := e.pg.QueryRow(context.Background(),
-		"SELECT coalesce(sum(dropped_cardinality), 0)::bigint FROM api_key_health WHERE key_id = $1", e.keyID).Scan(&n); err != nil {
+		`SELECT coalesce(sum(dropped_cardinality), 0)::bigint, coalesce(sum(dropped_unsupported), 0)::bigint
+		   FROM api_key_health WHERE key_id = $1`, e.keyID).Scan(&cardinality, &unsupported); err != nil {
 		t.Fatalf("read key health: %v", err)
 	}
-	return n
+	return cardinality, unsupported
 }
 
 // At the series cap a new series is rejected, and the answer says so. The series
@@ -472,7 +474,7 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
 		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
 	}
-	if got := e.droppedCardinality(t); got != 2 {
+	if got, _ := e.dropped(t); got != 2 {
 		t.Errorf("dropped_cardinality = %d, want 2", got)
 	}
 }
@@ -504,6 +506,11 @@ func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
 		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","summary":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
 		t.Errorf("an export of a summary alone: rejected = %d, want 1", rejected)
 	}
+	// It shows in the key's health, or a key that sends nothing else would look like
+	// one that nobody uses.
+	if _, unsupported := e.dropped(t); unsupported != 3 {
+		t.Errorf("dropped_unsupported = %d, want all 3 points", unsupported)
+	}
 }
 
 // A span that nothing could find again is not stored. The rest of its export is,
@@ -531,6 +538,9 @@ func TestServerlessSaysWhichSpansAreNotStored(t *testing.T) {
 	}
 	if spans, _, accepted := e.usage(t); spans-spansBefore != 1 || accepted-acceptedBefore != 1 {
 		t.Errorf("billed %d spans and accepted %d, want 1 of each", spans-spansBefore, accepted-acceptedBefore)
+	}
+	if _, unsupported := e.dropped(t); unsupported != 2 {
+		t.Errorf("dropped_unsupported = %d, want the 2 spans", unsupported)
 	}
 }
 

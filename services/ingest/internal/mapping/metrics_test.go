@@ -293,12 +293,9 @@ func TestCumulativeHistogramResetEmitsRawSnapshot(t *testing.T) {
 }
 
 // Contract test: a data point carrying more than the 64-attribute limit is
-// dropped whole (ReasonMapping) — a partial attribute set would corrupt the
-// series identity it belongs to — and the sender is told.
+// dropped whole — a partial attribute set would corrupt the series identity it
+// belongs to — and the sender is told.
 func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	cache := newTestCache(noCapPressure)
 	md := newGaugeMetrics("queue.depth", 1, t0)
 	dp := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0)
@@ -309,9 +306,6 @@ func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
 	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 0 {
 		t.Fatalf("got %d rows, want 0", len(rows))
-	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 1 {
-		t.Errorf("mapping drop delta = %v, want 1", delta)
 	}
 	const want = `Data points rejected. 1 (first metric: "queue.depth"): each has more than 64 attributes. Send fewer.`
 	if rejected.Total() != 1 || rejected.Message() != want {
@@ -395,9 +389,6 @@ func TestSeriesHashIsOrderIndependent(t *testing.T) {
 // dropped per data point and counted, same posture as every other mapping
 // drop — the export's other metrics still land, and the sender is told.
 func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	cache := newTestCache(noCapPressure)
 	md := pmetric.NewMetrics()
 	rm := md.ResourceMetrics().AppendEmpty()
@@ -420,9 +411,6 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 1 || rows[0].Name != "queue.depth" {
 		t.Fatalf("got %d rows, want the one mappable gauge", len(rows))
-	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 2 {
-		t.Errorf("mapping drop delta = %v, want 2 (summary + exponential histogram)", delta)
 	}
 	const want = `Data points rejected. 2 (first metric: "legacy.summary"): obstack does not store summaries or ` +
 		`exponential histograms. Send a histogram with explicit buckets, or gauges and sums.`

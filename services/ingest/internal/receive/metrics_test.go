@@ -131,6 +131,33 @@ func TestCardinalityDropsAreCountedInPrometheusAndTheHealthRow(t *testing.T) {
 	}
 }
 
+// What cannot be stored shows in the key's health, for each signal that can hold
+// such a record: a key whose every record is refused is a broken connection, not
+// one that nobody uses.
+func TestUnstorableRecordsShowInTheKeysHealth(t *testing.T) {
+	rec, meter := &recorder{rejected: mapping.Rejected{
+		Unsupported: mapping.RejectedRecords{Count: 1, First: "router.service"},
+		Attributes:  mapping.RejectedRecords{Count: 1, First: "queue.depth"},
+	}}, &fakeMeter{}
+	srv := start(t, serverOptions{consumer: rec, meter: meter})
+	dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
+	before := testutil.ToFloat64(dropped)
+
+	exportMetrics(t, srv, metricsFixture())
+	if got := meter.droppedRecords(t, metering.DropUnsupported); got != 2 {
+		t.Errorf("dropped_unsupported metered = %d after the metrics, want 2", got)
+	}
+
+	rec.rejected = mapping.Rejected{Spans: mapping.RejectedRecords{Count: 1, First: "op"}}
+	exportSpans(t, srv, traceFixture())
+	if got := meter.droppedRecords(t, metering.DropUnsupported); got != 3 {
+		t.Errorf("dropped_unsupported metered = %d after the span, want 3", got)
+	}
+	if delta := testutil.ToFloat64(dropped) - before; delta != 3 {
+		t.Errorf("obstack_ingest_dropped_total{reason=mapping} delta = %v, want 3", delta)
+	}
+}
+
 // overCap is what a consumer reports when the series cap rejected points.
 func overCap(points int) mapping.Rejected {
 	return mapping.Rejected{

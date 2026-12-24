@@ -60,14 +60,12 @@
 // series regardless of temperament. D376: admission happens INSIDE
 // MetricRows, not downstream — a point on a series the cache does not yet
 // know, arriving while the workspace is already at cap, is dropped whole and
-// RETURNED in Rejected. The consumer tells the sender, and meters the count under
-// ReasonCardinality/DropCardinality through receive's countDrop, which is the
-// only place both drop surfaces (the Prometheus counter and the workspace's
-// api_key_health.dropped_cardinality column, pg 0008) fire from one call site.
+// RETURNED in Rejected, like every other point that gets no row for a reason the
+// sender can change. The consumer tells the sender, and meters the count through
+// receive's countDrop, which is the only place both drop surfaces (the Prometheus
+// counter and the workspace's api_key_health columns) fire from one call site.
 // Mapping cannot fire it itself: the health leg needs the API key identity,
-// which this package never sees. (ReasonMapping is counted here, where it
-// happens, because it has no health column at all — no DropReason exists for
-// it. Its points are RETURNED in Rejected too, for the sender.)
+// which this package never sees.
 // An established series is ALWAYS admitted, cap or no cap
 // (deterministic, no flapping); a rejected series allocates NO cache entry
 // (binding) — a workspace stuck at cap costs nothing beyond the cap itself.
@@ -129,8 +127,6 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-
-	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 )
 
 // Type values, matching the Enum8 in 0005_metrics.sql.
@@ -195,7 +191,7 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 				case pmetric.MetricTypeHistogram:
 					rows = append(rows, histogramRows(workspaceID, res, metric, cache, &rejected)...)
 				default:
-					dropUnsupported(workspaceID, metric, &rejected)
+					rejectUnsupported(metric, &rejected)
 				}
 			}
 		}
@@ -203,21 +199,16 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 	return rows, rejected
 }
 
-// dropUnsupported counts every data point of a metric type the D363 raw table
+// rejectUnsupported counts every data point of a metric type the D363 raw table
 // has no column shape for. Gauge, sum and histogram are the whole contract
 // (packet §1) — exponential histograms and summaries are OTLP types no
 // obstack SDK emits and the table was never built for.
-func dropUnsupported(workspaceID string, metric pmetric.Metric, rejected *Rejected) {
-	n := 0
+func rejectUnsupported(metric pmetric.Metric, rejected *Rejected) {
 	switch metric.Type() {
 	case pmetric.MetricTypeExponentialHistogram:
-		n = metric.ExponentialHistogram().DataPoints().Len()
+		rejected.Unsupported.add(metric.Name(), metric.ExponentialHistogram().DataPoints().Len())
 	case pmetric.MetricTypeSummary:
-		n = metric.Summary().DataPoints().Len()
-	}
-	rejected.Unsupported.add(metric.Name(), n)
-	for i := 0; i < n; i++ {
-		metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
+		rejected.Unsupported.add(metric.Name(), metric.Summary().DataPoints().Len())
 	}
 }
 
@@ -245,7 +236,6 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 	attrs := dp.Attributes()
 	if attrs.Len() > maxPointAttrs {
 		rejected.Attributes.add(metric.Name(), 1)
-		metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
 		return MetricRow{}, 0, false
 	}
 	pointAttrs := flattenAttributes(attrs)

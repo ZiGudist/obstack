@@ -45,6 +45,7 @@ func (s *Server) storeTraces(ctx context.Context, identity auth.Identity, td ptr
 		return rejected, err
 	}
 	s.countStoredDrop(identity, dropQuota, shed)
+	s.countStoredDrop(identity, dropUnstorable, rejected.Unstorable())
 	if accepted := spans - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalTraces).Add(float64(accepted))
 		if !s.cfg.Durable.CountsUsage() {
@@ -89,6 +90,7 @@ func (s *Server) storeMetrics(ctx context.Context, identity auth.Identity, md pm
 		return rejected, err
 	}
 	s.countStoredDrop(identity, dropCardinality, rejected.NewSeries.Count)
+	s.countStoredDrop(identity, dropUnstorable, rejected.Unstorable())
 	if accepted := points - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalMetrics).Add(float64(accepted))
 		if !s.cfg.Durable.CountsUsage() {

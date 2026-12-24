@@ -38,6 +38,12 @@ func (r Rejected) Total() int {
 	return r.NewSeries.Count + r.Unsupported.Count + r.Attributes.Count + r.Spans.Count
 }
 
+// Unstorable is the part of Total that no limit is the reason for: records that
+// cannot be stored, however few there are.
+func (r Rejected) Unstorable() int {
+	return r.Total() - r.NewSeries.Count
+}
+
 // Message tells the person who runs the sender what was rejected and what to
 // change. It is empty when nothing was.
 func (r Rejected) Message() string {

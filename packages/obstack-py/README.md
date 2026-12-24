@@ -99,7 +99,7 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.parse` and `chat.completions.retrieve` |
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create` and `chat.completions.parse` (`beta.chat.completions.parse` before 1.92), sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.retrieve` |
 | OpenAI's Responses API, `openai` 1.66 and newer | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
 | Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async; streaming too, with `stream=True` or `messages.stream()` | every other way to get a message, such as `client.beta.messages` |
 | API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |
@@ -182,6 +182,10 @@ Docker, Kubernetes and most hosts stop a process with SIGTERM, which ends Python
 without running anything that runs at exit. So `init()` sets a handler that sends
 what is waiting, for 3 seconds at most. Then the process ends the way it would have:
 the handler you had set runs, or the signal kills it with its usual exit status.
+
+When the signal kills it, a streamed call that is still open is sent too, with what had
+arrived and the finish reason `interrupted`. A handler of yours may still read the
+stream to its end, so then the span waits for that, or for the process to exit.
 
 - A handler you set after `init()` replaces this one. Let yours end with
   `sys.exit()`, or call `shutdown()` in it.

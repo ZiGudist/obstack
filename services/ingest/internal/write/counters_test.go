@@ -299,12 +299,17 @@ func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Asked of the server, because a pooler tells its clients another number.
+	var holder int
+	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
 	waiting := make(chan error, 1)
 	go func() { waiting <- send(ctx, busy, total{sum: 12}.export(now, now.Add(2*time.Second))) }()
 	for blocked := false; !blocked; time.Sleep(5 * time.Millisecond) {
 		if err := store.PG.QueryRow(ctx, `
 			SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid)))`,
-			tx.Conn().PgConn().PID()).Scan(&blocked); err != nil {
+			holder).Scan(&blocked); err != nil {
 			t.Fatal(err)
 		}
 	}

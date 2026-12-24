@@ -36,11 +36,14 @@ The Responses API has its own floor inside that range.
 `openai/resources/responses/responses.js` first appears in 4.87.0, and before it
 `client.responses` is undefined. The suite runs both 4.87.0 (`openai487`) and the
 current `openai`, because from 7.5.0 the client reads the response body in another
-way: a fix measured on 7.4.0 alone once did nothing on the newest release.
+way: a fix measured on 7.4.0 alone once did nothing on the newest release. It runs the
+streams on 7.82.1 (`openai782`) as well: `responses.stream()` from 7.46.0 and every
+streamed chat completion from 7.80.0 reach the application by another way than before.
 
 **`@anthropic-ai/sdk >=0.50 <2`.** The patch is on
-`resources/messages/messages.js`, which exists from 0.50 (0.30.1 has no such
-file), checked on 0.50.4, 0.70.1, 0.100.1, 0.117.1, 0.137.0 and 1.25.0. The SDK
+`resources/messages/messages.js` and `resources/beta/messages/messages.js`, two
+classes that share nothing. The first exists from 0.50 (0.30.1 has no such file). Both
+were checked on 0.50.4, 0.70.1, 0.100.1, 0.117.1, 0.137.0 and 1.25.0. The SDK
 creates its own spans from 0.134.0, so the suite runs a version before that and
 two after it: 0.137.0 (`anthropic0137`), the last 0.x, and 1.25.0
 (`anthropic125`).

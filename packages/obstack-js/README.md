@@ -94,7 +94,8 @@ You need it in these cases. Only the CommonJS case above prints a warning.
 
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is
   inside the bundle. Or keep the packages outside: with esbuild that is
-  `--packages=external`. An ES module bundle that has obstack-js inside stops with
+  `--packages=external`, and with Next.js
+  `serverExternalPackages: ["openai", "@anthropic-ai/sdk"]`. An ES module bundle that has obstack-js inside stops with
   `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
 - **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on
   Node 20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack
@@ -151,16 +152,16 @@ are your customers' data, and sending them somewhere is not this SDK's decision.
 
 | | Recorded | Not recorded |
 | --- | --- | --- |
-| `openai` `>=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see below for the token counts | `openai` below 4.85 |
+| `openai` `>=4.85 <8` | `chat.completions.create` and `chat.completions.parse()`, and every request of `chat.completions.runTools()`; streaming too, with `stream: true` or `chat.completions.stream()`, see below for the token counts. `openai` 4 has the three helpers in `beta.chat.completions` | `openai` below 4.85 |
 | `openai` `>=4.87 <8` | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })` |
-| `@anthropic-ai/sdk` `>=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`, see below |
-| `ai` (Vercel AI SDK) `>=5 <7` | `generateText`, `streamText`, `streamObject` and the agent classes, with `experimental_telemetry: { isEnabled: true }` on the call | the prompt and the answer of `generateObject` |
+| `@anthropic-ai/sdk` `>=0.50 <2` | `messages.create` and `messages.parse`; streaming too, with `stream: true` or `messages.stream()`; the same on `client.beta.messages`, and so every request of its tool runner | every other way to get a message, such as `messages.batches` |
+| `ai` (Vercel AI SDK) `>=5 <7` | `generateText`, `streamText`, `generateObject`, `streamObject` and the agent classes, with `experimental_telemetry: { isEnabled: true }` on the call | — |
 | `ai` (Vercel AI SDK) `>=7 <8` | `generateText`, `streamText` and the agent classes, with no option | `generateObject`, `streamObject` |
 | `node:http` / `node:https` | server and client spans, always | — |
 
 The package declares these as optional peers: `@anthropic-ai/sdk >=0.50 <2`,
 `ai >=5 <8` and `openai >=4.85 <8`. You install only the ones you use. The tests
-drive the real libraries against a local server: `openai` 4.87.0 and 7.8,
+drive the real libraries against a local server: `openai` 4.87.0, 7.8 and 7.82.1,
 `@anthropic-ai/sdk` 0.117, 0.137.0 and 1.25.0, `ai` 6.0 and 7.0.85.
 
 **Streamed calls are recorded too**, with `openai`, `@anthropic-ai/sdk` and `ai`. The span
@@ -208,20 +209,24 @@ What happens when a reader leaves depends on the version:
   obstack can't see there whether the call has `recordOutputs: false`, so it leaves the
   text out.
 
-**`generateObject`** has its model and its counts on `ai` 5 and 6, without the prompt and
-the answer. On `ai` 7, `generateObject` and `streamObject` call the model where no
-integration hears it, and have no span. `generateText` and `streamText` with
-`Output.object()` are recorded on all three.
+**`generateObject` and `streamObject`** are recorded on `ai` 5 and 6. On `ai` 7 they call
+the model where no integration hears it, and have no span. `generateText` and `streamText`
+with `Output.object()` are recorded on all three.
+
+**When Anthropic sums up a long conversation** within a call, which it calls compaction,
+the tokens of that are in the span's counts. What its advisor tool takes is not: that is
+another model, with another price.
 
 **Anthropic's own spans.** From version 0.134, `@anthropic-ai/sdk` creates
 OpenTelemetry spans itself once tracing is set up. obstack keeps one model call
 per real call:
 
-- For `messages.create` and `messages.stream`, obstack's span is the one you get. It
-  carries the prompt and the answer; Anthropic's doesn't by default.
-- For calls that obstack doesn't record, such as those of `client.beta.messages`, you
-  get Anthropic's own span.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off, and leaves obstack's.
+- For the calls in the table, obstack's span is the one you get. It carries the prompt
+  and the answer; Anthropic's doesn't by default.
+- With the tool runner, you also get Anthropic's spans for the run and for each tool.
+  Neither counts as a model call.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns all of Anthropic's spans off, and leaves
+  obstack's.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 

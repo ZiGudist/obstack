@@ -18,10 +18,9 @@ OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
 
 {/* D259 */}
 
-**obstack-js records `generateObject` of the Vercel AI SDK only in part:** on `ai` 5 and 6
-its span has the model and the token counts, without the prompt and the answer. On `ai` 7
-neither `generateObject` nor `streamObject` has a span. `generateText` and `streamText`
-with `Output.object()` are recorded. A streamed chat completion of `openai` has no token counts unless the app
+**obstack-js does not record `generateObject` and `streamObject` on `ai` 7**, the newest
+Vercel AI SDK. It does on `ai` 5 and 6, and on 7 it records `generateText` and
+`streamText` with `Output.object()`. A streamed chat completion of `openai` has no token counts unless the app
 asks OpenAI for them, and a stream that the app stops reading has only the counts that
 came before.
 
@@ -35,7 +34,7 @@ came before.
 
 **obstack-js does not find a model client that is inside your bundle**, and
 nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
-esbuild that is `--packages=external`.
+esbuild that is `--packages=external`, and with Next.js `serverExternalPackages`.
 
 {/* D302 */}
 

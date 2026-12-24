@@ -78,8 +78,8 @@ class Event:
     """What one event of a stream adds to the answer, provider-independently."""
 
     text: str = ""
-    # What the answer is as far as the provider has said, its counts above all. The
-    # last one stands. An empty text in it stands for what the events added up to.
+    # What the answer is as far as the provider has said. The last one stands. An empty
+    # text in it stands for what the events added up to.
     answer: Completion | None = None
     # Why there will be no answer, when the provider says so in an event.
     error: str | None = None
@@ -93,6 +93,10 @@ EventReader = Callable[[Any], Event]
 # and the value that means the second: the body is still unread when they return.
 _RAW_RESPONSE_HEADER = "x-stainless-raw-response"
 _UNREAD_BODY = "stream"
+
+# What the semantic conventions call the finish reason of an answer that the
+# application stopped reading before the provider gave one.
+_INTERRUPTED = "interrupted"
 
 
 def field(of: Any, name: str) -> Any:
@@ -113,8 +117,8 @@ def count(usage: Any, name: str) -> int | None:
 def is_unread(kwargs: dict[str, Any]) -> bool:
     """Whether the application reads the body of the answer itself.
 
-    Such a call passes through: a span closed when it returns would carry no token
-    counts, and ingest would price it at zero. A gap is better than a wrong number.
+    Such a call passes through, unless it is streamed: a span closed when it returns
+    would say nothing about the answer. A stream is followed, for `parse()`.
     """
     try:
         headers = kwargs.get("extra_headers") or {}
@@ -163,13 +167,8 @@ def call_streamed(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     messages: Messages = _messages,
-    only_counted: bool = True,
 ) -> Any:
-    """Run a synchronous call whose LLM span ends when its stream does.
-
-    With `only_counted`, there is no span for a stream that did not fail and never said
-    how many tokens it took, because the application left it for example.
-    """
+    """Run a synchronous call whose LLM span ends when its stream does."""
     # Same guard, same reason as `call` above.
     try:
         scope = _span(tracer, system, kwargs, messages, outlives_block=True)
@@ -180,7 +179,7 @@ def call_streamed(
         return wrapped(*args, **kwargs)
     with scope:
         response = wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, only_counted)
+    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, is_unread(kwargs))
     _follow(answer, response)
     return response
 
@@ -224,7 +223,6 @@ async def acall_streamed(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     messages: Messages = _messages,
-    only_counted: bool = True,
 ) -> Any:
     """Run an asynchronous call whose LLM span ends when its stream does."""
     # Same guard, same reason as `call` above.
@@ -237,7 +235,7 @@ async def acall_streamed(
         return await wrapped(*args, **kwargs)
     with scope:
         response = await wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, only_counted)
+    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, is_unread(kwargs))
     _follow(answer, await _aparsed(response))
     return response
 
@@ -246,12 +244,13 @@ class _StreamedAnswer:
     """What a stream has said so far, and the span that waits for the rest."""
 
     def __init__(
-        self, scope: Scope, model: Any, read_event: EventReader, only_counted: bool
+        self, scope: Scope, model: Any, read_event: EventReader, unread: bool
     ) -> None:
         self._scope = scope
         self._model = model
         self._read_event = read_event
-        self._only_counted = only_counted
+        # Then the events may all have been read without passing here.
+        self._unread = unread
         # All that is kept of the events: the text, whole, as for a plain call.
         self._text: list[str] = []
         self._answer: Completion | None = None
@@ -286,29 +285,29 @@ class _StreamedAnswer:
         self._failed = True
         self._scope.fail(f"{type(error).__name__}: {error}", error)
 
-    def end(self) -> None:
-        """Write down what there is and end the span. Only the first call counts."""
+    def end(self, interrupted: bool = False) -> None:
+        """Write down what there is and end the span. Only the first call counts.
+
+        `interrupted` is for a stream the application stopped reading, or never read.
+        """
         if self._ended:
             return
         self._ended = True
         text, answer = "".join(self._text), self._answer
         if answer is not None:
             answer = replace(answer, text=answer.text or text)
+            if not (answer.input_tokens or answer.output_tokens):
+                # No call takes no tokens. Some servers that do not count say zero.
+                answer = Completion(
+                    answer.model, answer.text, None, None, answer.finish_reason
+                )
             _describe(self._scope, self._model, answer)
         elif text:
-            # Cut short. The counts never came, and the span does not make them up.
             self._scope.set(GEN_AI_COMPLETION, text)
-        # The output is what a provider counts last, and a call without any tokens is
-        # one that was not counted.
-        counted = (
-            answer is not None
-            and answer.output_tokens is not None
-            and (answer.input_tokens or answer.output_tokens)
-        )
-        if counted or self._failed or not self._only_counted:
-            self._scope.end(self._last_heard)
-        # Otherwise the span stays open for good, and is never sent: obstack stores a
-        # count it does not get as 0, and the call would look free, or too cheap.
+        if interrupted and not self._failed and not self._unread:
+            if answer is None or not answer.finish_reason:
+                self._scope.set(GEN_AI_FINISH_REASONS, [_INTERRUPTED])
+        self._scope.end(self._last_heard)
         self._text = []
         if self.on_end is not None:
             self.on_end()
@@ -332,7 +331,7 @@ def _follow(answer: _StreamedAnswer, response: Any) -> None:
         stream._iterator = listening
         _end_when_closed(answer, stream.response, listening)
         # And when nobody reads it, closes it or keeps it.
-        weakref.finalize(stream, answer.end)
+        weakref.finalize(stream, answer.end, interrupted=True)
     except Exception:  # noqa: BLE001 — not a stream this module knows
         _log.debug("obstack could not follow the stream", exc_info=True)
         answer.end()
@@ -345,11 +344,12 @@ def _listen(events: Iterator[Any], answer: _StreamedAnswer) -> Iterator[Any]:
             yield event
             # Not kept while waiting for the next one, which can take long.
             del event
+        answer.end()
     except Exception as error:
         answer.fail(error)
         raise
     finally:
-        answer.end()
+        answer.end(interrupted=True)
 
 
 async def _alisten(
@@ -360,11 +360,12 @@ async def _alisten(
             answer.hear(event)
             yield event
             del event
+        answer.end()
     except Exception as error:
         answer.fail(error)
         raise
     finally:
-        answer.end()
+        answer.end(interrupted=True)
         # Closing this generator has to close the client's, which nothing else
         # refers to any more.
         close = getattr(events, "aclose", None)
@@ -389,7 +390,7 @@ def _end_when_closed(answer: _StreamedAnswer, response: Any, listening: Any) -> 
     @functools.wraps(close)
     def closing(*args: Any, **kwargs: Any) -> Any:
         if not getattr(iterator(), running, False):
-            answer.end()
+            answer.end(interrupted=True)
         return close(*args, **kwargs)
 
     setattr(response, name, closing)

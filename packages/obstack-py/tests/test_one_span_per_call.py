@@ -78,13 +78,25 @@ def test_an_anthropic_call_obstack_does_not_record_is_left_to_anthropic(
 
 
 @pytest.mark.parametrize(
-    "call", ["openai_stream", "openai_stream_left", "anthropic_stream_left"]
+    ("call", "arrived"),
+    [
+        ("openai_stream", {}),
+        ("openai_stream_left", {}),
+        (
+            "anthropic_stream_left",
+            {"gen_ai.usage.input_tokens": fake_provider.ANTHROPIC_INPUT_TOKENS},
+        ),
+    ],
 )
-def test_a_stream_without_its_counts_is_not_recorded(
-    provider_url: str, call: str
+def test_a_stream_without_all_its_counts_is_one_model_call(
+    provider_url: str, call: str, arrived: dict[str, int]
 ) -> None:
     """Not asked for, or left before they came."""
-    assert _run(provider_url, call).model_calls == []
+    received = _run(provider_url, call)
+
+    span = _only(received.model_calls)
+    assert span.scope == "obstack"
+    assert {k: v for k, v in span.attributes.items() if ".usage." in k} == arrived
 
 
 def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> None:

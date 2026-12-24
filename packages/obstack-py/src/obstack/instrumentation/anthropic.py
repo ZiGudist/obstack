@@ -87,12 +87,14 @@ class AnthropicInstrumentor(BaseInstrumentor):
 
 def _wrapper(tracer: Tracer) -> Callable[..., Any]:
     def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001 — wrapt's shape
-        if _genai.is_unread(kwargs) or _asked_for_own_spans(instance):
+        if _asked_for_own_spans(instance):
             return wrapped(*args, **kwargs)
         if kwargs.get("stream"):
             return _genai.call_streamed(
                 tracer, SYSTEM_ANTHROPIC, _Events(), wrapped, args, kwargs
             )
+        if _genai.is_unread(kwargs):
+            return wrapped(*args, **kwargs)
         return _genai.call(tracer, SYSTEM_ANTHROPIC, _read, wrapped, args, kwargs)
 
     return wrapper
@@ -100,12 +102,14 @@ def _wrapper(tracer: Tracer) -> Callable[..., Any]:
 
 def _awrapper(tracer: Tracer) -> Callable[..., Any]:
     async def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001
-        if _genai.is_unread(kwargs) or _asked_for_own_spans(instance):
+        if _asked_for_own_spans(instance):
             return await wrapped(*args, **kwargs)
         if kwargs.get("stream"):
             return await _genai.acall_streamed(
                 tracer, SYSTEM_ANTHROPIC, _Events(), wrapped, args, kwargs
             )
+        if _genai.is_unread(kwargs):
+            return await wrapped(*args, **kwargs)
         return await _genai.acall(
             tracer, SYSTEM_ANTHROPIC, _read, wrapped, args, kwargs
         )

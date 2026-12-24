@@ -306,6 +306,16 @@ def test_a_background_call_has_no_tokens_yet(client, spans, caplog) -> None:
     assert caplog.records == []
 
 
+def test_nobody_knows_whether_all_the_lines_were_read(client, spans) -> None:
+    responses = client.responses.with_streaming_response
+    with responses.create(
+        model=fake_provider.OPENAI_MODEL, input=QUESTION, stream=True
+    ) as response:
+        assert list(response.iter_lines())
+
+    assert "gen_ai.response.finish_reasons" not in _one_span(spans).attributes
+
+
 def test_an_answer_left_unread_is_not_recorded(client, spans) -> None:
     """The gap chat completions have: the body is the application's to read."""
     responses = client.responses.with_streaming_response
@@ -346,6 +356,7 @@ def test_a_stream_that_breaks_off_raises_what_it_raised_before(
     assert [event.name for event in span.events] == ["exception"]
     # What the application got before it broke, and no invented count.
     assert span.attributes["gen_ai.completion"] == fake_provider.OPENAI_ANSWER
+    assert "gen_ai.response.finish_reasons" not in span.attributes
     assert not TOKENS & set(span.attributes)
 
 
@@ -418,6 +429,7 @@ def test_a_stream_nobody_finished_is_one_span_without_counts(call, ask, spans) -
     span = _one_span(spans)
     assert span.status.status_code is StatusCode.UNSET
     assert span.attributes["gen_ai.completion"] == text
+    assert span.attributes["gen_ai.response.finish_reasons"] == ("interrupted",)
     assert not TOKENS & set(span.attributes)
     del held
     gc.collect()
@@ -447,7 +459,9 @@ def test_a_stream_nobody_read_is_one_span(client, spans) -> None:
     )
     gc.collect()
 
-    assert not TOKENS & set(_one_span(spans).attributes)
+    attributes = _one_span(spans).attributes
+    assert attributes["gen_ai.response.finish_reasons"] == ("interrupted",)
+    assert not TOKENS & set(attributes)
 
 
 def test_what_runs_between_the_events_is_not_part_of_the_call(client, spans) -> None:

@@ -58,7 +58,8 @@ A model that obstack has no price for is shown as **unpriced**, never as $0.
    another one. Use the model in the response.
 5. **Missing streamed calls.** Some instrumentations record no tokens for them.
    obstack's TypeScript SDK [does not record streamed calls](/docs/what-obstack-does-not-do#the-sdks).
-   Its Python SDK does, when the provider sends the counts.
+   Its Python SDK does. OpenAI sends the counts of a streamed chat completion only
+   when you set `stream_options={"include_usage": True}`.
 6. **Reading an unknown price as free.** A new model with no price should stand out,
    not disappear into the total.
 

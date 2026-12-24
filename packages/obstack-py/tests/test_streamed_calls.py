@@ -1,9 +1,8 @@
 """A streamed chat completion or Anthropic message gives the span the plain call gives.
 
-With two exceptions, both about the token counts, which arrive inside the stream.
-OpenAI sends them only to an application that asks, and obstack does not ask on its
-behalf. And a stream left early has not said them all. obstack would store a count it
-does not get as 0, so then there is no span, unless the call failed.
+As far as the stream goes. A provider can leave the token counts out, OpenAI unless the
+application asks for them, and an application can stop reading before they come. Then
+the span has what did arrive, and no count that did not.
 
 As for the Responses API, the application gets what it would have got without obstack.
 """
@@ -33,6 +32,7 @@ if "stream_options" not in inspect.signature(Completions.create).parameters:
     # How an application passes what its version of the client does not know.
     WITH_COUNTS = {"extra_body": WITH_COUNTS}
 
+FINISH = "gen_ai.response.finish_reasons"
 HOUR = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 
 
@@ -224,7 +224,8 @@ def test_the_count_so_far_is_not_the_count(ask, spans) -> None:
     _instrument()
     running = {"model": fake_provider.RUNNING_MODEL}
     ask(leave_chat, **running)
-    assert spans.get_finished_spans() == ()
+    assert _counts(_one_span(spans)) == {}
+    spans.clear()
 
     ask(chat, **running)
 
@@ -239,7 +240,9 @@ def test_a_count_of_nothing_is_not_a_count(ask, spans) -> None:
 
     ask(chat, model=fake_provider.UNCOUNTED_MODEL)
 
-    assert spans.get_finished_spans() == ()
+    span = _one_span(spans)
+    assert span.attributes["gen_ai.completion"] == fake_provider.OPENAI_ANSWER
+    assert _counts(span) == {}
 
 
 @pytest.mark.parametrize("call", [message, message_helper, async_message])
@@ -266,7 +269,7 @@ def test_the_last_counts_are_the_totals(call, ask, spans) -> None:
 
 
 @pytest.mark.parametrize("call", CHAT)
-def test_a_chat_stream_that_was_not_asked_for_counts_is_not_recorded(
+def test_a_chat_stream_that_was_not_asked_for_counts_has_none(
     call, ask, spans, caplog
 ) -> None:
     unasked = dict.fromkeys(WITH_COUNTS)
@@ -277,8 +280,13 @@ def test_a_chat_stream_that_was_not_asked_for_counts_is_not_recorded(
 
     # Nor did the application get anything it had not asked for.
     assert not any(event.get("usage") for event in expected)
-    assert spans.get_finished_spans() == ()
+    attributes = dict(_one_span(spans).attributes)
     assert caplog.records == []
+    spans.clear()
+    of_the_plain_call = _attributes_of_the_plain_call(ask, spans, call)
+    assert attributes == {
+        k: v for k, v in of_the_plain_call.items() if ".usage." not in k
+    }
 
 
 def test_a_stream_is_the_client_s_own_object(provider_url, spans) -> None:
@@ -347,6 +355,8 @@ def test_a_stream_that_breaks_off_raises_what_it_raised_before(
     assert span.status.status_code is StatusCode.ERROR
     assert [event.name for event in span.events] == ["exception"]
     _says_what_was_heard(span, call, "".join(_texts(call)))
+    # The status says so. No finish reason came, and none is made up.
+    assert FINISH not in span.attributes
 
 
 # Applications stop reading: the user closed the page, or enough has been said.
@@ -421,45 +431,85 @@ def _texts(call: Callable[..., Any]) -> tuple[str, str]:
         *(async_leave_message, async_leave_message_helper),
     ],
 )
-def test_a_stream_nobody_finished_is_not_recorded(call, ask, spans, caplog) -> None:
-    """It would have been a model call with an answer and no output tokens."""
+def test_a_stream_nobody_finished_is_one_span(call, ask, spans, caplog) -> None:
     _instrument()
 
     text, held = ask(call)
 
     assert text == _texts(call)[0]
+    if held is None:
+        gc.collect()
+    # Already there while the application still holds the stream.
+    span = _one_span(spans)
+    assert span.status.status_code is StatusCode.UNSET
+    assert span.attributes[FINISH] == ("interrupted",)
+    _says_what_was_heard(span, call, text)
     del held
     gc.collect()
-    assert spans.get_finished_spans() == ()
+    _one_span(spans)
     assert caplog.records == []
 
 
 @pytest.mark.parametrize("call", [chat, message])
-def test_a_stream_nobody_read_is_not_recorded(call, ask, spans, monkeypatch) -> None:
+def test_a_stream_nobody_read_is_one_span(call, ask, spans, monkeypatch) -> None:
     _instrument()
     monkeypatch.setitem(globals(), "_dumped", lambda events: None)
 
     ask(call)
     gc.collect()
 
-    assert spans.get_finished_spans() == ()
+    span = _one_span(spans)
+    assert span.status.status_code is StatusCode.UNSET
+    assert span.attributes[FINISH] == ("interrupted",)
+    assert "gen_ai.completion" not in span.attributes
+    assert _counts(span) == {}
+
+
+def test_a_finish_reason_that_came_stays(ask, spans) -> None:
+    """Many applications stop at it, just before the chunk with the counts."""
+    _instrument()
+
+    def until_finished(client, **asked):
+        for chunk in client.chat.completions.create(**asked, stream=True):
+            if chunk.choices[0].finish_reason:
+                break
+
+    ask(until_finished, of="chat")
+    gc.collect()
+
+    span = _one_span(spans)
+    assert span.attributes[FINISH] == ("stop",)
+    assert span.attributes["gen_ai.completion"] == fake_provider.OPENAI_ANSWER
+    assert _counts(span) == {}
 
 
 @pytest.mark.parametrize("of", ["chat", "message"])
-def test_an_answer_left_unread_is_not_recorded(of, ask, spans) -> None:
-    """The body is the application's to read, streamed or not."""
+def test_a_body_the_application_reads_itself_is_one_span(of, ask, spans) -> None:
     _instrument()
 
-    def unread(client, **asked):
-        resource = client.chat.completions if of == "chat" else client.messages
-        if not hasattr(resource, "with_streaming_response"):
-            pytest.skip("this version of the client cannot leave a body unread")
-        with resource.with_streaming_response.create(**asked, stream=True) as response:
-            return list(response.iter_lines())
+    def unread(read):
+        def call(client, **asked):
+            resource = client.chat.completions if of == "chat" else client.messages
+            if not hasattr(resource, "with_streaming_response"):
+                pytest.skip("this version of the client cannot leave a body unread")
+            create = resource.with_streaming_response.create
+            with create(**asked, stream=True) as response:
+                return list(read(response))
 
-    assert ask(unread, of=of)
-    scopes = {span.instrumentation_scope.name for span in spans.get_finished_spans()}
-    assert "obstack" not in scopes
+        return call
+
+    assert ask(unread(lambda response: response.parse()), of=of)
+    attributes = dict(_one_span(spans).attributes)
+    spans.clear()
+    call = chat if of == "chat" else message
+    assert attributes == _attributes_of_the_plain_call(ask, spans, call)
+
+    # Nobody but the application knows what the lines said, or that they were all read.
+    assert ask(unread(lambda response: response.iter_lines()), of=of)
+    span = _one_span(spans)
+    assert span.status.status_code is StatusCode.UNSET
+    assert not {FINISH, "gen_ai.completion"} & set(span.attributes)
+    assert _counts(span) == {}
 
 
 @pytest.mark.parametrize("of", ["chat", "message"])
@@ -491,13 +541,17 @@ def test_uninstrument_removes_the_span(call, ask, spans) -> None:
 def _says_what_was_heard(span, call, text: str) -> None:
     """The text so far, and of the counts those that have been sent."""
     assert span.attributes["gen_ai.completion"] == text
-    counts = {k: v for k, v in span.attributes.items() if ".usage." in k}
     if "chat" in call.__name__:
-        assert counts == {}
+        assert _counts(span) == {}
     else:
-        assert counts == {
+        # Not the output count of the first event, which is a placeholder.
+        assert _counts(span) == {
             "gen_ai.usage.input_tokens": fake_provider.ANTHROPIC_INPUT_TOKENS
         }
+
+
+def _counts(span) -> dict[str, Any]:
+    return {k: v for k, v in span.attributes.items() if ".usage." in k}
 
 
 def _one_span(spans):

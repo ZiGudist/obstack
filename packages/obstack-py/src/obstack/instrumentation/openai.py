@@ -11,9 +11,9 @@ The span is the same for both. The Responses API reads differently, not less:
 `status` stands where the finish reason was. obstack-js decides these the same way.
 Streamed calls differ: a Responses stream always ends with an event that has the
 token counts. A chat stream has them only when the application asks, with
-`stream_options={"include_usage": True}`, and passes through when it does not. obstack
-does not ask on its behalf: that would add a chunk to what the application reads, and
-not every provider behind this client accepts the option.
+`stream_options={"include_usage": True}`, and the span has none when it does not.
+obstack does not ask on its behalf: that would add a chunk to what the application
+reads, and not every provider behind this client accepts the option.
 
 Written here rather than taken from otel-contrib on purpose (D77): the upstream
 GenAI instrumentations put prompt and completion in span *events*, a wire form
@@ -24,6 +24,7 @@ ClickHouse with the content columns empty.
 from __future__ import annotations
 
 import importlib.util
+from dataclasses import replace
 from typing import Any, Callable, Collection
 
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
@@ -96,44 +97,28 @@ def _has_responses() -> bool:
 
 def _wrapper(tracer: Tracer) -> Callable[..., Any]:
     def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001 — wrapt's shape
+        if kwargs.get("stream"):
+            return _genai.call_streamed(
+                tracer, SYSTEM_OPENAI, _Chunks(), wrapped, args, kwargs
+            )
         if _genai.is_unread(kwargs):
             return wrapped(*args, **kwargs)
-        if not kwargs.get("stream"):
-            return _genai.call(tracer, SYSTEM_OPENAI, _read, wrapped, args, kwargs)
-        if not _asks_for_counts(kwargs):
-            return wrapped(*args, **kwargs)
-        return _genai.call_streamed(
-            tracer, SYSTEM_OPENAI, _Chunks(), wrapped, args, kwargs
-        )
+        return _genai.call(tracer, SYSTEM_OPENAI, _read, wrapped, args, kwargs)
 
     return wrapper
 
 
 def _awrapper(tracer: Tracer) -> Callable[..., Any]:
     async def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001
+        if kwargs.get("stream"):
+            return await _genai.acall_streamed(
+                tracer, SYSTEM_OPENAI, _Chunks(), wrapped, args, kwargs
+            )
         if _genai.is_unread(kwargs):
             return await wrapped(*args, **kwargs)
-        if not kwargs.get("stream"):
-            return await _genai.acall(
-                tracer, SYSTEM_OPENAI, _read, wrapped, args, kwargs
-            )
-        if not _asks_for_counts(kwargs):
-            return await wrapped(*args, **kwargs)
-        return await _genai.acall_streamed(
-            tracer, SYSTEM_OPENAI, _Chunks(), wrapped, args, kwargs
-        )
+        return await _genai.acall(tracer, SYSTEM_OPENAI, _read, wrapped, args, kwargs)
 
     return wrapper
-
-
-def _asks_for_counts(kwargs: dict[str, Any]) -> bool:
-    """Whether the application asked for the chunk that has the token counts."""
-    # In extra_body as well: the client had no parameter for it before 1.26.
-    for asked in (kwargs, kwargs.get("extra_body")):
-        options = asked.get("stream_options") if isinstance(asked, dict) else None
-        if isinstance(options, dict) and options.get("include_usage"):
-            return True
-    return False
 
 
 def _read(response: Any) -> _genai.Completion:
@@ -156,40 +141,39 @@ class _Chunks:
     """Reads one streamed chat completion, to the same end as `_read` a whole one."""
 
     def __init__(self) -> None:
-        self._model: str | None = None
-        self._finish_reason: str | None = None
+        self._answer = _genai.Completion(None, "", None, None, None)
 
     def __call__(self, chunk: Any) -> _genai.Event:
-        self._model = chunk.model or self._model
-        text = ""
+        text, finish_reason = "", self._answer.finish_reason
         for choice in chunk.choices:
             if choice.index == 0:
                 text += getattr(choice.delta, "content", None) or ""
-                self._finish_reason = choice.finish_reason or self._finish_reason
+                finish_reason = choice.finish_reason or finish_reason
+        self._answer = replace(
+            self._answer,
+            model=chunk.model or self._answer.model,
+            finish_reason=finish_reason,
+        )
         # The counts come after the answer, in a chunk without choices. Some providers
         # send the count so far with every chunk, which is not the answer's.
         usage = getattr(chunk, "usage", None)
-        if usage is None or (chunk.choices and self._finish_reason is None):
-            return _genai.Event(text=text)
-        details = _genai.field(usage, "prompt_tokens_details")
-        answer = _genai.Completion(
-            model=self._model,
-            text="",
-            input_tokens=_genai.count(usage, "prompt_tokens"),
-            output_tokens=_genai.count(usage, "completion_tokens"),
-            finish_reason=self._finish_reason,
-            cache_read_tokens=_genai.count(details, "cached_tokens"),
-            cache_creation_tokens=_genai.count(details, "cache_write_tokens"),
-        )
-        return _genai.Event(text=text, answer=answer)
+        if usage is not None and (finish_reason is not None or not chunk.choices):
+            details = _genai.field(usage, "prompt_tokens_details")
+            self._answer = replace(
+                self._answer,
+                input_tokens=_genai.count(usage, "prompt_tokens"),
+                output_tokens=_genai.count(usage, "completion_tokens"),
+                cache_read_tokens=_genai.count(details, "cached_tokens"),
+                cache_creation_tokens=_genai.count(details, "cache_write_tokens"),
+            )
+        return _genai.Event(text=text, answer=self._answer)
 
 
 def _responses_wrapper(tracer: Tracer) -> Callable[..., Any]:
     def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001
         if kwargs.get("stream"):
             return _genai.call_streamed(
-                *(tracer, SYSTEM_OPENAI, _read_event, wrapped, args, kwargs, _asked),
-                only_counted=False,
+                tracer, SYSTEM_OPENAI, _read_event, wrapped, args, kwargs, _asked
             )
         if _genai.is_unread(kwargs):
             return wrapped(*args, **kwargs)
@@ -204,8 +188,7 @@ def _responses_awrapper(tracer: Tracer) -> Callable[..., Any]:
     async def wrapper(wrapped, instance, args, kwargs):  # noqa: ANN001
         if kwargs.get("stream"):
             return await _genai.acall_streamed(
-                *(tracer, SYSTEM_OPENAI, _read_event, wrapped, args, kwargs, _asked),
-                only_counted=False,
+                tracer, SYSTEM_OPENAI, _read_event, wrapped, args, kwargs, _asked
             )
         if _genai.is_unread(kwargs):
             return await wrapped(*args, **kwargs)

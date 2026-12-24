@@ -50,8 +50,8 @@ through `diag`.
 **obstack-py instruments two model clients and FastAPI, and nothing else:** the
 clients are OpenAI's and Anthropic's. Any other client, and any web framework other
 than FastAPI, needs the stock OpenTelemetry instrumentation for it. A streamed chat
-completion has no span unless the app asks for the token counts, and neither it nor
-an Anthropic message has one when the app leaves the stream early.
+completion has no token counts unless the app asks OpenAI for them, and a stream that
+the app stops reading has only the counts that came before.
 
 {/* D78 */}
 

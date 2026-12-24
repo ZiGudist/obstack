@@ -146,9 +146,9 @@ export async function answer(question: string) {
 - **`init()` comes first.** A library imported before it isn't recorded, and
   nothing warns you.
 - **Prompts and answers are sent in full.** There is no switch to turn that off.
-- **The TypeScript SDK doesn't record streaming LLM calls.** The Python SDK does, but
-  a chat completion only if you ask OpenAI for the token counts. Your app works as
-  before, but a call that isn't recorded is missing from the trace.
+- **The TypeScript SDK doesn't record streaming LLM calls.** Your app works
+  as before, but the call is missing from the trace. The Python SDK does record them;
+  the token counts of a streamed chat completion come only if you ask OpenAI for them.
 - If obstack can't be reached, your app keeps working. The SDKs never raise an
   error into it.
 

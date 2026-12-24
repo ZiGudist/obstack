@@ -244,23 +244,32 @@ func (t *Types) read(ctx context.Context, workspaceID string, ws *workspaceTypes
 	if ws.names != nil && now.Sub(ws.readAt) < maxAge {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
-	defer cancel()
-	rows, err := t.pool.Query(ctx, loadSQL, workspaceID)
+	names, err := t.load(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("read the types of the workspace's metrics: %w", err)
-	}
-	names := map[string]metricType{}
-	var name string
-	var have metricType
-	if _, err := pgx.ForEachRow(rows, []any{&name, &have.is, &have.waiting, &have.stale}, func() error {
-		names[name] = have
-		return nil
-	}); err != nil {
+		// The next try is after retry, so that not every request waits for a database
+		// that does not answer.
+		ws.readAt = now.Add(retry - refresh)
 		return fmt.Errorf("read the types of the workspace's metrics: %w", err)
 	}
 	ws.names, ws.readAt = names, now
 	return nil
+}
+
+func (t *Types) load(ctx context.Context, workspaceID string) (map[string]metricType, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := t.pool.Query(ctx, loadSQL, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]metricType{}
+	var name string
+	var have metricType
+	_, err = pgx.ForEachRow(rows, []any{&name, &have.is, &have.waiting, &have.stale}, func() error {
+		names[name] = have
+		return nil
+	})
+	return names, err
 }
 
 func (t *Types) write(ctx context.Context, sql, workspaceID string, columns ...[]string) error {

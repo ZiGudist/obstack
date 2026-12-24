@@ -1,0 +1,210 @@
+export const frontmatter = {
+  title: "Google Cloud Logging",
+  description: "Send Cloud Run, Cloud Functions and GKE logs from Google Cloud Logging to obstack with a log sink and one small collector.",
+};
+
+# Google Cloud Logging
+
+Google Cloud can copy your logs to a Pub/Sub topic as they arrive. One small
+container reads that topic and sends each log to obstack. It covers Cloud Run,
+Cloud Functions and GKE. Your apps do not change.
+
+**Status.** Not tried with a live Google Cloud account yet. The collector and its
+config file were tested with Google's own Pub/Sub emulator, using log entries
+built from
+[Google's published format](https://docs.cloud.google.com/logging/docs/reference/v2/rest/v2/LogEntry).
+The commands below were checked against `gcloud` 596, but not run on a project.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/googlecloudpubsubreceiver)
+with a config file from the obstack repository. It runs in your own project.
+
+If your app already sends its logs to obstack with OpenTelemetry, leave that app
+out of the filter in step 4, or each line arrives twice.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- The `gcloud` command, signed in as an owner of the project. Cloud Shell works.
+
+```sh
+export PROJECT_ID="<your project id>"
+export REGION="<a region, such as europe-west1>"
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address of your ingest, with no path>"
+
+gcloud config set project "$PROJECT_ID"
+gcloud services enable pubsub.googleapis.com run.googleapis.com secretmanager.googleapis.com
+```
+
+## 1. Create the queue and an identity
+
+The collector gets its own service account. It may read this one subscription and
+nothing else.
+
+```sh
+gcloud pubsub topics create obstack-logs
+gcloud pubsub subscriptions create obstack-logs \
+  --topic=obstack-logs --expiration-period=never
+
+gcloud iam service-accounts create obstack-logs
+export COLLECTOR="serviceAccount:obstack-logs@$PROJECT_ID.iam.gserviceaccount.com"
+
+gcloud pubsub subscriptions add-iam-policy-binding obstack-logs \
+  --member="$COLLECTOR" --role=roles/pubsub.subscriber
+```
+
+## 2. Store the key and the config
+
+Paste your obstack API key when the second line waits for it. It is not shown.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/gcp-logging.yaml
+read -rs OBSTACK_KEY
+printf %s "$OBSTACK_KEY" | gcloud secrets create obstack-api-key --data-file=-
+unset OBSTACK_KEY
+gcloud secrets create obstack-logs-config --data-file=gcp-logging.yaml
+
+for secret in obstack-api-key obstack-logs-config; do
+  gcloud secrets add-iam-policy-binding "$secret" \
+    --member="$COLLECTOR" --role=roles/secretmanager.secretAccessor
+done
+```
+
+## 3. Start the collector
+
+It runs as a Cloud Run
+[worker pool](https://docs.cloud.google.com/run/docs/deploy-worker-pools): one
+instance that is always on and has no public address.
+
+```sh
+gcloud run worker-pools deploy obstack-logs \
+  --region="$REGION" \
+  --image=docker.io/otel/opentelemetry-collector-contrib:0.158.0 \
+  --args="--config=env:COLLECTOR_CONFIG" \
+  --service-account="obstack-logs@$PROJECT_ID.iam.gserviceaccount.com" \
+  --instances=1 --cpu=1 --memory=512Mi \
+  --set-secrets="COLLECTOR_CONFIG=obstack-logs-config:1,OBSTACK_COLLECTOR_API_KEY=obstack-api-key:1" \
+  --set-env-vars="PUBSUB_SUBSCRIPTION=projects/$PROJECT_ID/subscriptions/obstack-logs,OBSTACK_INGEST_ENDPOINT=$OBSTACK_INGEST_ENDPOINT,OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production"
+```
+
+Google does not say whether a project is production or staging, so state it in
+the last value. Do not put `service.name` there: it comes from each log.
+
+Send one line by hand before you send real logs:
+
+```sh
+gcloud pubsub topics publish obstack-logs --message='{"severity":"INFO","textPayload":"hello from Google Cloud","resource":{"type":"cloud_run_revision","labels":{"service_name":"obstack-test"}}}'
+```
+
+Open **Logs** in obstack. The line should be there within a minute, from the
+service `obstack-test`. If it is not, read the collector's own log:
+
+```sh
+gcloud run worker-pools logs read obstack-logs --region="$REGION"
+```
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the obstack API key |
+| `resource doesn't exist` | the project or the subscription name in `PUBSUB_SUBSCRIPTION` |
+| `PermissionDenied` | the `roles/pubsub.subscriber` grant from step 1 |
+| `Exporting failed. Will retry` | the address of your ingest |
+
+Fix a wrong key before you go on. Logs read with a wrong key are lost. To change
+the key, add a version to the secret and deploy again with that number.
+
+## 4. Turn on the log sink
+
+The filter says which logs leave. Every log line counts as an event in
+[your plan](/docs/billing-and-plans), so start small. Add
+`AND severity>=WARNING` to send only problems, or
+`AND NOT resource.labels.service_name="<name>"` to leave out one Cloud Run service.
+
+```sh
+gcloud logging sinks create obstack-logs \
+  "pubsub.googleapis.com/projects/$PROJECT_ID/topics/obstack-logs" \
+  --log-filter='resource.type=("cloud_run_revision" OR "cloud_run_job" OR "cloud_function" OR "k8s_container")'
+
+export WRITER="$(gcloud logging sinks describe obstack-logs --format='value(writerIdentity)')"
+
+gcloud pubsub topics add-iam-policy-binding obstack-logs \
+  --member="$WRITER" --role=roles/pubsub.publisher
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="$WRITER" --role=roles/logging.logWriter --condition=None
+```
+
+`WRITER` is an account that Google makes for the sink. Google
+[asks for both roles](https://docs.cloud.google.com/logging/docs/export/configure_export_v2#dest-auth).
+
+**Keep the collector's own logs out.** If they came back in, one error could
+write the next one without end. The filter above is safe, because it does not
+name worker pools. If you widen it, add this (Google's pages use both names):
+
+```
+AND NOT resource.type=("cloud_run_worker_pool" OR "cloud_run_workerpool")
+```
+
+If you run the collector somewhere else, such as GKE, exclude it there instead.
+
+## What you see
+
+| in obstack | from |
+|---|---|
+| Service | the Cloud Run service or job, or the function. On GKE, the pod's `app.kubernetes.io/name` or `app` label, or else the container name |
+| Message | the text, or `message` in a JSON log. A request log reads like `POST /pay 500 0.123s` |
+| Severity | Google's. A line without one shows as info |
+| `cloud.account.id`, `cloud.region` | the project and region |
+| `faas.version`, `faas.instance` | the Cloud Run revision and instance |
+| `k8s.cluster.name`, `k8s.namespace.name`, `k8s.pod.name` | where a GKE container ran |
+| `code.file.path`, `code.line.number` | the line of code, if your logging library states it |
+
+The other fields of a JSON log are kept under their own names. Logs of any other
+type work too, with the resource type, such as `cloudsql_database`, as the
+service.
+
+Plain text has no severity of its own on Cloud Run. Log
+[one line of JSON](https://docs.cloud.google.com/logging/docs/structured-logging)
+with `severity` and `message` to state it.
+
+## See a log inside its trace
+
+A log joins a trace when both have the same trace id. This needs two things:
+
+1. **The log names the trace.** Cloud Run does this for request logs. In your own
+   JSON logs, put the current trace id in `logging.googleapis.com/trace`. The
+   plain id and `projects/<project>/traces/<id>` both work.
+2. **The trace is in obstack.** Your app sends it with
+   [an OpenTelemetry SDK](/docs/quickstart). On Cloud Run, also set
+   `OTEL_TRACES_SAMPLER=always_on` on your service. Cloud Run marks at most
+   [one request in ten seconds](https://docs.cloud.google.com/run/docs/trace) for
+   tracing, and OpenTelemetry follows that mark unless told otherwise.
+
+## What Google charges
+
+Prices from Google's pages in December 2026, in US dollars:
+
+- **The sink:** [nothing](https://cloud.google.com/stackdriver/pricing). You keep
+  paying to store logs in Google Cloud as before: $0.50 per GiB after the first
+  50 GiB a month.
+- **Pub/Sub:** [$40 per TiB](https://cloud.google.com/pubsub/pricing) after the
+  first 10 GiB a month. Each log counts twice, once going in and once coming out.
+- **The collector:** one worker pool instance with 1 CPU and 512 MiB, always on,
+  is about $26 a month in `us-central1` after the free tier, from
+  [Google's rates](https://cloud.google.com/run/pricing).
+- **Data leaving Google Cloud**, at the normal network price. The collector
+  compresses it.
+
+## What it does not do
+
+- **Logs only.** No Google Cloud metrics and no Cloud Trace spans.
+- **No history.** It sends what is logged after you create the sink.
+- **A few logs can arrive twice.** Pub/Sub may deliver a message again. Both
+  copies have the same `log.record.uid`.
+- **An outage loses little, not nothing.** If obstack cannot be reached, the
+  collector waits and your logs stay in Pub/Sub for up to 7 days. Up to 2 MB is
+  already in the collector, and is lost if it stops or crashes during that time.
+- **One project.** The sink above sends the logs of the project it is made in.
+
+To stop, delete the sink first, then the worker pool, the subscription, the topic,
+the two secrets and the service account.

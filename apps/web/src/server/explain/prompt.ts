@@ -31,6 +31,19 @@ const MAX_SPANS = 200;
 const MAX_LOGS = 60;
 const MAX_LOG_BODY = 300;
 
+/**
+ * All that Explain sends about one trace, in characters. It lets 200 spans and 60
+ * logs through whole when they are of ordinary length: the spans that real SDKs
+ * and gateways sent us (the captures in ingest's `testdata`) are 490 characters
+ * long on average with all their attributes, so 200 take 98,000, and 60 full logs
+ * take about 20,000. Only a trace that carries documents in its attributes meets
+ * this limit, and it is cut by the values first (`describeTrace`).
+ */
+const MAX_CHARS = 120_000;
+
+/** One span once a text is over its limit. The longest real one was 3,400: this is for a sender with thousands of attributes. */
+const MAX_SPAN_LINE = 4_000;
+
 const SYSTEM = [
   "You are reading one distributed trace from an observability tool and explaining why it failed, for the engineer who owns the service.",
   "Ground every claim in the spans and logs below. If the trace does not show why something failed, say that it does not — a stated gap is useful, an invented cause is not.",
@@ -47,7 +60,7 @@ const SYSTEM = [
 ].join("\n");
 
 export function buildExplainPrompt(trace: Trace): ExplainPrompt {
-  return { system: SYSTEM, user: describeTrace(trace) };
+  return { system: SYSTEM, user: describeTrace(trace, MAX_CHARS) };
 }
 
 /** Microseconds are as fine as anyone reads; the store keeps nanoseconds. */
@@ -122,9 +135,9 @@ function shownLogs(trace: Trace, rows: readonly SpanRow[]): LogRecord[] {
  *
  * Over `maxChars`, the end of the text is not what goes: that would lose failed
  * spans and logs without a word. Long values are cut first, and then spans are
- * left out, which the text says.
+ * left out, and the text says both.
  */
-export function describeTrace(trace: Trace, maxChars = Infinity): string {
+export function describeTrace(trace: Trace, maxChars: number): string {
   const rows = spanTree(trace.spans);
   const logs = shownLogs(trace, rows);
   let text = describe(trace, rows, logs, MAX_SPANS, false);
@@ -143,8 +156,8 @@ function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogReco
     `status ${trace.status}, ${ms(trace.durationMs)}, ${trace.spanCount} spans, started ${trace.startedAt}`,
     "",
     `spans (${spans.length}${spans.length < rows.length ? ` of ${rows.length}, truncated, ${failed(rows) - failed(spans) || "no"} failed left out` : ""})` +
-      `, each indented under its parent, +start and duration:`,
-    ...spans.map((row) => describeSpan(row, cut)),
+      `, each indented under its parent, +start and duration${short ? `, values cut at ${MAX_LOG_BODY} characters end in …` : ""}:`,
+    ...spans.map((row) => (short ? clip(describeSpan(row, cut), MAX_SPAN_LINE) : describeSpan(row, cut))),
   ];
 
   const errors = (of: readonly LogRecord[]) => of.filter((log) => URGENCY[log.severity] === 0).length;
@@ -156,14 +169,14 @@ function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogReco
   );
   for (const log of logs) {
     lines.push(
-      oneLine(`  ${log.id} ${at(log.atMs)} ${log.severity}${log.traceId ? "" : " nearby"} ${log.pod}/${log.container}: `) +
+      oneLine(`  ${log.id} ${at(log.atMs)} ${log.severity}${log.traceId ? "" : " nearby"} ${cut(log.pod)}/${cut(log.container)}: `) +
         clip(oneLine(log.body), MAX_LOG_BODY),
     );
   }
   if (trace.k8sEvents?.length) {
     lines.push("", "cluster events:");
     for (const event of trace.k8sEvents) {
-      lines.push(oneLine(`  ${at(event.atMs)} ${event.severity} ${event.kind} ${event.pod}: ${cut(event.label)}`));
+      lines.push(oneLine(`  ${at(event.atMs)} ${event.severity} ${event.kind} ${cut(event.pod)}: ${cut(event.label)}`));
     }
   }
   return lines.join("\n");

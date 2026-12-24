@@ -358,7 +358,7 @@ test("a reader with a limit gets shorter values and fewer spans, never a text th
   const spans = [child("root", null, 0, { attrs: { body: "x".repeat(9000) } })];
   for (let i = 0; i < 190; i++) spans.push(child(`s${i}`, "root", i, { attrs: { a: "y".repeat(250) } }));
   spans.push(child("last", "s189", 999, { status: "error", statusMessage: "the cause" }));
-  const whole = describeTrace(withSpans(spans));
+  const whole = describeTrace(withSpans(spans), Infinity);
   assert.ok(whole.length > 60_000 && whole.includes("x".repeat(9000)));
   const text = describeTrace(withSpans(spans), 40_000);
   assert.ok(text.length <= 40_000 && text.length > 25_000, String(text.length));
@@ -423,8 +423,41 @@ test("a log line cannot pass for another line, and one that is cut shows it", ()
   assert.ok(cut.isWellFormed());
 });
 
+test("Explain has a limit: ordinary traces fit whole, and a huge one gets shorter values and then fewer spans", () => {
+  // 200 spans as long as the average real one, and 60 full logs.
+  const many = Array.from({ length: 200 }, (_, i) => child(`s${i}`, i ? "s0" : null, i, { attrs: { a: "y".repeat(200), b: "y".repeat(200) } }));
+  const logs = Array.from({ length: 60 }, (_, i) => log(`l${i}`, i, { body: "z".repeat(300) }));
+  const ordinary = buildExplainPrompt({ ...withSpans(many), logs }).user;
+  assert.match(ordinary, /^spans \(200\), each indented under its parent, \+start and duration:$/m);
+  assert.equal(logIds(ordinary).length, 60);
+
+  const one = child("big", "s0", 5, { status: "error", statusMessage: "the cause", attrs: { body: "x".repeat(2_000_000) } });
+  const long = buildExplainPrompt({ ...withSpans([...many.slice(0, 50), one]), logs }).user;
+  assert.match(long, /^spans \(51\), .* duration, values cut at 300 characters end in …:$/m);
+  assert.ok(long.length < 60_000 && long.includes('"the cause"'));
+
+  // One span whose attributes alone are more than the limit, among as many like it.
+  const wide = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`key${i}`, "v".repeat(290)]));
+  const huge = many.map((span) => ({ ...span, attrs: wide }));
+  for (const [text, limit] of [
+    [buildExplainPrompt({ ...withSpans([...huge, { ...one, attrs: wide }]), logs }).user, 120_000],
+    [describeTrace({ ...withSpans([{ ...one, parentId: null, attrs: wide }]), logs }, 40_000), 40_000],
+  ] as const) {
+    assert.ok(text.length <= limit, String(text.length));
+    assert.match(text, /^ +big .* error "the cause"/m);
+    assert.equal(logIds(text).length, 60, "the logs are still there");
+  }
+
+  // The names around a log and an event are a sender's too.
+  const name = "p".repeat(200_000);
+  const events = [{ id: "e", atMs: 5, pod: name, kind: "restart" as const, severity: "warn" as const, label: name }];
+  const named = buildExplainPrompt({ ...withSpans(many), logs: [log("l1", 5, { pod: name, container: name })], k8sEvents: events }).user;
+  assert.ok(named.length <= 120_000, String(named.length));
+  assert.match(named, /^spans \(200\)/m, "no span has to go for it");
+});
+
 test("the method is said only when the name does not say it", () => {
-  const first = (method: string, rootName: string) => describeTrace({ ...trace, method, rootName }).split("\n")[0].slice(`trace ${trace.id}: `.length);
+  const first = (method: string, rootName: string) => describeTrace({ ...trace, method, rootName }, Infinity).split("\n")[0].slice(`trace ${trace.id}: `.length);
   const on = ` on ${trace.service}`;
   assert.equal(first("POST", "POST /v1/chat"), `POST /v1/chat${on}`);
   assert.equal(first("POST", "/v1/chat"), `POST /v1/chat${on}`);

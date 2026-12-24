@@ -18,6 +18,7 @@
   --band-deep: #1c1f23;
   --sky-low: #30343b;
   --water: #0c0d0f;
+  --hush: rgb(20 22 25 / 0.66);
 }
 [data-look="light"] .descent {
   --night: #ffffff;
@@ -26,6 +27,7 @@
   --band-deep: #e8ebf0;
   --sky-low: #e6e9ef;
   --water: #f5f6f8;
+  --hush: rgb(247 248 250 / 0.72);
 }
 
 /* ── the water, and what floats in it */
@@ -74,16 +76,31 @@
 :is([data-look="dark"], [data-look="light"]) .world-gauge a[aria-current] {
   color: var(--paper);
 }
-/* The contours are bright on a plain ground, so they fade out around the words. */
-:is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > p {
-  background: color-mix(in srgb, var(--water) 72%, transparent);
-  box-shadow: 0 0 1.4rem 0.7rem color-mix(in srgb, var(--water) 72%, transparent);
+/* The contours are bright on a plain ground, so they fade out around the words.
+   Each patch lies behind all of the text, not only behind its own. */
+:is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text {
+  isolation: isolate;
   text-shadow: none;
 }
+:is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > :is(h2, p) {
+  position: relative;
+}
+:is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > p::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hush);
+  box-shadow: 0 0 1.6rem 0.8rem var(--hush);
+}
 @media (max-width: 819px) {
-  :is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > h2 {
-    background: color-mix(in srgb, var(--water) 72%, transparent);
-    box-shadow: 0 0 1.4rem 0.7rem color-mix(in srgb, var(--water) 72%, transparent);
+  :is([data-look="dark"], [data-look="light"]) .stratum:not(.surface) .stratum-text > h2::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--hush);
+    box-shadow: 0 0 1.6rem 0.8rem var(--hush);
   }
 }
 :is([data-look="dark"], [data-look="light"]) .surface .stratum-text > .demo-note {

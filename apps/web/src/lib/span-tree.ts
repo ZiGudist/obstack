@@ -62,6 +62,46 @@ function loopTops(spans: readonly Span[], parentOf: (span: Span) => Span | undef
   return tops;
 }
 
+/** A row that is shown, and how many rows under it are not. */
+export interface ShownRow extends SpanRow {
+  hidden: number;
+}
+
+/**
+ * At most `max` rows of a tree, and still a tree: no row is shown without the row
+ * it hangs from. The failed spans come first, each with every span above it, and
+ * the rest fills up from the top. A failed span is left out only when its path
+ * does not fit any more.
+ */
+export function shownRows(rows: readonly SpanRow[], max: number): ShownRow[] {
+  if (rows.length <= max) return rows.map((row) => ({ ...row, hidden: 0 }));
+
+  // The row each one hangs from: the last one before it that is one level up.
+  const above: number[] = [];
+  const last: number[] = [];
+  rows.forEach(({ depth }, i) => {
+    above.push(depth === 0 ? -1 : last[depth - 1]);
+    last[depth] = i;
+  });
+
+  const shown = new Set<number>();
+  const show = (row: number) => {
+    const path: number[] = [];
+    for (let at = row; at >= 0 && !shown.has(at); at = above[at]) path.push(at);
+    if (shown.size + path.length <= max) for (const at of path) shown.add(at);
+  };
+  rows.forEach(({ span }, i) => span.status === "error" && show(i));
+  for (let i = 0; i < rows.length && shown.size < max; i++) show(i);
+
+  const hidden = new Map<number, number>();
+  rows.forEach((_, i) => {
+    let at = i;
+    while (at >= 0 && !shown.has(at)) at = above[at];
+    if (at !== i) hidden.set(at, (hidden.get(at) ?? 0) + 1);
+  });
+  return [...shown].sort((a, b) => a - b).map((i) => ({ ...rows[i], hidden: hidden.get(i) ?? 0 }));
+}
+
 const NOTES: Record<TopReason, string> = {
   orphan:
     "The parent of this span has not arrived. That is normal when the caller is not traced, when traces are sampled, or while spans are still coming in.",

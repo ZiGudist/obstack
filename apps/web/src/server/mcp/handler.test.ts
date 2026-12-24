@@ -37,12 +37,22 @@ const TRACE = {
   logs: [],
 } as unknown as Trace;
 
+const CUT_TRACE = {
+  ...TRACE,
+  id: "tr_2",
+  spans: [
+    { id: "s1", parentId: null, startMs: 0 },
+    { id: "s2", parentId: "never-sent", startMs: 1 },
+    { id: "s3", parentId: "s2", startMs: 2 },
+  ],
+} as unknown as Trace;
+
 const never = (): never => {
   throw new Error("a T3 test reached a store");
 };
 const fakeData: WorkspaceData = {
   workspaceId: "ws_a",
-  getTrace: async (id) => (id === TRACE.id ? TRACE : undefined),
+  getTrace: async (id) => [TRACE, CUT_TRACE].find((trace) => trace.id === id),
   searchTraces: never,
   getOverview: never,
   searchLogs: never,
@@ -168,6 +178,10 @@ test("D641: a stock client initialises, lists exactly the registry, and calls ge
     assert.equal(hit.isError, undefined);
     assert.deepEqual(hit.structuredContent, TRACE);
     assert.deepEqual(JSON.parse((hit.content as { type: string; text: string }[])[0].text), TRACE);
+
+    // A span that names a parent nobody sent: the answer says so, and only then.
+    const cut = await client.callTool({ name: "get_trace", arguments: { id: CUT_TRACE.id } });
+    assert.deepEqual(cut.structuredContent, { ...CUT_TRACE, parentNotReceived: ["s2"] });
 
     const miss = await client.callTool({ name: "get_trace", arguments: { id: "tr_missing" } });
     assert.equal(miss.isError, true);

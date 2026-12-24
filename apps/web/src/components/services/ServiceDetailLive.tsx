@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ServiceDeployRow } from "@/lib/change-types";
-import { fmtCost, fmtMs, fmtPerMin } from "@/lib/format";
+import { fmtMs, fmtPerMin } from "@/lib/format";
+import { costCell } from "@/lib/llm-labels";
 import {
   RECENT_ERROR_TRACE_CAP,
   TOP_SPAN_NAME_CAP,
@@ -110,7 +111,7 @@ export function ServiceDetailLive({
             />
             <Stat label="p50" value={fmtMs(detail.p50Ms)} />
             <Stat label="p95" value={fmtMs(detail.p95Ms)} />
-            <Stat label="cost" value={fmtCost(detail.costUsd)} />
+            <Stat label="cost" value={costCell(detail.costUsd, detail)} />
           </div>
           <p className="mt-2.5 border-t border-line pt-2 font-mono text-[10.5px] text-faint">
             spans/min = spans ÷ {WINDOW_HOURS * 60} minutes · error % = error spans ÷ spans ·

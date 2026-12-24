@@ -235,6 +235,46 @@ test("listImpactedUsers (D398) against a seeded ClickHouse", async (t) => {
   });
 });
 
+test("a trace whose caller sent nothing counts once, by its top span", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { listImpactedUsers } = await import("./users");
+  const workspace_id = `ws_itg_${randomBytes(4).toString("hex")}`;
+  const suffix = randomBytes(6).toString("hex");
+  const now0 = BigInt(Date.now()) * NS_PER_MS;
+  const at = (secondsAgo: number) => chTimestamp(now0 - BigInt(secondsAgo) * NS_PER_SECOND);
+  const span = (trace: string, span_id: string, parent_span_id: string, secondsAgo: number, user: string, more: { name?: string; status_code?: string } = {}) =>
+    spanRow({
+      workspace_id, trace_id: `it_${trace}_${suffix}`, span_id, parent_span_id, start_time: at(secondsAgo), duration_ns: "100000000",
+      attributes: { "enduser.id": user }, ...more,
+    });
+
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      // Behind a gateway: the parent of s1 and of s3 never came. s1 is first, and s2 under it began earlier still.
+      span("gateway", "s2", "s1", 62, "under"),
+      span("gateway", "s1", "never-sent", 60, "behind", { name: "POST /pay", status_code: "error" }),
+      span("gateway", "s3", "never-sent-either", 50, "behind"),
+      // A root, and a span that lost its parent: the root alone is the request.
+      span("rooted", "r1", "", 40, "direct"),
+      span("rooted", "r2", "never-sent", 41, "lost"),
+      // It began before the window and has no root in it: the request was not made in the window.
+      span("old", "o1", "never-sent", 25 * 3600, "old"),
+      span("old", "o2", "o1", 30, "old"),
+      // Spans without a trace id belong to no request.
+      { ...span("", "x1", "never-sent", 20, "no-trace"), trace_id: "" },
+    ],
+  });
+
+  const { users, totalUsers } = await listImpactedUsers(forWorkspace(workspace_id));
+  assert.deepEqual(users.map((u) => [u.userId, u.requests, u.failures]), [["behind", 1, 1], ["direct", 1, 0]]);
+  assert.equal(totalUsers, 2);
+  assert.equal(users[0].lastFailure?.rootName, "POST /pay");
+});
+
 test("listImpactedUsers: a second workspace with nothing seeded sees none of the first workspace's users", async (t) => {
   const skipReason = await seed.skipReason();
   if (skipReason) return t.skip(skipReason);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentSteps, barIn, parentNotes, spanTree, timeSpan } from "./span-tree";
+import { agentSteps, barIn, parentNotes, shownRows, spanTree, timeSpan } from "./span-tree";
 import type { Span } from "./types";
 
 // run with: npm test --workspace apps/web
@@ -117,4 +117,33 @@ test("the replay has every agent's steps, also when the agents' own parent has n
   ]);
   assert.deepEqual(steps.map((s) => s.id), ["plan", "chat", "answer", "tool"]);
   assert.equal(agentSteps([span("b", null, 1), span("a", null, 0)]).length, 2);
+});
+
+/** Each shown row as `<depth> <id>`, and `+n` for the rows under it that are not shown. */
+const shown = (spans: Span[], max: number) =>
+  shownRows(spanTree(spans), max).map(({ span: s, depth, hidden }) => `${depth} ${s.id}${hidden ? ` +${hidden}` : ""}`);
+
+const failed = { status: "error" } as const;
+
+test("with too little room, the failed spans and every span above them are kept", () => {
+  const spans = [
+    span("root", null, 0),
+    ...["a", "b", "c", "d"].flatMap((id, i) => [span(id, "root", i * 10 + 1), span(`${id}1`, id, i * 10 + 2)]),
+  ];
+  assert.deepEqual(shown(spans, 4), ["0 root +4", "1 a", "2 a1", "1 b +1"], "without a failure, from the top");
+  spans.push(span("d2", "d1", 35, failed));
+  assert.deepEqual(shown(spans, 5), ["0 root +4", "1 a +1", "1 d", "2 d1", "3 d2"]);
+  assert.deepEqual(shown(spans, 4), ["0 root +6", "1 d", "2 d1", "3 d2"]);
+  assert.equal(shownRows(spanTree(spans), 10).length, 10);
+});
+
+test("a failed span whose path does not fit is left out, and a shorter one after it is not", () => {
+  const spans = [span("root", null, 0), span("a", "root", 1), span("b", "a", 2), span("c", "b", 3, failed), span("d", "root", 4, failed)];
+  assert.deepEqual(shown(spans, 3), ["0 root", "1 a +2", "1 d"]);
+});
+
+test("orphans, loops and spans sent twice are cut like any other row", () => {
+  const spans = [span("lost", "gone", 0), span("x", "y", 1), span("y", "x", 2, failed), span("y", "x", 3, failed), span("last", "gone", 9)];
+  assert.deepEqual(shown(spans, 3), ["0 x", "1 y", "1 y"]);
+  assert.deepEqual(shown(spans, 4), ["0 lost", "0 x", "1 y", "1 y"]);
 });

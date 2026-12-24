@@ -291,6 +291,42 @@ const FIXTURE = [
   }),
 ];
 
+test("behind a caller that sent nothing, the top span's service is the entry", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryTopology } = await import("./topology");
+  const workspace_id = `ws_itg_${randomBytes(4).toString("hex")}`;
+  const other = `ws_ith_${randomBytes(4).toString("hex")}`;
+  const [behind, rooted, old, shared] = Array.from({ length: 4 }, () => randomBytes(8).toString("hex"));
+  const span = (trace_id: string, span_id: string, parent_span_id: string, service: string, minutes: number, ws = workspace_id) =>
+    spanRow({ workspace_id: ws, trace_id, span_id, parent_span_id, service, start_time: minutesAgo(minutes) });
+
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      // `web` is the top. `agent` is under it and began earlier; `worker` lost its parent on the way.
+      span(behind, "a2", "a1", "agent", 9),
+      span(behind, "a1", "never-sent", "web", 8),
+      span(behind, "a3", "never-sent-either", "worker", 7),
+      // A real root is the entry of its trace, whatever else lost its parent.
+      span(rooted, "b1", "", "gateway", 6),
+      span(rooted, "b2", "never-sent", "tools", 7),
+      // The trace began before the window: where it was entered is not in it.
+      span(old, "c1", "never-sent", "ancient", 25 * 60),
+      span(old, "c2", "c1", "batch", 5),
+      // The other workspace stored this very parent. It is not ours, so `lone` is still a top.
+      span(shared, "d2", "d1", "lone", 4),
+      span(shared, "d1", "", "theirs", 4, other),
+    ],
+  });
+
+  const entries = async (ws: string) => (await queryTopology(forWorkspace(ws))).nodes.filter((n) => n.isEntry).map((n) => n.service).sort();
+  assert.deepEqual(await entries(workspace_id), ["gateway", "lone", "web"]);
+  assert.deepEqual(await entries(other), ["theirs"]);
+});
+
 test("the span topology (D396) against a seeded ClickHouse", async (t) => {
   const skipReason = await seed.skipReason();
   if (skipReason) return t.skip(skipReason);

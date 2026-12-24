@@ -1,27 +1,27 @@
 [
   {
     "file": "alerts-light.png",
-    "sha256": "24485b067883fddf71265c73bf2bdec966923a960ca776f5b4b2607bbe455081",
+    "sha256": "0530310ae28cae89f7c8429b2a110a3e98f4ca205abf814ac56f7799e2f11b4b",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T21:07:28.000Z",
+    "commit": "90435e064b5b3144cff3808ffadc41d544b16f31"
   },
   {
     "file": "alerts-ocean.png",
-    "sha256": "de4646540a10f45c60997bfaccc93856df6e30a844e2f50abecbba3adf158d4c",
+    "sha256": "71b53e2fc5a6f31ca45dbb43dbd348cf734f47f01095c36bc21abcbc7d1edb22",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T21:07:35.000Z",
+    "commit": "90435e064b5b3144cff3808ffadc41d544b16f31"
   },
   {
     "file": "alerts.png",
-    "sha256": "327c74908b07d5f126d4a1cc3866f5d26051480d5d6c6c31a293bda6281c08f9",
+    "sha256": "50b2e4dbddddb6cb274e5bf6b0e406e4e915adca42cd3b7498783c14436a3cbd",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T21:07:21.000Z",
+    "commit": "90435e064b5b3144cff3808ffadc41d544b16f31"
   },
   {
     "file": "connections-light.png",
@@ -97,27 +97,27 @@
   },
   {
     "file": "infrastructure-light.png",
-    "sha256": "602d6faa613ba1642f6f0e8991587c496d55b748cc6ace25ab299fafb7a71c5f",
+    "sha256": "e54ce726463752952da74f280a6cf252d61b43f5aa2fa4b8a6ff66cac008243d",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:43:17.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "infrastructure-ocean.png",
-    "sha256": "90ef13a007f5abaacc039361fdff746cb039a79d95fb95d284837fbba2cbf780",
+    "sha256": "2a96b209223fb30cf10c19f79f194e295639dd86972e30647c0731ec26332d07",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:43:25.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "infrastructure.png",
-    "sha256": "079526e28db78d3906d6dfba137b72951c258d78806ef2fabf5ff4c0d641617a",
+    "sha256": "bbd3ff28f81211cfe44981409f9d70fce5b0fbeeedf2e916c1ca2feb83590e5f",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:43:10.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "logs-explorer-light.png",
@@ -145,27 +145,27 @@
   },
   {
     "file": "metrics-light.png",
-    "sha256": "cae724ee4aa8b4c352b9a237232bd10e217b3b0af6b95a4dce2765cf74684184",
+    "sha256": "f15cf3d58ed14292c7aa70e64566195e3885874a90b758c5c7106d6fa0ecb203",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:47:09.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "metrics-ocean.png",
-    "sha256": "40daea94e1a1a7c5892f4da6a438405dc0dbeb003f47fd6ddca9442d6e940a38",
+    "sha256": "70366ddd5b8f0cf4a57ac554e4de717e5ae0df9f39f4972d61b6fe2049a12b1b",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:47:24.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "metrics.png",
-    "sha256": "7a9d25bfc0c8a72011067f776d62d18ecbf2b0d597d70ce2dced0398e36bccfa",
+    "sha256": "fb0d13f35fe385c6e026acdc64ed333fbcf857059821229555c3e8cbb94b6b63",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+    "capturedAt": "2026-12-24T22:46:53.000Z",
+    "commit": "973dc770d0a11f6426945695fab7afb9ea0cf991"
   },
   {
     "file": "trace-pipeline-light.png",

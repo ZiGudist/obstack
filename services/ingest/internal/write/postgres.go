@@ -62,10 +62,13 @@ func (p *Postgres) StoreTraces(ctx context.Context, workspaceID string, td ptrac
 }
 
 // StoreLogs is StoreTraces for a decoded log export.
-func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) error {
+func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return refused(pgtelemetry.StoreLogs(ctx, p.pool, mapping.LogRows(workspaceID, ld), usage.Queue))
+	rows, rejected := mapping.LogRows(workspaceID, ld)
+	usage.Logs -= int64(rejected.Total())
+	usage.DroppedUnsupported += int64(rejected.Unstorable())
+	return rejected, refused(pgtelemetry.StoreLogs(ctx, p.pool, rows, usage.Queue))
 }
 
 // StoreMetrics is StoreTraces for a decoded metrics export.

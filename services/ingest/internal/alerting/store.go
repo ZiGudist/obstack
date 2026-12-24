@@ -3,7 +3,8 @@ package alerting
 // store.go — the reads an evaluation makes of the telemetry store, and their
 // Postgres half (OBSTACK_TELEMETRY_STORE=postgres). The ClickHouse half stays in
 // eval_metric.go, eval_trace.go, eval_slo.go and silence.go, with what each number
-// means; the statements here have to return the same ones.
+// means; the statements here have to return the same ones. Both halves of the read
+// of the logs are in eval_log.go.
 
 import (
 	"context"
@@ -25,6 +26,8 @@ type telemetryStore interface {
 	metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) ([]int64, error)
 	traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) ([]int64, error)
 	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
+	// logLines counts the lines of a window that match a log condition.
+	logLines(ctx context.Context, workspaceID string, c Condition, window uint32) (logRow, error)
 }
 
 type clickhouseStore struct{ conn driver.Conn }
@@ -49,12 +52,22 @@ SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(sum(p.h_count), 0),
        coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
        count(DISTINCT p.series_hash)
-  FROM telemetry.metric_series s
-  JOIN telemetry.metric_points_1m p USING (workspace_id, series_hash)
+` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", filterCount)
+}
+
+// pgPointsSQL is the points of a condition's series, p and s, from a time on. They
+// are looked up series by series, and OFFSET 0 is what keeps Postgres from making a
+// plain join of it: metrics.ts says what that join did in a new workspace.
+func pgPointsSQL(since string, filterCount int) string {
+	return `  FROM telemetry.metric_series s
+ CROSS JOIN LATERAL (
+	SELECT * FROM telemetry.metric_points_1m
+	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
+	   AND bucket >= ` + since + `
+	OFFSET 0) p
  WHERE s.workspace_id = $1
    AND s.name = $2
-   AND s.type = $3::text::telemetry.metric_type
-   AND p.bucket >= telemetry.interval_start(telemetry.seconds_ago($4), 1)` + pgFilterSQL(filterCount)
+   AND s.type = $3::text::telemetry.metric_type` + pgFilterSQL(filterCount)
 }
 
 // pgFilterSQL is filterSQL, for a statement whose own four parameters come first.
@@ -90,16 +103,14 @@ func (s postgresStore) traces(ctx context.Context, workspaceID string, service *
 	return row, err
 }
 
-func (s postgresStore) metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) (minutesAgo []int64, err error) {
-	sql := `
+func pgArrivalsSQL(filterCount int) string {
+	return `
 SELECT coalesce(array_agg(DISTINCT (telemetry.seconds_ago(0) - p.bucket) / 60000000000), '{}')
-  FROM telemetry.metric_series s
-  JOIN telemetry.metric_points_1m p USING (workspace_id, series_hash)
- WHERE s.workspace_id = $1
-   AND s.name = $2
-   AND s.type = $3::text::telemetry.metric_type
-   AND p.bucket >= telemetry.seconds_ago($4)` + pgFilterSQL(len(filterKeys))
-	err = s.pool.QueryRow(ctx, sql, metricArgs(workspaceID, c, filterKeys, int64(lookback))...).Scan(&minutesAgo)
+` + pgPointsSQL("telemetry.seconds_ago($4)", filterCount)
+}
+
+func (s postgresStore) metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) (minutesAgo []int64, err error) {
+	err = s.pool.QueryRow(ctx, pgArrivalsSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(lookback))...).Scan(&minutesAgo)
 	return minutesAgo, err
 }
 

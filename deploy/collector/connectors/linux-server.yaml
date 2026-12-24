@@ -70,8 +70,12 @@ processors:
     metric_statements:
       - aggregate_on_attributes("mean", ["state"]) where metric.name == "system.cpu.utilization"
 
-  # obstack's hosted ingest runs as several short-lived copies and cannot take
-  # the difference of a running total itself, so it is taken here.
+  # The kernel counts from the server's start, and the receiver says so. obstack
+  # takes the difference of a running total itself, but a process that started
+  # after a workspace's first counter and was never seen before counts whole: on a
+  # server that has been up for a day, all the disk and network traffic of that day
+  # would land on the minute this starts. Taken here, the count begins with the
+  # collector's first reading.
   cumulative_to_delta:
     max_staleness: 0
 

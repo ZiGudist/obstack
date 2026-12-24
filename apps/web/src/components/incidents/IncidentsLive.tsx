@@ -101,7 +101,7 @@ export function IncidentsLive({
 }) {
   return (
     <div className="mx-auto max-w-3xl px-5 py-4">
-      <div className="mb-4 flex items-start justify-between gap-3" data-tour="incident">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3" data-tour="incident">
         <div>
           <h1 className="font-display text-[19px] font-semibold text-ink">Incidents</h1>
           <p className="mt-0.5 font-mono text-[11px] text-faint">{`${ongoing} ongoing · ${total} total`}</p>

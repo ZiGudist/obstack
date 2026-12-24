@@ -42,6 +42,13 @@ export const allCalls = ({ OpenAI, Anthropic }) => [
   () => anthropicAt(Anthropic, NOBODY).messages.create(message).catch(failure),
 ];
 
+/** The beta API of Anthropic's client, and a thread, which newer versions have. */
+export const betaCalls = ({ Anthropic, beta = anthropicAt(Anthropic, ANTHROPIC_URL).beta.messages }) => [
+  () => beta.create(message).then((r) => r.content[0].text),
+  () => beta.stream(message).finalText(),
+  ...(beta.thread ? [() => beta.thread({ model: message.model, max_tokens: 64 }).stream(messages[0]).finalText()] : []),
+];
+
 /** Makes the calls one after another in an agent step, and prints what came back and what was recorded. */
 export async function run({ init, traceAgent }, calls, more = {}) {
   const answers = await traceAgent("answer", async () => {

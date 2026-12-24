@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentSteps, barIn, parentNotes, shownRows, spanTree, timeSpan } from "./span-tree";
+import { agentSteps, barIn, failedAtTheBottom, parentNotes, shownRows, spanTree, timeSpan } from "./span-tree";
 import type { Span } from "./types";
 
 // run with: npm test --workspace apps/web
@@ -146,4 +146,17 @@ test("orphans, loops and spans sent twice are cut like any other row", () => {
   const spans = [span("lost", "gone", 0), span("x", "y", 1), span("y", "x", 2, failed), span("y", "x", 3, failed), span("last", "gone", 9)];
   assert.deepEqual(shown(spans, 3), ["0 x", "1 y", "1 y"]);
   assert.deepEqual(shown(spans, 4), ["0 lost", "0 x", "1 y", "1 y"]);
+});
+
+test("a failure is where no failed span is below, also through one that did not fail", () => {
+  const bad = { status: "error" } as const;
+  const rows = spanTree([
+    span("root", null, 0, bad),
+    span("a", "root", 1, bad), span("a1", "a", 2, bad), span("a2", "a", 3),
+    span("b", "root", 4), span("b1", "b", 5), span("b2", "b1", 6, bad),
+    span("c", "root", 7, bad), span("c1", "c", 8),
+    span("lost", "gone", 9, bad),
+  ]);
+  assert.deepEqual(failedAtTheBottom(rows).map((s) => s.id), ["a1", "b2", "c", "lost"]);
+  assert.deepEqual(failedAtTheBottom(spanTree([span("ok", null, 0)])), []);
 });

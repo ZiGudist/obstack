@@ -46,7 +46,7 @@ import (
 // reason "write" instead of turning it into an exporter error.
 type Consumer interface {
 	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected
-	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs)
+	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs) mapping.Rejected
 
 	// ConsumeMetrics maps and enqueues a decoded metrics export, admitting new
 	// series against the D376 cardinality cap along the way (mapping.MetricRows
@@ -65,7 +65,7 @@ type Consumer interface {
 // once it is stored, so a sender's retry is counted once.
 type DurableConsumer interface {
 	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) (mapping.Rejected, error)
-	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) error
+	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (mapping.Rejected, error)
 	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
 
 	// CountsUsage reports whether those calls also write the usage they are handed,
@@ -297,7 +297,7 @@ func tracesResponse(rejected mapping.Rejected) ptraceotlp.ExportResponse {
 	return resp
 }
 
-func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogotlp.ExportRequest) error {
+func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogotlp.ExportRequest) (rejected mapping.Rejected, err error) {
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
 	ld := req.Logs()
 	if s.cfg.Durable != nil {
@@ -308,14 +308,27 @@ func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogot
 		s.countDrop(identity, dropQuota, s.sampleLogs(ld))
 	}
 
-	accepted := ld.LogRecordCount()
-	if accepted == 0 {
-		return nil
+	records := ld.LogRecordCount()
+	if records == 0 {
+		return rejected, nil
 	}
-	s.cfg.Consumer.ConsumeLogs(ctx, workspaceID, ld)
-	metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalLogs).Add(float64(accepted))
-	s.meterAccepted(identity, 0, int64(accepted))
-	return nil
+	rejected = s.cfg.Consumer.ConsumeLogs(ctx, workspaceID, ld)
+	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
+	if accepted := records - rejected.Total(); accepted > 0 {
+		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalLogs).Add(float64(accepted))
+		s.meterAccepted(identity, 0, int64(accepted))
+	}
+	return rejected, nil
+}
+
+// logsResponse is metricsResponse for log records.
+func logsResponse(rejected mapping.Rejected) plogotlp.ExportResponse {
+	resp := plogotlp.NewExportResponse()
+	if records := rejected.Total(); records > 0 {
+		resp.PartialSuccess().SetRejectedLogRecords(int64(records))
+		resp.PartialSuccess().SetErrorMessage(rejected.Message())
+	}
+	return resp
 }
 
 // consumeMetrics is traces/logs' counterpart for the metrics signal, with one

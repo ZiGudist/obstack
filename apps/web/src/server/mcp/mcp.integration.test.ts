@@ -170,7 +170,7 @@ test("S8.1: the real route against real stores — tenancy per tool, the setup m
       assert.deepEqual(structured<{ events: { id: string }[] }>(alerts).events.map((e) => e.id), [eventId]);
       const changes = await ca.callTool({ name: "list_changes", arguments: {} });
       assert.deepEqual(structured<{ changes: { id: string }[] }>(changes).changes.map((c) => c.id), [changeId]);
-      for (const name of ["get_service_map", "list_issues", "list_metrics", "search_logs"] as const) {
+      for (const name of ["get_service_map", "get_infrastructure", "list_issues", "list_metrics", "search_logs"] as const) {
         const r = await ca.callTool({ name, arguments: {} });
         assert.equal(r.isError, undefined, `${name}: ${text(r)}`);
       }

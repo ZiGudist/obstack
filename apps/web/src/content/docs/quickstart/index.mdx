@@ -76,6 +76,11 @@ If nothing arrives:
 - **Check the setup file runs first.** Libraries are patched as they are
   imported, so an entry point that imports its framework or model library before
   it gets an incomplete trace and no error.
+- **In Next.js, keep the model client out of the bundle.** If you call `openai` or
+  `@anthropic-ai/sdk` yourself, add the ones you use to your Next.js config:
+  `serverExternalPackages: ["openai", "@anthropic-ai/sdk"]`. Inside the bundle an
+  instrumentation can't reach them. With obstack-js you can pass the client to
+  [`wrap()`](/docs/sdks/typescript#nextjs) instead.
 - **Check what is actually instrumented.** The snippets cover FastAPI with the
   OpenAI client, and Node with the AI SDK 7. See also
   [what obstack does not do](/docs/what-obstack-does-not-do).

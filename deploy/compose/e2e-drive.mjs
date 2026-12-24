@@ -2800,13 +2800,13 @@ try {
   step("/app/infra for a workspace with no collector: the ruled sentence, and no cluster invented for it (D459)");
   const bobInfra = await pageFor(bob, "/app/infra");
   check(
-    "bob's infra page says no cluster metrics have arrived, renders no table at all, and carries none of her nodes",
+    "bob's infra page says no server and no cluster metrics have arrived, renders no table at all, and carries none of her nodes",
     bobInfra.status === 200 &&
-      bobInfra.html.includes("No cluster metrics yet.") &&
+      bobInfra.html.includes("No server and no cluster metrics yet.") &&
       !bobInfra.html.includes("<table") &&
       !bobInfra.html.includes("exit-node") &&
       !bobInfra.html.includes("SAMPLE DATA"),
-    `HTTP ${bobInfra.status} · sentence ${bobInfra.html.includes("No cluster metrics yet.")} · ` +
+    `HTTP ${bobInfra.status} · sentence ${bobInfra.html.includes("No server and no cluster metrics yet.")} · ` +
       `table ${bobInfra.html.includes("<table")} · her nodes ${bobInfra.html.includes("exit-node")}`,
   );
 
@@ -2937,12 +2937,11 @@ try {
   const firstService = `${FIRST_LABEL}-svc`;
 
   const map = await pageFor(alice, "/app/map");
-  // The map's own SVG, sliced off the page at its tour anchor: edges are the
-  // only `<line>` inside it (a node is a rect, a circle and three texts), while
-  // the shell around it draws icons made of lines. So this counts hops, and it
-  // counts them where the map is.
+  // The map's own SVG, sliced off the page at its tour anchor. Each call in it has
+  // a title that says who calls whom, so this reads the hops and not their shapes.
   const mapSvg = map.html.split('data-tour="map"')[1]?.split("</svg>")[0] ?? "";
-  const mapEdges = (mapSvg.match(/<line /g) ?? []).length;
+  const mapHops = [...mapSvg.matchAll(/<title>([^<]+? calls [^<]+?): /g)].map((m) => m[1]).sort();
+  const chainHops = CHAIN_SERVICES.slice(1).map((service, i) => `${CHAIN_SERVICES[i]} calls ${service}`).sort();
   check(
     "/app/map draws the services alice's own spans name — the fixture's three and her quickstart's — with no SAMPLE badge",
     map.status === 200 &&
@@ -2954,8 +2953,8 @@ try {
   );
   check(
     `and it draws exactly the ${CHAIN_SERVICES.length - 1} cross-service hops the fixture chains — an edge exists only where BOTH spans are stored`,
-    mapEdges === CHAIN_SERVICES.length - 1,
-    `${mapEdges} edge(s) drawn`,
+    mapHops.join() === chainHops.join(),
+    `drawn: ${mapHops.join(", ") || "none"}`,
   );
   check(
     "neither the empty state nor a cap banner on a workspace this far under the cap (D402)",

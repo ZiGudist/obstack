@@ -14,8 +14,8 @@
        "spanId": "00000000000000a1",
        "name": "LLM Generation",
        "kind": 3,
-       "startTimeUnixNano": "1767225600000000000",
-       "endTimeUnixNano": "1767225600900000000",
+       "startTimeUnixNano": "1798012600000000000",
+       "endTimeUnixNano": "1798012600900000000",
        "attributes": [
         { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
         { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
@@ -49,8 +49,8 @@
        "parentSpanId": "00000000000000a1",
        "name": "provider attempt 1: Azure",
        "kind": 2,
-       "startTimeUnixNano": "1767225600010000000",
-       "endTimeUnixNano": "1767225600100000000",
+       "startTimeUnixNano": "1798012600010000000",
+       "endTimeUnixNano": "1798012600100000000",
        "attributes": [
         { "key": "gen_ai.provider.name", "value": { "stringValue": "azure" } },
         { "key": "gen_ai.request.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
@@ -66,8 +66,8 @@
        "parentSpanId": "00000000000000a1",
        "name": "provider attempt 2: OpenAI",
        "kind": 2,
-       "startTimeUnixNano": "1767225600110000000",
-       "endTimeUnixNano": "1767225600810000000",
+       "startTimeUnixNano": "1798012600110000000",
+       "endTimeUnixNano": "1798012600810000000",
        "attributes": [
         { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
         { "key": "gen_ai.request.model", "value": { "stringValue": "openai/gpt-4o-mini" } }
@@ -78,8 +78,8 @@
        "spanId": "00000000000000b1",
        "name": "LLM Generation",
        "kind": 3,
-       "startTimeUnixNano": "1767225601000000000",
-       "endTimeUnixNano": "1767225601500000000",
+       "startTimeUnixNano": "1798012601000000000",
+       "endTimeUnixNano": "1798012601500000000",
        "attributes": [
         { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
         { "key": "gen_ai.provider.name", "value": { "stringValue": "google" } },
@@ -112,8 +112,8 @@
        "spanId": "00000000000000c1",
        "name": "LLM Generation",
        "kind": 3,
-       "startTimeUnixNano": "1767225602000000000",
-       "endTimeUnixNano": "1767225602800000000",
+       "startTimeUnixNano": "1798012602000000000",
+       "endTimeUnixNano": "1798012602800000000",
        "attributes": [
         { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
         { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },

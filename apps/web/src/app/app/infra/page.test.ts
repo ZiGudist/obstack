@@ -10,6 +10,12 @@ import {
   REC_MEMORY_NEAR_LIMIT_ABOVE,
   REC_MEMORY_OVERSIZED_BELOW,
 } from "@/lib/infra-types";
+import { readExploreUrl } from "@/lib/explore-query";
+import { fmtUptime } from "@/lib/format";
+import { countLine, minuteUtc, SERVER_CHARTS, serverChartHref } from "@/lib/infra-words";
+import { parseLogsUrl } from "@/lib/logs-filter";
+import { serverSeries } from "@/mock/servers";
+import { compareServers } from "@/server/queries/infra";
 import { resolvedImports } from "@/test-utils/import-specifiers";
 
 // run with: npm test --workspace apps/web
@@ -39,6 +45,8 @@ const LIVE_PATH = resolve("../../../components/infra/InfraLive.tsx");
 const PAGE = code(read("page.tsx"));
 const MOCK = code(read("../../../components/infra/InfraMock.tsx"));
 const LIVE = code(read("../../../components/infra/InfraLive.tsx"));
+const SERVERS_PATH = resolve("../../../components/infra/Servers.tsx");
+const SERVERS = code(read("../../../components/infra/Servers.tsx"));
 
 test("the page branches on dataMode and returns the demo's page first (D367)", () => {
   assert.match(
@@ -70,6 +78,7 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
   for (const [label, src, filePath] of [
     ["infra/page.tsx", PAGE, PAGE_PATH],
     ["InfraLive.tsx", LIVE, LIVE_PATH],
+    ["Servers.tsx", SERVERS, SERVERS_PATH],
   ] as const) {
     assert.equal(
       resolvedImports(src, filePath).some((spec) => /(^|\/)mock\//.test(spec)),
@@ -77,11 +86,13 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
       `${label} must not depend on any mock module — InfraMock owns that import`,
     );
   }
-  assert.equal(
-    LIVE.includes('"use client"'),
-    false,
-    "InfraLive is a server component — every control on it is a <Link>, so there is no interactivity to ship JS for",
-  );
+  for (const [label, src] of [["InfraLive", LIVE], ["Servers", SERVERS]] as const) {
+    assert.equal(
+      src.includes('"use client"'),
+      false,
+      `${label} is a server component — every control on it is a <Link>, so there is no interactivity to ship JS for`,
+    );
+  }
   assert.ok(MOCK.includes('from "@/mock/infra"'), "the fixture import belongs to the mock half");
   assert.ok(
     LIVE.includes('from "@/lib/infra-types"'),
@@ -89,25 +100,24 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
   );
 });
 
-test("D459: the four states are on the live surface with their exact sentences", () => {
-  // (a) neither leg — the empty state, its doc link, and no table at all.
+test("D459: the states of the cluster are on the live surface with their exact sentences", () => {
+  // (a) no server and neither leg — the empty state, both guides, and no table at all.
   assert.ok(
     LIVE.includes(
-      "No cluster metrics yet. The obstack-collector chart ships node and pod metrics from chart 0.6.0 — install or upgrade it, and this page fills in from the kubelet and the cluster API.",
+      "No server and no cluster metrics yet. Start one collector on each server, or add one file to your cluster, and a minute later they are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.",
     ),
     "the D459(a) empty-state sentence is not on the live surface, verbatim",
   );
-  assert.ok(LIVE.includes('href="/app/docs/self-hosting/helm-chart"'));
-  assert.match(LIVE, />\s*Helm chart docs\s*<\/Link>/, "the D459(a) link text is not \"Helm chart docs\"");
-  assert.match(
-    LIVE,
-    /if \(!hasKubeletMetrics && !hasClusterMetrics\) \{[\s\S]*?\n  \}/,
-    "the empty state must be its own early return — a table under that sentence would be the render it denies",
-  );
-  const emptyState = LIVE.slice(
-    LIVE.indexOf("if (!hasKubeletMetrics && !hasClusterMetrics) {"),
-    LIVE.indexOf("const note ="),
-  );
+  for (const guide of [
+    '{ href: "/app/docs/guides/linux-server", label: "How to monitor a Linux server" }',
+    '{ href: "/app/docs/guides/monitor-kubernetes", label: "How to monitor a Kubernetes cluster" }',
+  ]) {
+    assert.ok(LIVE.includes(guide), `the empty page does not offer ${guide}`);
+  }
+  const EMPTY = "if (!hasServers && !hasCluster && clusterQuietSince === null) {";
+  assert.ok(LIVE.includes(EMPTY), "the empty state must be its own early return — a table under that sentence would be the render it denies");
+  const emptyState = LIVE.slice(LIVE.indexOf(EMPTY), LIVE.indexOf("\n  }\n", LIVE.indexOf(EMPTY)));
+  assert.ok(emptyState.includes("return ("));
   assert.equal(emptyState.includes("<table"), false, "D459(a) renders no table");
   assert.equal(emptyState.includes("right-sizing"), false, "D459(a) renders no recs panel");
 
@@ -115,7 +125,7 @@ test("D459: the four states are on the live surface with their exact sentences",
   // NAMING the leg that is missing (D13).
   assert.ok(
     LIVE.includes(
-      "Readiness, pod phase, restarts, requests and limits come from the cluster collector (collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.",
+      "Readiness, pod phase, restarts, requests and limits come from the cluster collector (the obstack-cluster deployment; in the Helm chart, collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.",
     ),
     "the D459(b) kubelet-only note is not on the live surface, verbatim",
   );
@@ -132,16 +142,74 @@ test("D459: the four states are on the live surface with their exact sentences",
   );
 
   // The header states the counts and the clock, and NOTHING the metric stream
-  // does not carry — no cluster name, no provider, no "synced via".
-  assert.ok(
-    LIVE.includes(
-      "{`${totalNodes} nodes · ${totalPods} pods · as of ${asOf === null ? MISSING : fmtClock(asOf)}`}",
-    ),
-    "the D459 header sentence is not one string — the rendered HTML would carry Fizz's separators through it",
-  );
+  // does not carry — no cluster name, no provider, no "synced via". It is one
+  // string, or the rendered HTML would carry Fizz's separators through it.
+  assert.ok(LIVE.includes("{countLine(snapshot)}"));
   for (const invented of ["GKE", "prod-cluster", "synced via", "provider"]) {
     assert.equal(LIVE.includes(invented), false, `the live header invented "${invented}"`);
   }
+});
+
+test("each kind of workspace sees what it has: the line beside the title", async () => {
+  const { infraSnapshot } = await import("@/mock/infra");
+  const none = {
+    ...infraSnapshot,
+    nodes: [], totalNodes: 0, pods: [], totalPods: 0, recs: [], totalRecs: 0,
+    hasKubeletMetrics: false, hasClusterMetrics: false,
+    servers: [], totalServers: 0, quietServers: 0, hasUnnamedServers: false,
+    asOf: "2026-08-09T13:39Z",
+  };
+  const cluster = { ...none, hasKubeletMetrics: true, totalNodes: 1, totalPods: 1 };
+  assert.equal(countLine(cluster), "1 node · 1 pod · as of 13:39:00");
+  assert.equal(countLine({ ...cluster, totalNodes: 3, totalPods: 12 }), "3 nodes · 12 pods · as of 13:39:00", "a cluster alone has no word about servers");
+  assert.equal(countLine({ ...none, totalServers: 1 }), "1 server · as of 13:39:00", "servers alone have no word about a cluster");
+  assert.equal(countLine({ ...cluster, totalServers: 4, quietServers: 2 }), "4 servers, 2 quiet · 1 node · 1 pod · as of 13:39:00");
+  assert.equal(countLine({ ...none, totalServers: 2, quietServers: 2, asOf: null }), "2 servers, 2 quiet", "nothing was read now");
+});
+
+test("servers come first, each part only for who has it, and a silent cluster is not dropped without a word", () => {
+  const order = ["{hasServers && <Servers snapshot={snapshot} />}", "{clusterQuietSince !== null && (", "{hasCluster && <Cluster snapshot={snapshot} />}"];
+  const at = order.map((part) => LIVE.indexOf(part));
+  assert.ok(at.every((i) => i > 0), `a part of the page is not behind its own test: ${order[at.indexOf(-1)]}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  // The nodes, the pods and the right-sizing panel are in the cluster's part and nowhere else.
+  assert.equal(LIVE.slice(0, LIVE.indexOf("function Cluster(")).includes("<table"), false);
+  assert.ok(LIVE.includes("No metrics from the cluster in the last ${INFRA_STALE_MINUTES} minutes. The last ones came at ${minuteUtc(clusterQuietSince)}."));
+});
+
+test("the servers' table: its columns, what it says about names and order, and where a click goes", () => {
+  const headers = [...SERVERS.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
+  assert.deepEqual(headers, ["server", "last seen", "uptime", "cpu", "memory", "fullest disk", "load / cores", "net in", "net out", "logs"]);
+  assert.ok(
+    SERVERS.includes(
+      "Some server metrics arrive without a host.name. If more than one server sends them, obstack cannot tell them apart, so they are not in this list.",
+    ),
+  );
+  assert.match(SERVERS, /\{hasUnnamedServers && \([\s\S]*?href="\/app\/docs\/guides\/linux-server"/, "the note leads nowhere");
+  assert.ok(SERVERS.includes("A quiet one stays here for ${INFRA_SERVER_KEEP_DAYS} days."), "a server disappears after a time nobody is told");
+  assert.ok(SERVERS.includes("{totalServers > INFRA_SERVER_CAP && ("));
+  assert.ok(SERVERS.includes("`quiet since ${minuteUtc(s.lastSeen)}`"));
+  assert.ok(SERVERS.includes("{s.hasLogs && ("), "a link to logs that are not there");
+  assert.ok(SERVERS.includes("`/app/logs?host=${encodeURIComponent(s.name)}`"));
+  assert.equal(parseLogsUrl({ host: "db-1.example" }).host, "db-1.example", "the logs page does not read what the link says");
+  // Two hundred rows of links would all be fetched ahead.
+  assert.equal(SERVERS.match(/<Link/g)?.length, (SERVERS.match(/prefetch=\{false\}/g)?.length ?? 0) + 1, "only the guide's link may be fetched ahead");
+});
+
+test("a server's readings lead to its own charts, and Explore opens every one of them", async () => {
+  const { serverCatalog, servers } = await import("@/mock/servers");
+  for (const server of servers) {
+    for (const [name, chart] of Object.entries(SERVER_CHARTS)) {
+      const url = new URL(serverChartHref(server, name as keyof typeof SERVER_CHARTS), "http://x");
+      assert.equal(url.pathname, "/app/explore");
+      const { query } = readExploreUrl(Object.fromEntries(url.searchParams), serverCatalog);
+      assert.deepEqual(query, { ...chart, range: server.quiet ? "24h" : "1h", filters: { "host.name": server.name } }, `${name} opens another chart`);
+    }
+  }
+  assert.deepEqual(
+    [minuteUtc("2026-12-24T09:05Z"), fmtUptime(59), fmtUptime(3 * 3600 + 20 * 60), fmtUptime(12 * 86400 + 4 * 3600)],
+    ["2026-12-24 09:05 UTC", "0m", "3h 20m", "12d 4h"],
+  );
 });
 
 test("D459: the pod table's columns are the ruled ones, and `age` is not among them", () => {
@@ -190,17 +258,21 @@ test("D458: the recs panel states its basis, its three sentences and its per-sta
   // The three sentences, with R and H rounded as ruled.
   assert.ok(
     LIVE.includes(
-      "return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${hours}h — near its limit`;",
+      "return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${span} — ${closeness}`;",
     ),
   );
   assert.ok(
     LIVE.includes(
-      "return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${hours}h — ${verdict}`;",
+      "return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;",
     ),
   );
-  assert.ok(LIVE.includes('r.kind === "memory-limit-oversized" ? "the limit is oversized" : "near its limit"'));
+  assert.ok(LIVE.includes('r.kind === "memory-limit-oversized" ? "the limit is oversized" : closeness'));
+  // "180% of its CPU limit — near its limit" is what this used to say.
+  assert.ok(LIVE.includes('const closeness = pct > 100 ? "above its limit" : "near its limit";'));
   assert.ok(LIVE.includes("const pct = Math.round(r.ratio * 100);"));
-  assert.ok(LIVE.includes("const hours = Math.round(r.observedHours);"));
+  assert.ok(LIVE.includes("const span = observedSpan(r.observedHours);"));
+  // Under an hour it is minutes: a container seen for ten of them read "over the last 0h".
+  assert.ok(LIVE.includes("if (hours >= 1) return `${Math.round(hours)}h`;"));
 });
 
 test("D362: the live infra surface carries no price and no sample mark", () => {
@@ -252,5 +324,18 @@ test("the demo's page is the live component over the sample cluster", async () =
     assert.ok(r.observedHours <= INFRA_RECS_WINDOW_HOURS);
     const p = s.pods.find((x) => x.name === r.pod);
     assert.ok(p?.memLimitBytes === r.limit && (p.memWorkingSetBytes ?? 0) <= r.peak, `${r.pod}: the table and the advice disagree`);
+  }
+
+  // And so do the sample servers: in the page's own order, and a quiet one without numbers.
+  assert.deepEqual([s.totalServers, s.quietServers], [s.servers.length, s.servers.filter((server) => server.quiet).length]);
+  assert.deepEqual([...s.servers].sort(compareServers("2026-08-08T13:40Z")), s.servers, "the page would list them in another order");
+  assert.ok(s.quietServers > 0 && s.servers.some((server) => !server.quiet), "the demo shows both kinds");
+  for (const server of s.servers) {
+    assert.equal(server.quiet, server.cpuUsed === null && server.fullestDisk === null && server.uptimeSeconds === null, `${server.name} is quiet and has readings`);
+    assert.equal(s.nodes.some((n) => n.name === server.name), false);
+    // A row's number is the end of the chart it leads to.
+    const query = { metric: "system.cpu.utilization", type: "gauge", agg: "avg", range: "1h", groupBy: "state", filters: { "host.name": server.name } } as const;
+    const idle = serverSeries(query).series.find((line) => line.group === "idle")?.points.at(-1)?.v ?? null;
+    assert.equal(idle === null ? null : Number((1 - idle).toFixed(6)), server.cpuUsed, `${server.name}'s chart ends elsewhere`);
   }
 });

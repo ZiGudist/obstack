@@ -1,7 +1,7 @@
 import type { Span } from "@opentelemetry/api";
 import { GEN_AI_COMPLETION, GEN_AI_FINISH_REASONS, GEN_AI_TIME_TO_FIRST_CHUNK } from "../attributes";
 import { endSpan, recordFailure, swallowed } from "../fail-open";
-import { describe, isThenable, type LlmResponse } from "./llm-span";
+import { asRecord, describe, isThenable, type LlmResponse } from "./llm-span";
 
 /**
  * The span of a streamed call: it ends when the stream does, and says what the span
@@ -29,7 +29,7 @@ export interface Heard {
    *  no completion, the text of the events is that. */
   readonly answer?: LlmResponse | undefined;
   /** Why there will be no answer, when the provider says so in an event. */
-  readonly error?: string;
+  readonly error?: unknown;
 }
 
 /** Reads the events of one stream in turn, and may remember the earlier ones. */
@@ -171,22 +171,71 @@ const NO_COUNTS = {
   cached: { read: undefined, created: undefined },
 };
 
+/** The streamed calls that were answered, by the response, until the client reads it. */
+const unread = new WeakMap<object, StreamedAnswer>();
+/** The classes of the calls that `followResponses` has seen. */
+const seen = new WeakSet<object>();
+
+/**
+ * Listens to a stream that is not the one the call resolves to.
+ *
+ * A thread of Anthropic's beta API, and the tool runner on top of it, take the response
+ * of a call and make a stream from it by themselves. The function they do it with is a
+ * static one of the client's stream class, and all that leads there is a stream. So this
+ * has the client make one, from no response, while the first call is on its way.
+ */
+function followResponses(call: object, parseResponse: (...args: unknown[]) => unknown): void {
+  if (!("_responseProps" in call) || seen.has(call.constructor)) return;
+  seen.add(call.constructor);
+  const nothing = () => ({ response: new Response(), options: { stream: true }, controller: new AbortController() });
+  Promise.resolve()
+    .then(() => Reflect.apply(parseResponse, call, [{}, nothing()]) as unknown)
+    .then((made) => {
+      const streams = (made as object).constructor as { fromSSEResponse?: unknown };
+      const { fromSSEResponse } = streams;
+      if (typeof fromSSEResponse !== "function") throw new TypeError("the stream class makes no stream from a response");
+      streams.fromSSEResponse = function (this: unknown, ...args: unknown[]) {
+        const stream: unknown = Reflect.apply(fromSSEResponse, this, args);
+        const answer = unread.get(args[0] as object);
+        unread.delete(args[0] as object);
+        if (answer) followStream(stream, answer);
+        return stream;
+      };
+    })
+    .catch((error: unknown) => swallowed("finding the stream class of a client", error));
+}
+
 /** Listens to the stream that a call will resolve to. */
 export function followCall(result: unknown, answer: StreamedAnswer): void {
   try {
-    const call = result as { responsePromise?: unknown; parseResponse?: unknown };
-    const { responsePromise, parseResponse } = call;
+    const call = result as object & { responsePromise?: unknown; parseResponse?: unknown; _thenUnwrap?: unknown };
+    const { responsePromise, parseResponse, _thenUnwrap: unwrap } = call;
     if (isThenable(responsePromise) && typeof parseResponse === "function") {
+      followResponses(call, parseResponse as (...args: unknown[]) => unknown);
       // An `APIPromise`, which makes the stream when the application awaits it.
       call.parseResponse = function (this: unknown, ...args: unknown[]) {
+        unread.delete(asRecord(args[1])?.response as object);
         const parsed = Reflect.apply(parseResponse, this, args);
         whenSettled(parsed, answer);
         return parsed;
       };
+      // In `openai` 7 the promise has one of its own that does not use the function above,
+      // and `responses.stream()` reads through it from 7.46.
+      if (Object.hasOwn(call, "_thenUnwrap") && typeof unwrap === "function") {
+        call._thenUnwrap = function (this: unknown, transform: (...args: unknown[]) => unknown, ...rest: unknown[]) {
+          const follow = (stream: unknown, ...props: unknown[]): unknown => {
+            followStream(stream, answer);
+            return transform(stream, ...props);
+          };
+          return Reflect.apply(unwrap, this, [follow, ...rest]) as unknown;
+        };
+      }
       responsePromise.then(
-        () => {
+        (props) => {
           answer.respond();
           answer.endWithout(call);
+          const response = asRecord(asRecord(props)?.response);
+          if (response) unread.set(response, answer);
         },
         (error: unknown) => answer.fail(error),
       );
@@ -213,30 +262,43 @@ interface Events {
   throw?(...args: unknown[]): unknown;
 }
 
+interface Streamed {
+  iterator(this: unknown, ...args: unknown[]): Events;
+  [Symbol.asyncIterator]?(this: unknown, ...args: unknown[]): Events;
+  readonly controller?: AbortController;
+}
+
 function followStream(value: unknown, answer: StreamedAnswer): void {
   try {
-    const stream = value as { iterator: (...args: unknown[]) => Events; controller?: AbortController };
-    const { iterator } = stream;
-    if (typeof iterator !== "function") throw new TypeError("create() gave no stream with an iterator");
-    let heard: Events | undefined;
-    stream.iterator = function (...args) {
+    const stream = value as Streamed;
+    if (typeof stream.iterator !== "function") throw new TypeError("create() gave no stream with an iterator");
+    // Stands for the iterator that is heard, and is not that itself: `openai` from 7.80
+    // keeps the stream for longer than the application does, and it would keep both.
+    let heard: object | undefined;
+    const listening = (iterator: Streamed["iterator"]): Streamed["iterator"] => function (...args) {
       const events = iterator.apply(this, args);
+      const me = {};
       try {
         // From here on an application can do without the stream itself.
         if (!heard) answer.endWithout(events);
         listen(events, answer, () => {
           // The first one that is read gets the events. The client lets any other fail.
           if (!heard) {
-            heard = events;
+            heard = me;
             answer.endWithout(events);
           }
-          return heard === events;
+          return heard === me;
         });
       } catch (error) {
         swallowed("listening to a stream", error);
       }
       return events;
     };
+    stream.iterator = listening(stream.iterator);
+    // `openai` from 7.80 gives the stream of a chat completion one that goes around the other.
+    if (Object.hasOwn(stream, Symbol.asyncIterator)) {
+      stream[Symbol.asyncIterator] = listening(stream[Symbol.asyncIterator]!);
+    }
     answer.endWithout(stream);
     answer.watch(stream.controller?.signal);
   } catch (error) {

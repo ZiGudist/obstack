@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "The service map and Users no longer time out on Postgres",
+};
+
+With telemetry in Postgres, the service map and the Users page could run into their 30-second limit and fail, most of all in a new workspace with a few hundred thousand spans, or when one trace had thousands of them. The Overview, a service's page, the list of traces and its search had the same fault. Their reads now go through the spans once instead of once for each span, and show the same numbers as before. In a new workspace with thousands of metric series, the Infrastructure page and metric charts failed in a similar way, and an alert rule on a metric could not be checked. That is fixed too. Nothing has to be migrated.

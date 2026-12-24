@@ -114,6 +114,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
   const OLD_POD = `it-oldpod-${suffix}`;
   const CAP_POD = `it-cappod-${suffix}`;
   const EXACT_POD = `it-exactpod-${suffix}`;
+  const HOST = `it-host-${suffix}`;
   const TRACE_ID = `it_logtrace_${suffix}`;
   const SERVICE = "demo-agent-it"; // `logRow`'s own
   const OTHER_SERVICE = `it-othersvc-${suffix}`;
@@ -155,7 +156,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
       logRow({ timestamp: at(8_000), body: bodyI, k8s_pod: PODNAME_POD }),
       // pod-less, the shape every non-k8s sender produces: renders, but an empty
       // pod is not an option
-      logRow({ timestamp: at(9_000), body: bodyJ, k8s_pod: "", service: OTHER_SERVICE }),
+      logRow({ timestamp: at(9_000), body: bodyJ, k8s_pod: "", service: OTHER_SERVICE, resource_attributes: { "host.name": HOST } }),
       logRow({ timestamp: at(10_000), body: bodyK, k8s_pod: POD, severity_number: 5, severity_text: "DEBUG" }),
       // NOT a carrier: a real log line that ALSO carries GenAI content. Ingest
       // fills `body` from the record and `prompt`/`completion` from the GenAI
@@ -230,6 +231,9 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
     assert.deepEqual(await bodies({ q: TOKEN, service: OTHER_SERVICE, pod: OTHER_POD }), [bodyB]);
     assert.deepEqual(await bodies({ q: TOKEN, service: SERVICE, pod: POD, minSeverity: "error" }), [bodyC, bodyG]);
     assert.deepEqual(await bodies({ q: TOKEN, service: SERVICE.slice(0, -1) }), [], "the service filter is not exact");
+    // host — controls: every row that names no host, or another
+    assert.deepEqual(await bodies({ q: TOKEN, host: HOST }), [bodyJ]);
+    assert.deepEqual(await bodies({ q: TOKEN, host: HOST.slice(0, -1) }), [], "the host filter is not exact");
     // on-trace only — control: every trace-less row above
     assert.deepEqual(await bodies({ q: TOKEN, onTraceOnly: true }), [bodyD]);
     // free text — control: every other row carrying TOKEN

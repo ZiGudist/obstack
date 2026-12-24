@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -457,8 +458,9 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	_, _, acceptedBefore := e.usage(t)
 	rowsBefore := e.rows(t, "metric_points")
 
-	two := strings.Replace(gaugeJSON(time.Now()), `"metrics":[`, `"metrics":[{"name":"sls.new","gauge":{"dataPoints":[
-		{"timeUnixNano":"1","asDouble":1},{"timeUnixNano":"1","asDouble":2}]}},`, 1)
+	now := time.Now()
+	two := strings.Replace(gaugeJSON(now), `"metrics":[`, fmt.Sprintf(`"metrics":[{"name":"sls.new","gauge":{"dataPoints":[
+		{"timeUnixNano":"%[1]d","asDouble":1},{"timeUnixNano":"%[1]d","asDouble":2}]}},`, now.UnixNano()), 1)
 	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", two))
 	if rejected != 2 {
 		t.Errorf("rejected = %d, want the new series' 2 points", rejected)
@@ -578,6 +580,72 @@ func TestServerlessSaysWhichSpansAreNotStored(t *testing.T) {
 	}
 	if _, unsupported := e.dropped(t); unsupported != 2 {
 		t.Errorf("dropped_unsupported = %d, want the 2 spans", unsupported)
+	}
+}
+
+// A log from before anything is kept, or from far ahead, is refused by itself, on every
+// route that makes logs. The others of its export are stored and billed, and it shows
+// in the key's health.
+func TestServerlessRefusesOnlyTheLogWithAWrongTime(t *testing.T) {
+	e := startServerless(t)
+	now := time.Now()
+	for path, body := range map[string]string{
+		"/v1/logs": fmt.Sprintf(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[
+			{"timeUnixNano":"%d"},{"timeUnixNano":"%d"}]}]}]}`, now.UnixMilli(), now.UnixNano()),
+		"/v1/integrations/vercel": fmt.Sprintf(`[{"id":"1","projectId":"p","message":"m","timestamp":%d},
+			{"id":"2","projectId":"p","message":"m","timestamp":%d}]`, now.UnixMicro(), now.UnixMilli()),
+		"/v1/integrations/cloudwatch": fmt.Sprintf(`{"messageType":"DATA_MESSAGE","logEvents":[
+			{"id":"1","timestamp":%d,"message":"m"},{"id":"2","timestamp":%d,"message":"m"}]}`, now.UnixMicro(), now.UnixMilli()),
+	} {
+		rowsBefore := e.rows(t, "logs")
+		if resp := e.post(t, path, body); resp.StatusCode != http.StatusOK {
+			t.Errorf("%s = %d, want 200", path, resp.StatusCode)
+		}
+		if got := e.rows(t, "logs") - rowsBefore; got != 1 {
+			t.Errorf("%s: %d new rows, want the 1 with a real time", path, got)
+		}
+	}
+	if _, logs, accepted := e.usage(t); logs != 3 || accepted != 3 {
+		t.Errorf("ledger = %d logs, accepted = %d; want 3 and 3", logs, accepted)
+	}
+	if _, unsupported := e.dropped(t); unsupported != 3 {
+		t.Errorf("dropped_unsupported = %d, want the 3 that were refused", unsupported)
+	}
+}
+
+// Spans and data points are refused the same way: the answer has the count and the time
+// as it was read, and only what is stored is billed.
+func TestServerlessRefusesOnlyTheSpanAndThePointWithAWrongTime(t *testing.T) {
+	e := startServerless(t)
+	now := time.Now()
+	spans := fmt.Sprintf(`{"resourceSpans":[{"scopeSpans":[{"spans":[
+		{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"op","startTimeUnixNano":"%d","endTimeUnixNano":"%d"},
+		{"traceId":"0102030405060708090a0b0c0d0e0f11","spanId":"0102030405060709","name":"op","startTimeUnixNano":"%d","endTimeUnixNano":"%d"}]}]}]}`,
+		now.UnixMilli(), now.UnixMilli()+5, now.UnixNano(), now.UnixNano()+5)
+	points := fmt.Sprintf(`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"sls.level","gauge":{"dataPoints":[
+		{"timeUnixNano":"%d","asDouble":1},{"timeUnixNano":"%d","asDouble":2},{"asDouble":3}]}}]}]}]}`,
+		now.AddDate(0, 0, 30).UnixNano(), now.UnixNano())
+	for path, want := range map[string]struct{ body, table, answer, reads string }{
+		"/v1/traces":  {spans, "spans", `"rejectedSpans":"1"`, "Its time reads as 1970-01-01T"},
+		"/v1/metrics": {points, "metric_points_1m", `"rejectedDataPoints":"2"`, "more than 7 days ahead"},
+	} {
+		resp := e.post(t, path, want.body)
+		answer, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(answer), want.answer) || !strings.Contains(string(answer), want.reads) {
+			t.Errorf("%s = %d %s, want 200 with %s and %q", path, resp.StatusCode, answer, want.answer, want.reads)
+		}
+		if got := e.rows(t, want.table); got != 1 {
+			t.Errorf("%s: %d rows, want the 1 with a real time", path, got)
+		}
+	}
+	if spans, _, accepted := e.usage(t); spans != 1 || accepted != 2 {
+		t.Errorf("ledger = %d spans, accepted = %d; want 1 and 2", spans, accepted)
+	}
+	if _, unsupported := e.dropped(t); unsupported != 3 {
+		t.Errorf("dropped_unsupported = %d, want the 3 that were refused", unsupported)
 	}
 }
 
@@ -1049,13 +1117,21 @@ func TestServerlessRuleTickTrimsKeyMinutes(t *testing.T) {
 
 // Done item 5: concurrent small exports share parts. A part's name states the
 // range of blocks it was built from, and a merge keeps the range, so the blocks
-// are counted instead of the parts: merging cannot make this pass. The records
-// carry an old random date, which gives them a partition of their own even on a
-// server the suite has run against before.
+// are counted instead of the parts: merging cannot make this pass. The table numbers
+// its blocks in one row, and a merge with an older part takes in all the numbers
+// between the two, so only the ones from after the start count. An old random date
+// keeps the records away from what other tests write in the meantime.
 func TestServerlessExportsShareParts(t *testing.T) {
 	e := startServerless(t)
 	const exports = 200
-	at := time.Now().AddDate(0, 0, -20-int(time.Now().UnixNano()%60))
+	at := time.Now().AddDate(0, 0, -20-rand.IntN(60))
+	var before int64
+	if !telemetrytest.Postgres() {
+		if err := e.store.CH.QueryRow(context.Background(),
+			"SELECT max(toInt64(splitByChar('_', _part)[3])) FROM obstack.logs").Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: exports}}
 	errs := make(chan error, exports)
@@ -1095,9 +1171,9 @@ func TestServerlessExportsShareParts(t *testing.T) {
 	}
 	var blocks int64
 	if err := e.store.CH.QueryRow(context.Background(), `
-		SELECT sum(toInt64(name[3]) - toInt64(name[2]) + 1)
+		SELECT sum(toInt64(name[3]) - greatest(toInt64(name[2]) - 1, ?))
 		FROM (SELECT DISTINCT splitByChar('_', _part) AS name FROM obstack.logs WHERE workspace_id = ?)`,
-		e.workspace).Scan(&blocks); err != nil {
+		before, e.workspace).Scan(&blocks); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d concurrent exports were written as %d blocks", exports, blocks)

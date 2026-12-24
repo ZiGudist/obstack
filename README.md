@@ -14,7 +14,7 @@ You can use either half without the other:
 
 | If you run servers, containers or a cluster | If you build with AI agents |
 |---|---|
-| **Infrastructure**: Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
+| **Infrastructure**: servers with their disks, memory and load; Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
 | **Logs** of every container, searched by text, service and level | **Prompts and answers**, where your setup sends them |
 | **Metrics** of clusters, Linux servers, Redis, PostgreSQL, MongoDB and Kafka, in charts and dashboards | **Tokens and cost** for each call, model and service |
 | **Service map** and service pages, drawn from your traces | **Issues**: failed runs with the same shape, grouped |

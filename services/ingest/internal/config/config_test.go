@@ -277,3 +277,22 @@ func TestLoadBillingOff(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAppURL(t *testing.T) {
+	t.Setenv("CLICKHOUSE_DSN", "clickhouse://x@y:9000/obstack")
+	for raw, want := range map[string]string{
+		"":                                   "",
+		" https://obstack.example.com/ ":     "https://obstack.example.com",
+		"http://localhost:3000":              "http://localhost:3000",
+		"https://example.com/tools/obstack/": "https://example.com/tools/obstack",
+		// No link, and still a receiver.
+		"obstack.example.com":                  "",
+		"javascript:alert(1)":                  "",
+		"https://obstack.example.com/?from=me": "",
+	} {
+		t.Setenv(EnvAppURL, raw)
+		if cfg, err := Load(); err != nil || cfg.AppURL != want {
+			t.Errorf("Load with %s=%q = %q, %v, want %q", EnvAppURL, raw, cfg.AppURL, err, want)
+		}
+	}
+}

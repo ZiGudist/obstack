@@ -3,8 +3,10 @@ import { afterEach, test } from "node:test";
 import { clip, tracePanel } from "@/lib/agent-panels";
 import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type AgentPanel, type AgentProposalInput } from "@/lib/agent-types";
 import type { Span, Trace } from "@/lib/types";
+import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
 import type { McpContext } from "@/server/mcp/context";
+import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
 import type { AgentModel, ModelBlock, ModelRequest } from "./model";
 import { getAgentModel } from "./provider";
@@ -135,11 +137,16 @@ test("a proposed alert rule keeps its filters and what it does when the data sto
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: {} },
     { source: "trace", signal: "error_rate_pct", service: "checkout", ...shared, onNoData: "alert" },
+    { source: "log", service: "nginx", minSeverity: "error", text: null, ...shared },
   ]) {
     const { proposal, text } = await runTool("propose_alert_rule", { name: "Queue", severity: "warning", condition }, withChannel);
     assert.ok(proposal?.kind === "alert_rule", text);
     assert.deepEqual(proposal.input.condition, condition);
   }
+  const everyLine = { source: "log", service: null, minSeverity: null, text: null, ...shared };
+  const { proposal, text } = await runTool("propose_alert_rule", { name: "All", severity: "warning", condition: everyLine }, withChannel);
+  assert.equal(proposal, undefined);
+  assert.equal(text, "a log condition needs a service, a severity or a text");
 });
 
 test("an objective whose traces stopped is not just healthy, for the model or on the page", async () => {
@@ -155,6 +162,34 @@ test("an objective whose traces stopped is not just healthy, for the model or on
   assert.equal((panel as Extract<AgentPanel, { kind: "table" }>).rows[0].cells[1], `healthy. ${note}`);
 });
 
+test("the model and the page read the same servers and cluster, and what is not listed is counted", async () => {
+  const minute = (back: number) => `${new Date(Date.now() - back * 60_000).toISOString().slice(0, 16)}Z`;
+  const [now, quiet] = [minute(1), minute(120)];
+  // Twice as many pods as a list holds, in the shape the store answers in.
+  const pods = Array.from({ length: 400 }, (_, i) => ({ name: "k8s.pod.phase", value: 4, attributes: { "k8s.namespace.name": "shop", "k8s.pod.name": `pod-${i}` }, last_seen_iso: now }));
+  const web1 = [["system.uptime", 60, {}], ["system.filesystem.utilization", 0.93, { mountpoint: "/data", type: "ext4" }]] as const;
+  const fresh = web1.map(([name, value, more]) => ({ name, value, attributes: { "host.name": "web-1", ...more }, last_seen_iso: now }));
+  const reported = [{ host: "web-1", node: "", last_seen_iso: now }, { host: "web-2", node: "", last_seen_iso: quiet }];
+  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods] : sql.includes("k8s.node.name") ? reported : []) } } as unknown as McpContext;
+
+  const { structuredContent } = await TOOL_DEFINITIONS.get_infrastructure.handler({}, store);
+  const seen = structuredContent as unknown as InfraSnapshot & { notListed: Record<string, number> };
+  assert.deepEqual([seen.servers.length, seen.pods.length, seen.totalPods], [2, 200, 400]);
+  assert.deepEqual(seen.notListed, { servers: 0, nodes: 0, pods: 200, recs: 0 });
+
+  const { text, panel } = await runTool("get_infrastructure", {}, store);
+  assert.match(text, /"name":"web-1".*"mountpoint":"\/data"/);
+  assert.match(text, /pods: the first \d+ of 200/);
+  assert.match(text, /"notListed":\{"servers":0,"nodes":0,"pods":200,"recs":0\}/);
+  const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
+  assert.deepEqual([drawn.href, drawn.total], ["/app/infra", 402]);
+  assert.deepEqual(drawn.rows.slice(0, 3).map((row) => [row.cells, row.bad]), [
+    [["web-2", `server, quiet since ${quiet.replace("T", " ").replace("Z", " UTC")}`, "not measured", "not measured", "not measured"], true],
+    [["web-1", "server, reporting", "not measured", "not measured", "93% of /data"], false],
+    [["shop/pod-0", "pod, failed", "no limit known", "no limit known", ""], true],
+  ]);
+});
+
 test("what an alert says reaches the model without a claim that it was measured", () => {
   const detail = "No data arrived for worker.queue.depth in the last 7m.";
   const asked = alertQuestion({ title: "Queue: no data", detail, severity: "warning", at: "2026-12-23T10:00:00Z" });
@@ -164,7 +199,7 @@ test("what an alert says reaches the model without a claim that it was measured"
 
 test("the agent has no tool that changes anything or shows a credential", async () => {
   const names = AGENT_TOOLS.map((tool) => tool.name);
-  assert.equal(names.length, 16);
+  assert.equal(names.length, 17);
   assert.ok(!names.includes("issue_ingest_key"));
   const model = scripted(use("issue_ingest_key", { name: "x" }), say("ok"));
   await run(model);

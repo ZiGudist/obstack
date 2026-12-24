@@ -58,7 +58,7 @@ type recorder struct {
 	metrics    []pmetric.Metrics
 	workspaces []string
 
-	// rejected is what ConsumeMetrics reports back across the Consumer
+	// rejected is what each call reports back across the Consumer
 	// boundary — standing in for the SeriesCache's D376 admission decision the
 	// real Writer would make — so metrics_test.go can drive the cardinality
 	// countDrop proof without a real cache or ClickHouse.
@@ -73,11 +73,12 @@ func (r *recorder) ConsumeTraces(_ context.Context, workspaceID string, td ptrac
 	return r.rejected
 }
 
-func (r *recorder) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) {
+func (r *recorder) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) mapping.Rejected {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.logs = append(r.logs, ld)
 	r.workspaces = append(r.workspaces, workspaceID)
+	return r.rejected
 }
 
 func (r *recorder) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
@@ -266,7 +267,7 @@ func (panicker) ConsumeTraces(context.Context, string, ptrace.Traces) mapping.Re
 	panic("consumer exploded on traces")
 }
 
-func (panicker) ConsumeLogs(context.Context, string, plog.Logs) {
+func (panicker) ConsumeLogs(context.Context, string, plog.Logs) mapping.Rejected {
 	panic("consumer exploded on logs")
 }
 
@@ -738,5 +739,44 @@ func TestRejectedSpansAreAPartialSuccess(t *testing.T) {
 	want := acceptedCall{workspaceID, keyID, int64(stored), 0}
 	if len(meter.accepted) != 2 || meter.accepted[0] != want || meter.accepted[1] != want {
 		t.Errorf("metered %v, want %v twice", meter.accepted, want)
+	}
+}
+
+// Log records that cannot be stored are a partial success over both transports, and
+// neither accepted nor billed.
+func TestRejectedLogRecordsAreAPartialSuccess(t *testing.T) {
+	rec, meter := &recorder{rejected: mapping.Rejected{LogTimes: mapping.RejectedTimes{Old: mapping.RejectedRecords{Count: 1, First: "demo"}}}}, &fakeMeter{}
+	srv := start(t, serverOptions{consumer: rec, meter: meter})
+	ld := plog.NewLogs()
+	records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	records.AppendEmpty()
+	records.AppendEmpty()
+	req := plogotlp.NewExportRequestFromLogs(ld)
+
+	httpResp := post(t, srv, httpRequest{path: "/v1/logs", contentType: contentTypeProto, body: mustMarshal(t, req.MarshalProto), bearer: "Bearer " + testKey})
+	raw, err := io.ReadAll(httpResp.Body)
+	if err != nil || httpResp.StatusCode != http.StatusOK {
+		t.Fatalf("http: status = %d (%v), want 200", httpResp.StatusCode, err)
+	}
+	overHTTP := plogotlp.NewExportResponse()
+	if err := overHTTP.UnmarshalProto(raw); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := exportContext(t, "Bearer "+testKey)
+	defer cancel()
+	overGRPC, err := plogotlp.NewGRPCClient(dial(t, srv)).Export(ctx, req)
+	if err != nil {
+		t.Fatalf("grpc export: %v", err)
+	}
+	for name, resp := range map[string]plogotlp.ExportResponse{"http": overHTTP, "grpc": overGRPC} {
+		if got := resp.PartialSuccess(); got.RejectedLogRecords() != 1 || !strings.Contains(got.ErrorMessage(), `"demo"`) {
+			t.Errorf("%s: rejected %d, %q; want 1, and the service's name", name, got.RejectedLogRecords(), got.ErrorMessage())
+		}
+	}
+	if got, want := meter.acceptedCalls(), []acceptedCall{{workspaceID, keyID, 0, 1}, {workspaceID, keyID, 0, 1}}; !slices.Equal(got, want) {
+		t.Errorf("metered %v, want %v", got, want)
+	}
+	if got := meter.droppedRecords(t, metering.DropUnsupported); got != 2 {
+		t.Errorf("dropped_unsupported metered = %d, want 1 for each export", got)
 	}
 }

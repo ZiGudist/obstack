@@ -102,6 +102,21 @@ export function shownRows(rows: readonly SpanRow[], max: number): ShownRow[] {
   return [...shown].sort((a, b) => a - b).map((i) => ({ ...rows[i], hidden: hidden.get(i) ?? 0 }));
 }
 
+/** The failed spans with no failed span under them: a failure is handed up, and this is where it began. */
+export function failedAtTheBottom(rows: readonly SpanRow[]): Span[] {
+  const found: Span[] = [];
+  // From the end: how high the rows go between this one and the next failed one, which is under it if they stay below.
+  let highest = 0;
+  for (const { span, depth } of [...rows].reverse()) {
+    if (span.status !== "error") highest = Math.min(highest, depth);
+    else {
+      if (highest <= depth) found.push(span);
+      highest = depth;
+    }
+  }
+  return found.reverse();
+}
+
 const NOTES: Record<TopReason, string> = {
   orphan:
     "The parent of this span has not arrived. That is normal when the caller is not traced, when traces are sampled, or while spans are still coming in.",

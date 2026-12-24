@@ -111,6 +111,8 @@ services:
       # unprovable here. Production never sets this; the deploy touchpoint
       # verifies its absence.
       OBSTACK_NOTIFIER_ALLOW_PRIVATE: "true"
+      # Where an alert's message links to: the web service's own origin.
+      OBSTACK_APP_URL: ${OBSTACK_BETTER_AUTH_URL:-http://localhost:3000}
     # The drive's receiver is reached as host.docker.internal — native on
     # Docker Desktop, mapped to the gateway here so the Linux CI runner
     # resolves it the same way.

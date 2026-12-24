@@ -30,6 +30,9 @@ func SpanRows(workspaceID string, td ptrace.Traces, prices *pricing.Table) (rows
 					rejected.Spans.add(span.Name(), 1)
 					continue
 				}
+				if rejected.SpanTimes.refuses(span.Name(), span.StartTimestamp()) {
+					continue
+				}
 				rows = append(rows, row)
 			}
 		}
@@ -150,10 +153,13 @@ func classify(attrs pcommon.Map) string {
 }
 
 // durationNS is end - start. An end before the start is a broken clock on the
-// client, not something to reject the span over: zero duration still renders.
+// client, not something to reject the span over: zero duration still renders. An end
+// from before 1970, which is what a Go program sends that never set it, is before the
+// start too, although OTLP's times are unsigned: as a duration it is too long for
+// ClickHouse to add to the start, and that fails the INSERT for every span in it.
 func durationNS(span ptrace.Span) uint64 {
 	end, start := span.EndTimestamp(), span.StartTimestamp()
-	if end <= start {
+	if int64(end) <= int64(start) {
 		return 0
 	}
 	return uint64(end - start)

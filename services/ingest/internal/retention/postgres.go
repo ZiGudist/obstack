@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
@@ -72,7 +73,7 @@ func counterDeletes(schema string) []pgDelete {
 // outerBoundDays is the TTL every ClickHouse table carries on its own (migrations
 // 0004 and 0005). It holds for rows no plan is applied to, such as those of a
 // workspace that has been deleted.
-const outerBoundDays = 90
+const outerBoundDays = config.MaxRetentionDays
 
 // telemetryWorkspacesSQL steps through each table's leading index column, one
 // probe per workspace, where a DISTINCT would read every row.
@@ -89,11 +90,15 @@ WITH RECURSIVE
 SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t UNION SELECT id FROM m
                 UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL`
 
-func telemetryWorkspacesReader(pool *pgxpool.Pool) func(ctx context.Context) ([]string, error) {
+// counterWorkspacesSQL is telemetryWorkspacesSQL where the telemetry is in ClickHouse,
+// whose tables have a TTL for the rest.
+const counterWorkspacesSQL = `SELECT workspace_id FROM counter_workspaces`
+
+func workspacesReader(pool *pgxpool.Pool, sql string) func(ctx context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		ctx, cancel := context.WithTimeout(ctx, planQueryTimeout)
 		defer cancel()
-		rows, err := pool.Query(ctx, telemetryWorkspacesSQL)
+		rows, err := pool.Query(ctx, sql)
 		if err != nil {
 			return nil, err
 		}
@@ -101,21 +106,22 @@ func telemetryWorkspacesReader(pool *pgxpool.Pool) func(ctx context.Context) ([]
 	}
 }
 
-// sweepOuterBound applies the 90-day bound to every workspace that has telemetry,
-// whatever its plan and whether or not it still exists. Failures are counted and
-// skipped as they are in Sweep; the error is a pass that ran out of time.
+// sweepOuterBound applies the 90-day bound to every workspace that has telemetry in
+// Postgres, or counter baselines beside the accounts, whatever its plan and whether or
+// not it still exists. Failures are counted and skipped as they are in Sweep; the
+// error is a pass that ran out of time.
 func (s *Sweeper) sweepOuterBound(ctx context.Context) (failed int, err error) {
-	workspaces, err := s.telemetryWorkspaces(ctx)
+	workspaces, err := s.outerWorkspaces(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
 		sweepFailures.Inc()
-		slog.Error("retention sweep could not list the workspaces with telemetry", "error", err)
+		slog.Error("retention sweep could not list the workspaces with rows in Postgres", "error", err)
 		return 1, nil
 	}
 	for _, id := range workspaces {
-		for _, d := range telemetryDeletes {
+		for _, d := range s.outer {
 			_, err := s.sweepPostgresTable(ctx, d.table, d.sql, workspaceRetention{id, outerBoundDays})
 			if ctx.Err() != nil {
 				return failed, ctx.Err()

@@ -90,6 +90,31 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.9.0
+
+0.9.0 gives every liveness and readiness check `timeoutSeconds: 5`. The chart
+said nothing before, and Kubernetes then waits 1 second. On a busy node a healthy
+process can take longer than that to answer, and three late answers in a row restart
+it. Measured with 0.8.0 and 0.9.0 side by side on one kind node, held to 0.1 to 0.2
+CPU for six minutes in all: 0.8.0 had eight such restarts (ClickHouse three, ingest
+three, the node's collector two), 0.9.0 had one (ingest).
+
+**Every pod with such a check rolls once**: ClickHouse, Postgres, ingest, web, both
+collectors and the demo pod. ClickHouse has one copy, and ingest tries a batch three
+times and then drops it. So what arrives in the seconds that ClickHouse needs to
+restart can be lost: upgrade at a quiet moment.
+
+**A pod that hangs is still restarted**, about 4 seconds later than before: 59 to 78
+seconds after it stopped answering, in the same cluster. It leaves its Service after
+11 to 18 seconds, where it was 8 to 11. Postgres' check gives up after 3 seconds by
+itself, which is the default of `pg_isready`.
+
+**An alert's message can link to the app.** The ingest pods get `OBSTACK_APP_URL`, with
+the value of `web.betterAuthUrl`. Set that to the address your browser uses.
+
+It is **additive**: no value is new, and no object is added, removed or renamed. The
+CPU-request budget is unchanged.
+
 ## Upgrading to 0.8.0
 
 0.8.0 is the air-gap posture — what a cluster inside a network with no route
@@ -1076,7 +1101,8 @@ of a 900s `--wait` timeout. The second is `acceptance.ts render` (chart
 exactly the demo pair, the collector's key is in no pod spec and rolls both
 collectors when it changes, `OBSTACK_EXPLAIN_MODE` is always stated and a
 bad value refuses the render, the `/mcp` address follows the web Ingress,
-and the backups objects render only behind their flag — asserted against
+the backups objects render only behind their flag, and every health check states
+its timeout — asserted against
 `helm template`, again before any image is built (`OBSTACK_CHART_DIR` points
 it at another chart directory, which is how each arm was proven red). The
 run's LAST step is the backups rider: `helm upgrade` with

@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { NOW } from "@/mock/generate";
-import { fmtBytes, fmtCores, fmtCost, fmtPerMin, timeAgo } from "./format";
+import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, timeAgo, unitLabel } from "./format";
 
 test("fmtCost never renders a real cost as zero", () => {
   // the smoke trace: a few hundred-thousandths of a dollar
@@ -55,6 +55,9 @@ test("fmtPerMin: a real but low rate is never printed as a zero (D13)", () => {
   // Past 10 the decimals stop carrying information and the separator starts
   // doing the reading: a busy edge on the map is "12,345/min", not "12345".
   assert.equal(fmtPerMin(12_345), "12,345");
+  assert.equal(fmtPerMin(999_999.4), "999,999");
+  assert.equal(fmtPerMin(999_999.6), "1.0M");
+  assert.equal(fmtPerMin(12_345_678), "12.3M");
 });
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -101,9 +104,33 @@ test("fmtBytes steps the unit, so a container limit reads as the manifest wrote 
   assert.equal(fmtBytes(1024 ** 3), "1.0 GiB");
   assert.equal(fmtBytes(1.7 * 1024 ** 3), "1.7 GiB");
   assert.equal(fmtBytes(2.4 * 1024 ** 3), "2.4 GiB");
+  assert.equal(fmtBytes(1.5 * 1024 ** 4), "1.5 TiB");
   // A measured zero is a zero (the infra surface renders a MISSING metric as
   // "—" before it ever reaches a formatter, D13).
   assert.equal(fmtBytes(0), "0 KiB");
+});
+
+test("a unit is shown the way the receiver writes it behind an alert's number", () => {
+  const file = path.resolve(import.meta.dirname, "../../../../services/ingest/internal/alerting/testdata/unit-fixtures.json");
+  const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: { unit: string; shown: string }[] };
+  assert.ok(cases.length > 0, "the shared fixture has no cases");
+  for (const { unit, shown } of cases) assert.equal(unitLabel(unit), shown, unit);
+});
+
+test("fmtTick is short enough for an axis, and never prints a small number as zero", () => {
+  assert.equal(fmtTick(0, "By"), "0");
+  assert.equal(fmtTick(600, "By"), "600");
+  assert.equal(fmtTick(10_200_547_328, "By"), "9.5 GiB");
+  assert.equal(fmtTick(-3_000_000_000, "By"), "-2.8 GiB");
+  assert.equal(fmtTick(10_200_547_328), "10.2G");
+  assert.equal(fmtTick(1_250_000), "1.25M");
+  assert.equal(fmtTick(25_000, "ms"), "25k");
+  assert.equal(fmtTick(9000, "ms"), "9,000");
+  assert.equal(fmtTick(0.00025), "0.00025");
+  assert.equal(fmtTick(0.15000000000000002), "0.15");
+  for (const v of [999, 9999, 99_990, 999_900, 123_456_789, 1023 * 1024 ** 3, 987 * 1024 ** 4]) {
+    for (const unit of ["By", ""]) assert.ok(fmtTick(v, unit).length <= 10, `${v} ${unit}: ${fmtTick(v, unit)}`);
+  }
 });
 
 test("fmtCores speaks millicores under a core and trims decimals above one (D468)", () => {
@@ -153,4 +180,10 @@ test("the mock clock stays inside the mock tree and the facade (D64 standing swe
     importers.filter((f) => !f.startsWith("mock/") && f !== "server/data.ts" && !/\.test\.tsx?$/.test(f)),
     [],
   );
+});
+
+test("traffic keeps a decimal where a whole number would hide a third of it", () => {
+  assert.deepEqual([0, 312, 1536, 491_520, 1_468_006, 6_389_760, 3 * 1024 ** 3].map(fmtByteRate), [
+    "0 B/s", "312 B/s", "1.5 KiB/s", "480 KiB/s", "1.4 MiB/s", "6.1 MiB/s", "3.0 GiB/s",
+  ]);
 });

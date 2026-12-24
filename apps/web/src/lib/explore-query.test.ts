@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { exploreHref, readExploreUrl } from "./explore-query";
+import { HOSTILE_URL_VALUES } from "./hostile-url-values";
+import { VALID_AGGS, type MetricCatalogEntry, type MetricSeriesQuery } from "./metrics-types";
+
+// run with: npm test --workspace apps/web -- explore-query
+
+const entry = (name: string, type: MetricCatalogEntry["type"], attrKeys: string[]): MetricCatalogEntry => ({
+  name, type, unit: "1", lastSeen: "2026-12-24T10:00Z", attrKeys,
+});
+const CATALOG = [
+  entry("http.server.duration", "histogram", ["route"]),
+  entry("http.server.duration", "gauge", ["route"]),
+  entry("system.cpu.utilization", "gauge", ["host.name", "state"]),
+  entry("system.network.io", "sum", ["host.name", "direction"]),
+];
+const read = (href: string) => readExploreUrl(Object.fromEntries(new URL(href, "http://x").searchParams), CATALOG);
+
+test("a chart, its address and the chart again are the same, with a server in it and without", () => {
+  const charts: MetricSeriesQuery[] = [
+    { metric: "http.server.duration", type: "histogram", range: "6h", agg: "p95", groupBy: "route", filters: {} },
+    { metric: "system.cpu.utilization", type: "gauge", range: "1h", agg: "max", groupBy: null, filters: { "host.name": "web-1" } },
+    { metric: "system.network.io", type: "sum", range: "24h", agg: "rate", groupBy: "direction", filters: { "host.name": "Büro & Co = 1" } },
+  ];
+  for (const chart of charts) assert.deepEqual(read(exploreHref(chart)).query, chart);
+});
+
+test("with a server in the address the list has what servers report, and without one it has everything", () => {
+  assert.deepEqual(read("/app/explore?host=web-1").offered.map((m) => m.name), ["system.cpu.utilization", "system.network.io"]);
+  assert.equal(read("/app/explore?host=web-1").query?.metric, "system.cpu.utilization");
+  assert.equal(read("/app/explore").offered.length, CATALOG.length);
+  // Nothing here names a host: the filter stays, to be seen and taken off.
+  const noServers = readExploreUrl({ host: "web-1" }, CATALOG.slice(0, 2));
+  assert.equal(noServers.offered.length, 2);
+  assert.deepEqual(noServers.query?.filters, { "host.name": "web-1" });
+});
+
+test("a name sent as two types is two metrics, and the name alone still finds one", () => {
+  assert.equal(read("/app/explore?metric=http.server.duration&type=gauge").query?.type, "gauge");
+  assert.equal(read("/app/explore?metric=http.server.duration").query?.type, "histogram");
+  assert.equal(readExploreUrl({}, []).query, null);
+});
+
+test("no address leaves what the store can answer", () => {
+  assert.ok(HOSTILE_URL_VALUES.length > 0);
+  for (const key of ["metric", "type", "range", "agg", "group", "host"]) {
+    for (const value of HOSTILE_URL_VALUES) {
+      const { query } = readExploreUrl({ metric: "system.cpu.utilization", type: "gauge", [key]: value }, CATALOG);
+      assert.ok(query, `${key}=${value} opens nothing`);
+      assert.ok(["1h", "6h", "24h"].includes(query.range));
+      assert.ok(VALID_AGGS[query.type].includes(query.agg));
+      assert.ok(query.groupBy === null || CATALOG.some((m) => m.name === query.metric && m.attrKeys.includes(query.groupBy!)));
+      assert.deepEqual(Object.keys(query.filters).filter((k) => k !== "host.name"), []);
+    }
+  }
+});

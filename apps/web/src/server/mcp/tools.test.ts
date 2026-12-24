@@ -33,6 +33,8 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
   assert.equal(face("search_logs").safeParse({ minSeverity: "error" }).success, true);
   assert.equal(face("search_logs").safeParse({ minSeverity: "error+" }).success, false, "the mock's severity DSL is not the contract's");
 
+  assert.deepEqual(face("search_logs").parse({ host: "db-1", dropped: 1 }), { host: "db-1" }, "the server filter reaches the store");
+
   const series = face("get_metric_series").safeParse({ metric: "m", type: "gauge", range: "1h", agg: "avg" });
   assert.equal(series.success, true);
   assert.deepEqual((series.data as { groupBy: unknown; filters: unknown }).groupBy, null, "groupBy defaults to null");

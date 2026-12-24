@@ -1,8 +1,11 @@
 package mapping_test
 
 import (
+	"maps"
 	"math"
+	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +79,8 @@ func newCumulativeHistogramMetrics(name string, bounds []float64, counts []uint6
 }
 
 var (
-	t0 = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	t1 = time.Date(2026, 9, 1, 12, 0, 10, 0, time.UTC)
+	t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	t1 = time.Date(2026, 12, 1, 12, 0, 10, 0, time.UTC)
 )
 
 // newSummaryMetrics builds a summary point; quantiles are pairs of a quantile and its
@@ -532,7 +535,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 	all := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	over := all.AppendEmpty()
 	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
-	over.SetEmptyGauge().DataPoints().AppendEmpty()
+	over.SetEmptyGauge().DataPoints().AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(t0))
 	expo := all.AppendEmpty()
 	expo.SetName("c")
 	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
@@ -764,6 +767,103 @@ func TestActiveCountOnlyCountsTodaysSeries(t *testing.T) {
 	cache.Now = func() time.Time { return nextDay }
 	if got := cache.ActiveCount(workspaceID); got != 0 {
 		t.Errorf("ActiveCount = %d, want 0 — the series' last_seen is not today", got)
+	}
+}
+
+// The store's active series are read into the cache again and again, for the ones that
+// other receivers have let in. A series that this one knows from yesterday counts
+// today when the store says so.
+func TestSeedCountsASeriesKnownFromYesterday(t *testing.T) {
+	cache := mapping.NewSeriesCache(1)
+	now := t0
+	cache.Now = func() time.Time { return now }
+	cache.Seed(workspaceID, []uint64{1})
+	now = t0.Add(24 * time.Hour)
+	if got := cache.ActiveCount(workspaceID); got != 0 {
+		t.Fatalf("ActiveCount = %d on the next day, want 0", got)
+	}
+	cache.Seed(workspaceID, []uint64{1})
+	if got := cache.ActiveCount(workspaceID); got != 1 {
+		t.Errorf("ActiveCount = %d after the store named it again, want 1", got)
+	}
+}
+
+// The active count is kept, not taken again for every question. Over days of exports
+// and reads of the store it stays what counting would give, and admits the same series.
+func TestTheActiveCountIsWhatCountingGives(t *testing.T) {
+	const capacity, series = 10, 25
+	random := rand.New(rand.NewPCG(1, 2))
+	now := t0
+	cache := mapping.NewSeriesCache(capacity)
+	cache.Now = func() time.Time { return now }
+	lastSeen := map[uint64]time.Time{}
+	active := func() (n int) {
+		for _, at := range lastSeen {
+			if !at.Before(now.Truncate(24 * time.Hour)) {
+				n++
+			}
+		}
+		return n
+	}
+
+	for step := range 5000 {
+		now = now.Add(time.Duration(random.IntN(90)) * time.Minute)
+		md := newGaugeMetrics("metric."+strconv.Itoa(random.IntN(series)), 1, t0)
+		rows, _ := mapping.MetricRows(workspaceID, md, newTestCache(1))
+		hash := rows[0].SeriesHash
+		if random.IntN(4) == 0 {
+			cache.Seed(workspaceID, []uint64{hash})
+			if lastSeen[hash].Before(now.Truncate(24 * time.Hour)) {
+				lastSeen[hash] = now
+			}
+		} else {
+			maps.DeleteFunc(lastSeen, func(_ uint64, at time.Time) bool { return at.Before(now.Add(-24 * time.Hour)) })
+			_, known := lastSeen[hash]
+			want := known || active() < capacity
+			if rows, _ := mapping.MetricRows(workspaceID, md, cache); (len(rows) == 1) != want {
+				t.Fatalf("step %d: admitted = %t, want %t", step, !want, want)
+			}
+			if want {
+				lastSeen[hash] = now
+			}
+		}
+		if got, want := cache.ActiveCount(workspaceID), active(); got != want {
+			t.Fatalf("step %d: ActiveCount = %d, counting gives %d", step, got, want)
+		}
+	}
+}
+
+// All workspaces share one lock. One that is at its cap and sends new series must not
+// hold it for a walk through all of its active ones at every point.
+func TestAFullCapCostsNothingPerPoint(t *testing.T) {
+	refuse := func(capacity int) time.Duration {
+		cache := newTestCache(capacity)
+		hashes := make([]uint64, capacity)
+		for i := range hashes {
+			hashes[i] = uint64(i)
+		}
+		cache.Seed(workspaceID, hashes)
+		md := newGaugeMetrics("metric.new", 1, t0)
+		points := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints()
+		for i := range 5000 {
+			dp := points.AppendEmpty()
+			dp.SetTimestamp(pcommon.NewTimestampFromTime(t0))
+			dp.Attributes().PutInt("i", int64(i))
+		}
+		fastest := time.Hour
+		for range 3 {
+			began := time.Now()
+			if rows, _ := mapping.MetricRows(workspaceID, md, cache); len(rows) != 0 {
+				t.Fatalf("%d points of new series admitted at a cap of %d", len(rows), capacity)
+			}
+			fastest = min(fastest, time.Since(began))
+		}
+		return fastest
+	}
+	small, large := refuse(1), refuse(25_000)
+	t.Logf("5,000 new series refused at a cap of 1 in %s, at a cap of 25,000 in %s", small, large)
+	if large > 10*small {
+		t.Errorf("the cap of 25,000 took %s and the cap of 1 only %s", large, small)
 	}
 }
 

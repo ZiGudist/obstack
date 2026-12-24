@@ -163,13 +163,14 @@ jobs:
           expected=$(sort <<'EOF'
           TestEnsureSchemaAcceptsCurrentSchema
           TestEnsureSchemaRefusesWhenPending
+          TestReceiversShareTheSeriesCap
           TestRunMigrateAppliesSchema
           TestWriteFailureIsCountedNotReturned
           EOF
           )
           skipped=$(grep -- '--- SKIP' test-output.log | awk '{print $3}' | sort || true)
           if [ "$skipped" != "$expected" ]; then
-            echo "::error::the skipped tests are not the four this run allows"
+            echo "::error::the skipped tests are not the five this run allows"
             diff <(echo "$expected") <(echo "$skipped") || true
             exit 1
           fi

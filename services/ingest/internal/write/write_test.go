@@ -176,7 +176,7 @@ func llmTrace(model string) ptrace.Traces {
 	span.SetTraceID(pcommon.TraceID{0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36})
 	span.SetSpanID(pcommon.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7})
 	span.SetName("chat")
-	span.SetStartTimestamp(pcommon.NewTimestampFromTime(time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)))
+	span.SetStartTimestamp(pcommon.NewTimestampFromTime(time.Now()))
 	span.Attributes().PutStr("gen_ai.request.model", model)
 	span.Attributes().PutInt("gen_ai.usage.input_tokens", 1000)
 	return td
@@ -229,7 +229,7 @@ func TestWriterCloseSharesOneDeadlineAcrossEveryBatcher(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1), stopRefresh: func() {}}
 	w.spans = newBatcher("spans", 1000, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID },
 		func(ctx context.Context, _ []mapping.SpanRow) error { return blockUntilDone(ctx) })
@@ -298,7 +298,7 @@ func TestWriterCloseDeadlineReachesBothBatchersBeforeEitherDrains(t *testing.T) 
 		return errors.New("clickhouse is down")
 	}
 
-	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1), stopRefresh: func() {}}
 	w.spans = newBatcher("spans", 1, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID }, spansInsert)
 	w.logs = newBatcher("logs", 1, time.Hour,

@@ -21,6 +21,12 @@ ordering matters: a sweep that stops running degrades to keeping telemetry
 The two Postgres tables — alert events and change events — have no outer bound
 of their own: for them, a stopped sweep keeps rows until it runs again.
 
+A span, log line or data point that is older than 90 days when it arrives, or more
+than 7 days ahead, is not stored and does not count towards your usage. The answer to
+its export is a partial success that says how many there were and the time of the first
+as obstack read it, because the usual cause is seconds or milliseconds where
+OpenTelemetry has nanoseconds.
+
 ## "Deleted" means two different things at two different times
 
 Both halves, because only stating one of them would be misleading:

@@ -133,6 +133,19 @@ test("a proposed alert rule keeps its filters and what it does when the data sto
   }
 });
 
+test("an objective whose traces stopped is not just healthy, for the model or on the page", async () => {
+  const objective = {
+    id: "slo_1", name: "Checkout", indicator: { kind: "availability", service: "checkout" }, target: "99", eval_window: "7d", channel_id: null,
+    channel_name: null, enabled: true, status: "healthy", current_pct: 100, budget_burned_pct: 0, good_count: "10", total_count: "10",
+    evaluated_at: new Date(ctx.nowMs), last_transition_at: null, on_schedule: true,
+  };
+  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const { text, panel } = await runTool("get_slo_status", {}, quiet);
+  const note = "No traces for more than 24 hours. The status is from before that.";
+  assert.match(text, new RegExp(`"note":"${note}"`));
+  assert.equal((panel as Extract<AgentPanel, { kind: "table" }>).rows[0].cells[1], `healthy. ${note}`);
+});
+
 test("what an alert says reaches the model without a claim that it was measured", () => {
   const detail = "No data arrived for worker.queue.depth in the last 7m.";
   const asked = alertQuestion({ title: "Queue: no data", detail, severity: "warning", at: "2026-12-23T10:00:00Z" });

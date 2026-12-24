@@ -281,10 +281,10 @@ html[data-look="light"] {
   display: flex;
   justify-content: space-between;
 }
-/* It opens in the top layer, out of the pane its button sits on, so it has a page to blur. */
+/* Solid, because it can open over a headline and Safari does not blur what is behind it. */
 .glass .look-menu.glass {
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  --glass-tint: var(--glass-solid);
+  --glass-drop: 0 1rem 2.5rem rgb(8 10 20 / 0.24);
 }
 .look-menu label {
   position: relative;

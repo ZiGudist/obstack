@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
+import { LOOKS } from "@/lib/look";
 
 // run with: npm test --workspace apps/web
 //
@@ -1128,7 +1129,7 @@ test("(f) every screenshot is the one the manifest pins, at the size it records"
     onDisk,
     "the manifest and public/shots/ disagree about which screenshots exist",
   );
-  assert.ok(onDisk.length >= 4, `only ${onDisk.length} screenshots — the showcase shows four`);
+  assert.equal(onDisk.length, 4 * LOOKS.length, "the showcase shows four screens, each in every look");
 
   for (const entry of manifest) {
     const buf = readFileSync(path.join(SHOTS, entry.file));
@@ -1150,12 +1151,15 @@ test("(f) every screenshot is the one the manifest pins, at the size it records"
   // The other direction: an image the showcase renders and the manifest never
   // heard of would be an unpinned claim on the page.
   const rendered = [...SCREENS.matchAll(/"(\/shots\/[^"]+\.png)"/g)].map((m) => path.basename(m[1])).sort();
-  assert.equal(rendered.length, 4, "the showcase no longer renders four screenshots");
-  for (const file of rendered) {
-    assert.ok(
-      manifest.some((e) => e.file === file),
-      `the showcase renders ${file} and the manifest does not pin it`,
-    );
+  assert.deepEqual(rendered, onDisk, "the showcase and the manifest disagree about which screenshots exist");
+  for (const look of LOOKS) {
+    const own = [...SCREENS.matchAll(new RegExp(`\\b${look}: "/shots/([^"]+)"`, "g"))].map((m) => m[1]);
+    assert.equal(own.length, 4, `the showcase does not have four screens in ${look}`);
+    // Dark is the default and has the plain name; the others say which look they are.
+    for (const file of own) {
+      const named = LOOKS.find((l) => file.endsWith(`-${l}.png`)) ?? "dark";
+      assert.equal(named, look, `${file} is shown in ${look}`);
+    }
   }
 });
 

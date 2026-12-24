@@ -3,13 +3,18 @@
 import { useState } from "react";
 import { SampleLabel } from "@/components/marketing/SampleLabel";
 import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
+import { useLook } from "@/components/shell/LookSwitch";
 
 const shots = [
   {
     id: "trace",
     label: "The pipeline trace",
     blurb: "Webhook → queue → agent → LLM → notify, one trace across five services and five pods.",
-    src: "/shots/trace-pipeline.png",
+    src: {
+      dark: "/shots/trace-pipeline.png",
+      light: "/shots/trace-pipeline-light.png",
+      ocean: "/shots/trace-pipeline-ocean.png",
+    },
   },
   {
     id: "dash",
@@ -18,7 +23,11 @@ const shots = [
     // computes. Pinnable widgets are a demo-only surface, so the blurb names
     // what the screen actually shows.
     blurb: "Requests, errors, latency and LLM cost for your workspace.",
-    src: "/shots/dashboard-widgets.png",
+    src: {
+      dark: "/shots/dashboard-widgets.png",
+      light: "/shots/dashboard-widgets-light.png",
+      ocean: "/shots/dashboard-widgets-ocean.png",
+    },
   },
   {
     id: "logs",
@@ -28,7 +37,11 @@ const shots = [
     // empty as of this sprint and the sentence describes the search the surface
     // performs.
     blurb: "Search log bodies across every pod, each correlated line one click from its trace.",
-    src: "/shots/logs-explorer.png",
+    src: {
+      dark: "/shots/logs-explorer.png",
+      light: "/shots/logs-explorer-light.png",
+      ocean: "/shots/logs-explorer-ocean.png",
+    },
   },
   {
     id: "connections",
@@ -36,12 +49,17 @@ const shots = [
     // D325 class 4, the same sentence the connections wall carries: ten of
     // the 22 connectors are available and the catalog says so on its face.
     blurb: "Kubernetes, Docker, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is listed as coming soon.",
-    src: "/shots/connections.png",
+    src: {
+      dark: "/shots/connections.png",
+      light: "/shots/connections-light.png",
+      ocean: "/shots/connections-ocean.png",
+    },
   },
 ];
 
 export function ScreensShowcase() {
   const [active, setActive] = useState(shots[0]);
+  const look = useLook();
   return (
     <div>
       <div className="mb-3 flex flex-wrap gap-1.5">
@@ -68,7 +86,7 @@ export function ScreensShowcase() {
         ))}
       </div>
       <p className="mb-3 text-[13px] text-mid">{active.blurb}</p>
-      {/* D326 — the four PNGs below are screenshots of the demo, which runs on
+      {/* D326 — the PNGs below are screenshots of the demo, which runs on
           the fabricated corpus. They carry the shell's DEMO WORKSPACE bar in
           their own pixels, but a reader of the landing page is owed the label
           in text as well, above the image rather than under it. */}
@@ -76,8 +94,16 @@ export function ScreensShowcase() {
         screenshots of the demo — {SAMPLE_COPY}
       </SampleLabel>
       <div className="overflow-hidden rounded-xl border border-line-strong shadow-2xl">
+        {/* Lazy, so that the look is known before the picture is asked for. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={active.src} alt={`obstack — ${active.label}`} className="block w-full" />
+        <img
+          src={active.src[look]}
+          alt={`obstack — ${active.label}`}
+          width={1440}
+          height={900}
+          loading="lazy"
+          className="block h-auto w-full"
+        />
       </div>
     </div>
   );

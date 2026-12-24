@@ -5,7 +5,19 @@ import test from "node:test";
 import { validateAlertCondition, type AlertCondition } from "@/lib/alert-types";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
 import { slos } from "@/mock/slos";
-import { chosenFilters, conditionFrom, draftForSlo, draftFrom, filterHint, noDataHint, withMetric } from "./condition-draft";
+import {
+  chosenFilters,
+  conditionFrom,
+  draftForSlo,
+  draftFrom,
+  EMPTY_DRAFT,
+  filterHint,
+  logLinesHint,
+  logLinesQuery,
+  noDataHint,
+  withMetric,
+  type ConditionDraft,
+} from "./condition-draft";
 
 // run with: npm test --workspace apps/web
 //
@@ -96,4 +108,33 @@ test("the form says what the filters do, or why there is nothing to pick", () =>
   assert.equal(hint({ metric: "worker.uptime", filters: queue }), "worker.uptime has no attribute queue, so this rule matches nothing.");
   assert.match(hint({ metric: " " }), /^Choose the metric first/);
   assert.match(filterHint(draftFrom(metric), null, true), /could not be read. Filters that are set stay as they are\.$/);
+});
+
+const log: ConditionDraft = { ...EMPTY_DRAFT, source: "log", service: " nginx ", minSeverity: "error", text: " out of memory ", threshold: "5" };
+
+test("the count beside a log rule asks for what the rule will count", () => {
+  assert.equal(logLinesQuery(log), "window=5m&service=nginx&sev=error&q=out+of+memory");
+  assert.equal(logLinesQuery({ ...log, service: "", minSeverity: "any", window: "1h", threshold: "" }), "window=1h&q=out+of+memory");
+  assert.equal(logLinesQuery({ ...log, service: " ", minSeverity: "any", text: "" }), null, "every line there is");
+  assert.equal(logLinesQuery({ ...log, source: "trace" }), null);
+});
+
+test("a log rule never asks about missing data, whatever was chosen for another source", () => {
+  const condition = conditionFrom({ ...log, onNoData: "alert me", op: "<" });
+  assert.deepEqual(condition, { source: "log", service: "nginx", minSeverity: "error", text: "out of memory", window: "5m", op: ">", threshold: 5 });
+  assert.ok(validateAlertCondition(condition).ok);
+});
+
+test("the form says what the rule would do now, and never takes a failed count for a zero", () => {
+  const now = (lines: number | null) => ({ lines, atMs: new Date(2026, 11, 24, 21, 5).getTime() });
+  assert.equal(logLinesHint(log, now(1204), false), "1,204 lines in the 5m before 21:05, so this rule would alert.");
+  assert.equal(logLinesHint(log, now(5), false), "5 lines in the 5m before 21:05, so this rule would not alert.");
+  assert.equal(logLinesHint({ ...log, threshold: "0" }, now(1), false), "1 line in the 5m before 21:05, so this rule would alert.");
+  for (const threshold of ["", "2.5", "-1", "many"]) {
+    assert.equal(logLinesHint({ ...log, threshold }, now(0), false), "0 lines in the 5m before 21:05.", `threshold ${threshold}`);
+  }
+  assert.equal(logLinesHint(log, null, false), "Counting the lines of the last 5m.");
+  assert.equal(logLinesHint(log, null, true), "The lines could not be counted.");
+  assert.match(logLinesHint(log, now(null), false), /longer than the 5 seconds a rule has, so this rule could not be checked/);
+  assert.match(logLinesHint({ ...log, service: "", minSeverity: "any", text: " " }, null, false), /At least one is needed/);
 });

@@ -273,5 +273,175 @@
     "name": "invalid/condition is null",
     "condition": null,
     "valid": false
+  },
+  {
+    "name": "valid/log of one service at error or worse",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": "error", "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "valid/log containing a text, any line",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "out of memory", "window": "5m", "op": ">", "threshold": 0 },
+    "valid": true
+  },
+  {
+    "name": "valid/log service alone",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "1h", "op": ">", "threshold": 1000 },
+    "valid": true
+  },
+  {
+    "name": "valid/log severity alone, the lowest floor there is",
+    "condition": { "source": "log", "service": null, "minSeverity": "info", "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "valid/log severity alone, the highest",
+    "condition": { "source": "log", "service": null, "minSeverity": "fatal", "text": null, "window": "30m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "valid/log text with a percent sign, an underscore and a letter outside ASCII",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "disk_used 95% caf\u00e9", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "valid/log text of 200 characters, each two UTF-16 units",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25\ud83d\udd25", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "invalid/log with no filter at all",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log floor debug, which would leave no line out",
+    "condition": { "source": "log", "service": null, "minSeverity": "debug", "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log severity in capitals",
+    "condition": { "source": "log", "service": null, "minSeverity": "ERROR", "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log severity a number",
+    "condition": { "source": "log", "service": null, "minSeverity": 17, "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log service empty",
+    "condition": { "source": "log", "service": "", "minSeverity": null, "text": "panic", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log service a number",
+    "condition": { "source": "log", "service": 1, "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log text blank",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": " \t", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log text of nothing but a byte order mark, which is a space in a search",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "\ufeff", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "valid/log text of nothing but U+0085, which is no space in a search",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "\u0085", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": true
+  },
+  {
+    "name": "invalid/log text a number",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": 5, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log text of 201 characters",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log text with a NUL, which no stored line has",
+    "condition": { "source": "log", "service": null, "minSeverity": null, "text": "a\u0000b", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log service with a NUL",
+    "condition": { "source": "log", "service": "ng\u0000inx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log fewer than: a count can be low because lines are late",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": "<", "threshold": 1 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log negative threshold",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": -1 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log threshold with a fraction",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 2.5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log if no data arrives",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/log service key left out",
+    "condition": { "source": "log", "minSeverity": null, "text": "panic", "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log text key left out",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log severity key left out",
+    "condition": { "source": "log", "service": "nginx", "text": null, "window": "5m", "op": ">", "threshold": 5 },
+    "valid": false
+  },
+  {
+    "name": "invalid/log with a metric's filters",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "filters": {} },
+    "valid": false
+  },
+  {
+    "name": "invalid/log with a trace's signal",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "signal": "p95_ms" },
+    "valid": false
+  },
+  {
+    "name": "invalid/log with an unknown key",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "pod": "web-1" },
+    "valid": false
+  },
+  {
+    "name": "invalid/trace with a log's text",
+    "condition": { "source": "trace", "signal": "p95_ms", "service": null, "window": "5m", "op": ">", "threshold": 1, "text": "panic" },
+    "valid": false
+  },
+  {
+    "name": "invalid/metric with a log's severity",
+    "condition": { "source": "metric", "metric": "a", "type": "gauge", "agg": "avg", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "minSeverity": "error" },
+    "valid": false
+  },
+  {
+    "name": "invalid/trace with a log's keys as null",
+    "condition": { "source": "trace", "signal": "p95_ms", "service": null, "window": "5m", "op": ">", "threshold": 1, "text": null },
+    "valid": false
+  },
+  {
+    "name": "invalid/log with a metric's key as null",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "metric": null },
+    "valid": false
   }
 ]

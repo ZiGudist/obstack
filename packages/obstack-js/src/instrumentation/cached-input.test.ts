@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { D8 } from "../testing/d8-contract";
 import { captureSpans, fakeProvider } from "../testing/harness";
+import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { AnthropicInstrumentation } from "./anthropic";
 import { OpenAIInstrumentation } from "./openai";
 
@@ -95,25 +96,72 @@ const cases = [
   { name: "anthropic, no usage", ask: claude, body: MESSAGE, expected: [] },
 ];
 
+async function recorded(ask: (baseURL: string) => Promise<unknown>, ...answers: Parameters<typeof fakeProvider>): Promise<ReadableSpan> {
+  const before = spans.finishedSpans().length;
+  const provider = await fakeProvider(...answers);
+  try {
+    await ask(provider.baseURL);
+    for (let i = 0; i < 50 && spans.finishedSpans().length === before; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  } finally {
+    await provider.close();
+  }
+  // obstack's own: without init(), an Anthropic SDK that traces itself adds one.
+  const made = spans.finishedSpans().slice(before).filter((span) => span.attributes[D8.system] !== undefined);
+  assert.equal(made.length, 1);
+  return made[0]!;
+}
+
 for (const { name, ask, body, expected } of cases) {
   test(`${name}: the input count holds the cached tokens, which are named beside it`, async () => {
-    const before = spans.finishedSpans().length;
-    const provider = await fakeProvider(body);
-    try {
-      await ask(provider.baseURL);
-      for (let i = 0; i < 50 && spans.finishedSpans().length === before; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    } finally {
-      await provider.close();
-    }
-    // obstack's own: without init(), an Anthropic SDK that traces itself adds one.
-    const made = spans.finishedSpans().slice(before).filter((span) => span.attributes[D8.system] !== undefined);
-    assert.equal(made.length, 1);
-    const { attributes } = made[0]!;
+    const { attributes } = await recorded(ask, body);
     const [input, read, created, createdForAnHour] = expected;
     assert.deepEqual([attributes[D8.inputTokens], attributes[D8.cacheRead], attributes[D8.cacheCreation]], [input, read, created]);
     assert.equal(attributes[D8.cacheCreationForAnHour], createdForAnHour);
     assert.equal(attributes[D8.outputTokens], expected.length ? 7 : undefined);
   });
+}
+
+/** What it took to sum up a long conversation within the call, and what an advisor took,
+ *  which is another model with another price. */
+const SUMMARY = {
+  input_tokens: 144,
+  output_tokens: 276,
+  cache_read_input_tokens: 30,
+  cache_creation_input_tokens: 20,
+  cache_creation: { ephemeral_5m_input_tokens: 15, ephemeral_1h_input_tokens: 5 },
+};
+const compacted = (answer: { input_tokens: number; output_tokens: number }) => ({
+  ...answer,
+  iterations: [{ type: "compaction", ...SUMMARY }, { type: "message", ...answer }, { type: "advisor_message", model: "claude-advisor", ...SUMMARY }],
+});
+
+for (const on of ["messages", "beta.messages"]) {
+  for (const stream of [false, true]) {
+    test(`${on}: a compaction is part of what the call took, ${stream ? "streamed" : "plain"}`, async () => {
+      const ask = async (baseURL: string) => {
+        const { Anthropic } = require("@anthropic-ai/sdk") as typeof import("@anthropic-ai/sdk");
+        const client = new Anthropic({ apiKey: "not-a-real-key", baseURL, maxRetries: 0 });
+        const api = on === "messages" ? client.messages : (client.beta.messages as unknown as typeof client.messages);
+        const answer = await api.create({ model: "claude-sonnet-4-5", max_tokens: 64, messages, stream });
+        if (Symbol.asyncIterator in answer) for await (const _ of answer);
+      };
+      // The second call asked for nothing but the summary.
+      for (const answer of [{ input_tokens: 11, output_tokens: 7 }, { input_tokens: 0, output_tokens: 0 }]) {
+        const { iterations, output_tokens } = compacted(answer);
+        const events = [
+          { type: "message_start", message: { ...MESSAGE, content: [], usage: { ...answer, output_tokens: 1, iterations: null } } },
+          { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens, iterations } },
+          { type: "message_stop" },
+        ];
+        const { attributes } = await recorded(ask, { ...MESSAGE, usage: compacted(answer) }, events);
+        const { input_tokens, cache_read_input_tokens: read, cache_creation_input_tokens: created } = SUMMARY;
+        assert.deepEqual(
+          [D8.inputTokens, D8.outputTokens, D8.cacheRead, D8.cacheCreation, D8.cacheCreationForAnHour].map((name) => attributes[name]),
+          [answer.input_tokens + input_tokens + read + created, answer.output_tokens + SUMMARY.output_tokens, read, created, 5],
+        );
+      }
+    });
+  }
 }

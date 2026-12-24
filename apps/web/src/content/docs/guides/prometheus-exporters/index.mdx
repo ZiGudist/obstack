@@ -1,0 +1,231 @@
+export const frontmatter = {
+  title: "Bring your Prometheus exporters in",
+  searchTitle: "Send Prometheus exporter metrics to obstack",
+  description: "Keep the exporters you have. One collector file scrapes them, on servers and in Kubernetes, and obstack stores, charts and alerts.",
+};
+
+# How to bring your Prometheus exporters in
+
+Your exporters stay as they are. One OpenTelemetry Collector scrapes them once a
+minute, the way a Prometheus server does, and sends what it reads to obstack. A
+Prometheus that you already run can go on beside it: an exporter does not mind being
+read twice.
+
+**Status.** Tested on Kubernetes 1.35 in [kind](https://kind.sigs.k8s.io) and in
+Docker, with node_exporter, redis_exporter and Prometheus' own metrics, against an
+obstack with two receivers. What was stored agreed with what the exporters said, also
+after a restart of the collector, of an exporter and of a receiver. It has not been
+tried on a managed cluster such as EKS, GKE or AKS yet.
+
+## What obstack is not
+
+- **There is no PromQL.** You pick a metric, an aggregation and a group in
+  **Explore**. A formula over two metrics is not possible.
+- **There is no remote write**, and no address that Grafana can use as a Prometheus
+  data source. The collector is the way in.
+- **There are no recording rules, and Alertmanager files are not read.** You make the
+  alert rules in obstack.
+- **It keeps one value a minute**, for as long as [your plan](/docs/billing-and-plans)
+  says.
+
+If you live in PromQL, keep Prometheus for that. obstack is for having the numbers
+beside the traces and logs of the same service.
+
+## What you need
+
+- Exporters that the collector can reach.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+Set the two values and get the file:
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/prometheus.yaml
+```
+
+## Exporters at addresses you know
+
+List them, and start the collector in the Docker network that they are in:
+
+```sh
+docker run -d --name obstack-prometheus --restart unless-stopped \
+  --network "<the network of your exporters>" \
+  -v "$PWD/prometheus.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OBSTACK_SCRAPE_TARGETS='[node-exporter:9100, redis-exporter:9121]' \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+Leave `--network` out if the exporters are on other machines. The name before the port
+becomes the service's name in obstack.
+
+**You have a `prometheus.yml`?** Copy its jobs into the file, under `scrape_configs`.
+They work as they are, with their labels and relabelling, except that you write every
+`$` twice: `$1` becomes `$$1`. A job's name becomes the service's name.
+
+## Pods in Kubernetes
+
+Give the collector your key and the file, in a namespace of its own. If you
+[monitor the cluster](/docs/guides/monitor-kubernetes) already, the namespace and the
+secret are there, and you leave out the first two commands:
+
+```sh
+kubectl create namespace obstack-monitor
+kubectl create secret generic obstack --namespace obstack-monitor \
+  --from-literal=endpoint="$OBSTACK_INGEST_ENDPOINT" \
+  --from-literal=api-key="$OBSTACK_COLLECTOR_API_KEY"
+kubectl create configmap obstack-prometheus --namespace obstack-monitor \
+  --from-file=prometheus.yaml
+
+kubectl apply -f https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/prometheus-kubernetes.yaml
+```
+
+It finds every pod with this annotation, in all namespaces:
+
+```yaml
+metadata:
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9100"
+    # prometheus.io/path: /metrics
+```
+
+- **The annotation belongs on the pod**, so in the template of a Deployment or
+  DaemonSet. Some charts put it on the Service, and the collector does not look there.
+- **It does not read ServiceMonitor or PodMonitor objects** of the Prometheus
+  Operator.
+- **Do not list a Service that has several pods behind it** as an address. Every
+  scrape would reach another pod, and the counters would jump between them.
+
+The service's name is the pod's label `app.kubernetes.io/name`, or else `app`, or else
+the name of the pod. Namespace, pod and node are attributes that you can group by.
+
+## Check that it worked
+
+After two minutes, open **Explore**, pick `up`, and group by `service.name`. There is
+one line for each exporter: 1 is reached, 0 is not. If there is none, read the
+collector's own log, with `docker logs obstack-prometheus` or `kubectl logs --namespace
+obstack-monitor deployment/obstack-prometheus`:
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the API key |
+| `Failed to scrape Prometheus endpoint` | that exporter's address, or a network rule in between |
+
+## How your metrics arrive
+
+| In Prometheus | In obstack | Instead of |
+|---|---|---|
+| gauge | a gauge: `avg`, `min`, `max`, `last` | `avg_over_time()` and the like |
+| counter | how much it grew: `rate` for a second, `sum` for the whole step | `rate()`, `increase()` |
+| histogram | one metric, without `_bucket` in its name: `p50` to `p99`, `avg` | `histogram_quantile()` |
+| summary | `_count` and `_sum` as counters, and a gauge for the quantiles | the same three names |
+
+Group a summary's gauge by `quantile`, or the median and the slowest are mixed. Native
+histograms are not stored. If a program serves both kinds, the collector takes the
+buckets.
+
+- **Counting begins at the first scrape.** What a counter had before that is not shown.
+  A new label value begins at its own first scrape, so the very first error of a kind
+  can be missing, as it is in `increase()`.
+- **Restarts are fine.** When an exporter starts again from zero, or the collector was
+  away for some minutes, the growth goes on from where it was.
+- **You do not need `cumulative_to_delta`.** obstack keeps the last total of every
+  counter itself. If your collector already has that processor, it does no harm, but it
+  loses its place when it restarts. You still need it in two cases: your own obstack is
+  v0.1.0 from the Helm chart, which counted such totals twice, or something in your
+  collector gives counters a start time that is later than their real one.
+
+## What it uses of your plan
+
+**No events.** Only spans and log lines count towards the 50,000 a month of the free
+plan. A node_exporter uses none of them.
+
+What metrics do use is **active series: 25,000 for a workspace**, on every plan. A
+series is one metric with one combination of attributes. A normal node_exporter 1.10
+served 1,085 on our test machine with 15 processors. About 23 of those were for each
+processor, so a server with 4 has about 830, and roughly 30 such servers fill a
+workspace. Many disks, mounts and network cards make it more. If you have no
+node_exporter yet, [the Linux server guide](/docs/guides/linux-server) answers the usual
+questions with about 70 to 120. It is also the one that puts a server in the list on
+**Infrastructure**, which does not read node_exporter's names.
+
+- **How many does each exporter make?** Explore, `scrape_samples_scraped`, by
+  `service.name`. Every bucket of a histogram counts there, while obstack counts the
+  histogram as one.
+- **A pod that is replaced makes all of its series again**, because its name is new.
+  The old ones count until the end of the day, in UTC.
+- **At the limit, series that exist go on and new ones are rejected.** The collector
+  then logs `Partial success response`, with how many.
+
+## Leave out what you don't look at
+
+Set `OBSTACK_DROP_METRICS` to the names, as a regular expression for the whole name.
+What it matches is never sent. This list took our node_exporter from 1,085 series to
+748:
+
+```sh
+-e OBSTACK_DROP_METRICS='go_.*|process_.*|promhttp_.*|node_scrape_collector_.*|node_softnet_.*|node_nfsd_.*'
+```
+
+In Kubernetes:
+
+```sh
+kubectl set env deployment/obstack-prometheus --namespace obstack-monitor \
+  OBSTACK_DROP_METRICS='go_.*|process_.*'
+```
+
+To leave out one mount or one network card, use `metric_relabel_configs` with `action:
+drop` in the job, as in Prometheus.
+
+## An alert when an exporter stops
+
+In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
+Then choose **New rule**, pick `up` from the list, and make one rule for each exporter
+that matters:
+
+| Field | Value |
+|---|---|
+| Metric | `up`, a gauge |
+| Filters | `service.name`, the exporter's |
+| Rule | max over 5 minutes below 1 |
+| If no data arrives | **alert me** |
+
+- **You need both halves.** An address that does not answer sends 0. A pod that is gone
+  is not looked for any more and sends nothing, and neither does a collector that has
+  stopped.
+- **It fires after about 6 minutes.** If the exporter's data already stopped twice in
+  the last 24 hours, "no data" takes longer: the shorter of those two gaps, plus the 5
+  minutes.
+- **Choose max and not min.** A single failed scrape is a 0 too, and there is often one
+  while a pod is replaced.
+- **You need the filter.** Without it the rule watches all exporters together, and is
+  quiet as long as one of them answers.
+- **With several copies under one name**, it fires when all of them are gone.
+
+## Before you do this in production
+
+- **Run one collector, not two.** A second one sends every gauge again.
+- **In Kubernetes it can read all pods**: their names, labels and settings, but no
+  Secrets. It changes nothing.
+- **Keep a copy.** The addresses above follow the main branch. After you change the
+  file, replace the ConfigMap and restart:
+
+```sh
+kubectl create configmap obstack-prometheus --namespace obstack-monitor \
+  --from-file=prometheus.yaml --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deployment/obstack-prometheus --namespace obstack-monitor
+```
+
+## Next
+
+- [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes): nodes, pods and
+  container logs, without an exporter
+- [What obstack stores of each metric type](/docs/sdks/bring-your-own-otel#metrics)
+- [Redis](/docs/connectors/redis), [PostgreSQL](/docs/connectors/postgres),
+  [MongoDB](/docs/connectors/mongodb) and [Kafka](/docs/connectors/kafka) without an
+  exporter: the collector asks them itself
+- [obstack and Grafana](/docs/compare/grafana)

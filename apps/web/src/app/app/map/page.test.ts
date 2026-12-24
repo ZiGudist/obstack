@@ -10,8 +10,7 @@ import { resolvedImports } from "@/test-utils/import-specifiers";
 // The `explore/page.test.ts` guard, applied to the map (D367/D391a/D392).
 // Source text rather than imports, for the reason that file states: a
 // component module cannot be imported under `--conditions react-server`
-// without a DOM harness this repo does not have, and `ServiceMapMock` is a
-// `"use client"` body pulling `next/navigation` in. What has to be true here is
+// without a DOM harness this repo does not have. What has to be true here is
 // textual anyway — that the live file names no mock module, that it is not a
 // client component, and that the mock branch returns before any live-only read.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -40,22 +39,23 @@ test("the mock branch renders ServiceMapMock, with zero props, before any live-o
   );
 });
 
-test("ServiceMapMock is the untouched demo body — same client component, same fixture, same picture", () => {
-  assert.ok(MOCK.startsWith('"use client";'), "ServiceMapMock must stay a client component");
+test("the demo tells its own story, drawn by the picture the live map uses", () => {
   assert.match(MOCK, /export function ServiceMapMock\(\)\s*\{/, "ServiceMapMock must take no props");
-  // Pinned markers from the original 165-line ServiceMap.tsx: the verbatim move
-  // (D367) changed the export name and nothing else, so all of these survive.
+  const picture = 'from "@/components/map/MapPicture";';
+  assert.ok(MOCK.includes(picture) && LIVE.includes(picture), "the two maps must look alike");
   for (const marker of [
-    'import { useRouter } from "next/navigation";',
-    'viewBox="0 0 1000 545"',
     'data-tour="map"',
     "agent-worker",
     "3 pods · 3 restarts 1h",
     "812/min",
     "The red edge is today",
   ]) {
-    assert.ok(MOCK.includes(marker), `ServiceMapMock lost "${marker}" — the moved body drifted`);
+    assert.ok(MOCK.includes(marker), `ServiceMapMock lost "${marker}"`);
   }
+});
+
+test("the picture is no client component either: what lights up around a service is a stylesheet", () => {
+  assert.equal(/^\s*"use client";/m.test(read("../../../components/map/MapPicture.tsx")), false);
 });
 
 test("A2/D392: the live map imports no mock data and is a server component", () => {

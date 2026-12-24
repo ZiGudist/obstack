@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "What obstack does not do",
-  description: "The twenty-seven absences, written down so you do not have to discover them.",
+  description: "The twenty-eight absences, written down so you do not have to discover them.",
 };
 
 # What obstack does not do
@@ -82,6 +82,13 @@ no syslog, and no Fly.io, Railway or Heroku Cedar logs, and it has no Loki or
 Elasticsearch compatibility endpoint. For Google Cloud, Azure, Fly.io, Render's
 logs and Heroku Cedar, the guide has you run a small program in between that turns
 them into OTLP.
+
+{/* D363 */}
+
+**Two kinds of metric are not stored: summaries and exponential histograms.**
+Gauges, sums and histograms with explicit buckets are. The answer to an export
+says how many data points were rejected and why, and an OpenTelemetry Collector
+logs that as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 

@@ -476,6 +476,35 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	}
 }
 
+// A summary has no column to go to. The export's other metrics are stored, and the
+// answer says what was not.
+func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
+	e := startServerless(t)
+	_, _, acceptedBefore := e.usage(t)
+
+	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", strings.Replace(gaugeJSON(time.Now()), `"metrics":[`,
+		`"metrics":[{"name":"router.service","summary":{"dataPoints":[{"count":"2","sum":3},{"count":"1","sum":1}]}},`, 1)))
+	if rejected != 2 {
+		t.Errorf("rejected = %d, want the summary's 2 points", rejected)
+	}
+	if !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "summaries") {
+		t.Errorf("message = %q, want it to name the metric and the reason", message)
+	}
+	if got := e.rows(t, "metric_points"); got != 1 {
+		t.Errorf("%d rows, want the gauge's 1", got)
+	}
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
+		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
+	}
+
+	// Nothing of this export is stored, and it is a success all the same: an
+	// exporter must not send it again.
+	if rejected, _ := partialSuccess(t, e.post(t, "/v1/metrics",
+		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","summary":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
+		t.Errorf("an export of a summary alone: rejected = %d, want 1", rejected)
+	}
+}
+
 // Done item 2: a paused telemetry store costs a retryable 503, the process survives,
 // and the sender's retry is stored and billed exactly once.
 func TestServerlessSurvivesAPausedStore(t *testing.T) {

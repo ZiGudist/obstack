@@ -9,8 +9,10 @@ import (
 // first cumulative point is not one of them: it has no row either, but it is kept
 // as the baseline of the next.
 type Rejected struct {
-	NewSeries RejectedPoints // each would start a series past the cap (D376)
-	SeriesCap int            // that cap
+	NewSeries   RejectedPoints // each would start a series past the cap (D376)
+	SeriesCap   int            // that cap
+	Unsupported RejectedPoints // of a metric type the raw table has no columns for
+	Attributes  RejectedPoints // each has more than maxPointAttrs attributes
 }
 
 // RejectedPoints is how many points one reason rejected, and the first metric it
@@ -28,7 +30,9 @@ func (r *RejectedPoints) add(metric string, points int) {
 }
 
 // Total is the number of points rejected for any reason.
-func (r Rejected) Total() int { return r.NewSeries.Points }
+func (r Rejected) Total() int {
+	return r.NewSeries.Points + r.Unsupported.Points + r.Attributes.Points
+}
 
 // Message tells the person who runs the sender what was rejected and what to
 // change. It is empty when nothing was.
@@ -43,6 +47,9 @@ func (r Rejected) Message() string {
 	}
 	say(r.NewSeries, fmt.Sprintf("each would start a new series, and the workspace is at its limit of %d active series. "+
 		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", r.SeriesCap))
+	say(r.Unsupported, "obstack does not store summaries or exponential histograms. "+
+		"Send a histogram with explicit buckets, or gauges and sums.")
+	say(r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
 	if len(parts) == 0 {
 		return ""
 	}

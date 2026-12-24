@@ -1,8 +1,10 @@
 package mapping_test
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -284,7 +286,7 @@ func TestCumulativeHistogramResetEmitsRawSnapshot(t *testing.T) {
 
 // Contract test: a data point carrying more than the 64-attribute limit is
 // dropped whole (ReasonMapping) — a partial attribute set would corrupt the
-// series identity it belongs to.
+// series identity it belongs to — and the sender is told.
 func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
 	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
 	before := testutil.ToFloat64(counter)
@@ -296,12 +298,16 @@ func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
 		dp.Attributes().PutStr(string(rune('a'+i%26))+string(rune('0'+i/26)), "v")
 	}
 
-	rows, _ := mapping.MetricRows(workspaceID, md, cache)
+	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 0 {
 		t.Fatalf("got %d rows, want 0", len(rows))
 	}
 	if delta := testutil.ToFloat64(counter) - before; delta != 1 {
 		t.Errorf("mapping drop delta = %v, want 1", delta)
+	}
+	const want = `Data points rejected. 1 (first metric: "queue.depth"): each has more than 64 attributes. Send fewer.`
+	if rejected.Total() != 1 || rejected.Message() != want {
+		t.Errorf("rejected %d, %q; want 1, %q", rejected.Total(), rejected.Message(), want)
 	}
 	// The dropped point must not have touched the cache — it never had a
 	// valid identity to register.
@@ -379,7 +385,7 @@ func TestSeriesHashIsOrderIndependent(t *testing.T) {
 
 // Unsupported metric types (no column shape in the D363 raw table) are
 // dropped per data point and counted, same posture as every other mapping
-// drop — the export's other metrics still land.
+// drop — the export's other metrics still land, and the sender is told.
 func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
 	before := testutil.ToFloat64(counter)
@@ -403,12 +409,43 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	dp.SetDoubleValue(1)
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(t0))
 
-	rows, _ := mapping.MetricRows(workspaceID, md, cache)
+	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 1 || rows[0].Name != "queue.depth" {
 		t.Fatalf("got %d rows, want the one mappable gauge", len(rows))
 	}
 	if delta := testutil.ToFloat64(counter) - before; delta != 2 {
 		t.Errorf("mapping drop delta = %v, want 2 (summary + exponential histogram)", delta)
+	}
+	const want = `Data points rejected. 2 (first metric: "legacy.summary"): obstack does not store summaries or ` +
+		`exponential histograms. Send a histogram with explicit buckets, or gauges and sums.`
+	if rejected.Total() != 2 || rejected.Message() != want {
+		t.Errorf("rejected %d, %q; want 2, %q", rejected.Total(), rejected.Message(), want)
+	}
+}
+
+// An export can lose points for more than one reason, and the sender has to act on
+// each. A metric's name is the sender's own bytes: the message has to stay short,
+// and valid UTF-8, or gRPC cannot send it.
+func TestRejectedMessageNamesEveryReason(t *testing.T) {
+	md := newGaugeMetrics("a", 1, t0)
+	all := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	over := all.AppendEmpty()
+	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
+	over.SetEmptyGauge().DataPoints().AppendEmpty()
+	summary := all.AppendEmpty()
+	summary.SetName("c")
+	summary.SetEmptySummary().DataPoints().AppendEmpty()
+
+	_, rejected := mapping.MetricRows(workspaceID, md, newTestCache(1))
+	message := rejected.Message()
+	if rejected.Total() != 2 || !utf8.ValidString(message) || len(message) > 600 {
+		t.Errorf("rejected %d, %d bytes, valid UTF-8 %v; want 2 in a short, valid message",
+			rejected.Total(), len(message), utf8.ValidString(message))
+	}
+	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", `1 (first metric: "c")`, "does not store summaries"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to contain %q", message, want)
+		}
 	}
 }
 

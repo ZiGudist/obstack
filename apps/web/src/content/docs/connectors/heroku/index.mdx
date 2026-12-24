@@ -69,7 +69,9 @@ heroku telemetry:update <drain-id> --signals traces,logs,metrics
 
 `container.cpu.usage`, `container.memory.usage` and
 `container.memory.available` are then right. Ignore `container.uptime`, which
-Heroku sends as a running total.
+Heroku sends as a running total. The router's `http.server.request.duration` does
+not arrive: Heroku's example sends it as a summary, and
+[obstack does not store summaries](/docs/what-obstack-does-not-do).
 
 ### What you see from Fir
 

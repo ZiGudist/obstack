@@ -41,6 +41,8 @@ export const VALID_AGGS: Record<MetricCatalogEntry["type"], readonly MetricAgg[]
 
 /** What tells one server's series from another's: the filter behind Explore's `host` parameter. */
 export const HOST_ATTR = "host.name";
+/** And one Docker container's from another's: the filter behind `container`. */
+export const CONTAINER_ATTR = "container.name";
 
 export interface MetricSeriesQuery {
   metric: string;

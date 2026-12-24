@@ -47,7 +47,7 @@ Settings are in `.env`. After an edit, run `./install.sh` again.
 | `OBSTACK_RETENTION_DAYS` | days of telemetry to keep, 1 to 90 |
 | `OBSTACK_WEB_PORT`, `OBSTACK_OTLP_HTTP_PORT`, `OBSTACK_OTLP_GRPC_PORT` | the ports, if 3000, 4318 or 4317 is taken |
 | `OBSTACK_BIND` | `127.0.0.1` is this machine only. `0.0.0.0` lets other machines in |
-| `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com` |
+| `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com`. An alert's message links to the first |
 
 Before you let other machines in, put a proxy with HTTPS in front, because passwords
 and keys would otherwise cross the network in the clear. Anyone who can open the app

@@ -1,0 +1,131 @@
+# obstack-collector — the Kafka connector.
+#
+# A configuration over an unmodified upstream image, like the two files one
+# directory up. The image is `otel/opentelemetry-collector-contrib:0.158.0`
+# rather than the `-k8s` distro those two use: the `kafka_metrics` receiver ships
+# only in full contrib. The customer guide is
+# apps/web/src/content/docs/connectors/kafka/index.mdx.
+#
+# `kafka_metrics` measures the cluster. The receiver named `kafka` is another
+# thing: it reads telemetry that somebody put INTO a topic.
+#
+# One collector watches one cluster, however many brokers it has. It connects as
+# an ordinary client and reads no messages. Where the cluster has ACLs, its user
+# needs Describe and nothing else:
+#
+#   kafka-acls.sh --add --allow-principal User:obstack_monitor \
+#     --operation Describe --topic '*' --group '*'
+#
+# Without the group half Kafka reports no error. It answers that there are no
+# groups, and lag is simply absent.
+
+receivers:
+  kafka_metrics:
+    # One address, or several separated by commas. The brokers answer with their
+    # advertised addresses, and the collector must be able to reach those too.
+    brokers: ${env:KAFKA_BROKERS}
+    # obstack stores one point a minute. Two scrapes per point keep a late scrape
+    # from leaving a minute empty.
+    collection_interval: 30s
+    metadata:
+      # `kafka.brokers` is counted from the client's cached broker list. Upstream
+      # refreshes that every 10 minutes, and a dead broker is still counted until
+      # then. If no broker answers at all, the last count is repeated.
+      refresh_interval: 30s
+    scrapers: [brokers, topics, consumers]
+    # Go regular expressions, for a big cluster: every partition is four series,
+    # and every partition a group reads is two more. These are the upstream
+    # defaults; the first leaves out topics that start with an underscore.
+    topic_match: "^[^_].*$"
+    group_match: ".*"
+    tls:
+      # `false` turns TLS on and verifies the brokers' certificates. A CA file
+      # turns it on too, whatever this says.
+      insecure: ${env:KAFKA_TLS_INSECURE:-true}
+      # Only for certificates that public CAs did not sign.
+      ca_file: "${env:KAFKA_TLS_CA_FILE:-}"
+    # For a cluster that asks for a sign-in, take the comment marks off. It cannot
+    # be switched by a variable: the receiver refuses to start with a `sasl` block
+    # that has no username. Mechanisms: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512.
+    # auth:
+    #   sasl:
+    #     mechanism: "${env:KAFKA_SASL_MECHANISM:-SCRAM-SHA-512}"
+    #     username: "${env:KAFKA_USERNAME}"
+    #     password: "${env:KAFKA_PASSWORD}"
+    resource_attributes:
+      # Off by default upstream. Without it two clusters in one workspace that
+      # share a topic name are the same series, and their numbers are mixed. It
+      # is not enough alone: Apache's Docker image gives every cluster the same id
+      # unless CLUSTER_ID is set, so each cluster also needs its own service.name.
+      kafka.cluster.id:
+        enabled: true
+    # Exactly the series the guide lists, all on by default upstream. Naming them
+    # makes `validate` refuse a name that a later image no longer has.
+    metrics:
+      kafka.brokers:
+        enabled: true
+      kafka.topic.partitions:
+        enabled: true
+      kafka.partition.current_offset:
+        enabled: true
+      kafka.partition.oldest_offset:
+        enabled: true
+      kafka.partition.replicas:
+        enabled: true
+      kafka.partition.replicas_in_sync:
+        enabled: true
+      kafka.consumer_group.members:
+        enabled: true
+      kafka.consumer_group.offset:
+        enabled: true
+      kafka.consumer_group.offset_sum:
+        enabled: true
+      kafka.consumer_group.lag:
+        enabled: true
+      kafka.consumer_group.lag_sum:
+        enabled: true
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name,
+  # deployment.environment.name, cloud.region, ...) onto every metric. Only the
+  # `env` detector: the cloud detectors describe the machine the COLLECTOR runs
+  # on, which is not the machine Kafka runs on.
+  resource_detection:
+    detectors: [env]
+
+  # Brokers, partitions, replicas, in-sync replicas and group members are current
+  # levels, but they leave the receiver typed as cumulative sums. Ingest would
+  # store their change: a cluster with three healthy brokers would read 0.
+  # `cumulative_to_delta` skips sums that can go down, so it does not help.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false
+
+  # At this version it has nothing to convert: the receiver sends no counter that
+  # only goes up, and offsets already arrive as gauges. It stands here so that a
+  # counter added by a later image is stored correctly instead of being handed to
+  # ingest as a running total. `initial_value: drop` takes the first reading as the
+  # starting point instead of sending everything before it as new, and
+  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  cumulative_to_delta:
+    initial_value: drop
+    max_staleness: 0
+
+  # One scrape of a big cluster is one very large message. The limit splits it,
+  # well below the 4.5 MB the hosted ingest accepts in one request.
+  batch:
+    send_batch_size: 4096
+    send_batch_max_size: 4096
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    metrics:
+      receivers: [kafka_metrics]
+      processors: [resource_detection, transform/levels, cumulative_to_delta, batch]
+      exporters: [otlp_http]

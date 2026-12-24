@@ -1,0 +1,180 @@
+export const frontmatter = {
+  title: "Apache Kafka",
+  description: "Send consumer lag, topic offsets, replicas and broker count to obstack with one small collector.",
+};
+
+# Apache Kafka
+
+One small container asks your Kafka cluster about its consumer groups, topics
+and brokers every 30 seconds, and sends the answers to obstack as metrics. Your
+apps and your brokers do not change.
+
+**Status.** Tested with real Kafka 4.3 and 3.9, and with sign-in, TLS, ACLs and
+a stopped broker on 4.3. Managed Kafka has not been tried yet.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/kafkametricsreceiver)
+with a config file from the obstack repository. It reads offsets and cluster
+facts. It does not read your messages.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- A machine with Docker that can reach every broker at the address the broker
+  advertises, not only the first one.
+- If your cluster has ACLs: admin access, once, to create a user.
+
+## 1. Download the config file
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/kafka.yaml
+```
+
+## 2. Create a Kafka user
+
+Skip this step if your cluster has no sign-in.
+
+This user can describe topics and consumer groups and nothing else. It cannot
+read a message, move an offset or delete a topic.
+
+```sh
+export KAFKA_PASSWORD="$(openssl rand -hex 32)"
+
+kafka-configs.sh --bootstrap-server kafka.internal:9092 --command-config admin.properties \
+  --alter --entity-type users --entity-name obstack_monitor \
+  --add-config "SCRAM-SHA-512=[password=$KAFKA_PASSWORD]"
+
+kafka-acls.sh --bootstrap-server kafka.internal:9092 --command-config admin.properties \
+  --add --allow-principal User:obstack_monitor \
+  --operation Describe --topic '*' --group '*'
+```
+
+Put the password in your secret store. Give both grants. Kafka does not report a
+missing one: it answers as if there were no groups or no topics.
+
+Then switch the sign-in on. In `kafka.yaml`, find the five lines that start at `# auth:` and delete the `#`
+and one space after it from each. Leave the password out of the file. It comes
+from the variable below.
+
+## 3. Start the collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `KAFKA_BROKERS` | one or more brokers, such as `kafka-1.internal:9092,kafka-2.internal:9092` |
+| `KAFKA_USERNAME` | `obstack_monitor`, if you did step 2 |
+| `KAFKA_PASSWORD` | the password from step 2 |
+| `KAFKA_TLS_INSECURE` | `false` if your brokers use TLS. Leave it out if they do not |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what this cluster is, such as `service.name=orders-kafka,deployment.environment.name=production` |
+
+In the last one, give each cluster its own `service.name`. Add `cloud.provider`
+or `cloud.region` if you know them. obstack stores them with every number.
+
+```sh
+docker run -d --name obstack-kafka --restart unless-stopped \
+  -v "$PWD/kafka.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e KAFKA_BROKERS -e KAFKA_USERNAME -e KAFKA_PASSWORD -e KAFKA_TLS_INSECURE \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+Run one container for the whole cluster, however many brokers it has.
+
+## 4. Check that it worked
+
+After a minute, open **Explore** and pick `kafka.consumer_group.lag_sum`, with
+`max`, grouped by `group`. Each line is the group's lag on one topic, the one
+where it is furthest behind. Explore does not add topics together. Compare it with
+the `LAG` column in Kafka's own answer, added up for that topic:
+
+```sh
+kafka-consumer-groups.sh --bootstrap-server kafka.internal:9092 \
+  --command-config admin.properties --describe --all-groups
+```
+
+If a number is missing, read `docker logs obstack-kafka`:
+
+| the log says | what to fix |
+|---|---|
+| `is SASL missing?` | the cluster wants a sign-in: step 2 |
+| `SASL_AUTHENTICATION_FAILED` | the Kafka username or password |
+| `is this a plaintext connection speaking to a tls endpoint?` | set `KAFKA_TLS_INSECURE` to `false` |
+| `certificate signed by unknown authority` | set `KAFKA_TLS_CA_FILE`, below |
+| `unable to dial` | the collector cannot reach the address a broker advertises |
+| `GROUP_ID_NOT_FOUND` | the group uses the newer protocol, below |
+| `HTTP Status Code 401` | the obstack API key |
+| nothing, but groups or topics are missing | one of the two grants in step 2 |
+
+## What you see
+
+| question | metrics |
+|---|---|
+| Is a consumer falling behind? | `kafka.consumer_group.lag_sum` for a group and topic, `kafka.consumer_group.lag` for each partition |
+| Is the consumer running at all? | `kafka.consumer_group.members` is 0 |
+| Is it stuck, or only slow? | `kafka.consumer_group.offset` stands still while `kafka.partition.current_offset` climbs |
+| Is a copy of the data missing? | `kafka.partition.replicas_in_sync` is below `kafka.partition.replicas` |
+| Did a broker go away? | `kafka.brokers` drops, within about a minute |
+| How much is on the topic? | `kafka.partition.current_offset` less `kafka.partition.oldest_offset`, and `kafka.topic.partitions` |
+
+Every metric carries `kafka.cluster.id`, and where they apply `topic`,
+`partition` and `group`. Lag counts messages, not seconds.
+
+A topic with 12 partitions and one group reading it makes 76 series: 4 for each
+partition, 2 more for each partition a group reads, and a few totals. A workspace
+holds 25,000 active series. On a big cluster, narrow `topic_match` and
+`group_match` in `kafka.yaml`. Topics that start with an underscore are already
+left out.
+
+## The newer consumer protocol
+
+Kafka 4 has a second kind of consumer group, which an app chooses with
+`group.protocol=consumer`. Collector 0.158.0 cannot read those groups: their lag
+and members are missing, and the log says `GROUP_ID_NOT_FOUND`. Other groups and
+all topics are not affected.
+
+If you have such groups, use the image tag `0.167.0` in step 3. The same config
+file works, and both kinds of group arrive.
+
+## TLS and managed Kafka
+
+If a public authority did not sign your brokers' certificates, mount the CA file
+and set `KAFKA_TLS_CA_FILE` to its path inside the container. For a sign-in other
+than `SCRAM-SHA-512`, set `KAFKA_SASL_MECHANISM` to `SCRAM-SHA-256` or `PLAIN`.
+Pass both variables to the container with `-e`.
+
+**Not tried yet:** the services below. This is what their documentation says. All
+three can use the sign-in block from step 2 and TLS.
+[Confluent Cloud](https://docs.confluent.io/cloud/current/client-apps/config-client.html)
+takes `PLAIN`, with an
+[API key](https://docs.confluent.io/cloud/current/security/authenticate/workload-identities/service-accounts/api-keys/overview.html)
+as the username and its secret as the password.
+Give that key's service account `DESCRIBE` on topics and groups with a
+[Confluent ACL](https://docs.confluent.io/cloud/current/security/access-control/acls/overview.html).
+[Amazon MSK](https://docs.aws.amazon.com/msk/latest/developerguide/msk-password-tutorial.html)
+takes `SCRAM-SHA-512` on
+[port 9096](https://docs.aws.amazon.com/msk/latest/developerguide/port-info.html),
+with the user kept in AWS Secrets Manager. MSK's IAM sign-in needs a setting this
+file does not have.
+[Redpanda](https://docs.redpanda.com/streaming/current/manage/security/authentication/)
+takes `SCRAM-SHA-256` or `SCRAM-SHA-512`, and you create the user with
+`rpk security user create`.
+
+## What it does not do
+
+- **It does not tell you by itself that all of Kafka is down.** Lag and topic
+  numbers stop, but `kafka.brokers` repeats its last count. An alert in obstack
+  does not fire on numbers that stopped arriving.
+- **No message or byte rates, and nothing from inside a broker.** Request times,
+  disk use and controller state are in Kafka's JMX metrics, which this does not
+  read.
+- **No messages, no logs, no traces.** It does not link lag to the trace that
+  caused it.
+- **Only groups that commit to Kafka.** An app that keeps its offsets somewhere
+  else has no lag here. Share groups and Kafka 4's streams groups are not read
+  either.
+- **No history.** Whatever happens while the collector is stopped leaves a gap.

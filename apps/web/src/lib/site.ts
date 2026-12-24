@@ -61,6 +61,25 @@ function parseOrigin(name: string, value: string): string {
   return url.origin;
 }
 
+/**
+ * The token that proves to Google Search Console who owns this website.
+ *
+ * It comes from the environment and is never written in source: Google gives a site
+ * to the account whose token it finds there, so a copy that carried ours would hand
+ * us somebody else's website. It is public once the page is served, not a secret.
+ */
+function googleVerification(env: Record<string, string | undefined> = process.env): string | null {
+  const token = env.OBSTACK_GOOGLE_SITE_VERIFICATION?.trim() ?? "";
+  if (token === "") return null;
+  // Google shows a whole `<meta>` tag to copy, and that in here would verify nothing.
+  if (!/^[\w-]+$/.test(token)) {
+    throw new Error(
+      `OBSTACK_GOOGLE_SITE_VERIFICATION=${JSON.stringify(token)} must be only the value of the tag's content attribute.`,
+    );
+  }
+  return token;
+}
+
 /** The picture a shared link shows, 1200 by 630. `scripts/link-preview.html` draws it. */
 export const LINK_PREVIEW = {
   path: "/link-preview.png",
@@ -89,8 +108,11 @@ export function pageMetadata(page: { title: string; description?: string; path: 
   const url = `${site}${path}`;
   const { path: image, ...size } = LINK_PREVIEW;
   const images = [{ url: `${site}${image}`, ...size }];
+  // Google reads it on the home page only.
+  const google = path === "/" ? googleVerification() : null;
   return {
     ...words,
+    ...(google === null ? {} : { verification: { google } }),
     alternates: { canonical: url },
     openGraph: { ...words, type: "website", siteName: "obstack", url, images },
     twitter: { ...words, card: "summary_large_image", images },

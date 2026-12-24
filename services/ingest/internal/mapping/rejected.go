@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// Rejected is the points of one export that MetricRows gave no row, by reason. A
-// first cumulative point is not one of them: it has no row either, but it is kept
-// as the baseline of the next.
+// Rejected is the points of one export that MetricRows gave no row, by reason. Two
+// kinds of point have no row and are not in it, because nothing is lost: a first
+// cumulative point, which is kept as the baseline of the next, and a point that
+// says it has no value.
 type Rejected struct {
 	NewSeries   RejectedPoints // each would start a series past the cap (D376)
 	SeriesCap   int            // that cap

@@ -221,12 +221,28 @@ func dropUnsupported(workspaceID string, metric pmetric.Metric, rejected *Reject
 	}
 }
 
+// dataPoint is what baseRow reads of a point, whichever type it is.
+type dataPoint interface {
+	Attributes() pcommon.Map
+	Timestamp() pcommon.Timestamp
+	Flags() pmetric.DataPointFlags
+}
+
 // baseRow builds the columns common to every point regardless of temperament:
 // identity (series_hash, D375/D378), the promoted resource columns, and the
-// point's own attribute Map. ok is false when the point carries more than
-// maxPointAttrs attributes (D363 §2) — dropped whole and counted, because a
-// partial attribute set would corrupt the series it belongs to.
-func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype string, attrs pcommon.Map, ts pcommon.Timestamp, rejected *Rejected) (row MetricRow, hash uint64, ok bool) {
+// point's own attribute Map. ok is false when the point gives no row:
+//
+//   - it is flagged "no recorded value": its series has stopped, and the zero in it
+//     is not a reading. Nothing is lost with it, so it is not a rejected point; it
+//     touches no baseline and takes no place under the cap;
+//   - it carries more than maxPointAttrs attributes (D363 §2) — dropped whole and
+//     counted, because a partial attribute set would corrupt the series it belongs
+//     to.
+func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype string, dp dataPoint, rejected *Rejected) (row MetricRow, hash uint64, ok bool) {
+	if dp.Flags().NoRecordedValue() {
+		return MetricRow{}, 0, false
+	}
+	attrs := dp.Attributes()
 	if attrs.Len() > maxPointAttrs {
 		rejected.Attributes.add(metric.Name(), 1)
 		metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
@@ -241,7 +257,7 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 		Unit:               metric.Unit(),
 		Service:            res.service,
 		SeriesHash:         hash,
-		Timestamp:          ts.AsTime(),
+		Timestamp:          dp.Timestamp().AsTime(),
 		Attributes:         pointAttrs,
 		ResourceAttributes: res.attributes,
 	}
@@ -255,7 +271,7 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, dps pmetric.NumberDataPointSlice, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeGauge, dp.Attributes(), dp.Timestamp(), rejected)
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeGauge, dp, rejected)
 		if !ok {
 			continue
 		}
@@ -281,7 +297,7 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 	}
 	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp.Attributes(), dp.Timestamp(), rejected)
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp, rejected)
 		if !ok {
 			continue
 		}
@@ -323,7 +339,7 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeHistogram, dp.Attributes(), dp.Timestamp(), rejected)
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeHistogram, dp, rejected)
 		if !ok {
 			continue
 		}

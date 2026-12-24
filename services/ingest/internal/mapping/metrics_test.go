@@ -1,6 +1,7 @@
 package mapping_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -465,6 +466,68 @@ func TestNonMonotonicCumulativeSumIsStoredAsItsLevel(t *testing.T) {
 	rows, _ := mapping.MetricRows(workspaceID, delta, cache)
 	if len(rows) != 1 || rows[0].Type != mapping.MetricTypeSum || rows[0].Value != -6 {
 		t.Errorf("delta sum = %+v, want one sum row of -6", rows)
+	}
+}
+
+// A point flagged "no recorded value" says that its series has stopped: the
+// Prometheus receiver sends one when a target goes away. Its zero is not a
+// reading. It gives no row, it is not a counter reset, and it takes no place under
+// the cap.
+func TestPointWithoutARecordedValueGivesNoRow(t *testing.T) {
+	noValue := func(md pmetric.Metrics) pmetric.Metrics {
+		metric := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+		flags := pmetric.DefaultDataPointFlags.WithNoRecordedValue(true)
+		switch metric.Type() {
+		case pmetric.MetricTypeGauge:
+			metric.Gauge().DataPoints().At(0).SetFlags(flags)
+		case pmetric.MetricTypeSum:
+			metric.Sum().DataPoints().At(0).SetFlags(flags)
+		case pmetric.MetricTypeHistogram:
+			metric.Histogram().DataPoints().At(0).SetFlags(flags)
+		}
+		return md
+	}
+	at := func(minute int) time.Time { return t0.Add(time.Duration(minute) * time.Minute) }
+
+	for name, tc := range map[string]struct {
+		export func(value float64, minute int) pmetric.Metrics
+		read   func(mapping.MetricRow) float64
+		want   []float64 // of 100, 110, no value, 115
+	}{
+		"gauge": {func(v float64, m int) pmetric.Metrics { return newGaugeMetrics("g", v, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{100, 110, 115}},
+		"up-down counter": {func(v float64, m int) pmetric.Metrics { return newUpDownMetrics("u", v, t0, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{100, 110, 115}},
+		"counter": {func(v float64, m int) pmetric.Metrics { return newCumulativeSumMetrics("c", v, t0, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{10, 5}},
+		"histogram": {func(v float64, m int) pmetric.Metrics {
+			return newCumulativeHistogramMetrics("h", []float64{1}, []uint64{uint64(v), 0}, v, uint64(v), t0, at(m))
+		}, func(r mapping.MetricRow) float64 { return r.HSum }, []float64{10, 5}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cache := newTestCache(noCapPressure)
+			var got []float64
+			send := func(md pmetric.Metrics) {
+				rows, rejected := mapping.MetricRows(workspaceID, md, cache)
+				if rejected.Total() != 0 {
+					t.Errorf("rejected %+v, want nothing: the sender did nothing wrong", rejected)
+				}
+				for _, r := range rows {
+					got = append(got, tc.read(r))
+				}
+			}
+			send(noValue(tc.export(0, 0)))
+			if active := cache.ActiveCount(workspaceID); active != 0 {
+				t.Errorf("%d active series after a point without a value, want none", active)
+			}
+			send(tc.export(100, 1))
+			send(tc.export(110, 2))
+			send(noValue(tc.export(0, 3)))
+			send(tc.export(115, 4))
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("stored %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

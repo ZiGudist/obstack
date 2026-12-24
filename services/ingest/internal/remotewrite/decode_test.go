@@ -3,6 +3,7 @@ package remotewrite_test
 import (
 	"encoding/binary"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 
@@ -33,6 +34,43 @@ func TestDecode(t *testing.T) {
 	}
 	if got.Samples() != 3 {
 		t.Errorf("Samples = %d, want 3", got.Samples())
+	}
+}
+
+// Two requests as Prometheus 3.17.0 sent them, with write_relabel_configs that kept a
+// few metrics of itself and of node_exporter: one of samples, one of types.
+func TestDecodeOfPrometheus(t *testing.T) {
+	decode := func(file string) remotewrite.Request {
+		body, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := remotewrite.Decode(body, limit)
+		if err != nil {
+			t.Fatalf("Decode of %s = %v", file, err)
+		}
+		return req
+	}
+	samples, types := decode("prometheus-3.17-samples.snappy"), decode("prometheus-3.17-types.snappy")
+	if len(samples.Series) != 109 || samples.Samples() != 109 || len(samples.Types) != 0 {
+		t.Errorf("the samples have %d series, %d samples and %d types, want 109, 109 and 0", len(samples.Series), samples.Samples(), len(samples.Types))
+	}
+	want := remotewritetest.Series("go_gc_duration_seconds", 1_798_153_853_657, 0.000139542, "quantile", "0.5", "job", "node", "instance", "127.0.0.1:19100")
+	if got := samples.Series[2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the third series = %+v, want %+v", got, want)
+	}
+	if len(types.Series) != 0 || len(types.Types) != 359 {
+		t.Errorf("the types have %d series and %d types, want 0 and 359", len(types.Series), len(types.Types))
+	}
+	for name, want := range map[string]string{
+		"go_gc_duration_seconds":              "summary",
+		"prometheus_http_requests_total":      "counter",
+		"prometheus_http_response_size_bytes": "histogram",
+		"prometheus_tsdb_wal_segment_current": "gauge",
+	} {
+		if got := types.Types[name]; got != want {
+			t.Errorf("the type of %s = %q, want %q", name, got, want)
+		}
 	}
 }
 

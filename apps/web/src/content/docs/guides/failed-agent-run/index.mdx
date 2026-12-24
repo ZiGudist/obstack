@@ -1,0 +1,66 @@
+export const frontmatter = {
+  title: "Debug a failed agent run",
+  searchTitle: "How to find out why an AI agent run failed",
+  description: "Work down one trace, from the request to the agent, the tool, the model call and the pod, and know where to stop.",
+};
+
+# How to find out why an AI agent run failed
+
+Open the trace of the run and read it from the top down: the request, the agent's
+step, the tool calls, the model calls, then the pod it all ran on. The first span
+that is marked as an error is where the failure showed. The cause is often one
+layer lower, such as a pod that ran out of memory in the middle of an answer.
+
+## Why the layers have to be in one place
+
+An agent fails in ways that look the same from outside. The user sees a cut-off
+or missing answer, and the reason can be in any layer:
+
+| What the user sees | Possible reason | Where it shows |
+|---|---|---|
+| The answer stops in the middle | the token limit was reached | the model call's finish reason |
+| The answer stops in the middle | the pod was killed | the container's logs and its restarts |
+| "Something went wrong" | a tool returned an error | the tool span and its log lines |
+| A wrong answer | a tool returned nothing useful | the tool's own service, and the prompt the model got |
+| It takes a minute | the agent repeated one step | the number of spans under the agent step |
+
+With model calls in one tool and logs in another, you match them by hand from the
+time of day. In one trace they are already matched.
+
+## The steps in obstack
+
+1. **Find the run.** Open **Traces** and set the status to errors. You can also
+   filter by service, model, duration and cost.
+2. **Read the waterfall.** Each row is a span, coloured by layer. Look for the
+   first error, and for a row that is much longer than you expect.
+3. **Open the model call.** It shows the model, the tokens, the finish reason and,
+   if your setup sends them, the prompt and the answer. A finish reason of
+   `length` means that the limit was reached.
+4. **Read the logs beside the trace.** They are the lines that carry this trace's
+   id, and nearby lines from the same service.
+5. **Look at the pod.** On Kubernetes, spans and log lines carry the pod, namespace
+   and container they came from, so you can see whether one pod holds all the
+   failures.
+6. **See if it happened before.** **Issues** groups error spans that have the same
+   shape, with a count, so you can tell one bad run from a pattern.
+
+## Let something else read it first
+
+- **[Explain](/docs/explain)** hands one trace's spans and logs to an AI model and asks
+  what failed. Every piece of evidence links to its span or log line. It needs a model
+  connected to the obstack you use, and prompts and answers are never sent to it.
+- **[Your coding agent](/docs/mcp)** can read the same trace over MCP while it has
+  your code open. The endpoint is read-only.
+
+## What a trace cannot tell you
+
+A trace shows what ran, in what order, and what it returned. It does not judge
+whether an answer was right, and obstack has no evaluations or test datasets. If
+most of your failures are bad answers from runs with no error in them, a tool built
+around evaluation will help you more. [Langfuse](/docs/compare/langfuse) and
+[Arize Phoenix](/docs/compare/arize-phoenix) are two.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents), if your runs are not traced yet
+- [Track LLM cost per request](/docs/guides/llm-cost-per-request)

@@ -1,0 +1,68 @@
+export const frontmatter = {
+  title: "obstack and LangSmith",
+  searchTitle: "obstack vs LangSmith: differences and when to use each",
+  description: "LangSmith covers testing, deploying and tracing agents. obstack is open source and follows a request down to the pod. Checked on LangSmith's own pages.",
+};
+
+# obstack vs LangSmith
+
+Choose LangSmith to test, deploy and trace agents in one vendor's product: it has
+evaluations, datasets, review queues, a prompt hub and a place to run the agent. Choose
+obstack for an open-source tool that anyone can self-host for free, and that puts your
+own services, logs and pods in the same trace as the agent.
+
+*We make obstack. Everything about LangSmith here was checked on LangChain's own pages on
+2026-12-24. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | LangSmith | obstack |
+|---|---|---|
+| Licence | [proprietary](https://docs.langchain.com/langsmith/faq). The [client SDK](https://github.com/langchain-ai/langsmith-sdk/blob/main/LICENSE) is MIT | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Self-hosting | [an add-on to the Enterprise plan](https://docs.langchain.com/langsmith/self-hosted) | [free, with no usage limit](/docs/self-hosting/install) |
+| What it needs | Kubernetes, with [16 vCPUs and 64 GB of memory or more](https://docs.langchain.com/langsmith/kubernetes) | Docker and about 3 GB of free memory to start, or a [Helm chart](/docs/self-hosting/helm-chart) |
+| OpenTelemetry | [traces, over HTTP](https://docs.langchain.com/langsmith/trace-with-opentelemetry) | traces, logs and metrics, over HTTP, and also gRPC when you host it |
+| Logs beside a trace | [for agents deployed on LangSmith](https://docs.langchain.com/langsmith/manage-trace). We found no page that offers it for apps hosted elsewhere | for any app that sends its logs, with the pod they came from |
+| Evaluations and datasets | [yes](https://www.langchain.com/pricing) | no |
+| Prompt management | [yes](https://www.langchain.com/pricing) | no |
+| Runs your agent | [yes](https://docs.langchain.com/langsmith/control-plane) | no |
+| MCP server | [hosted, covering runs, prompts, datasets and experiments](https://docs.langchain.com/langsmith/langsmith-remote-mcp) | [reads only](/docs/mcp), except for creating an ingest key |
+| Hosted, free | [5,000 traces a month, one seat](https://www.langchain.com/pricing), then you pay per trace | [50,000 events a month, 7 days](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$39 a seat each month, with 10,000 traces](https://www.langchain.com/pricing), then you pay per trace | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans). No charge per seat |
+
+The two hosted plans count different things. LangSmith counts
+[a trace, one run of your application](https://www.langchain.com/pricing), however many
+steps it has, and keeps base traces for 14 days. obstack counts every span and every log
+line, so an agent with many steps uses more of the plan.
+
+## Choose LangSmith when
+
+- you want to test and score agents before and after a release;
+- you want the same vendor to run the agent and trace it;
+- people need to review and label answers in a queue;
+- your runs have many steps, and paying for each trace suits you better;
+- you want a paid product with an Enterprise plan. obstack sells no support contract, and
+  has no single sign-on and no audit log.
+
+LangSmith [works with any framework](https://docs.langchain.com/langsmith/faq), not only
+with LangChain. It is also the more established product. obstack became public in December
+2026.
+
+## Choose obstack when
+
+- the code has to be open, or the data has to stay on your machines without an
+  enterprise contract;
+- your agent calls services that you run, and you need their spans, logs and pods in the
+  same trace;
+- a whole team needs access and you do not want to pay by the seat.
+
+LangChain and LangGraph apps can send to obstack through OpenInference. The setup is in
+[bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are).
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [obstack and Langfuse](/docs/compare/langfuse), [Arize Phoenix](/docs/compare/arize-phoenix)
+  or [Datadog](/docs/compare/datadog)

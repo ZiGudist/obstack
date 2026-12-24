@@ -1,0 +1,64 @@
+export const frontmatter = {
+  title: "obstack and Arize Phoenix",
+  searchTitle: "obstack vs Arize Phoenix: when to use each",
+  description: "Phoenix gives you tracing and evaluation from one small server. obstack joins agents to services, logs and pods. Checked on Arize's own pages.",
+};
+
+# obstack vs Arize Phoenix
+
+Choose Phoenix to trace and evaluate a model or an agent on one small server of your
+own: it has evaluations, datasets, experiments and prompt versions, and obstack has
+none of them. Choose obstack when the agent is one part of a larger system, and you want
+its services, logs and pods in the same trace.
+
+*We make obstack. Everything about Phoenix here was checked on Arize's own pages on
+2026-12-24. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | Phoenix | obstack |
+|---|---|---|
+| Licence | [Elastic License 2.0](https://arize.com/docs/phoenix/self-hosting/license): you can use and change it, but [not offer it to others as a hosted service](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Self-hosting | [free, with every feature](https://arize.com/docs/phoenix/self-hosting) | [free, with no usage limit](/docs/self-hosting/install) |
+| What you run | [one server, with SQLite or PostgreSQL](https://arize.com/docs/phoenix/self-hosting/architecture) | web, ingest, Postgres and ClickHouse |
+| OpenTelemetry | [traces, over HTTP and gRPC](https://arize.com/docs/phoenix/tracing/concepts-tracing/how-tracing-works) | traces, logs and metrics, over HTTP, and also gRPC when you host it |
+| Logs and pods beside a trace | we found no page that offers it | yes |
+| Evaluations and datasets | [yes](https://arize.com/docs/phoenix/self-hosting) | no |
+| Prompt management | [yes](https://arize.com/docs/phoenix/self-hosting) | no |
+| MCP server | [built in, in beta, reads and writes](https://arize.com/docs/phoenix/integrations/mcp) | [reads only](/docs/mcp), except for creating an ingest key |
+| How long data is kept | [forever, unless you set a limit](https://arize.com/docs/phoenix/settings/data-retention) | [up to 90 days](/docs/retention) |
+| Hosted by its makers | a separate product, [Arize AX](https://arize.com/pricing/): free for 25,000 spans a month and 15 days, or $50 a month for 50,000 spans and 30 days | [free for 50,000 events a month and 7 days, or $49 a month for 1,000,000 events and 30 days](/docs/billing-and-plans) |
+
+## Choose Phoenix when
+
+- you want evaluations, datasets and prompt versions on your own server at no cost;
+- you want the smallest thing to run: one server and a SQLite file;
+- you want to keep traces for longer than 90 days.
+
+Arize also makes [OpenInference](https://github.com/Arize-ai/openinference/blob/main/LICENSE),
+Apache-2.0 instrumentation for model and agent libraries. obstack reads it too. Phoenix
+is the more established project, because obstack became public in December 2026.
+
+## Choose obstack when
+
+- a run crosses your own services, and the cause can be a log line or a pod that ran out
+  of memory;
+- you want metrics, alerts, service levels and incidents over the same data;
+- you want a licence that is approved as open source. AGPL-3.0 is, and the Elastic
+  License 2.0 is not on the
+  [Open Source Initiative's list](https://opensource.org/licenses).
+
+## Move between them, or use both
+
+Apps that are set up with OpenInference already send OpenTelemetry. To try obstack, point
+the exporter at it with the settings in the
+[quickstart](/docs/quickstart#send-your-first-trace). To use both, run an OpenTelemetry
+Collector with one exporter for each.
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [obstack and Langfuse](/docs/compare/langfuse), [LangSmith](/docs/compare/langsmith)
+  or [Datadog](/docs/compare/datadog)

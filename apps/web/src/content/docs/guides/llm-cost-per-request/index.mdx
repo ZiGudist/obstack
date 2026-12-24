@@ -1,0 +1,79 @@
+export const frontmatter = {
+  title: "LLM cost per request",
+  searchTitle: "How to track LLM cost per request",
+  description: "Get the cost of each request, model and service from token counts, and avoid the usual ways to count it wrong.",
+};
+
+# How to track LLM cost per request
+
+Record the model and the token counts on every model call, put those calls in the
+trace of the request that caused them, and multiply the tokens by the model's
+price. The cost of the request is the sum over its model calls. OpenTelemetry
+already has fields for the model and the tokens, so your app never has to send a
+price.
+
+## Why the provider's bill is not enough
+
+A provider's bill tells you what each API key or project spent. It cannot tell you
+that one endpoint costs ten times another, or that one agent run called the model
+forty times. For that, the cost has to sit on the request.
+
+## What each model call has to carry
+
+| Field | OpenTelemetry attribute |
+|---|---|
+| The model that answered | `gen_ai.response.model` |
+| Tokens in | `gen_ai.usage.input_tokens` |
+| Tokens out | `gen_ai.usage.output_tokens` |
+
+[Most agent and model libraries](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are)
+can send these already.
+
+## How obstack works it out
+
+obstack prices a model call when it arrives, from the model and its tokens, and
+keeps the result on the span. Then:
+
+- a **trace** shows the cost of that one request;
+- **Traces** can be filtered to the requests above a cost you choose;
+- **Costs** adds it up by model and by service, over a day, a week or 30 days.
+
+If the call went through a gateway that reports its own charge, obstack uses that
+charge: [OpenRouter](/docs/gateways/openrouter), [LiteLLM](/docs/gateways/litellm)
+and the [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway).
+
+A model that obstack has no price for is shown as **unpriced**, never as $0.
+
+## Six ways to count it wrong
+
+1. **Counting a run twice.** Many libraries put the run's total on the agent span
+   as well as on each model call. Add up the model calls only. obstack does.
+2. **Two instrumentations on one client.** Each sends a span, so each call counts
+   twice. Keep one.
+3. **Pricing cached input as new input.** Reading from a provider's cache costs much
+   less, and writing to it can cost more. The details, and the few cases obstack
+   cannot tell apart, are in
+   [bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are).
+4. **Pricing the model you asked for.** A gateway or an alias can answer with
+   another one. Use the model in the response.
+5. **Missing streamed calls.** Some instrumentations record no tokens for them.
+   obstack's own two SDKs [do not record streamed calls](/docs/what-obstack-does-not-do#the-sdks).
+6. **Reading an unknown price as free.** A new model with no price should stand out,
+   not disappear into the total.
+
+## What obstack does not do with cost
+
+It has no budgets that stop a call and no forecast. It has no split by customer or by
+feature, only by model and by service. The figure is worked out from published
+prices, so it will not match an invoice that has discounts on it.
+
+## Coding agents cost money too
+
+[Claude Code](/docs/connectors/claude-code) and [OpenAI Codex](/docs/connectors/codex)
+send the same kind of data. Their guides show what each session cost, on the same
+screens.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)

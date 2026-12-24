@@ -1,0 +1,106 @@
+export const frontmatter = {
+  title: "Trace an AI agent",
+  searchTitle: "How to trace an AI agent with OpenTelemetry",
+  description: "Which spans an agent needs, which libraries already send them, and how to check that a trace is complete.",
+};
+
+# How to trace an AI agent with OpenTelemetry
+
+Give one agent run one trace. The request that starts the run is the root span,
+the agent's steps sit under it, and every tool call and model call is a span under
+the step that made it. Most agent libraries can send these spans already, so the
+work is to turn them on, keep one trace id across services, and point the
+exporter at a backend that reads them.
+
+## The spans one run needs
+
+```
+POST /chat                    the request
+└─ answer_question            the agent
+   ├─ knowledge_lookup        a tool call
+   │  └─ GET /internal/search the service that tool calls
+   └─ chat gpt-4o-mini        a model call
+```
+
+| Span | Where it comes from | What it should carry |
+|---|---|---|
+| Request | your web framework's OpenTelemetry instrumentation | `http.request.method` or `http.route` |
+| Agent step | your agent library, or a span you start | `gen_ai.operation.name` = `invoke_agent` |
+| Tool call | your agent library, or a span you start | `gen_ai.operation.name` = `execute_tool` |
+| Model call | your model client's instrumentation | the model, the token counts and the finish reason |
+
+These names come from OpenTelemetry's
+[GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai).
+They are still changing, so expect some libraries to send older names.
+obstack reads both the older and the newer names of the fields it uses.
+
+## 1. Turn on what your library already sends
+
+obstack has been checked with the Vercel AI SDK 5, 6 and 7, OpenInference (for
+LangChain, OpenAI, the OpenAI Agents SDK and LlamaIndex), OpenLLMetry and Claude
+Code. The versions, the setup code and the odd cases of each are in
+[bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are).
+
+Use one instrumentation for each model client. Two of them send two spans for one
+call, and the tokens are counted twice.
+
+## 2. Add spans to an agent loop you wrote yourself
+
+Start a span around each step and each tool call, and name what it is:
+
+```python
+from opentelemetry import trace
+
+tracer = trace.get_tracer("my-agent")
+
+with tracer.start_as_current_span("answer_question") as step:
+    step.set_attribute("gen_ai.operation.name", "invoke_agent")
+    with tracer.start_as_current_span("knowledge_lookup") as tool:
+        tool.set_attribute("gen_ai.operation.name", "execute_tool")
+        facts = lookup(question)
+```
+
+Model calls made inside the step become its children by themselves, because the
+step is the current span.
+
+## 3. Keep one trace across services and queues
+
+A tool that calls another service must send the `traceparent` header, and the
+service must read it. OpenTelemetry's HTTP instrumentations do both. For a queue,
+put the header in the message and start the worker's span from it. Without this
+step the run breaks into several short traces, and the slow part is in the one you
+are not looking at.
+
+## 4. Send logs with the same trace id
+
+Send your logs through OpenTelemetry too, so that a line written inside a span
+carries that span's id. In obstack those lines then open beside the trace. A line with
+no trace id still shows as *nearby*, matched by time and service. obstack does
+not guess an id out of the message text.
+
+## 5. Send it and check it
+
+Point the exporter at your backend with the three settings in the
+[quickstart](/docs/quickstart#send-your-first-trace), run the agent once and open
+the trace. It is complete when:
+
+- there is **one** trace for the run, not one for each service;
+- every model call shows a model and a token count that is not zero;
+- each tool call sits under the step that made it;
+- a tool that failed is marked as an error, and not only logged.
+
+## Before you do this in production
+
+- **Prompts and answers can hold personal data.** Some libraries send them by
+  default and others do not. Decide which you want before the first real user.
+- **Streamed calls are the usual gap.** The token counts arrive at the end of the
+  stream, and some instrumentations miss them. obstack's own two SDKs
+  [do not record streamed calls](/docs/what-obstack-does-not-do#the-sdks).
+- **A trace says what happened, not whether the answer was good.** Scoring answers
+  is evaluation, and obstack does not do it.
+
+## Next
+
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- [Track LLM cost per request](/docs/guides/llm-cost-per-request)
+- [Let a coding agent add the tracing](/docs/coding-agents)

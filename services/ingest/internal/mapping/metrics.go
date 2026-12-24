@@ -57,7 +57,7 @@
 // series regardless of temperament. D376: admission happens INSIDE
 // MetricRows, not downstream — a point on a series the cache does not yet
 // know, arriving while the workspace is already at cap, is dropped whole and
-// RETURNED as a cardinality-drop count. The consumer meters that count under
+// RETURNED in Rejected. The consumer tells the sender, and meters the count under
 // ReasonCardinality/DropCardinality through receive's countDrop, which is the
 // only place both drop surfaces (the Prometheus counter and the workspace's
 // api_key_health.dropped_cardinality column, pg 0008) fire from one call site.
@@ -170,14 +170,14 @@ type MetricRow struct {
 // be mapped is dropped and counted here (D6), same posture as SpanRows — one
 // bad point does not cost the rest of the export.
 //
-// cardinalityDrops is the number of points the cap rejected (D376). It is
-// RETURNED rather than counted here because a cardinality drop has two
-// surfaces — the Prometheus counter and the workspace's
-// api_key_health.dropped_cardinality column — and the health one needs the API
-// key identity this package never sees; the consumer fires both from receive's
-// single countDrop call site.
-func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int) {
+// rejected holds the points the cap rejected (D376). They are RETURNED rather
+// than counted here because a cardinality drop has two surfaces — the Prometheus
+// counter and the workspace's api_key_health.dropped_cardinality column — and the
+// health one needs the API key identity this package never sees; the consumer
+// fires both from receive's single countDrop call site. The sender is told too.
+func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, rejected Rejected) {
 	cache.reap(workspaceID)
+	rejected.SeriesCap = cache.cap
 	rows = make([]MetricRow, 0, md.DataPointCount())
 	for _, rm := range md.ResourceMetrics().All() {
 		res := mapResource(rm.Resource().Attributes())
@@ -198,11 +198,11 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 					dropUnsupported(workspaceID, metric)
 				}
 				rows = append(rows, mapped...)
-				cardinalityDrops += dropped
+				rejected.NewSeries.add(metric.Name(), dropped)
 			}
 		}
 	}
-	return rows, cardinalityDrops
+	return rows, rejected
 }
 
 // dropUnsupported counts every data point of a metric type the D363 raw table

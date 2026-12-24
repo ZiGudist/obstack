@@ -584,21 +584,21 @@ func TestCapRejectsNewSeriesButKeepsEstablishedAdmitted(t *testing.T) {
 	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonCardinality)
 	before := testutil.ToFloat64(counter)
 
-	first, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.a", 1, t0), cache)
-	if len(first) != 1 || drops != 0 {
-		t.Fatalf("got %d rows / %d cardinality drops, want 1/0", len(first), drops)
+	first, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.a", 1, t0), cache)
+	if len(first) != 1 || rejected.Total() != 0 || rejected.Message() != "" {
+		t.Fatalf("got %d rows / rejected %+v, want 1 and nothing", len(first), rejected)
 	}
 	if got := cache.ActiveCount(workspaceID); got != 1 {
 		t.Fatalf("ActiveCount = %d, want 1", got)
 	}
 
 	// cap reject: a distinct, never-seen series with the cap full.
-	second, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, t0), cache)
+	second, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, t0), cache)
 	if len(second) != 0 {
 		t.Fatalf("got %d rows, want 0 — the workspace is at cap", len(second))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1 returned to the consumer (D376)", drops)
+	if want := (mapping.RejectedPoints{Points: 1, Metric: "metric.b"}); rejected.NewSeries != want {
+		t.Errorf("rejected = %+v, want %+v returned to the consumer (D376)", rejected.NewSeries, want)
 	}
 	// D376: mapping returns the count and does NOT fire the Prometheus leg —
 	// receive's countDrop is the one call site that fires both that counter and
@@ -654,12 +654,12 @@ func TestSeedMakesSeriesEstablished(t *testing.T) {
 	}
 
 	// A genuinely new series is rejected — the seed already spent the cap.
-	rejected, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("other.metric", 1, t0), cache)
-	if len(rejected) != 0 {
-		t.Fatalf("got %d rows, want 0 — the cap was already spent by the seeded series", len(rejected))
+	rows, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("other.metric", 1, t0), cache)
+	if len(rows) != 0 {
+		t.Fatalf("got %d rows, want 0 — the cap was already spent by the seeded series", len(rows))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1", drops)
+	if rejected.NewSeries.Points != 1 {
+		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }
 
@@ -711,12 +711,12 @@ func TestActivityClockIsIngestWallClockNotPointTimestamp(t *testing.T) {
 
 	// And it still trips the cap: a second, distinct series is rejected even
 	// though the first series' own data claims to be three days old.
-	rejected, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, backdated), cache)
-	if len(rejected) != 0 {
-		t.Fatalf("got %d rows, want 0 — the cap must be tripped by wall-clock admission, not point time", len(rejected))
+	rows, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, backdated), cache)
+	if len(rows) != 0 {
+		t.Fatalf("got %d rows, want 0 — the cap must be tripped by wall-clock admission, not point time", len(rows))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1", drops)
+	if rejected.NewSeries.Points != 1 {
+		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }
 

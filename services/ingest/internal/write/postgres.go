@@ -62,14 +62,16 @@ func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Lo
 	return refused(pgtelemetry.StoreLogs(ctx, p.pool, mapping.LogRows(workspaceID, ld), usage.Queue))
 }
 
-// StoreMetrics is StoreTraces for a decoded metrics export. cardinalityDrops is
-// what ConsumeMetrics reports, and means nothing when err is not nil. It is added
-// to usage here, because only here is it known.
-func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (cardinalityDrops int, err error) {
+// StoreMetrics is StoreTraces for a decoded metrics export. rejected is what
+// ConsumeMetrics reports, and means nothing when err is not nil. usage counts every
+// point of the export; the rejected ones move here, because only here are they
+// known.
+func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, drops int) error {
-		usage.DroppedCardinality += int64(drops)
+	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, rejected mapping.Rejected) error {
+		usage.Points -= int64(rejected.Total())
+		usage.DroppedCardinality += int64(rejected.NewSeries.Points)
 		return refused(pgtelemetry.StoreMetrics(ctx, p.pool, rows, usage.Queue))
 	})
 }

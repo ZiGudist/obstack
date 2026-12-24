@@ -133,12 +133,12 @@ func (d *Direct) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs
 	return store(ctx, d, insertLogRows, mapping.LogRows(workspaceID, ld))
 }
 
-// StoreMetrics is StoreTraces for a decoded metrics export. cardinalityDrops is
-// what ConsumeMetrics reports, and means nothing when err is not nil.
-func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, _ metering.Usage) (cardinalityDrops int, err error) {
+// StoreMetrics is StoreTraces for a decoded metrics export. rejected is what
+// ConsumeMetrics reports, and means nothing when err is not nil.
+func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, _ metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ int) error {
+	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ mapping.Rejected) error {
 		return store(ctx, d, insertMetricRows, rows)
 	})
 }

@@ -108,8 +108,9 @@ type metricService struct {
 }
 
 func (m *metricService) Export(ctx context.Context, req pmetricotlp.ExportRequest) (pmetricotlp.ExportResponse, error) {
-	if err := m.srv.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req); err != nil {
+	rejected, err := m.srv.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+	if err != nil {
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, storeRetryMessage)
 	}
-	return pmetricotlp.NewExportResponse(), nil
+	return metricsResponse(rejected), nil
 }

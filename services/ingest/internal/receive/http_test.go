@@ -10,6 +10,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
@@ -174,6 +175,39 @@ func assertExportResponse(t *testing.T, path, contentType string, raw []byte) {
 	}
 	if err != nil {
 		t.Fatalf("response body is not an OTLP export response: %v", err)
+	}
+}
+
+// An export that lost nothing is answered with these exact bytes, whichever signal
+// and encoding it came in.
+func TestHTTPAnswerToACompleteExport(t *testing.T) {
+	traceReq := ptraceotlp.NewExportRequestFromTraces(traceFixture())
+	logReq := plogotlp.NewExportRequestFromLogs(logFixture())
+	metricReq := pmetricotlp.NewExportRequestFromMetrics(metricsFixture())
+
+	srv, _ := startServer(t)
+	for path, req := range map[string]interface {
+		MarshalProto() ([]byte, error)
+		MarshalJSON() ([]byte, error)
+	}{"/v1/traces": traceReq, "/v1/logs": logReq, "/v1/metrics": metricReq} {
+		for _, enc := range []struct {
+			contentType, want string
+			marshal           func() ([]byte, error)
+		}{
+			{contentTypeProto, "\x0a\x00", req.MarshalProto},
+			{contentTypeJSON, `{"partialSuccess":{}}`, req.MarshalJSON},
+		} {
+			resp := post(t, srv, httpRequest{
+				path: path, contentType: enc.contentType, body: mustMarshal(t, enc.marshal), bearer: "Bearer " + testKey,
+			})
+			raw, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("read response: %v", err)
+			}
+			if resp.StatusCode != http.StatusOK || string(raw) != enc.want {
+				t.Errorf("%s in %s = %d %q, want 200 %q", path, enc.contentType, resp.StatusCode, raw, enc.want)
+			}
+		}
 	}
 }
 

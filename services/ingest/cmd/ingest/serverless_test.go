@@ -20,10 +20,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
+	"github.com/ZiGudist/obstack/services/ingest/internal/write"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
@@ -393,6 +395,84 @@ func TestServerlessKeepsLogsWithoutATimestamp(t *testing.T) {
 	}
 	if _, logs, accepted := e.usage(t); logs != 3 || accepted != 3 {
 		t.Errorf("ledger = %d logs, accepted = %d; want 3 and 3", logs, accepted)
+	}
+}
+
+// partialSuccess reads what a metrics response says was rejected.
+func partialSuccess(t *testing.T, resp *http.Response) (rejected int64, message string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: any other tells the sender that nothing was stored", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := pmetricotlp.NewExportResponse()
+	if err := export.UnmarshalJSON(body); err != nil {
+		t.Fatalf("response %q: %v", body, err)
+	}
+	return export.PartialSuccess().RejectedDataPoints(), export.PartialSuccess().ErrorMessage()
+}
+
+// droppedCardinality reads how many of the key's points the series cap refused.
+func (e *slsEnv) droppedCardinality(t *testing.T) (n int64) {
+	t.Helper()
+	if err := e.pg.QueryRow(context.Background(),
+		"SELECT coalesce(sum(dropped_cardinality), 0)::bigint FROM api_key_health WHERE key_id = $1", e.keyID).Scan(&n); err != nil {
+		t.Fatalf("read key health: %v", err)
+	}
+	return n
+}
+
+// At the series cap a new series is rejected, and the answer says so. The series
+// that are already there go on as before.
+func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
+	e := startServerless(t)
+
+	// All but one of the series the cap allows.
+	const others = write.DefaultSeriesCap - 1
+	var err error
+	if e.store.PG != nil {
+		_, err = e.store.PG.Exec(context.Background(), `
+			INSERT INTO telemetry.metric_series (workspace_id, series_hash, name, type, unit, service, attributes, last_seen)
+			SELECT $1, n, 'sls.other', 'gauge', '', '', '{}', $2 FROM generate_series(1, $3) AS n`,
+			e.workspace, time.Now().UnixNano(), others)
+	} else {
+		err = e.store.CH.Exec(context.Background(), `
+			INSERT INTO obstack.metric_series (workspace_id, series_hash, name, type, first_seen, last_seen)
+			SELECT ?, number + 1, 'sls.other', 'gauge', now(), now() FROM numbers(?)`, e.workspace, others)
+	}
+	if err != nil {
+		t.Fatalf("fill the cap: %v", err)
+	}
+	// sls.gauge is the last one.
+	if rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", gaugeJSON(time.Now()))); rejected != 0 || message != "" {
+		t.Fatalf("below the cap: rejected %d (%q), want nothing", rejected, message)
+	}
+
+	_, _, acceptedBefore := e.usage(t)
+	rowsBefore := e.rows(t, "metric_points")
+
+	two := strings.Replace(gaugeJSON(time.Now()), `"metrics":[`, `"metrics":[{"name":"sls.new","gauge":{"dataPoints":[
+		{"timeUnixNano":"1","asDouble":1},{"timeUnixNano":"1","asDouble":2}]}},`, 1)
+	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", two))
+	if rejected != 2 {
+		t.Errorf("rejected = %d, want the new series' 2 points", rejected)
+	}
+	for _, want := range []string{"25000 active series", `"sls.new"`} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to name %s", message, want)
+		}
+	}
+	if got := e.rows(t, "metric_points") - rowsBefore; got != 1 {
+		t.Errorf("%d new rows, want the 1 of the series that is active", got)
+	}
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
+		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
+	}
+	if got := e.droppedCardinality(t); got != 2 {
+		t.Errorf("dropped_cardinality = %d, want 2", got)
 	}
 }
 

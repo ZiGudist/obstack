@@ -21,6 +21,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/changes"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -55,11 +56,11 @@ type recorder struct {
 	metrics    []pmetric.Metrics
 	workspaces []string
 
-	// metricDrops is what ConsumeMetrics reports back across the Consumer
+	// rejected is what ConsumeMetrics reports back across the Consumer
 	// boundary — standing in for the SeriesCache's D376 admission decision the
 	// real Writer would make — so metrics_test.go can drive the cardinality
 	// countDrop proof without a real cache or ClickHouse.
-	metricDrops int
+	rejected mapping.Rejected
 }
 
 func (r *recorder) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.Traces) {
@@ -76,12 +77,12 @@ func (r *recorder) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Lo
 	r.workspaces = append(r.workspaces, workspaceID)
 }
 
-func (r *recorder) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) (cardinalityDrops int) {
+func (r *recorder) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.metrics = append(r.metrics, md)
 	r.workspaces = append(r.workspaces, workspaceID)
-	return r.metricDrops
+	return r.rejected
 }
 
 func (r *recorder) counts() (traces, logs int) {
@@ -266,7 +267,7 @@ func (panicker) ConsumeLogs(context.Context, string, plog.Logs) {
 	panic("consumer exploded on logs")
 }
 
-func (panicker) ConsumeMetrics(context.Context, string, pmetric.Metrics) int {
+func (panicker) ConsumeMetrics(context.Context, string, pmetric.Metrics) mapping.Rejected {
 	panic("consumer exploded on metrics")
 }
 

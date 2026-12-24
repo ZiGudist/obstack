@@ -35,6 +35,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/changes"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 )
@@ -49,12 +50,12 @@ type Consumer interface {
 
 	// ConsumeMetrics maps and enqueues a decoded metrics export, admitting new
 	// series against the D376 cardinality cap along the way (mapping.MetricRows
-	// decides; this call never does). cardinalityDrops is handed back rather
-	// than counted on the far side of the interface because the health-column
-	// half of that drop (api_key_health.dropped_cardinality) needs the API key
-	// identity, which the writer never sees — countDrop below is the one call
-	// site with both halves.
-	ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) (cardinalityDrops int)
+	// decides; this call never does). What was rejected is handed back rather
+	// than counted on the far side of the interface because the sender is told of
+	// it, and because the health-column half of that drop
+	// (api_key_health.dropped_cardinality) needs the API key identity, which the
+	// writer never sees — countDrop below is the one call site with both halves.
+	ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected
 }
 
 // DurableConsumer is Consumer for a process that is paused once its response is
@@ -65,7 +66,7 @@ type Consumer interface {
 type DurableConsumer interface {
 	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) error
 	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) error
-	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (cardinalityDrops int, err error)
+	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
 
 	// CountsUsage reports whether those calls also write the usage they are handed,
 	// in the transaction that stores the rows. If so the receivers must not record
@@ -309,22 +310,38 @@ func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogot
 // instead of quota sampling is meter the cardinality-cap drop the Consumer
 // hands back: admission itself lives in mapping (T2's SeriesCache), this
 // method only plumbs the cache in via the Consumer and counts what it reports.
-func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pmetricotlp.ExportRequest) error {
+// rejected is what the sender has to be told; see metricsResponse.
+func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pmetricotlp.ExportRequest) (rejected mapping.Rejected, err error) {
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
 	md := req.Metrics()
 	if s.cfg.Durable != nil {
 		return s.storeMetrics(ctx, identity, md)
 	}
 
-	accepted := md.DataPointCount()
-	if accepted == 0 {
-		return nil
+	points := md.DataPointCount()
+	if points == 0 {
+		return rejected, nil
 	}
-	cardinalityDrops := s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
-	s.countDrop(identity, dropCardinality, cardinalityDrops)
-	metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
-	s.meterAcceptedMetrics(identity, int64(accepted))
-	return nil
+	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
+	s.countDrop(identity, dropCardinality, rejected.NewSeries.Points)
+	if accepted := points - rejected.Total(); accepted > 0 {
+		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
+		s.meterAcceptedMetrics(identity, int64(accepted))
+	}
+	return rejected, nil
+}
+
+// metricsResponse acknowledges a metrics export and names what of it was
+// rejected, as OTLP's partial success. That is a success on purpose: a sender
+// must not send the export again, and the rejected points would only be rejected
+// again.
+func metricsResponse(rejected mapping.Rejected) pmetricotlp.ExportResponse {
+	resp := pmetricotlp.NewExportResponse()
+	if points := rejected.Total(); points > 0 {
+		resp.PartialSuccess().SetRejectedDataPoints(int64(points))
+		resp.PartialSuccess().SetErrorMessage(rejected.Message())
+	}
+	return resp
 }
 
 // quotaSampleRate is head sampling's divisor while a workspace is over its

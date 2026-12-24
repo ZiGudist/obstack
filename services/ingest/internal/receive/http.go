@@ -72,8 +72,8 @@ func (s *Server) httpHandler() http.Handler {
 	mux.HandleFunc("POST /v1/metrics", func(w http.ResponseWriter, r *http.Request) {
 		req := pmetricotlp.NewExportRequest()
 		s.export(w, r, req, func(ctx context.Context) (payload, error) {
-			err := s.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
-			return pmetricotlp.NewExportResponse(), err
+			rejected, err := s.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+			return metricsResponse(rejected), err
 		})
 	})
 	// The launch receivers (D101/D254). They are routes here rather than a

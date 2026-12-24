@@ -237,14 +237,14 @@ func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs
 // ConsumeMetrics maps and enqueues a decoded metrics export through the shared
 // SeriesCache (D376): admission against the 25k-series cap happens inside
 // MetricRows itself, never here — this method plumbs the cache in and hands
-// the cardinality-drop count back across the receive.Consumer boundary, which
-// is what lets receive.go's countDrop fire both drop surfaces (the Prometheus
-// counter and the api_key_health.dropped_cardinality column) from one call
-// site, using the API key identity only receive.go has.
-func (w *Writer) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) (cardinalityDrops int) {
-	rows, drops := mapping.MetricRows(workspaceID, md, w.seriesCache)
+// what was rejected back across the receive.Consumer boundary, which is what
+// lets receive.go tell the sender and lets its countDrop fire both drop surfaces
+// (the Prometheus counter and the api_key_health.dropped_cardinality column)
+// from one call site, using the API key identity only receive.go has.
+func (w *Writer) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
+	rows, rejected := mapping.MetricRows(workspaceID, md, w.seriesCache)
 	w.metrics.enqueue(rows)
-	return drops
+	return rejected
 }
 
 // Close flushes all three tables and closes the connection. Callers stop the

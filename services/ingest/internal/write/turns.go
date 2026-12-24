@@ -51,36 +51,35 @@ func newMetricTurns(
 	}
 }
 
-// storeRows stores the rows of one export. drops is how many of its points the
-// series cap refused.
-type storeRows func(ctx context.Context, rows []mapping.MetricRow, drops int) error
+// storeRows stores the rows of one export. rejected is its points that have none.
+type storeRows func(ctx context.Context, rows []mapping.MetricRow, rejected mapping.Rejected) error
 
-func (m *metricTurns) store(ctx context.Context, workspaceID string, md pmetric.Metrics, insert storeRows) (cardinalityDrops int, err error) {
+func (m *metricTurns) store(ctx context.Context, workspaceID string, md pmetric.Metrics, insert storeRows) (rejected mapping.Rejected, err error) {
 	ws := m.workspace(workspaceID)
 	select {
 	case ws.turn <- struct{}{}:
 	case <-ctx.Done():
-		return 0, fmt.Errorf("wait for the workspace's previous metrics export: %w", ctx.Err())
+		return rejected, fmt.Errorf("wait for the workspace's previous metrics export: %w", ctx.Err())
 	}
 	release := sync.OnceFunc(func() { <-ws.turn })
 	defer release()
 
 	if err := m.seed(ctx, workspaceID, ws); err != nil {
-		return 0, err
+		return rejected, err
 	}
 
 	if !mapping.HasCumulative(md) {
 		release()
-		rows, drops := mapping.MetricRows(workspaceID, md, m.cache)
-		return drops, insert(ctx, rows, drops)
+		rows, rejected := mapping.MetricRows(workspaceID, md, m.cache)
+		return rejected, insert(ctx, rows, rejected)
 	}
 
-	rows, drops, undo := mapping.HeldMetricRows(workspaceID, md, m.cache)
-	if err := insert(ctx, rows, drops); err != nil {
+	rows, rejected, undo := mapping.HeldMetricRows(workspaceID, md, m.cache)
+	if err := insert(ctx, rows, rejected); err != nil {
 		undo()
-		return 0, err
+		return rejected, err
 	}
-	return drops, nil
+	return rejected, nil
 }
 
 func (m *metricTurns) workspace(workspaceID string) *workspaceSeries {

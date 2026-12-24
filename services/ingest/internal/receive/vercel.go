@@ -160,9 +160,8 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
 		s.countDrop(identity, dropDecode, 1)
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "payload is over the 16MiB limit")
+		if message, ok := tooLarge(err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
 		}
 		writeJSONError(w, http.StatusBadRequest, "unreadable request body")
@@ -182,6 +181,10 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 	body, err := decompressBody(raw, r.Header.Get("Content-Encoding"))
 	if err != nil {
 		s.countDrop(identity, dropDecode, 1)
+		if message, ok := tooLarge(err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "unreadable request body")
 		return
 	}
@@ -232,7 +235,7 @@ func decompressBody(raw []byte, contentEncoding string) ([]byte, error) {
 		return nil, err
 	}
 	if len(body) > maxRequestBytes {
-		return nil, errors.New("decompressed payload is over the 16MiB limit")
+		return nil, errInflatedTooLarge
 	}
 	return body, nil
 }

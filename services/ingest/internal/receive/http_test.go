@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -310,6 +311,31 @@ func TestHTTPUnreadableBodyIsCountedAndCapped(t *testing.T) {
 				t.Fatalf("consumer saw (traces=%d logs=%d) from an unreadable body", traces, logs)
 			}
 		})
+	}
+}
+
+// The limit covers a body as sent and a compressed one as unpacked, and the answer
+// says which it was: a sender that posts a few KiB cannot see 16MiB in them.
+func TestHTTPTooLargeNamesTheLimitThatApplies(t *testing.T) {
+	over := make([]byte, 16<<20+1)
+	srv, _ := startServer(t)
+
+	for _, path := range []string{"/v1/metrics", vercelPath, cloudWatchPath} {
+		for gzipped, want := range map[bool]string{
+			false: "payload is over the 16MiB limit",
+			true:  "payload is over the 16MiB limit once decompressed",
+		} {
+			resp := post(t, srv, httpRequest{
+				path: path, contentType: contentTypeJSON, body: over, bearer: "Bearer " + testKey, gzipped: gzipped,
+			})
+			raw, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("read response: %v", err)
+			}
+			if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(raw), `"`+want+`"`) {
+				t.Errorf("%s, gzipped %v: %d %s, want 413 and %q", path, gzipped, resp.StatusCode, raw, want)
+			}
+		}
 	}
 }
 

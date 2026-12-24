@@ -150,8 +150,9 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
 
 ## Limits
 
-- **4.5 MB per request.** Vercel answers `413` above that; ingest itself allows
-  16 MB. An exporter does not retry a `413`, so keep batches small.
+- **4.5 MB per request.** Vercel answers `413` above that, before ingest sees the
+  request. Ingest allows 16 MiB, counted once a compressed body is unpacked. An
+  exporter does not retry a `413`, so keep batches small.
 - **OTLP over HTTP only**, no gRPC.
 - **When Postgres does not answer for 7 seconds, an export gets `503`** with
   `Retry-After`. So does one whose usage cannot be written: its rows and its usage

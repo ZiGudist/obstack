@@ -188,9 +188,8 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, req payload, acc
 		// hole in the pipeline. One, not a record count: how many records an
 		// unreadable payload held is unknowable.
 		s.countDrop(identity, dropDecode, 1)
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, enc, http.StatusRequestEntityTooLarge, codes.InvalidArgument, "payload is over the 16MiB limit")
+		if message, ok := tooLarge(err); ok {
+			writeError(w, enc, http.StatusRequestEntityTooLarge, codes.InvalidArgument, message)
 			return
 		}
 		writeError(w, enc, http.StatusBadRequest, codes.InvalidArgument, "unreadable request body: "+err.Error())
@@ -249,9 +248,28 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 		return nil, err
 	}
 	if len(read) > maxRequestBytes {
-		return nil, &http.MaxBytesError{Limit: maxRequestBytes}
+		return nil, errInflatedTooLarge
 	}
 	return read, nil
+}
+
+// errInflatedTooLarge is a compressed body whose size is only over the cap once it
+// is unpacked.
+var errInflatedTooLarge = errors.New("payload is over the 16MiB limit once decompressed")
+
+// tooLarge is what to tell a sender whose body is over maxRequestBytes, if that is
+// what err means. The two cases read differently because the sender sees only the
+// size it sent. A host in front of ingest can have a lower limit; it then answers
+// itself and the body never gets here.
+func tooLarge(err error) (message string, ok bool) {
+	var asSent *http.MaxBytesError
+	switch {
+	case errors.Is(err, errInflatedTooLarge):
+		return err.Error(), true
+	case errors.As(err, &asSent):
+		return "payload is over the 16MiB limit", true
+	}
+	return "", false
 }
 
 func unmarshal(p payload, enc encoding, body []byte) error {

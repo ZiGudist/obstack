@@ -54,6 +54,10 @@ const ms = (value: number): string => `${Math.round(value * 1000) / 1000}ms`;
 /** The words of a span are a sender's. On one line, they cannot pass for another span. */
 const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ");
 
+/** What the reader knows as this request: its method, unless the name says it, and its name. */
+const requestName = ({ method, rootName }: Trace): string =>
+  method === "—" || rootName.toUpperCase().split(/\s+/).includes(method.toUpperCase()) ? rootName : `${method} ${rootName}`;
+
 /** Deeper than this a span says how deep it is: a long chain would be mostly spaces. */
 const MAX_INDENT = 20;
 
@@ -103,7 +107,7 @@ function describe(trace: Trace, maxSpans: number, cut: (text: string) => string)
   const failed = (of: readonly { span: { status: string } }[]) => of.filter(({ span }) => span.status === "error").length;
   const failedLeftOut = trace.spans.filter((span) => span.status === "error").length - failed(spans);
   const lines = [
-    `trace ${trace.id}: ${trace.method} ${trace.rootName} on ${trace.service}`,
+    `trace ${trace.id}: ${requestName(trace)} on ${trace.service}`,
     `status ${trace.status}, ${ms(trace.durationMs)}, ${trace.spanCount} spans, started ${trace.startedAt}`,
     "",
     `spans (${spans.length}${spans.length < trace.spans.length ? ` of ${trace.spans.length}, truncated, ${failedLeftOut || "no"} failed left out` : ""})` +

@@ -368,6 +368,16 @@ test("a reader with a limit gets shorter values and fewer spans, never a text th
   assert.ok(text.includes(LOG_ID), "the logs are still there");
 });
 
+test("the method is said only when the name does not say it", () => {
+  const first = (method: string, rootName: string) => describeTrace({ ...trace, method, rootName }).split("\n")[0].slice(`trace ${trace.id}: `.length);
+  const on = ` on ${trace.service}`;
+  assert.equal(first("POST", "POST /v1/chat"), `POST /v1/chat${on}`);
+  assert.equal(first("POST", "/v1/chat"), `POST /v1/chat${on}`);
+  assert.equal(first("GET", "HTTP GET"), `HTTP GET${on}`);
+  assert.equal(first("GET", "/targets"), `GET /targets${on}`);
+  assert.equal(first("—", "nightly eval"), `nightly eval${on}`, "no method is known");
+});
+
 test("a very deep chain does not become a text of spaces", () => {
   const spans = Array.from({ length: 60 }, (_, i) => child(`s${i}`, i ? `s${i - 1}` : null, i));
   const lines = spanLines(buildExplainPrompt(withSpans(spans)).user);

@@ -1,25 +1,35 @@
 export const frontmatter = {
   title: "Start here",
-  searchTitle: "Documentation: trace AI agents with OpenTelemetry",
-  description: "What obstack is: one trace for your API, agents, LLM calls and infrastructure, and where to start.",
+  searchTitle: "Documentation: infrastructure and AI agents on OpenTelemetry",
+  description: "What obstack is: logs, metrics, traces and alerts for your servers and your AI agents in one place, and where to start.",
 };
 
 # Start here
 
-Observability for AI software. obstack joins your API, agents, LLM calls and
-infrastructure into a single correlated trace.
+Observability for infrastructure and AI agents. obstack keeps the logs, metrics and
+traces of your servers, containers and clusters, and joins your API, agents, LLM calls
+and pods into a single correlated trace.
 
-Point your existing OpenTelemetry at your obstack — where the AI layer and the
-infra layer finally meet.
+You can use either half without the other.
 
-## Where to go next
+## You run servers, containers or a cluster
+
+- **[Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes)** — add one file to
+  a cluster you already have.
+- **[Collect Docker container logs](/docs/guides/docker-logs)** — one container reads
+  the logs of all the others.
+- **[Monitor a Linux server](/docs/guides/linux-server)** — processor, memory, disks
+  and network, with an alert before the disk is full.
+- **Databases and queues** — [Redis](/docs/connectors/redis),
+  [PostgreSQL](/docs/connectors/postgres), [MongoDB](/docs/connectors/mongodb),
+  [Kafka](/docs/connectors/kafka), and [all connectors](/docs/connectors/overview).
+
+## You build with AI, or trace your own app
 
 - **[Quickstart](/docs/quickstart)** — get a key, send a trace, and see it. Start
   here if you have never sent obstack anything.
 - **[Set up with a coding agent](/docs/coding-agents)** — one prompt for Claude
   Code, Codex, Cursor or another agent, and it adds obstack to your project.
-- **[Self-hosting](/docs/self-hosting/install)** — run the whole stack
-  yourself, with one command or the [Helm chart](/docs/self-hosting/helm-chart).
 - **[SDKs](/docs/sdks/typescript)** — two lines of setup for
   [TypeScript](/docs/sdks/typescript) or [Python](/docs/sdks/python), or
   [bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel) and write no
@@ -32,9 +42,15 @@ infra layer finally meet.
 - **Guides** — [trace an AI agent](/docs/guides/trace-ai-agents),
   [find out why a run failed](/docs/guides/failed-agent-run) and
   [track the cost of each request](/docs/guides/llm-cost-per-request).
+
+## Whichever you run
+
+- **[Self-hosting](/docs/self-hosting/install)** — run the whole stack
+  yourself, with one command or the [Helm chart](/docs/self-hosting/helm-chart).
 - **Compare** — obstack beside [Langfuse](/docs/compare/langfuse),
-  [LangSmith](/docs/compare/langsmith), [Arize Phoenix](/docs/compare/arize-phoenix)
-  and [Datadog](/docs/compare/datadog), and when to choose the other one.
+  [LangSmith](/docs/compare/langsmith), [Arize Phoenix](/docs/compare/arize-phoenix),
+  [Datadog](/docs/compare/datadog) and [Grafana](/docs/compare/grafana), and when to
+  choose the other one.
 - **[Accounts and access](/docs/accounts-and-access)** — what an account owns,
   how a teammate joins, and where a name, an address or a password is changed.
 

@@ -34,6 +34,11 @@ soon**.
 | [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
 | [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
 
+To watch a cluster or a machine you already have, from an obstack that runs somewhere
+else, follow a guide: [a Kubernetes cluster](/docs/guides/monitor-kubernetes),
+[Docker containers](/docs/guides/docker-logs) or
+[a Linux server](/docs/guides/linux-server).
+
 The OTLP card is the one that matters most: anything that speaks OTLP is already
 a connector. Your own ingest listens on both OTLP protocols, gRPC and HTTP. The
 hosted service takes HTTP only. The

@@ -1,0 +1,96 @@
+# obstack-collector — one Linux server: processor, memory, disks and network.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/guides/linux-server/index.mdx.
+#
+# In a container it needs the host's files read-only at /hostfs and the host's
+# network (`--network host`), or it reports on itself.
+#
+# Run ONE copy per server. `cumulative_to_delta` keeps the last value of each
+# counter in memory, so two copies would store every count twice.
+
+receivers:
+  host_metrics:
+    root_path: /hostfs
+    # obstack stores one point a minute. Two readings per point is enough for the
+    # minute's low and high.
+    collection_interval: 30s
+    scrapers:
+      cpu:
+        metrics:
+          # A share of each state per core, from 0 to 1. The seconds are off: they
+          # say the same and need a rate.
+          system.cpu.utilization: { enabled: true }
+          system.cpu.time: { enabled: false }
+      load:
+      memory:
+        metrics:
+          system.memory.utilization: { enabled: true }
+      paging:
+        metrics:
+          system.paging.utilization: { enabled: true }
+          system.paging.faults: { enabled: false }
+      filesystem:
+        metrics:
+          system.filesystem.utilization: { enabled: true }
+          system.filesystem.inodes.usage: { enabled: false }
+        # Real disks only: no container layers, no memory drives, no snaps.
+        include_fs_types:
+          match_type: strict
+          fs_types: [ext2, ext3, ext4, xfs, btrfs, zfs, vfat]
+      disk:
+        metrics:
+          system.disk.merged: { enabled: false }
+          system.disk.weighted_io_time: { enabled: false }
+          system.disk.operation_time: { enabled: false }
+        exclude:
+          match_type: regexp
+          devices: ["^(loop|ram|zram|nbd|sr)[0-9]+$"]
+      network:
+        metrics:
+          system.network.connections: { enabled: false }
+        # One virtual card per container would make new series all day.
+        exclude:
+          match_type: regexp
+          interfaces: ["^(lo|veth.*|br-.*|docker.*|cni.*|flannel.*|cali.*)$"]
+      system:
+        metrics:
+          system.uptime: { enabled: true }
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (host.name,
+  # deployment.environment.name, ...) onto every metric, so that two servers in
+  # one workspace stay two servers.
+  resource_detection:
+    detectors: [env]
+
+  # One number per state for the whole machine, not one per core.
+  transform/cores:
+    metric_statements:
+      - aggregate_on_attributes("mean", ["state"]) where metric.name == "system.cpu.utilization"
+
+  # obstack's hosted ingest runs as several short-lived copies and cannot take
+  # the difference of a running total itself, so it is taken here.
+  cumulative_to_delta:
+    max_staleness: 0
+
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  telemetry:
+    metrics:
+      # The collector would serve its own numbers on port 8888 of the server, and
+      # not start where something else has that port.
+      level: none
+  pipelines:
+    metrics:
+      receivers: [host_metrics]
+      processors: [resource_detection, transform/cores, cumulative_to_delta, batch]
+      exporters: [otlp_http]

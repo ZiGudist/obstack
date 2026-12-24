@@ -1,0 +1,174 @@
+export const frontmatter = {
+  title: "Monitor a Kubernetes cluster",
+  searchTitle: "Monitor a Kubernetes cluster with OpenTelemetry",
+  description: "Add one file to a cluster you already have, and see its nodes, pods, restarts, limits, events and container logs in one place.",
+};
+
+# How to monitor a Kubernetes cluster with OpenTelemetry
+
+Run the OpenTelemetry Collector twice in the cluster: once on every node, for usage
+and container logs, and once for the whole cluster, for restarts, limits and events.
+One file from the obstack repository does both. It reads the cluster and changes
+nothing in it, and your apps stay as they are.
+
+**Status.** Tested on Kubernetes 1.35 in [kind](https://kind.sigs.k8s.io), with one
+node and with three. It has not been tried on a managed cluster such as EKS, GKE or
+AKS yet.
+
+## Is this the right page?
+
+| You have | Use |
+|---|---|
+| a cluster, and an obstack somewhere else, hosted or your own | this page |
+| a cluster, and you want all of obstack inside it | [the Helm chart](/docs/self-hosting/helm-chart). It brings this collector with it |
+
+Do not send both to one workspace, or every number and every line arrives twice.
+
+## What you need
+
+- `kubectl`, signed in as somebody who may create a ClusterRole.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both. The nodes have to be able to reach that address.
+
+## 1. Give the cluster your key
+
+Set the two values, then store them in a namespace of their own:
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+
+kubectl create namespace obstack-monitor
+kubectl create secret generic obstack --namespace obstack-monitor \
+  --from-literal=endpoint="$OBSTACK_INGEST_ENDPOINT" \
+  --from-literal=api-key="$OBSTACK_COLLECTOR_API_KEY"
+```
+
+## 2. Add the collector
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/kubernetes.yaml
+kubectl get pods --namespace obstack-monitor
+```
+
+You should see one `obstack-node` pod for each node, and one `obstack-cluster` pod.
+
+**Choose whose logs to send.** The file sends the logs of every namespace. Clusters
+write a lot: our test cluster, with ten small pods, wrote about 12,000 lines an hour.
+On the hosted service every log line is an event, and the
+[free plan](/docs/billing-and-plans) has 50,000 a month. Metrics are not counted. To
+send the logs of two namespaces only:
+
+```sh
+kubectl set env daemonset/obstack-node --namespace obstack-monitor \
+  OBSTACK_LOG_NAMESPACES='{shop,payments}'
+```
+
+For one namespace, write its name without the braces. If you apply the file again,
+set this again, because the file has its own default.
+
+## 3. Check that it worked
+
+After a minute, open **Infrastructure**. It says how many nodes and pods it sees. If
+it is empty, read the collector's own log:
+
+```sh
+kubectl logs --namespace obstack-monitor daemonset/obstack-node
+```
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the API key in the secret |
+| `failed to make an HTTP request` | the address in the secret, or a network rule that keeps the nodes from it |
+
+After you change the secret, restart both: `kubectl rollout restart
+daemonset/obstack-node deployment/obstack-cluster --namespace obstack-monitor`.
+
+## What you see
+
+| Question | Where |
+|---|---|
+| Is a node down, or short of memory? | **Infrastructure**: ready or not, and processor and memory against what the node can give |
+| Which pod keeps restarting? | **Infrastructure**: phase and restarts for each pod |
+| Which container is close to its limit? | **Infrastructure**, right-sizing: the highest use of the last 24 hours against the limit |
+| Which limit is far too high? | the same list, once 12 hours were observed |
+| What did that pod write before it stopped? | the pod's **logs** link |
+| Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs |
+| How did it change over time? | **Explore**: 17 metrics, by node, namespace, pod or container |
+
+Log lines carry their pod, namespace, node and service. The level is read from the
+line where the line states one, such as `level=error` or `ERROR`. All others are kept
+as info.
+
+## The first alerts to make
+
+In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
+Then choose **New rule**, write the metric's name, and leave the type on **gauge**:
+
+| Alert | Metric | Rule |
+|---|---|---|
+| A container keeps restarting | `k8s.container.restarts` | max over 15 minutes above the number you accept |
+| A node is not ready | `k8s.node.condition_ready` | min over 5 minutes below 1 |
+| A pod failed | `k8s.pod.phase` | max over 15 minutes above 3 (4 is failed, 5 is unknown) |
+
+On the second one, set **if no data arrives** to **alert me**. Then it also fires when
+the whole cluster, or the collector in it, goes quiet.
+
+`k8s.container.restarts` counts from the pod's start and does not go back down, so
+the first alert stays on until the pod is replaced.
+
+## Send your apps' traces the same way
+
+The collector also takes OpenTelemetry from the apps in the cluster, and writes the
+name of the pod on every span. Point an app's OTLP exporter at one of these:
+
+| Protocol | Address |
+|---|---|
+| HTTP | `http://otlp.obstack-monitor:4318` |
+| gRPC | `http://otlp.obstack-monitor:4317` |
+
+The app needs no key: the collector adds it. Now a slow request leads to the pod it
+ran on and to that pod's log lines, and **Map** draws which service calls which. If
+one of your services is an AI agent, its steps and model calls are
+[on the same trace](/docs/guides/trace-ai-agents).
+
+## Before you do this in production
+
+- **Read the file.** It creates two ClusterRoles that can only read, and neither can
+  read Secrets. The one on each node runs as root, because the log files belong to
+  root.
+- **Every pod in the cluster can send to the collector**, and the data arrives with
+  your key. If you do not trust all of them, close it with a NetworkPolicy.
+- **Prompts, personal data and passwords in log lines are sent as they are.** Nothing
+  is masked.
+- **Keep a copy.** The address above follows the main branch. Save the file with your
+  other manifests and apply that.
+
+## What it does not do
+
+- **No cost.** obstack has no prices for compute, so right-sizing says which limit and
+  never how much money.
+- **No control plane metrics**, such as etcd or the API server, and no disks or
+  network. Those are in the collector, not in this file.
+- **Nothing is changed for you.** You raise or lower the limit yourself.
+- **No AWS Fargate.** It has no nodes to run a DaemonSet on.
+- **No old logs.** It starts with what is written after you install it.
+
+## Take it out again
+
+```sh
+kubectl delete -f https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/kubernetes.yaml
+kubectl delete namespace obstack-monitor
+```
+
+Each node keeps one small folder, `/var/lib/obstack-monitor`, with how far the log
+files were read.
+
+## Next
+
+- [Collect Docker container logs](/docs/guides/docker-logs) from a machine without
+  Kubernetes
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Redis](/docs/connectors/redis), [PostgreSQL](/docs/connectors/postgres),
+  [MongoDB](/docs/connectors/mongodb) and [Kafka](/docs/connectors/kafka)
+- [obstack and Grafana](/docs/compare/grafana)

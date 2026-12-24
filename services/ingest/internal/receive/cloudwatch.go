@@ -173,8 +173,9 @@ func cloudWatchToPdata(payload cloudWatchPayload) (plog.Logs, int) {
 	return ld, skipped
 }
 
-// cloudWatchService turns a log group into a service name: /aws/lambda/checkout
-// reads as "checkout", anything else keeps its own name.
+// cloudWatchService turns a log group into a service name, its last path segment:
+// /aws/lambda/checkout reads as "checkout". The full name is always in
+// aws.cloudwatch.log_group.
 func cloudWatchService(logGroup string) string {
 	if logGroup == "" {
 		return "cloudwatch"

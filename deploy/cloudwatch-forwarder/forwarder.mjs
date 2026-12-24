@@ -4,8 +4,9 @@
 // `{ "awslogs": { "data": "<base64(gzip(JSON))>" } }` — which is a shape only
 // AWS speaks. This function undoes exactly that envelope and POSTs the decoded
 // JSON to obstack's /v1/integrations/cloudwatch route with the workspace's
-// ingest key. It does no mapping and holds no product logic: the mapping lives
-// in Go, in the obstack repo, where the tests are (D254).
+// ingest key, in as many requests as the size limit needs. It does no mapping
+// and holds no product logic: the mapping lives in Go, in the obstack repo,
+// where the tests are (D254).
 //
 // Deliberately dependency-free — zlib and fetch are in the Node runtime, so the
 // deployable artifact is this file zipped, with nothing to audit, pin or
@@ -15,7 +16,7 @@
 //
 // Configuration, both required (D289 — stable names):
 //   OBSTACK_INGEST_URL — the full route URL, e.g.
-//                        https://ingest.example.com/v1/integrations/cloudwatch
+//                        https://ingest.obstack.dev/v1/integrations/cloudwatch
 //   OBSTACK_API_KEY    — an obstack ingest key (ok_…) for the target workspace
 
 import { gunzipSync } from "node:zlib";
@@ -24,6 +25,30 @@ import { gunzipSync } from "node:zlib";
 // events; forwarding it would put an event on a workspace's usage that nobody
 // sent.
 const CONTROL_MESSAGE = "CONTROL_MESSAGE";
+
+// The hosted service refuses a request over 4.5 MB. AWS caps a delivery only
+// while it is compressed, and log text shrinks 10 to 30 times, so one delivery
+// can hold far more than that once it is decoded.
+const MAX_BODY_BYTES = 4_000_000;
+
+// batches yields the payload as one or more request bodies under the limit, each
+// with the full envelope. AWS caps a single event at 1 MB, so one always fits.
+function* batches(payload) {
+  const envelopeBytes = Buffer.byteLength(JSON.stringify({ ...payload, logEvents: [] }));
+  let events = [];
+  let bytes = envelopeBytes;
+  for (const event of payload.logEvents ?? []) {
+    const eventBytes = Buffer.byteLength(JSON.stringify(event)) + 1; // the comma
+    if (events.length > 0 && bytes + eventBytes > MAX_BODY_BYTES) {
+      yield JSON.stringify({ ...payload, logEvents: events });
+      events = [];
+      bytes = envelopeBytes;
+    }
+    events.push(event);
+    bytes += eventBytes;
+  }
+  if (events.length > 0) yield JSON.stringify({ ...payload, logEvents: events });
+}
 
 export const handler = async (event) => {
   const url = process.env.OBSTACK_INGEST_URL;
@@ -48,21 +73,22 @@ export const handler = async (event) => {
     return { forwarded: 0, controlMessage: true };
   }
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${key}`,
-    },
-    body: JSON.stringify(payload),
-  });
+  const headers = {
+    "content-type": "application/json",
+    authorization: `Bearer ${key}`,
+  };
 
-  if (!response.ok) {
-    // Throwing is what gives the delivery AWS's own retry and, if configured,
-    // its dead-letter queue. Swallowing the failure here would lose the logs
-    // quietly.
-    const detail = await response.text().catch(() => "");
-    throw new Error(`obstack ingest answered ${response.status}: ${detail.slice(0, 200)}`);
+  for (const body of batches(payload)) {
+    const response = await fetch(url, { method: "POST", headers, body });
+
+    if (!response.ok) {
+      // Throwing is what gives the delivery AWS's own retry and, if configured,
+      // its dead-letter queue. Swallowing the failure here would lose the logs
+      // quietly. The retry sends the whole delivery again, so batches that were
+      // already stored arrive twice.
+      const detail = await response.text().catch(() => "");
+      throw new Error(`obstack ingest answered ${response.status}: ${detail.slice(0, 200)}`);
+    }
   }
 
   return { forwarded: payload.logEvents?.length ?? 0 };

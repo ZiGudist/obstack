@@ -1,7 +1,6 @@
 package receive_test
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // asserting the vendor's documented algorithm
 	"encoding/hex"
@@ -189,42 +188,65 @@ func TestVercelDrainExtractsOnlyMeasuredTraceContext(t *testing.T) {
 	}
 }
 
-// vercelArrayBody wraps the fixture's entries in the bracketed array the
-// measured `json` encoding delivers (VD: "json — an array of log objects"), so
-// that shape is asserted over the vendor's own captured entries rather than
-// over a payload written for the test.
-func vercelArrayBody(t *testing.T) []byte {
-	t.Helper()
-	lines := bytes.Split(bytes.TrimSpace(vercelFixture(t, "logs.ndjson")), []byte("\n"))
-	return append(append([]byte("["), bytes.Join(lines, []byte(","))...), ']')
-}
-
-// The bracketed array is the other half of the drain's `json` encoding, and the
-// branch of the decoder that reads it: the fixtures are per-line, so without
-// this case a real array delivery would be untested.
-func TestVercelDrainAcceptsJSONArray(t *testing.T) {
+// Request lines (static, firewall, redirect) carry no message: everything they
+// say is in `proxy`. The field names are the vendor's schema table.
+func TestVercelDrainKeepsWhatARequestLineSays(t *testing.T) {
 	srv, rec := startServer(t)
 	resp := post(t, srv, httpRequest{
 		path:        vercelPath,
 		contentType: contentTypeJSON,
-		body:        vercelArrayBody(t),
-		bearer:      "Bearer " + testKey,
+		body: []byte(`[
+			{"id":"a","timestamp":1573817187330,"source":"static","level":"info","projectId":"p","environment":"production",
+			 "proxy":{"timestamp":1573817187330,"method":"GET","host":"my-app.vercel.app","path":"/logo.png?token=abc","statusCode":404,"clientIp":"120.75.16.101","userAgent":["Mozilla/5.0"]}},
+			{"id":"b","timestamp":1573817187330,"source":"firewall","level":"warning","projectId":"p","environment":"preview","customEnvironment":"staging","executionRegion":"fra1",
+			 "proxy":{"timestamp":1573817187330,"method":"POST","host":"my-app.vercel.app","path":"/login","statusCode":403,"wafAction":"deny","wafRuleId":"rule_1"}},
+			{"id":"c","timestamp":1573817187330,"source":"lambda","level":"info","message":"rebuilt","projectId":"p","environment":"production","path":"/list?token=abc",
+			 "proxy":{"timestamp":1573817187330,"method":"GET","host":"my-app.vercel.app","path":"/list?token=abc","statusCode":-1}}]`),
+		bearer: "Bearer " + testKey,
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 	records := drainRecords(t, rec)
-	if len(records) != 2 {
-		t.Fatalf("consumed %d records from the array encoding, want 2", len(records))
+	if len(records) != 3 {
+		t.Fatalf("consumed %d records, want 3", len(records))
 	}
-	var traced int
-	for _, r := range records {
-		if r.traceID != "" {
-			traced++
+	// Entries of one environment sit together, so the third comes second.
+	static, revalidated, firewall := records[0], records[1], records[2]
+
+	if static.body != "GET /logo.png 404" {
+		t.Errorf("static body = %q, want the request it describes, without its query string", static.body)
+	}
+	for key, want := range map[string]string{
+		"http.request.method": "GET", "url.path": "/logo.png", "http.response.status_code": "404",
+	} {
+		if got := static.attrs[key]; got != want {
+			t.Errorf("static %s = %q, want %q", key, got, want)
 		}
 	}
-	if traced != 1 {
-		t.Errorf("%d records carry trace context, want the lambda line's", traced)
+	for key, value := range static.attrs {
+		if strings.Contains(value, "120.75.16.101") || strings.Contains(value, "Mozilla") || strings.Contains(value, "abc") {
+			t.Errorf("%s = %q stores something about the visitor", key, value)
+		}
+	}
+
+	if got := revalidated.attrs["url.path"]; got != "/list" {
+		t.Errorf("url.path = %q, want it without its query string", got)
+	}
+	if got, ok := revalidated.attrs["http.response.status_code"]; ok {
+		t.Errorf("http.response.status_code = %q, but a background revalidation answered nobody", got)
+	}
+
+	if firewall.body != "POST /login 403 firewall:deny" {
+		t.Errorf("firewall body = %q", firewall.body)
+	}
+	if got := firewall.attrs["vercel.waf.rule_id"]; got != "rule_1" {
+		t.Errorf("vercel.waf.rule_id = %q, want the payload's", got)
+	}
+	for key, want := range map[string]string{"deployment.environment.name": "staging", "cloud.region": "fra1"} {
+		if got := firewall.resourceAttrs[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
 }
 

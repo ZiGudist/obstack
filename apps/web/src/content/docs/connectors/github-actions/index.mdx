@@ -5,16 +5,15 @@ export const frontmatter = {
 
 # GitHub Actions deploys
 
-**Status, stated plainly.** The route is built and CI-exercised — the e2e drive
-runs the exact step below against a real ingest and reads the deploy back off
-the product. The catalog card still says *coming soon*, for the same reason the
-Vercel and CloudWatch cards do: the hosted endpoint a workflow would point at is
-not public until launch. **A self-hoster can use it today**, against their own
-ingest.
+One step in your workflow records each deploy, so obstack can show it beside what
+changed after it. It works with the hosted service and with your own obstack. The
+exact step below runs against a real ingest in our own CI, which reads the deploy back
+off the product.
 
 ## The route
 
-Post one change event at a time to `POST /v1/changes` on your ingest — the
+Post one change event at a time to `POST /v1/changes`: on
+`https://ingest.obstack.dev` for the hosted service, or on your own ingest. It is the
 same listener the OTLP exporters use.
 
 An API key is what a client sends as `Authorization: Bearer <token>`, and it
@@ -74,8 +73,12 @@ name your spans report; everything else is the runner's own context. The
 `external_id` is the run and its attempt, so a retried step deduplicates and a
 re-run job is a new deploy.
 
-Set `OBSTACK_INGEST_URL` as a repository variable (your ingest's OTLP/HTTP base
-URL) and `OBSTACK_API_KEY` as a repository secret.
+In your repository, open **Settings → Secrets and variables → Actions** and add:
+
+- the **variable** `OBSTACK_INGEST_URL`: `https://ingest.obstack.dev`, or your own
+  ingest's OTLP/HTTP base URL. **No slash at the end.** With one, the step is green
+  and nothing is recorded, because `curl` does not follow the redirect it gets.
+- the **secret** `OBSTACK_API_KEY`: your obstack API key.
 
 {/* recipe:start — the e2e drive extracts the `run:` block below and executes it verbatim against a real ingest (S7.2 T7); edit the step, and the proof runs the edit. */}
 
@@ -98,6 +101,11 @@ URL) and `OBSTACK_API_KEY` as a repository secret.
 ```
 
 {/* recipe:end */}
+
+The step prints the new event: `{"id":"chg_…","deduplicated":false}`. If it fails, the
+job is red although the deploy itself worked. Add `continue-on-error: true` to the step
+if you do not want that. `401` is a wrong or missing key. For a `400`, change `-fsS` to
+`--fail-with-body -sS` to see which field was refused.
 
 ## Where it shows
 

@@ -4,23 +4,26 @@ Forwards an AWS CloudWatch Logs subscription-filter delivery to obstack's
 `/v1/integrations/cloudwatch` endpoint. One dependency-free file
 (`forwarder.mjs`), deployed as a Lambda in **your** AWS account.
 
-**Status, honestly: this artifact is built and CI-exercised, and obstack's
-hosted ingest endpoint is not public yet.** Point it at your own self-hosted
-obstack ingest (compose or the Helm chart, with the ingest ingress enabled) and
-it works today; the hosted connector stays marked "Coming soon" in the product
-until the public endpoint exists.
+**Status, honestly: the forwarder and the route are tested together, with the
+format in AWS's documentation and on the same setup the hosted service runs. They
+have not been checked in a live AWS account yet.**
 
 ## What it does
 
 CloudWatch delivers `{"awslogs": {"data": "<base64(gzip(JSON))>"}}`. This
-function undoes that envelope and POSTs the decoded JSON on, unchanged, with
-your ingest key as a bearer token. All mapping — timestamps, service naming,
-attributes — happens in obstack's ingest service, not here.
+function undoes that envelope and POSTs the decoded JSON on with your ingest key as
+a bearer token. All mapping — timestamps, service naming, attributes — happens in
+obstack's ingest service, not here.
 
-- A `CONTROL_MESSAGE` (AWS's reachability probe) is acknowledged and **not**
+- A `CONTROL_MESSAGE` — AWS's reachability probe — is acknowledged and **not**
   forwarded: it is not telemetry anyone sent.
-- A non-2xx answer from obstack **throws**, so AWS applies its own retry and
-  dead-letter behaviour rather than the logs disappearing quietly.
+- A large delivery is sent in several requests of at most 4 MB, because the hosted
+  service refuses a request over 4.5 MB.
+- A non-2xx answer from obstack **throws**, so Lambda runs the delivery again: twice,
+  after one and two minutes. Then the logs are lost, unless you gave the function a
+  [dead-letter queue or an on-failure destination](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-retain-records.html).
+- A line can arrive twice, after a retry or because AWS sent it twice. Both copies
+  have the same `aws.cloudwatch.event.id`.
 - **No trace context is invented.** CloudWatch's envelope carries none, so these
   logs arrive without trace ids and correlate by time and service, never by a
   trace id guessed out of message text.
@@ -31,7 +34,7 @@ Both are required; the function refuses to run without them.
 
 | variable | value |
 |---|---|
-| `OBSTACK_INGEST_URL` | full route URL, e.g. `https://ingest.example.com/v1/integrations/cloudwatch` |
+| `OBSTACK_INGEST_URL` | full route URL: `https://ingest.obstack.dev/v1/integrations/cloudwatch`, or the same path on your own ingest |
 | `OBSTACK_API_KEY` | an obstack ingest key (`ok_…`) for the workspace these logs belong to |
 
 ## Deploy
@@ -42,29 +45,38 @@ Build the zip:
 npm run package   # writes dist/cloudwatch-forwarder.zip
 ```
 
-Then, with your own role, log group and region (the commands are AWS's
-documented subscription-filter pattern):
+Then, with your own account, region and log group, and your key in the
+`OBSTACK_API_KEY` variable:
 
 ```sh
-# 1. create the function
+# 1. a role that can only write the function's own logs
+aws iam create-role --role-name obstack-cloudwatch-forwarder \
+  --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name obstack-cloudwatch-forwarder \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+# 2. create the function. A new role needs a few seconds: if AWS says it cannot
+#    be assumed, run this again
 aws lambda create-function \
   --function-name obstack-cloudwatch-forwarder \
   --zip-file fileb://dist/cloudwatch-forwarder.zip \
-  --role <lambda-execution-role-arn> \
+  --role arn:aws:iam::<account-id>:role/obstack-cloudwatch-forwarder \
   --handler forwarder.handler \
-  --runtime nodejs22.x \
-  --environment "Variables={OBSTACK_INGEST_URL=https://ingest.example.com/v1/integrations/cloudwatch,OBSTACK_API_KEY=ok_...}"
+  --runtime nodejs24.x \
+  --timeout 60 \
+  --memory-size 256 \
+  --environment "Variables={OBSTACK_INGEST_URL=https://ingest.obstack.dev/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
 
-# 2. let CloudWatch Logs invoke it
+# 3. let CloudWatch Logs invoke it for one log group
 aws lambda add-permission \
   --function-name obstack-cloudwatch-forwarder \
-  --statement-id obstack-cloudwatch-forwarder \
+  --statement-id obstack-<a-name-for-this-log-group> \
   --principal logs.amazonaws.com \
   --action lambda:InvokeFunction \
   --source-arn "arn:aws:logs:<region>:<account-id>:log-group:<log-group>:*" \
   --source-account <account-id>
 
-# 3. subscribe a log group to it
+# 4. subscribe that log group to it
 aws logs put-subscription-filter \
   --log-group-name <log-group> \
   --filter-name obstack \
@@ -72,8 +84,16 @@ aws logs put-subscription-filter \
   --destination-arn arn:aws:lambda:<region>:<account-id>:function:obstack-cloudwatch-forwarder
 ```
 
-Repeat step 3 per log group. An empty `--filter-pattern` forwards everything;
-narrow it if you want less.
+Repeat steps 3 and 4 for each log group, with a new `--statement-id` each time. An
+empty `--filter-pattern` forwards everything; narrow it if you want less.
+
+- Keep `--timeout` and `--memory-size`. Lambda's defaults, 3 seconds and 128 MB, are
+  too small for a slow answer or a large delivery.
+- **Never subscribe the forwarder's own log group**,
+  `/aws/lambda/obstack-cloudwatch-forwarder`. Each delivery would cause the next one,
+  without end.
+- Anyone who may read the function's configuration in your AWS account can read the
+  key in it. Use a key that is only for this.
 
 ## Test
 

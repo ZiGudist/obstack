@@ -282,7 +282,7 @@ html[data-look="light"] {
   justify-content: space-between;
 }
 /* Solid, because it can open over a headline and Safari does not blur what is behind it. */
-.glass .look-menu.glass {
+.look-menu.look-menu.glass {
   --glass-tint: var(--glass-solid);
   --glass-drop: 0 1rem 2.5rem rgb(8 10 20 / 0.24);
 }

@@ -1,7 +1,7 @@
 import type { Span } from "@opentelemetry/api";
 import { GEN_AI_COMPLETION, GEN_AI_FINISH_REASONS, GEN_AI_TIME_TO_FIRST_CHUNK } from "../attributes";
 import { endSpan, recordFailure, swallowed } from "../fail-open";
-import { describe, isThenable, type LlmResponse } from "./llm-span";
+import { asRecord, describe, isThenable, type LlmResponse } from "./llm-span";
 
 /**
  * The span of a streamed call: it ends when the stream does, and says what the span
@@ -171,22 +171,60 @@ const NO_COUNTS = {
   cached: { read: undefined, created: undefined },
 };
 
+/** The streamed calls that were answered, by the response, until the client reads it. */
+const unread = new WeakMap<object, StreamedAnswer>();
+/** The classes of the calls that `followResponses` has seen. */
+const seen = new WeakSet<object>();
+
+/**
+ * Listens to a stream that is not the one the call resolves to.
+ *
+ * A thread of Anthropic's beta API, and the tool runner on top of it, take the response
+ * of a call and make a stream from it by themselves. The function they do it with is a
+ * static one of the client's stream class, and all that leads there is a stream. So this
+ * has the client make one, from no response, while the first call is on its way.
+ */
+function followResponses(call: object, parseResponse: (...args: unknown[]) => unknown): void {
+  if (!("_responseProps" in call) || seen.has(call.constructor)) return;
+  seen.add(call.constructor);
+  const nothing = () => ({ response: new Response(), options: { stream: true }, controller: new AbortController() });
+  Promise.resolve()
+    .then(() => Reflect.apply(parseResponse, call, [{}, nothing()]) as unknown)
+    .then((made) => {
+      const streams = (made as object).constructor as { fromSSEResponse?: unknown };
+      const { fromSSEResponse } = streams;
+      if (typeof fromSSEResponse !== "function") throw new TypeError("the stream class makes no stream from a response");
+      streams.fromSSEResponse = function (this: unknown, ...args: unknown[]) {
+        const stream: unknown = Reflect.apply(fromSSEResponse, this, args);
+        const answer = unread.get(args[0] as object);
+        unread.delete(args[0] as object);
+        if (answer) followStream(stream, answer);
+        return stream;
+      };
+    })
+    .catch((error: unknown) => swallowed("finding the stream class of a client", error));
+}
+
 /** Listens to the stream that a call will resolve to. */
 export function followCall(result: unknown, answer: StreamedAnswer): void {
   try {
-    const call = result as { responsePromise?: unknown; parseResponse?: unknown };
+    const call = result as object & { responsePromise?: unknown; parseResponse?: unknown };
     const { responsePromise, parseResponse } = call;
     if (isThenable(responsePromise) && typeof parseResponse === "function") {
+      followResponses(call, parseResponse as (...args: unknown[]) => unknown);
       // An `APIPromise`, which makes the stream when the application awaits it.
       call.parseResponse = function (this: unknown, ...args: unknown[]) {
+        unread.delete(asRecord(args[1])?.response as object);
         const parsed = Reflect.apply(parseResponse, this, args);
         whenSettled(parsed, answer);
         return parsed;
       };
       responsePromise.then(
-        () => {
+        (props) => {
           answer.respond();
           answer.endWithout(call);
+          const response = asRecord(asRecord(props)?.response);
+          if (response) unread.set(response, answer);
         },
         (error: unknown) => answer.fail(error),
       );

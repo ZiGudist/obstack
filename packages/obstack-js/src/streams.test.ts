@@ -233,29 +233,34 @@ interface Helpers {
   stream(body: unknown): Helper;
 }
 
-function anthropic(name: string, load: () => typeof import("@anthropic-ai/sdk")): Leg {
+function anthropic(name: string, load: () => typeof import("@anthropic-ai/sdk")): [Leg, Leg] {
   const client = () => new (load().Anthropic)({ ...settings(), baseURL });
   const request = (model: string) => ({ model, max_tokens: 64, messages });
-  return {
+  const leg = (more: string, api: () => ReturnType<typeof client>["messages"]): Leg => ({
     api: "messages",
-    name,
-    plain: (model, options) => client().messages.create(request(model), options),
-    create: (model, options) => client().messages.create({ ...request(model), stream: true }, options) as never,
-    stream: (model) => client().messages.stream(request(model)) as never,
-  };
+    name: name + more,
+    plain: (model, options) => api().create(request(model), options),
+    create: (model, options) => api().create({ ...request(model), stream: true }, options) as never,
+    stream: (model) => api().stream(request(model)) as never,
+  });
+  // The beta API is asked the same, by a class of its own with types of its own.
+  return [leg("", () => client().messages), leg(" beta", () => client().beta.messages as never)];
 }
 
 const [CHAT, RESPONSES] = openai("openai", () => require("openai")) as [Leg, Leg];
-const MESSAGES = anthropic("@anthropic-ai/sdk", () => require("@anthropic-ai/sdk"));
+const [MESSAGES, BETA_MESSAGES] = anthropic("@anthropic-ai/sdk", () => require("@anthropic-ai/sdk"));
+const anthropic125 = () => loadAlias<typeof import("@anthropic-ai/sdk")>("anthropic125", "@anthropic-ai/sdk").exports;
 /** Newer versions of Anthropic's client record their own streamed calls. */
-const SELF_TRACING = ["anthropic0137", "anthropic125"].map((alias) =>
-  anthropic(alias, () => loadAlias<typeof import("@anthropic-ai/sdk")>(alias, "@anthropic-ai/sdk").exports),
-);
+const SELF_TRACING = [
+  ...anthropic("anthropic0137", () => loadAlias<typeof import("@anthropic-ai/sdk")>("anthropic0137", "@anthropic-ai/sdk").exports),
+  ...anthropic("anthropic125", anthropic125),
+];
 const LEGS: Leg[] = [
   CHAT,
   RESPONSES,
   ...openai("openai487", () => loadAlias<typeof import("openai")>("openai487", "openai").exports),
   MESSAGES,
+  BETA_MESSAGES,
   ...SELF_TRACING,
 ];
 
@@ -567,6 +572,41 @@ test("the counts of an answer are its last ones, and zeros are none", async () =
   const grown = { input_tokens: 400, output_tokens: 6, cache_read_input_tokens: 21, cache_creation_input_tokens: 9 };
   const searched = await recordedStream(MESSAGES, ...halfOf(EVENTS.messages), ...ended(grown));
   assert.deepEqual(countsOf(searched), [430, 6, 21, 9, undefined]);
+});
+
+test("a turn of a thread, which makes its stream from the response, has the span of any other", async () => {
+  type Threads = { thread(asked: Json): { stream(turn: Json): Helper } };
+  const turn = (model: string): Helper => {
+    const client = new (anthropic125().Anthropic)({ ...settings(), baseURL });
+    return (client.beta.messages as unknown as Threads).thread({ model, max_tokens: 64 }).stream(messages[0]!);
+  };
+  const attributesOf = ({ attributes: { [D8.timeToFirstChunk]: first, ...rest } }: ReadableSpan) => [typeof first, rest];
+  const expected = attributesOf(await recorded(async () => read(await MESSAGES.create("ok"))));
+  for (const call of [() => turn("ok").done(), () => read(turn("ok"))]) {
+    assert.deepEqual(attributesOf(await recorded(call)), expected);
+  }
+
+  const aborted = await recorded(async () => {
+    const stream = turn("waits");
+    setTimeout(() => stream.abort(), 50);
+    await assert.rejects(stream.done(), /aborted/);
+  });
+  assertCutShort(aborted, MESSAGES, TEXT[0]);
+  const left = await recorded(async () => {
+    let events = 0;
+    for await (const _ of turn("waits")) if ((events += 1) === halfOf(EVENTS.messages).length) break;
+  });
+  assertCutShort(left, MESSAGES, TEXT[0]);
+  for (const model of ["hangs-up", "overloaded"]) {
+    assertCutShort(await recorded(() => assert.rejects(turn(model).done())), MESSAGES, TEXT[0], FAILED);
+  }
+});
+
+test("a model that another one stands in for is not the one that answered", async () => {
+  const fallback = block({ type: "fallback", from: { model: MODEL }, to: { model: "stand-in" } });
+  const span = await recordedStream(BETA_MESSAGES, started, fallback, ...EVENTS.messages.text, ...EVENTS.messages.end);
+  assert.equal(span.attributes[D8.responseModel], "stand-in");
+  assert.equal(span.attributes[D8.completion], ANSWER);
 });
 
 test("a response that failed is an answer, as in a plain call", async () => {

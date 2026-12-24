@@ -17,7 +17,7 @@ import {
   type LlmResponse,
   type LlmShape,
 } from "./llm-span";
-import { withoutSpanOfHelper, yieldToObstack } from "./self-tracing";
+import { yieldToObstack, yieldToObstacksCall } from "./self-tracing";
 
 /**
  * Auto-instrumentation for `@anthropic-ai/sdk`'s messages call — the same shape
@@ -28,14 +28,22 @@ import { withoutSpanOfHelper, yieldToObstack } from "./self-tracing";
  * 0.100.1, 0.117.1, 0.137.0 and 1.25.0 (checked). 0.30.1 has no such path, which
  * is where the lower bound of the supported range comes from.
  *
- * `messages.stream()` calls this `create` with `stream: true`, so it is covered too.
+ * `client.beta.messages` has a class of its own in all of them, with the same name and
+ * nothing shared, so it is patched as well, and no call passes through both.
+ *
+ * Everything else that asks for a message ends in one of these two: `stream()` calls
+ * `create` with `stream: true`, `parse()` calls it, and so do the tool runner and the
+ * threads of the beta API, once for each request.
  *
  * Anthropic's SDK traces itself from 0.134.0. `yieldToObstack` keeps it from
- * adding a second span to the calls recorded here, and leaves it the calls that
- * are not, such as those of `client.beta.messages`.
+ * adding a second span to the calls recorded here, and leaves it the rest, such as
+ * the run of the tool runner and the tools it calls.
  */
 const ANTHROPIC_VERSIONS = [">=0.50 <2"];
-const MESSAGES_MODULE = "@anthropic-ai/sdk/resources/messages/messages.js";
+const MESSAGES_MODULES = [
+  "@anthropic-ai/sdk/resources/messages/messages.js",
+  "@anthropic-ai/sdk/resources/beta/messages/messages.js",
+];
 
 export class AnthropicInstrumentation extends InstrumentationBase {
   constructor() {
@@ -49,26 +57,26 @@ export class AnthropicInstrumentation extends InstrumentationBase {
   }
 
   protected init(): InstrumentationNodeModuleDefinition {
-    const messages = new InstrumentationNodeModuleFile(
-      MESSAGES_MODULE,
-      ANTHROPIC_VERSIONS,
-      (moduleExports: { Messages?: { prototype: Record<string, unknown> } }) => {
-        const prototype = moduleExports?.Messages?.prototype;
-        if (!prototype) {
-          swallowed(`patching ${MESSAGES_MODULE}`, new Error("no Messages.prototype export"));
-          return moduleExports;
-        }
-        if (isWrapped(prototype.create)) this._unwrap(prototype, "create");
-        this._wrap(prototype, "create", this.patchCreate());
-        if (isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
-        this._wrap(prototype, "stream", patchStream);
-        return moduleExports;
-      },
-      (moduleExports: { Messages?: { prototype: Record<string, unknown> } } | undefined) => {
-        const prototype = moduleExports?.Messages?.prototype;
-        if (prototype && isWrapped(prototype.create)) this._unwrap(prototype, "create");
-        if (prototype && isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
-      },
+    const messages = MESSAGES_MODULES.map(
+      (name) =>
+        new InstrumentationNodeModuleFile(
+          name,
+          ANTHROPIC_VERSIONS,
+          (moduleExports: { Messages?: { prototype: Record<string, unknown> } }) => {
+            const prototype = moduleExports?.Messages?.prototype;
+            if (!prototype) {
+              swallowed(`patching ${name}`, new Error("no Messages.prototype export"));
+              return moduleExports;
+            }
+            if (isWrapped(prototype.create)) this._unwrap(prototype, "create");
+            this._wrap(prototype, "create", this.patchCreate());
+            return moduleExports;
+          },
+          (moduleExports: { Messages?: { prototype: Record<string, unknown> } } | undefined) => {
+            const prototype = moduleExports?.Messages?.prototype;
+            if (prototype && isWrapped(prototype.create)) this._unwrap(prototype, "create");
+          },
+        ),
     );
 
     return new InstrumentationNodeModuleDefinition(
@@ -76,7 +84,7 @@ export class AnthropicInstrumentation extends InstrumentationBase {
       ANTHROPIC_VERSIONS,
       undefined,
       undefined,
-      [messages],
+      messages,
     );
   }
 
@@ -90,18 +98,10 @@ export class AnthropicInstrumentation extends InstrumentationBase {
           ANTHROPIC_SHAPE,
           original as (...a: unknown[]) => unknown,
           this,
-          args,
+          yieldToObstacksCall(args),
         );
       };
   }
-}
-
-/** Adds no span: the helper calls `create()` for that. */
-function patchStream(original: unknown) {
-  return function patchedStream(this: unknown, ...args: unknown[]): unknown {
-    const start = (): unknown => Reflect.apply(original as (...a: unknown[]) => unknown, this, args);
-    return askedForOwnSpans(this) ? start() : withoutSpanOfHelper(start);
-  };
 }
 
 /**
@@ -170,6 +170,8 @@ const ANTHROPIC_SHAPE: LlmShape = {
       switch (event.type) {
         case "content_block_start": {
           const block = asRecord(event.content_block);
+          // The model that was asked declined, and this one answers.
+          if (block?.type === "fallback") model = asRecord(block.to)?.model ?? model;
           // Reasoning can be unreadable, and is `data` then.
           return { text: textOf([block]), isOutput: !!(block?.text || block?.thinking || block?.data || block?.name) };
         }
@@ -186,10 +188,9 @@ const ANTHROPIC_SHAPE: LlmShape = {
           return { answer: answer() };
         }
         case "message_delta": {
+          const ended = asRecord(event.usage);
           const written = usage.cache_creation_input_tokens;
-          for (const [name, total] of Object.entries(asRecord(event.usage) ?? {})) {
-            if (TOTALS.has(name) && reportedCount(total) !== undefined) usage[name] = total;
-          }
+          for (const name of TOTALS) if (reportedCount(ended?.[name]) !== undefined) usage[name] = ended![name];
           // More was written, and nothing says for how long.
           if (usage.cache_creation_input_tokens !== written) usage.cache_creation = undefined;
           return { answer: answer(asRecord(event.delta)?.stop_reason) };
@@ -202,7 +203,7 @@ const ANTHROPIC_SHAPE: LlmShape = {
 
 /** The counts of the event that ends a message. The input has grown when a web search
  *  found something, for example. Each is the total so far and replaces the earlier one. */
-const TOTALS = new Set(["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]);
+const TOTALS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
 
 /**
  * A Message's content is a list of blocks; only the text ones are what a person

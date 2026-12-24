@@ -49,11 +49,12 @@ export function captureSpans(...extraProcessors: SpanProcessor[]): {
  * No API key is involved anywhere — `baseURL` simply points here.
  *
  * `events` is the answer to a request that asks for a stream: server-sent
- * events, one per element, named after their `type`.
+ * events, one per element, named after their `type`. Either of the two can be a
+ * function that is given the request.
  */
 export async function fakeProvider(
   body: unknown,
-  events?: ReadonlyArray<{ type: string }>,
+  events?: Events | ((asked: unknown) => Events),
 ): Promise<{
   baseURL: string;
   requests: unknown[];
@@ -75,11 +76,12 @@ export async function fakeProvider(
       const asked = requests[requests.length - 1] as { stream?: unknown } | undefined;
       if (events && asked?.stream === true) {
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+        const answer = typeof events === "function" ? events(asked) : events;
+        response.end(answer.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
         return;
       }
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(body));
+      response.end(JSON.stringify(typeof body === "function" ? body(asked) : body));
     });
   });
 
@@ -101,15 +103,21 @@ export async function fakeProvider(
   };
 }
 
+type Events = ReadonlyArray<{ type: string }>;
+
 /**
  * The spans ingest counts as model calls, whichever library made them: anything
- * with a `gen_ai.*` attribute except the few that are stamped on other spans too
+ * with a `gen_ai.*` attribute except the few that are stamped on other spans too,
+ * and except a span that says it is an agent's run or a tool
  * (services/ingest/internal/mapping/mapping.go, "Layer classification"). A test
  * that looked at obstack's own spans only could not see a call counted twice.
  */
 export function modelCalls(spans: readonly ReadableSpan[]): ReadableSpan[] {
   const elsewhere = /^gen_ai\.(provider\.name|conversation\.id|agent\..*|tool\..*)$/;
-  return spans.filter((span) =>
-    Object.keys(span.attributes).some((name) => name.startsWith("gen_ai.") && !elsewhere.test(name)),
+  const isNoCall = /^(invoke_agent|execute_tool)$/;
+  return spans.filter(
+    ({ attributes }) =>
+      !isNoCall.test(String(attributes["gen_ai.operation.name"])) &&
+      Object.keys(attributes).some((name) => name.startsWith("gen_ai.") && !elsewhere.test(name)),
   );
 }

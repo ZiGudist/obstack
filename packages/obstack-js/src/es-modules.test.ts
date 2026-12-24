@@ -196,11 +196,12 @@ const IMPORT_CLIENTS = `
 `;
 const IMPORT_REST = `
   import * as obstack from "obstack-js";
-  import { allCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
+  import { allCalls, betaCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
 `;
 const TELEMETRY = `import { init } from "obstack-js"; init();`;
 const ALL = `await run(obstack, allCalls({ OpenAI, Anthropic }));`;
 const SOME = `await run(obstack, plainCalls({ OpenAI, Anthropic }));`;
+const BETA = `await run(obstack, betaCalls({ Anthropic }));`;
 
 test("the CommonJS application is a baseline worth comparing with", () => {
   const { answers, spans, loaded } = expected;
@@ -260,6 +261,17 @@ describe("an ES module gets the spans and the answers of CommonJS", { concurrenc
     });
   }
 });
+
+for (const [client, requests] of [["@anthropic-ai/sdk", 2], ["anthropic125", 3]] as const) {
+  test(`Anthropic's beta API gives an ES module the spans of the plain one, with ${client}`, async () => {
+    const installed = { ...CLIENTS, "@anthropic-ai/sdk": client };
+    const { answers, spans } = await record({ "app.mjs": `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${BETA}` }, { installed });
+    assert.deepEqual(answers, Array(requests).fill(ANSWER));
+    // create() and stream() of `messages`.
+    const { 2: plain, 6: streamed } = modelCalls(expected.spans);
+    assert.deepEqual(modelCalls(spans), [plain, ...Array(requests - 1).fill(streamed)]);
+  });
+}
 
 describe("one call is one model call", { concurrency: 4 }, () => {
   test("on a client that was created before init()", async () => {
@@ -333,6 +345,12 @@ describe("a client that init() does not find", { concurrency: 4 }, () => {
     const wrap = `for (const client of mine) if (obstack.wrap(client) !== client) throw new Error("another client");`;
     assert.deepEqual(recordedCalls(await start(`obstack.init(); ${wrap} ${wrap}`)), PLAIN);
     assert.deepEqual(recordedCalls(await start(`${wrap} obstack.init(); ${wrap}`)), PLAIN);
+  });
+
+  test("is recorded once with wrap() on Anthropic's beta API", async () => {
+    const wrapped = await start("obstack.init(); mine.forEach(obstack.wrap);", BETA, { ...CLIENTS, "@anthropic-ai/sdk": "anthropic125" });
+    const { 2: plain, 6: streamed } = modelCalls(expected.spans);
+    assert.deepEqual(modelCalls(wrapped.spans), [plain, streamed, streamed]);
   });
 
   test("is recorded once with wrap(), streamed too, when it traces itself", async () => {

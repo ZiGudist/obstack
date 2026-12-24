@@ -30,22 +30,22 @@ unhelpful git error 128.
 ## The two lines
 
 ```ts
+// telemetry.ts
 import { init } from "obstack-js";
 init();
 ```
 
-`init()` must run **before** the libraries it instruments are imported —
-`openai`, `@anthropic-ai/sdk` and `node:http` are patched as they are required,
-and a module loaded earlier keeps its unpatched copy. In practice that means
-these two lines are the first thing your entry point does.
+Give them a file of their own, and import it before everything else. That is right
+in ES modules and in CommonJS, which differ in how much the order matters: see
+[Module systems](#module-systems).
 
 Then wrap the steps worth seeing:
 
 ```ts
-import { init, traceAgent, traceTool } from "obstack-js";
-init();
+import "./telemetry.js"; // first
+import OpenAI from "openai";
+import { traceAgent, traceTool } from "obstack-js";
 
-const OpenAI = require("openai").OpenAI;      // after init()
 const openai = new OpenAI();
 
 export async function answer(question: string) {
@@ -202,6 +202,8 @@ A broken telemetry endpoint never breaks the application.
 - When telemetry can't be delivered, because the address doesn't answer or the
   key is refused, one line on the console says so, once for each problem and
   without the key.
+- In CommonJS, when a client was loaded before `init()`, one line on the console
+  says that its calls are not recorded.
 - obstack reads a copy of each response, so `.asResponse()` and
   `.withResponse()` work as they do without it.
 - `traceAgent` / `traceTool` call your function directly if a span cannot be
@@ -237,7 +239,38 @@ and 6 keep the counts `ai` gave them.
 
 ## Module systems
 
-The build is CommonJS, and CJS is what the patching is verified against.
-In a native ES module, calls to `openai` and `@anthropic-ai/sdk` get no span from
-obstack. `traceAgent`, `traceTool` and the Vercel-AI path patch nothing and work
-under ESM either way.
+ES modules and CommonJS give the same spans. They differ in when `init()` has to run:
+
+- **ES modules** (`"type": "module"`, or `.mjs`): before the first call. It may stand
+  below the imports, and a client that exists already is recorded too. To do that,
+  `init()` loads the clients you have installed. If you load the file with a flag, use
+  `--import`, not `--require`.
+- **CommonJS** (`require()`, and TypeScript's `import` when it compiles to CommonJS):
+  before `openai`, `@anthropic-ai/sdk` and `node:http` are loaded. If one of the two
+  clients was loaded earlier, one line on the console says so.
+
+`traceAgent`, `traceTool` and the Vercel AI SDK don't depend on the order in either.
+
+| ES modules on | Calls to `openai` and `@anthropic-ai/sdk` |
+| --- | --- |
+| Node 20.19, 22.12 or newer | recorded; tested on 20.19, 22, 24 and 26 |
+| `tsx`, and Node running TypeScript itself | recorded |
+| Older Node 20 and 22 | recorded, except in the first moment after `init()` |
+| A bundle with the client outside | recorded; tested with esbuild |
+| A bundle with the client inside | not recorded, and nothing warns you |
+| Bun, Deno | not tested |
+
+**Bundles.** obstack can't reach a client that is inside your bundle, in either module
+system. Keep `openai` and `@anthropic-ai/sdk` outside: with esbuild that is
+`--packages=external`, and other bundlers have an option like it.
+
+**`openai` 4 in ES modules.** Import it in the file that calls `init()`, or it is not
+recorded: `import "openai";`. It chooses its `fetch` while it loads, so obstack doesn't
+load it for you. It also needs Node 20.19 or 22.12. Version 5 and newer need neither.
+
+**Two copies of a client in ES modules.** obstack records the one that your entry point,
+the working directory or obstack-js itself would import, and not one that is nested in
+another package.
+
+**`node:http` in ES modules.** A request you make with `import { get } from "node:http"`
+has no client span. With `import http from "node:http"` and `http.get` it has.

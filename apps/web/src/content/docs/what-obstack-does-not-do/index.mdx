@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "What obstack does not do",
-  description: "The twenty-seven absences, written down so you do not have to discover them.",
+  description: "The twenty-eight absences, written down so you do not have to discover them.",
 };
 
 # What obstack does not do
@@ -30,6 +30,10 @@ reporting zero of them would be priced at $0.
 `client.beta.responses`, `responses.compact()` and
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
+
+**obstack-js does not record a model client that is inside your bundle**, and
+nothing warns you. Keep `openai` and `@anthropic-ai/sdk` outside it: with esbuild
+that is `--packages=external`.
 
 {/* D302 */}
 

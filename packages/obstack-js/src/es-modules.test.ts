@@ -226,6 +226,14 @@ describe("an ES module gets the spans and the answers of CommonJS", { concurrenc
           ${ALL}`,
       },
     ],
+    "a Node that cannot require() an ES module, a moment after init()": [
+      {
+        "app.mjs": `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init();
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          ${ALL}`,
+      },
+      { args: ["--no-experimental-require-module"] },
+    ],
     "under tsx": [
       { "telemetry.ts": TELEMETRY, "app.mts": `import "./telemetry.ts"; ${IMPORT_CLIENTS}${IMPORT_REST}${ALL}` },
       { args: ["--import", TSX], entry: "app.mts" },

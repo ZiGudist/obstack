@@ -1,5 +1,5 @@
 {
-  "//": "Typechecks the package including its tests. tsconfig.build.json narrows this to the shipped CJS output.",
+  "//": "Typechecks the package including its tests. `node16` still compiles to CommonJS, because package.json has no \"type\", and leaves `import()` as it is where `commonjs` would turn it into `require()`. tsconfig.build.json narrows this to the shipped CJS output.",
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022"],

@@ -105,7 +105,7 @@ function requiredBefore(file: ClientFile): NodeModule[] {
   const tail = path.join(path.sep, "node_modules", file.specifier.replace(/\.mjs$/, ".js"));
   return Object.values(require.cache ?? {}).filter(
     (module): module is NodeModule =>
-      module !== undefined && module.filename?.endsWith(tail) && isSupported(file, rootOf(module.filename, file)),
+      !!module?.filename?.endsWith(tail) && isSupported(file, rootOf(module.filename, file)),
   );
 }
 

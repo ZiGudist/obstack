@@ -1,5 +1,5 @@
 {
-  "//": "The shipped artifact: CJS plus .d.ts (D77(b)/D78 — CJS patching is what this SDK claims, so CJS is what it ships). Tests and test fixtures are excluded so the tarball carries no test-only imports of optional peers. No source maps: `files` ships dist only, so a map would point at a `src/` that is not in the tarball — a dangling reference is worse than none.",
+  "//": "The shipped artifact: CJS plus .d.ts. One build for `require()` and for `import`, so that an application that uses both has one copy of this package and its state (es-modules.ts is how it reaches clients that were imported). Tests and test fixtures are excluded so the tarball carries no test-only imports of optional peers. No source maps: `files` ships dist only, so a map would point at a `src/` that is not in the tarball — a dangling reference is worse than none.",
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,

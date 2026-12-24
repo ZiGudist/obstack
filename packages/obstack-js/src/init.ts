@@ -33,9 +33,10 @@ const shared = globalThis as { [HANDLE]?: ObstackSDK };
  * configuration surface, and pointing this at any OTLP endpoint is a matter of
  * setting `OTEL_EXPORTER_OTLP_ENDPOINT`.
  *
- * Call it first, before importing anything it instruments — `openai`,
+ * In CommonJS, call it before anything it instruments is loaded: `openai`,
  * `@anthropic-ai/sdk` and `node:http` are patched as they are required, so a
- * module loaded earlier keeps its unpatched copy.
+ * module loaded earlier keeps its unpatched copy. In an ES module, where imports
+ * run first wherever they are written, any time before the first call will do.
  *
  * Idempotent: a second call returns the first handle without touching anything.
  * Never throws (D83); if setup fails the app runs uninstrumented and says so

@@ -11,7 +11,11 @@
     "dev": "npm run dev --workspace apps/web",
     "build": "npm run build --workspace apps/web",
     "test": "npm run test --workspace apps/web",
-    "typecheck": "tsc --noEmit -p apps/web"
+    "typecheck": "tsc --noEmit -p apps/web",
+    "check": "node scripts/checks/check.mjs run",
+    "check:quick": "node scripts/checks/check.mjs quick",
+    "check:hook": "node scripts/checks/check.mjs hook",
+    "check:clean": "node scripts/checks/check.mjs clean"
   },
   "devDependencies": {
     "yaml": "^2.9.0"

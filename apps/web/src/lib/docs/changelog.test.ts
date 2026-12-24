@@ -61,6 +61,7 @@ const BODY_PINS: Record<string, string> = {
 
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
+  "2026-12-25-kubernetes-card",
   "2026-12-24-who-called-whom",
   "2026-12-24-typescript-streams-and-es-modules",
   "2026-12-24-three-looks",
@@ -71,7 +72,6 @@ const RENDER_ORDER = [
   "2026-12-24-names-and-prices",
   "2026-12-24-more-connectors",
   "2026-12-24-logs-say-their-service",
-  "2026-12-24-kubernetes-card",
   "2026-12-24-alerts-when-data-stops",
   "2026-09-21-account-page-and-workspace-switcher",
   "2026-08-20-explain-this-trace",

@@ -13,10 +13,10 @@ import {
   type AlertEventRow,
 } from "@/lib/alert-types";
 import type { ChangeEventRow } from "@/lib/change-types";
-import { fmtMs } from "@/lib/format";
+import { fmtBytes, fmtMs } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
 import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/lib/incident-types";
-import type { InfraSnapshot } from "@/lib/infra-types";
+import type { InfraContainer, InfraSnapshot } from "@/lib/infra-types";
 import { count, minuteUtc } from "@/lib/infra-words";
 import type { IssuesResult } from "@/lib/issues-types";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
@@ -176,7 +176,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     layer: "infra",
     detail: () => "",
     panel: (result) => {
-      const s = result as InfraSnapshot;
+      const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[] };
       const share = (part: number | null, whole: number | null = 1) => (part === null || !whole ? "not measured" : `${Math.round((part / whole) * 100)}%`);
       return table(
         "infra",
@@ -188,6 +188,17 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
             cells: [h.name, h.quiet ? `server, quiet since ${minuteUtc(h.lastSeen)}` : "server, reporting", share(h.cpuUsed), share(h.memoryUsed), h.fullestDisk ? `${share(h.fullestDisk.used)} of ${h.fullestDisk.mountpoint}` : "not measured"],
             bad: h.quiet,
           })),
+          // The biggest ones: a hundred of them would push the cluster off the table.
+          ...s.containers.slice(0, 10).map((c) => ({
+            cells: [
+              `${c.server}/${c.name}`,
+              words(c.stoppedSince ? `container, stopped since ${minuteUtc(c.stoppedSince)}` : `container, running${c.restarts ? "," : ""}`, c.restarts ? count(c.restarts, "restart") : ""),
+              c.cpuPercent === null ? "not measured" : `${Math.round(c.cpuPercent)}% of one core`,
+              c.memoryBytes === null ? "not measured" : words(fmtBytes(c.memoryBytes), c.memoryLimitBytes ? `(${share(c.memoryBytes, c.memoryLimitBytes)} of its limit)` : ""),
+              "",
+            ],
+            bad: false,
+          })),
           ...s.nodes.map((n) => ({
             cells: [n.name, `node, ${n.ready === null ? "readiness not measured" : n.ready ? "ready" : "not ready"}`, share(n.cpuUsageCores, n.cpuAllocatableCores), share(n.memWorkingSetBytes, n.memAllocatableBytes), ""],
             bad: n.ready === false,
@@ -197,7 +208,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
             bad: p.phase === "failed",
           })),
         ],
-        s.totalServers + s.totalNodes + s.totalPods,
+        s.totalServers + s.servers.reduce((sum, h) => sum + (h.containers?.total ?? 0), 0) + s.totalNodes + s.totalPods,
       );
     },
   },

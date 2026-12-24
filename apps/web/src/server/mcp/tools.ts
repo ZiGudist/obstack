@@ -27,7 +27,7 @@ import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { getIngestHealth } from "@/server/ingest-health";
 import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/context";
 import { getOnboardingStatus } from "@/server/onboarding";
-import { queryInfraSnapshot } from "@/server/queries/infra";
+import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { queryTopology } from "@/server/queries/topology";
@@ -144,19 +144,29 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
 const getInfrastructure: ToolDefinition<Record<string, never>> = {
   name: "get_infrastructure",
   inputSchema: z.object({}),
-  // The page shows more pods than a list here holds, so the rest is counted.
+  // The page shows more pods and containers than a list here holds, so the rest is
+  // counted. The containers of all servers are one list: the biggest anywhere first.
   handler: (_args, ctx) =>
     guard("get_infrastructure", "the metrics store", async () => {
       const snapshot = await queryInfraSnapshot(ctx.ch);
-      const { servers, nodes, recs } = snapshot;
+      const { nodes, recs } = snapshot;
       const pods = snapshot.pods.slice(0, LIST_MAX);
+      const servers = snapshot.servers.map(({ containers, ...server }) => ({
+        ...server,
+        containers: containers && { total: containers.total, stopped: containers.stopped, quietSince: containers.quietSince },
+      }));
+      const containers = snapshot.servers
+        .flatMap((s) => (s.containers?.list ?? []).map((c) => ({ server: s.name, ...c })))
+        .sort(compareContainers)
+        .slice(0, LIST_MAX);
       const notListed = {
         servers: snapshot.totalServers - servers.length,
+        containers: servers.reduce((sum, s) => sum + (s.containers?.total ?? 0), 0) - containers.length,
         nodes: snapshot.totalNodes - nodes.length,
         pods: snapshot.totalPods - pods.length,
         recs: snapshot.totalRecs - recs.length,
       };
-      return ok({ ...snapshot, pods, notListed });
+      return ok({ ...snapshot, servers, containers, pods, notListed });
     }),
 };
 

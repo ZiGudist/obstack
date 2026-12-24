@@ -170,22 +170,28 @@ test("the model and the page read the same servers and cluster, and what is not 
   const web1 = [["system.uptime", 60, {}], ["system.filesystem.utilization", 0.93, { mountpoint: "/data", type: "ext4" }]] as const;
   const fresh = web1.map(([name, value, more]) => ({ name, value, attributes: { "host.name": "web-1", ...more }, last_seen_iso: now }));
   const reported = [{ host: "web-1", node: "", last_seen_iso: now }, { host: "web-2", node: "", last_seen_iso: quiet }];
-  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods] : sql.includes("k8s.node.name") ? reported : []) } } as unknown as McpContext;
+  // 210 on one server, of which the page lists 50.
+  const docker = Array.from({ length: 210 }, (_, i) => ({ host: "web-1", container: `app-${i}`, last_seen_iso: now, minutes: 60 }));
+  const uses = docker.flatMap(({ host, container }, i) => [["container.memory.usage.total", (i + 1) * 2 ** 20], ["container.memory.usage.limit", i === 209 ? 2 ** 30 : 2 ** 34], ["container.cpu.utilization", 150]].map(([name, value]) => ({ name, value, attributes: { "host.name": host, "container.name": container }, last_seen_iso: now })));
+  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods, ...uses] : sql.includes("k8s.node.name") ? reported : sql.includes("min_minutes") ? docker : []) } } as unknown as McpContext;
 
   const { structuredContent } = await TOOL_DEFINITIONS.get_infrastructure.handler({}, store);
-  const seen = structuredContent as unknown as InfraSnapshot & { notListed: Record<string, number> };
+  const seen = structuredContent as unknown as InfraSnapshot & { notListed: Record<string, number>; containers: { server: string; name: string }[] };
   assert.deepEqual([seen.servers.length, seen.pods.length, seen.totalPods], [2, 200, 400]);
-  assert.deepEqual(seen.notListed, { servers: 0, nodes: 0, pods: 200, recs: 0 });
+  assert.deepEqual(seen.notListed, { servers: 0, containers: 160, nodes: 0, pods: 200, recs: 0 });
+  assert.deepEqual([seen.containers.length, seen.containers[0].server, seen.containers[0].name], [50, "web-1", "app-209"]);
+  assert.deepEqual(seen.servers.map((s) => s.containers), [null, { total: 210, stopped: 0, quietSince: null }], "a server's own row carries the list a second time");
 
   const { text, panel } = await runTool("get_infrastructure", {}, store);
   assert.match(text, /"name":"web-1".*"mountpoint":"\/data"/);
   assert.match(text, /pods: the first \d+ of 200/);
-  assert.match(text, /"notListed":\{"servers":0,"nodes":0,"pods":200,"recs":0\}/);
+  assert.match(text, /"notListed":\{"servers":0,"containers":160,"nodes":0,"pods":200,"recs":0\}/);
   const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
-  assert.deepEqual([drawn.href, drawn.total], ["/app/infra", 402]);
-  assert.deepEqual(drawn.rows.slice(0, 3).map((row) => [row.cells, row.bad]), [
+  assert.deepEqual([drawn.href, drawn.total], ["/app/infra", 612]);
+  assert.deepEqual([...drawn.rows.slice(0, 3), drawn.rows[12]].map((row) => [row.cells, row.bad]), [
     [["web-2", `server, quiet since ${quiet.replace("T", " ").replace("Z", " UTC")}`, "not measured", "not measured", "not measured"], true],
     [["web-1", "server, reporting", "not measured", "not measured", "93% of /data"], false],
+    [["web-1/app-209", "container, running", "150% of one core", "210 MiB (21% of its limit)", ""], false],
     [["shop/pod-0", "pod, failed", "no limit known", "no limit known", ""], true],
   ]);
 });

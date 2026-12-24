@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import path from "path";
 import createMDX from "@next/mdx";
 import { marketingRedirects } from "./src/lib/marketing-redirects";
+import { searchHeaders } from "./src/lib/site";
 
 const nextConfig: NextConfig = {
   turbopack: {
@@ -25,6 +26,8 @@ const nextConfig: NextConfig = {
   // build with an origin configured (C-1 low finding); every other arm
   // returns an empty list, which is exactly "no redirects" to Next.
   redirects: () => marketingRedirects(),
+  // Only the website is for search. Every other build says `noindex` on every answer.
+  headers: () => searchHeaders(),
 };
 
 /**

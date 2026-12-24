@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  The picture a shared link to the website shows: public/link-preview.png, 1200 by 630.
+  Open this file in Chrome to see it. To draw it again after a change, from apps/web:
+
+    chrome --headless=new --hide-scrollbars --window-size=1200,630 --virtual-time-budget=5000 \
+      --screenshot=public/link-preview.png scripts/link-preview.html
+
+  It shows the five layers and no numbers, because it is a picture of the idea and
+  not of anybody's data. The colours are the layer colours in src/app/globals.css.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>obstack link preview</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Instrument+Sans:wdth,wght@75..100,400..700&family=Martian+Mono:wdth,wght@75..112.5,100..800&display=block"
+    />
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body {
+        width: 1200px; height: 630px; overflow: hidden; position: relative; color: #f3f2ff;
+        padding: 56px 64px; display: flex; flex-direction: column; justify-content: space-between;
+        background: linear-gradient(180deg, #2b3bd6 0%, #1c1f9c 26%, #130e78 48%, #0d1030 78%, #080a1f 100%);
+        font-family: "Instrument Sans", sans-serif;
+      }
+      .name { display: flex; align-items: center; gap: 16px; font: 800 40px/1 Anybody; font-variation-settings: "wdth" 122; }
+      h1 { font: 800 74px/1.02 Anybody; font-variation-settings: "wdth" 104; letter-spacing: -0.01em; margin-top: 30px; }
+      p { font-size: 28px; line-height: 1.35; color: #d3d6f5; margin-top: 18px; }
+      ol { list-style: none; padding: 0; display: grid; gap: 9px; }
+      li { display: grid; grid-template-columns: 124px 1fr; align-items: center; font: 500 17px/1 "Martian Mono"; font-variation-settings: "wdth" 80; }
+      li span { height: 26px; border-radius: 13px 13px 4px 4px; margin-left: var(--from); width: var(--long); background: var(--c); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="name">
+        <svg viewBox="0 0 20 29" height="56" width="38.6">
+          <path d="M10 1v27" stroke="#fff" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M.4 6.4a4.8 4.8 0 0 1 9.6 0z" fill="#6cb4ff" />
+          <path d="M10 11.4a4.8 4.8 0 0 1 9.6 0z" fill="#b693ff" />
+          <path d="M.4 16.4a4.8 4.8 0 0 1 9.6 0z" fill="#ffb43f" />
+          <path d="M10 21.4a4.8 4.8 0 0 1 9.6 0z" fill="#ff74b1" />
+          <path d="M.4 26.4a4.8 4.8 0 0 1 9.6 0z" fill="#3de6a0" />
+        </svg>
+        obstack
+      </div>
+      <h1>Every layer. One trace.</h1>
+      <p>Open-source observability for AI agents, built on OpenTelemetry</p>
+    </header>
+    <ol>
+      <li style="--c: #6cb4ff; --from: 0%; --long: 100%">API<span></span></li>
+      <li style="--c: #b693ff; --from: 4%; --long: 92%">Agent<span></span></li>
+      <li style="--c: #ffb43f; --from: 9%; --long: 22%">Tool<span></span></li>
+      <li style="--c: #ff74b1; --from: 34%; --long: 58%">LLM<span></span></li>
+      <li style="--c: #3de6a0; --from: 0%; --long: 100%">Pod<span></span></li>
+    </ol>
+  </body>
+</html>

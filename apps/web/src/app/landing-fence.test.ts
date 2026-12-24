@@ -446,6 +446,8 @@ const SURFACES: Record<SurfaceId, Surface> = {
     sources: () => [
       ["app/page.tsx", PAGE],
       ...marketingFiles.map((f) => [`components/marketing/${f}`, read(path.join(MARKETING, f))] as [string, string]),
+      // What crawlers and AI assistants are told about the product. A claim is no truer for being read by a machine.
+      ...["lib/llms-txt.ts", "lib/structured-data.ts", "lib/site.ts"].map((f) => [f, read(path.join(WEB, "src", f))] as [string, string]),
     ],
     pages: () => ["index.html"],
   },

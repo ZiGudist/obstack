@@ -4,6 +4,7 @@ import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { formatEntryDate, type ChangelogKind } from "@/lib/docs/changelog";
 import { loadChangelog } from "@/lib/docs/changelog-load";
+import { pageMetadata } from "@/lib/site";
 
 /**
  * The public changelog — one release note per file under
@@ -23,6 +24,12 @@ import { loadChangelog } from "@/lib/docs/changelog-load";
  * path nor the mode helper's name is spelled out anywhere above (D246
  * discipline: a file that names the thing it bans becomes a hit).
  */
+
+export const metadata = pageMetadata({
+  title: "Changelog — obstack",
+  description: "What is new and improved in obstack, entry by entry, with the date of each.",
+  path: "/changelog",
+});
 
 /**
  * The badge, per `frontmatter.kind`. Exhaustive over the union by type, so

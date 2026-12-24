@@ -55,7 +55,10 @@ export const frontmatter = { title: "Quickstart", description: "One sentence." }
   runner (`tsx --conditions react-server`) has no MDX loader and cannot
   import a page to ask it.
 - `description` — optional string literal; becomes the page's meta
-  description.
+  description, and its line in `/llms.txt`.
+- `searchTitle` — optional string literal; replaces `title` in the `<title>` and
+  in a shared link, for a page whose menu label is too short to say what it is
+  about ("Redis"). Keep it to about 50 characters, and true.
 
 Keep the `# H1` in the body too. The title export is metadata; the heading is
 the document.

@@ -2,10 +2,13 @@ import type { ComponentType } from "react";
 import type { Metadata } from "next";
 import type { MDXComponents } from "mdx/types";
 import { notFound } from "next/navigation";
+import { pageMetadata } from "@/lib/site";
+import { PUBLIC_DOCS_BASE } from "./doc-href";
 import {
   contentPathFor,
   docsNavSections,
   findDocsEntry,
+  hrefFor,
   type DocsManifestEntry,
 } from "./docs";
 
@@ -26,6 +29,11 @@ import {
 export interface DocsFrontmatter {
   readonly title: string;
   readonly description?: string;
+  /**
+   * The page's name in a search result, where `title` is too short to say what the
+   * page is about: the menu can say "Redis", a list of search results cannot.
+   */
+  readonly searchTitle?: string;
 }
 
 /**
@@ -111,22 +119,24 @@ export async function loadDoc(slug: readonly string[]): Promise<LoadedDoc> {
  * The second `import()` this costs is a resolved promise, not a second
  * compile, and the page render is about to make the same call.
  *
- * `description` is spread CONDITIONALLY: `description: undefined` is not the
- * same as no description once a parent segment has set one, and the corpus's
- * frontmatter makes the field optional.
+ * The address is the PUBLIC mount's on both mounts. They are one page, and this is
+ * what tells a search engine which of the two is the original. Only the website has
+ * an address to say it with (`@/lib/site`).
  */
 export async function docsMetadata(slug: readonly string[]): Promise<Metadata> {
-  const { frontmatter } = await loadDoc(slug);
-  return {
-    title: `${frontmatter.title} — obstack docs`,
-    ...(frontmatter.description ? { description: frontmatter.description } : {}),
-  };
+  const { entry, frontmatter } = await loadDoc(slug);
+  return pageMetadata({
+    title: frontmatter.searchTitle ? `${frontmatter.searchTitle} — obstack` : `${frontmatter.title} — obstack docs`,
+    description: frontmatter.description,
+    path: hrefFor(PUBLIC_DOCS_BASE, entry.slug),
+  });
 }
 
-/** A nav entry: the manifest entry plus the title only its page knows. */
+/** A nav entry: the manifest entry plus the title and description only its page knows. */
 export interface DocsNavItem {
   readonly entry: DocsManifestEntry;
   readonly title: string;
+  readonly description?: string;
 }
 
 export interface DocsNavSectionWithTitles {
@@ -145,10 +155,10 @@ export async function loadDocsNav(): Promise<DocsNavSectionWithTitles[]> {
     docsNavSections().map(async (section) => ({
       section: section.section,
       items: await Promise.all(
-        section.entries.map(async (entry) => ({
-          entry,
-          title: (await importPage(entry)).frontmatter.title,
-        })),
+        section.entries.map(async (entry) => {
+          const { title, description } = (await importPage(entry)).frontmatter;
+          return { entry, title, description };
+        }),
       ),
     })),
   );

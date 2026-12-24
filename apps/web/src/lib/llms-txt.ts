@@ -1,0 +1,59 @@
+import { appHref, appHost } from "./app-href";
+import { INTEGRATE_PATH } from "./agent-prompt";
+import { DISCORD_URL, GITHUB_URL } from "./community";
+import { siteOrigin } from "./site";
+
+/** A docs section, with what `llms.txt` says about each page. */
+export interface LlmsSection {
+  readonly section: string;
+  readonly pages: readonly { title: string; description?: string; path: string }[];
+}
+
+/**
+ * `/llms.txt` (llmstxt.org): what obstack is and where each page is, as one short
+ * text for an AI assistant that would otherwise have to guess from the menus.
+ *
+ * The list is the docs manifest, with each page's own title and description, so it
+ * cannot fall behind the docs. The words above it are the only ones written here,
+ * and `landing-fence.test.ts` reads this file for claims the product cannot keep.
+ *
+ * Links are absolute on the website and relative on every other build, so a copy
+ * that somebody runs points at its own docs and never at ours.
+ */
+export function llmsTxt(sections: readonly LlmsSection[]): string {
+  const site = siteOrigin() ?? "";
+  const link = (page: { title: string; description?: string; path: string }) =>
+    `- [${page.title}](${site}${page.path})${page.description ? `: ${page.description}` : ""}`;
+  const host = appHost();
+  // The running app serves the guide, and only it knows the address telemetry goes to.
+  const guide = host ? appHref(INTEGRATE_PATH) : `${site}${INTEGRATE_PATH}`;
+
+  return [
+    "# obstack",
+    "",
+    "> Open-source observability for AI software. obstack joins API calls, agent steps, tool calls, LLM calls and " +
+      "infrastructure into one trace, built on OpenTelemetry.",
+    "",
+    "- It takes standard OpenTelemetry (OTLP) traces, logs and metrics. An app that already sends OpenTelemetry needs " +
+      "three settings and no code change.",
+    "- It stores prompts, completions, tokens and cost on the same trace as the request, the agent's steps, the pod it " +
+      "ran on and that request's container logs.",
+    "- It serves a read-only MCP endpoint, so a coding agent can read the traces.",
+    "- The core is AGPL-3.0 and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
+    ...(host ? [`- There is a hosted version at ${host}, with a free plan.`] : []),
+    "- The SDKs are not on npm or PyPI yet. Install them from the repository.",
+    "",
+    "## Start",
+    "",
+    `- [Setup guide for coding agents](${guide}): The steps an agent follows to add obstack to a project.`,
+    `- [Source code](${GITHUB_URL})`,
+    `- [Discord](${DISCORD_URL})`,
+    ...sections.flatMap(({ section, pages }) => ["", `## ${section}`, "", ...pages.map(link)]),
+    "",
+    "## About obstack",
+    "",
+    link({ title: "Changelog", path: "/changelog" }),
+    link({ title: "Status", path: "/status" }),
+    "",
+  ].join("\n");
+}

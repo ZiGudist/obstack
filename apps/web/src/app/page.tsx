@@ -10,12 +10,25 @@ import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
 import { ScreensShowcase } from "@/components/marketing/ScreensShowcase";
 import { connectors } from "@/components/connections/connectors";
 import { AgentPrompt } from "@/components/onboarding/AgentPrompt";
+import { StructuredData } from "@/components/shell/StructuredData";
 import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref, appHost } from "@/lib/app-href";
 import { DISCORD_URL, GITHUB_URL } from "@/lib/community";
 import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
+import { pageMetadata } from "@/lib/site";
+import { homeStructuredData } from "@/lib/structured-data";
 import { dataMode } from "@/server/data";
 import "./descent.css";
+
+const DESCRIPTION =
+  "Follow an AI agent run from the API call to the prompt, the tool call, the log line and the pod, in one " +
+  "OpenTelemetry trace. Open source and free to self-host.";
+
+export const metadata = pageMetadata({
+  title: "obstack — open-source observability for AI agents",
+  description: DESCRIPTION,
+  path: "/",
+});
 
 /**
  * What obstack does, as nine sentences a reader can check against the product.
@@ -93,6 +106,7 @@ export default function Landing() {
   const hostingClause = dataMode === "live" ? "here" : elsewhere;
   return (
     <div className="descent" data-descent data-stratum="surface">
+      <StructuredData data={homeStructuredData(DESCRIPTION)} />
       <DescentWorld tags={spanTags} />
 
       <header className="descent-header glass">

@@ -49,5 +49,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-24-three-looks" },
   { slug: "2026-12-24-typescript-streams-and-es-modules" },
   { slug: "2026-12-24-who-called-whom" },
+  { slug: "2026-12-25-one-wrong-time" },
   { slug: "2026-12-25-prometheus-exporters" },
 ];

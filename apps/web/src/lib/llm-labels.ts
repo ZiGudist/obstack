@@ -1,5 +1,5 @@
 import { fmtCost, fmtTokens } from "./format";
-import type { LlmDetail, Trace } from "./types";
+import type { LlmDetail, MissingCalls, Trace } from "./types";
 
 const NOT_REPORTED = "not reported";
 
@@ -19,6 +19,19 @@ const isFree = (llm: LlmDetail) => llm.costUsd === 0 && (llm.inputTokens ?? 0) +
 export function callCost(llm: LlmDetail): string {
   if (llm.costAtLeastUsd !== undefined) return `at least ${fmtCost(llm.costAtLeastUsd)}`;
   return isFree(llm) ? "$0.00" : fmtCost(llm.costUsd ?? 0);
+}
+
+/** $0.00 is a claim: free calls are behind it, and none whose cost is unknown. */
+export const knownCost = (costUsd: number, { callsWithoutCost = 0, freeCalls = 0 }: MissingCalls): string =>
+  costUsd === 0 && freeCalls > 0 && callsWithoutCost === 0 ? "$0.00" : fmtCost(costUsd);
+
+/** A sum and how many calls it leaves out, as short as a table needs it. */
+export const withUnknown = (sum: string, calls = 0): string => (calls > 0 ? `${sum} (${calls.toLocaleString("en-US")} unknown)` : sum);
+
+/** The cost of a row. It is a dash when not one call has a known cost; `calls` says how many there are, where that is known. */
+export function costCell(costUsd: number, missing: MissingCalls, calls?: number): string {
+  const { callsWithoutCost: unknown = 0, freeCalls = 0 } = missing;
+  return costUsd === 0 && unknown === (calls ?? unknown + freeCalls) ? "—" : withUnknown(knownCost(costUsd, missing), unknown);
 }
 
 /** The totals of a trace, with the calls that they leave out. */

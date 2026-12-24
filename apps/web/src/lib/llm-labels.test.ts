@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callCost, tokenCount, tokensInOut, traceCost, traceTokens } from "./llm-labels";
+import { callCost, costCell, knownCost, tokenCount, tokensInOut, traceCost, traceTokens, withUnknown } from "./llm-labels";
 import type { LlmDetail, Span, Trace } from "./types";
 import { allTraces } from "@/mock/traces";
 
@@ -33,6 +33,18 @@ test("the totals of a trace name the calls that they leave out", () => {
   assert.equal(traceCost(trace({ callsWithoutCost: 1 })), "—");
   assert.equal(traceCost(trace({})), "—", "a trace without a model call has no cost to show");
   assert.equal(traceCost(trace({ spans: [{ llm: call({ inputTokens: 9, outputTokens: 1, costUsd: 0 }) } as Span] })), "$0.00");
+});
+
+test("in a table, a sum says how many calls it leaves out, and a 0 is a price only when all of it is known", () => {
+  assert.equal(costCell(0.002, {}), "$0.002");
+  assert.equal(costCell(0.002, { callsWithoutCost: 1200 }), "$0.002 (1,200 unknown)");
+  assert.equal(costCell(0, {}), "—", "no model call");
+  assert.equal(costCell(0, { freeCalls: 2 }), "$0.00");
+  assert.equal(costCell(0, { callsWithoutCost: 2 }), "—", "nothing is known of any call");
+  assert.equal(costCell(0, { callsWithoutCost: 1, freeCalls: 2 }), "— (1 unknown)", "never $0.00 next to a call without a price");
+  assert.equal(costCell(0, { callsWithoutCost: 1 }, 3), "— (1 unknown)");
+  assert.equal(knownCost(0, { callsWithoutCost: 1, freeCalls: 2 }), "—");
+  assert.deepEqual([withUnknown("1.5k"), withUnknown("1.5k", 2)], ["1.5k", "1.5k (2 unknown)"]);
 });
 
 test("the demo claims no free call: none of its models has a price of 0", () => {

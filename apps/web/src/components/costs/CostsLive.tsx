@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { fmtCost, fmtTokens } from "@/lib/format";
+import { costCell, knownCost } from "@/lib/llm-labels";
 import { COSTS_GROUP_CAP, COSTS_RANGES, type CostsRange, type CostsReport } from "@/lib/costs-types";
 
 /** D472: the label every sentence on this page uses for its range. */
@@ -64,17 +65,7 @@ type Spend = { costUsd: number; calls: number; uncountedCalls: number; unpricedC
 
 const unknownCalls = (of: Spend) => of.uncountedCalls + of.unpricedCalls;
 
-/** $0.00 is a claim: free calls are behind it, and none whose cost is unknown. */
-function cost(of: Spend): string {
-  return of.costUsd === 0 && of.freeCalls > 0 && unknownCalls(of) === 0 ? "$0.00" : fmtCost(of.costUsd);
-}
-
-/** The cost of a row, with the calls that are not in it. */
-function costCell(of: Spend): string {
-  const unknown = unknownCalls(of);
-  if (unknown === 0) return cost(of);
-  return unknown === of.calls && of.costUsd === 0 ? "—" : `${fmtCost(of.costUsd)} (${unknown.toLocaleString("en-US")} unknown)`;
-}
+const missing = (of: Spend) => ({ callsWithoutCost: unknownCalls(of), freeCalls: of.freeCalls });
 
 /** A sum of 0 tokens is a dash when a call left its count out: it is not 0. */
 const tokens = (sum: number, of: Spend) => (sum === 0 && of.uncountedCalls > 0 ? "—" : fmtTokens(sum));
@@ -92,7 +83,7 @@ const REASON = { uncounted: "tokens not reported", unpriced: "unpriced: no price
  * D461: pricing happens at ingest, so a model with no price row lands in
  * `cost_usd` as 0, and so does a call whose sender did not report its tokens.
  * Every figure below that could be that silent zero is named "unknown" instead of
- * shown as `$0.00`, which is kept for calls ingest marked as free (`cost` above):
+ * shown as `$0.00`, which is kept for calls ingest marked as free (`knownCost`):
  * `fmtCost` itself renders an exact 0 as "—", which is the wanted output for a
  * row without one known cost; the stat card, both cost cells and the closing
  * section all read the counts, so the honesty is never silent.
@@ -131,7 +122,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
         <>
           {/* stat row */}
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Stat label={`LLM cost · last ${rangeLabel}`} value={cost(totals)} />
+            <Stat label={`LLM cost · last ${rangeLabel}`} value={knownCost(totals.costUsd, missing(totals))} />
             <Stat label="calls" value={totals.calls.toLocaleString("en-US")} />
             <Stat label="tokens in" value={tokens(totals.inputTokens, totals)} />
             <Stat label="tokens out" value={tokens(totals.outputTokens, totals)} />
@@ -176,7 +167,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
                         {m.model === "" ? "unknown" : m.model}
                       </td>
                       <td className="py-2.5 pl-4 font-mono text-[11.5px] text-faint">{m.system}</td>
-                      <td className="py-2.5 pl-4 text-right whitespace-nowrap font-mono text-[12px] text-mid">{costCell(m)}</td>
+                      <td className="py-2.5 pl-4 text-right whitespace-nowrap font-mono text-[12px] text-mid">{costCell(m.costUsd, missing(m), m.calls)}</td>
                       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
                         {m.calls.toLocaleString("en-US")}
                       </td>
@@ -217,7 +208,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
                       <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
                         {s.service === "" ? "(no service)" : s.service}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{costCell(s)}</td>
+                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{costCell(s.costUsd, missing(s), s.calls)}</td>
                       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
                         {s.calls.toLocaleString("en-US")}
                       </td>

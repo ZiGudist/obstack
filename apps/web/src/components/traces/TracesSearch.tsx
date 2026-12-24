@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { fmtCost, fmtMs, fmtTokens, timeAgo } from "@/lib/format";
+import { costCell, withUnknown } from "@/lib/llm-labels";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 import {
@@ -200,10 +201,10 @@ export function TracesSearch({
           <thead>
             <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
               <th className="py-2 pl-3 font-medium">trace</th>
-              <th className="py-2 font-medium">layers</th>
-              <th className="py-2 text-right font-medium">duration</th>
-              <th className="py-2 text-right font-medium">tokens</th>
-              <th className="py-2 text-right font-medium">cost</th>
+              <th className="py-2 pl-3 font-medium">layers</th>
+              <th className="py-2 pl-3 text-right font-medium">duration</th>
+              <th className="py-2 pl-3 text-right font-medium">tokens</th>
+              <th className="py-2 pl-3 text-right font-medium">cost</th>
               <th className="py-2 pl-4 font-medium">model</th>
               <th className="py-2 pr-3 text-right font-medium">age</th>
             </tr>
@@ -234,7 +235,7 @@ export function TracesSearch({
                     </span>
                   </Link>
                 </td>
-                <td className="py-2">
+                <td className="py-2 pl-3">
                   <span className="flex items-center gap-1">
                     {t.services.map((s) => (
                       <LayerDot key={s} layer={serviceLayer[s] ?? "infra"} />
@@ -243,18 +244,18 @@ export function TracesSearch({
                   </span>
                 </td>
                 <td
-                  className="py-2 text-right font-mono text-[11.5px]"
+                  className="py-2 pl-3 text-right font-mono text-[11.5px]"
                   style={{
                     color: t.durationMs > 5000 ? "var(--color-warn)" : "var(--color-mid)",
                   }}
                 >
                   {fmtMs(t.durationMs)}
                 </td>
-                <td className="py-2 text-right font-mono text-[11.5px] text-mid">
-                  {t.totalTokens ? fmtTokens(t.totalTokens) : "—"}
+                <td className="py-2 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">
+                  {t.totalTokens ? withUnknown(fmtTokens(t.totalTokens), t.callsWithoutTokens) : "—"}
                 </td>
-                <td className="py-2 text-right font-mono text-[11.5px] text-mid">
-                  {fmtCost(t.costUsd)}
+                <td className="py-2 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">
+                  {costCell(t.costUsd, t)}
                 </td>
                 <td className="py-2 pl-4 font-mono text-[11px] text-faint">
                   {t.models.length ? t.models[t.models.length - 1] : "—"}

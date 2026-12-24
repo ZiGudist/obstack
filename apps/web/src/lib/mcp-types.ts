@@ -106,7 +106,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "query_traces",
     kind: "read",
     description:
-      "Search this workspace's traces by status, service, model, latency, cost, free text and window — one page of 200 plus the exact filtered total. Tokens and cost add up what was reported: get_trace says which calls they miss",
+      "Search this workspace's traces by status, service, model, latency, cost, free text and window — one page of 200 plus the exact filtered total. Tokens and cost add up what was reported: callsWithoutTokens and callsWithoutCost count the calls they miss",
     example: 'query_traces({ status: "error", service: "checkout", rangeMs: 3600000 })',
   },
   {

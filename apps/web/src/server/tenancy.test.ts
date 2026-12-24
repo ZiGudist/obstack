@@ -199,7 +199,7 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     ["withRoots", 1, (ch) => withRoots(ch, [ROOTLESS, SUMMARY_ROW])],
     ["queryLogSearch", 2, (ch) => queryLogSearch(ch, { q: "needle" })],
     ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
-    ["queryOverview", 2, (ch) => queryOverview(ch, "6h")],
+    ["queryOverview", 3, (ch) => queryOverview(ch, "6h")],
   ];
 
   for (const [label, expectedCalls, run] of cases) {

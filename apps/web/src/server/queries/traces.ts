@@ -10,6 +10,7 @@ import {
   type TraceSummaryRow,
 } from "@/server/adapters";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { missingByTrace } from "@/server/queries/missing-calls";
 import { withRoots } from "@/server/queries/trace-roots";
 import { forStore } from "@/server/telemetry-store";
 
@@ -683,5 +684,9 @@ export async function queryTraceSearch(
     ch.queryRows<TraceSummaryRow>(forStore(searchPageSql(n), searchPageSqlPg(n)), params),
     ch.queryRows<{ total: string }>(forStore(searchCountSql(n), searchCountSqlPg(n)), params),
   ]);
-  return { traces: (await withRoots(ch, rows)).map(toTraceSummary), total: Number(counts[0]?.total ?? 0) };
+  const [named, missing] = await Promise.all([withRoots(ch, rows), missingByTrace(ch, rows)]);
+  return {
+    traces: named.map((row) => ({ ...toTraceSummary(row), ...missing.get(row.trace_id) })),
+    total: Number(counts[0]?.total ?? 0),
+  };
 }

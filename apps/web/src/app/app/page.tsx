@@ -175,7 +175,7 @@ export default async function OverviewPage() {
   // the label below is the workspace these numbers were queried under, not a
   // second resolution that could disagree with them (D13/D21).
   const data = await dataForSession();
-  const [{ points, stats }, checklist, { pinned, loads }, health] = await Promise.all([
+  const [{ points, stats, callsWithoutTokens = 0 }, checklist, { pinned, loads }, health] = await Promise.all([
     data.getOverview(),
     live ? liveChecklistFlags(data) : null,
     live ? liveWatchWidgets() : EMPTY_WATCH,
@@ -216,8 +216,9 @@ export default async function OverviewPage() {
         {stats.map((s) => (
           <div key={s.label} className="rounded-lg border border-line bg-surface px-3.5 py-3">
             <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{s.label}</p>
-            <p className="mt-1 flex items-baseline gap-2">
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
               <span className="font-mono text-[22px] font-medium text-ink">{s.value}</span>
+              {s.note && <span className="font-mono text-[11px] text-faint">{s.note}</span>}
               <span
                 className="font-mono text-[11px]"
                 style={{ color: s.good ? "var(--color-ok)" : "var(--color-warn)" }}
@@ -238,6 +239,11 @@ export default async function OverviewPage() {
         </Card>
         <Card title="token spend" href="/app/traces">
           {points.length ? <TokensChart data={points} /> : <NoData />}
+          {callsWithoutTokens > 0 && (
+            <p className="mt-2 font-mono text-[10px] text-faint">
+              {`${callsWithoutTokens.toLocaleString("en-US")} ${callsWithoutTokens === 1 ? "call" : "calls"} did not report all tokens`}
+            </p>
+          )}
         </Card>
         <Card
           title="top failing operations"

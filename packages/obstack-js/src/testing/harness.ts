@@ -83,6 +83,10 @@ export async function fakeProvider(
     });
   });
 
+  // Node's server hangs up on a connection that was idle for five seconds. Loading
+  // a client blocks this process, server included, and on a slow machine for longer
+  // than that, so the call after it would go out on a connection about to be closed.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
 

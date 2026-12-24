@@ -86,6 +86,17 @@ BLOCKS_MODEL = "blocks"
 # The model that was asked declines, and another one answers.
 FALLBACK_MODEL = "fallback"
 FALLBACK_ANSWERED_BY = "claude-obstack-fallback"
+# The provider first sums up what came before, and counts that apart.
+COMPACTED_MODEL = "compacted"
+# Nothing but the summary was asked for, so the message itself took no tokens.
+SUMMARY_MODEL = "summary"
+SUMMARY_USAGE = {
+    "input_tokens": 144,
+    "output_tokens": 276,
+    "cache_read_input_tokens": 30,
+    "cache_creation_input_tokens": 20,
+    "cache_creation": {"ephemeral_5m_input_tokens": 15, "ephemeral_1h_input_tokens": 5},
+}
 # It asks for a tool once, and answers when it has the result.
 TOOL_RUN_MODEL = "tool-run"
 
@@ -390,6 +401,14 @@ def _anthropic_body(model: str) -> dict[str, Any]:
     }
     if model == FALLBACK_MODEL:
         body["model"] = FALLBACK_ANSWERED_BY
+    if model == SUMMARY_MODEL:
+        body["usage"] = {"input_tokens": 0, "output_tokens": 0}
+    if model in (COMPACTED_MODEL, SUMMARY_MODEL):
+        answer = {"type": "message", **body["usage"]}
+        # Another model's tokens, at another price.
+        advice = {"type": "advisor_message", "model": "claude-advisor", **SUMMARY_USAGE}
+        summary = {"type": "compaction", **SUMMARY_USAGE}
+        body["usage"]["iterations"] = [summary, answer, advice]
     if model in (CACHED_MODEL, SEARCH_MODEL):
         body["usage"].update(
             cache_read_input_tokens=CACHE_READ_TOKENS,
@@ -407,6 +426,10 @@ def _anthropic_body(model: str) -> dict[str, Any]:
     return body
 
 
+def message_usage(model: str) -> dict[str, Any]:
+    return _anthropic_body(model)["usage"]
+
+
 def _anthropic_stream(model: str) -> bytes:
     """The same message as server-sent events, tokens where Anthropic puts them."""
     final = _anthropic_body(model)
@@ -415,13 +438,13 @@ def _anthropic_stream(model: str) -> bytes:
     opening = {**final, "content": [], "stop_reason": None, "model": ANTHROPIC_MODEL}
     before = _anthropic_body(CACHED_MODEL if model == SEARCH_MODEL else model)
     # The output count here is no count yet.
-    opening["usage"] = {**before["usage"], "output_tokens": 1}
+    opening["usage"] = {**before["usage"], "output_tokens": 1, "iterations": None}
     # Totals for the whole message, not what came on top of the first event. The
     # lifetimes of what was cached are in the first event only.
     usage = {k: v for k, v in final["usage"].items() if k != "cache_creation"}
     if model not in (CACHED_MODEL, SEARCH_MODEL):
         # All there is without a cache or a search.
-        usage = {"output_tokens": ANTHROPIC_OUTPUT_TOKENS}
+        usage = {k: usage[k] for k in ("output_tokens", "iterations") if k in usage}
     if model == TOOL_MODEL:
         empty = {**content, "input": {}}
         deltas = [

@@ -143,6 +143,10 @@ stream it from the start.
 with `stream=True`. Get the events from `response.parse()`: when you read the lines or
 the bytes, the span has what you asked and nothing of the answer.
 
+**When Anthropic sums up a long conversation** within a call, which it calls
+compaction, the tokens of that are in the span's counts. What its advisor tool takes is
+not: that is another model, with another price.
+
 **Anthropic's own spans.** From version 1.14, `anthropic` creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 

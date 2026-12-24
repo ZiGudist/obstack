@@ -185,6 +185,32 @@ def test_a_block_nobody_knows_costs_nothing(call, on, ask, spans, caplog) -> Non
     assert caplog.records == []
 
 
+@pytest.mark.parametrize(
+    "model", [fake_provider.COMPACTED_MODEL, fake_provider.SUMMARY_MODEL]
+)
+@pytest.mark.parametrize("call", PLAIN + STREAMED)
+def test_a_compaction_is_part_of_what_the_call_took(call, model, ask, spans) -> None:
+    """The provider bills it to the call, and leaves it out of the message's counts."""
+    AnthropicInstrumentor().instrument()
+
+    ask(call, model=model)
+
+    attributes = _one_span(spans).attributes
+    message = fake_provider.message_usage(model)
+    summary = fake_provider.SUMMARY_USAGE
+    names = ("cache_read_input_tokens", "cache_creation_input_tokens")
+    cached = [summary[name] for name in names]
+    assert _counts(attributes) == [
+        message["input_tokens"] + summary["input_tokens"] + sum(cached),
+        message["output_tokens"] + summary["output_tokens"],
+    ]
+    assert cached == [
+        attributes["gen_ai.usage.cache_read.input_tokens"],
+        attributes["gen_ai.usage.cache_creation.input_tokens"],
+    ]
+    assert attributes["anthropic.usage.cache_creation.ephemeral_1h_input_tokens"] == 5
+
+
 ON = pytest.mark.parametrize("on", ["messages", "beta.messages"])
 
 

@@ -206,9 +206,9 @@ def _asked_for_own_spans(messages: Any) -> bool:
 
 
 def _read(response: Any) -> _genai.Completion:
-    usage = response.usage
-    cache_read = _genai.count(usage, "cache_read_input_tokens")
-    cache_creation = _genai.count(usage, "cache_creation_input_tokens")
+    parts = _parts(response.usage)
+    cache_read = _total(parts, "cache_read_input_tokens")
+    cache_creation = _total(parts, "cache_creation_input_tokens")
     return _genai.Completion(
         model=response.model,
         text="".join(
@@ -217,15 +217,36 @@ def _read(response: Any) -> _genai.Completion:
             if getattr(block, "type", None) == "text"
         ),
         # Anthropic counts the cached tokens beside input_tokens, not in it.
-        input_tokens=usage.input_tokens + (cache_read or 0) + (cache_creation or 0),
-        output_tokens=usage.output_tokens,
+        input_tokens=_total(parts, "input_tokens")
+        + (cache_read or 0)
+        + (cache_creation or 0),
+        output_tokens=_total(parts, "output_tokens"),
         finish_reason=response.stop_reason,
         cache_read_tokens=cache_read,
         cache_creation_tokens=cache_creation,
-        cache_creation_1h_tokens=_genai.count(
-            getattr(usage, "cache_creation", None), "ephemeral_1h_input_tokens"
+        cache_creation_1h_tokens=_total(
+            [_genai.field(part, "cache_creation") for part in parts],
+            "ephemeral_1h_input_tokens",
         ),
     )
+
+
+def _parts(usage: Any) -> list[Any]:
+    """Where the counts of a call are: the message's, and those of a compaction.
+
+    When the provider sums up a long conversation within a call, it bills that to the
+    call and leaves it out of the message's counts. It leaves out what an advisor took
+    as well, but that is another model, with another price.
+    """
+    iterations = _genai.field(usage, "iterations")
+    if not isinstance(iterations, list):
+        return [usage]
+    return [usage, *(i for i in iterations if _genai.field(i, "type") == "compaction")]
+
+
+def _total(parts: list[Any], name: str) -> int | None:
+    counts = [count for p in parts if (count := _genai.count(p, name)) is not None]
+    return sum(counts) if counts else None
 
 
 # In both the first event of a stream and the one that ends the message.
@@ -281,6 +302,7 @@ class _Events:
                 counted = _genai.count(event.usage, name)
                 if counted is not None:
                     self._usage[name] = counted
+            self._usage["iterations"] = _genai.field(event.usage, "iterations")
             if self._usage.get("cache_creation_input_tokens") != written:
                 # More was written, and nothing says for how long.
                 self._usage["cache_creation"] = None

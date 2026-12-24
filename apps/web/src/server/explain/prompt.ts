@@ -1,4 +1,5 @@
 import "server-only";
+import { shownRows, spanTree, type ShownRow } from "@/lib/span-tree";
 import type { Trace } from "@/lib/types";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
@@ -20,7 +21,8 @@ import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
  *
  * The caps below exist because a 4,000-span trace is a bill, not an input. They
  * are stated in the prompt when they bite, so the model's answer can say it saw
- * a slice rather than quietly summarising one.
+ * a slice rather than quietly summarising one. A failed span and the spans above
+ * it are the last to go (`shownRows`): they are what the question is about.
  */
 
 const MAX_SPANS = 200;
@@ -46,44 +48,78 @@ export function buildExplainPrompt(trace: Trace): ExplainPrompt {
   return { system: SYSTEM, user: describeTrace(trace) };
 }
 
+/** Microseconds are as fine as anyone reads; the store keeps nanoseconds. */
+const ms = (value: number): string => `${Math.round(value * 1000) / 1000}ms`;
+
+/** The words of a span are a sender's. On one line, they cannot pass for another span. */
+const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ");
+
+/** Deeper than this a span says how deep it is: a long chain would be mostly spaces. */
+const MAX_INDENT = 20;
+
+/** Said about a span that names a parent and still is at the top. Not that parent's id: it is nothing to cite. */
+const TOP = { orphan: " (parent not received)", loop: " (its parents form a loop)" };
+
+/** One span as a line, as deep as it is in the trace. `cut` shortens each of the sender's texts. */
+function describeSpan({ span, depth, top, hidden }: ShownRow, cut: (text: string) => string): string {
+  const attrs = Object.entries(span.attrs)
+    .map(([key, value]) => `${key}=${cut(String(value))}`)
+    .join(" ");
+  const llm = span.llm
+    ? ` llm=${span.llm.model} in=${span.llm.inputTokens ?? "not reported"} out=${span.llm.outputTokens ?? "not reported"}` +
+      (span.llm.finishReason ? ` finish=${span.llm.finishReason}` : "")
+    : "";
+  return (
+    "  ".repeat(Math.min(depth, MAX_INDENT) + 1) +
+    oneLine(
+      `${span.id} [${span.layer}] ${span.service}/${span.name} +${ms(span.startMs)} ${ms(span.durationMs)} ${span.status}` +
+        `${depth > MAX_INDENT ? ` (depth ${depth})` : ""}${top ? TOP[top] : ""}${hidden ? ` (${hidden} under it not shown)` : ""}` +
+        `${span.statusMessage ? ` "${cut(span.statusMessage)}"` : ""}${span.pod ? ` pod=${span.pod}` : ""}` +
+        `${llm}${attrs ? ` ${attrs}` : ""}`,
+    )
+  );
+}
+
 /**
  * One trace as text, under the caps and the two withholdings above. Exported
  * because the agent reads traces too, and "what a provider may be told about a
  * trace" must have one answer.
+ *
+ * `maxChars` is for a reader with a limit of its own. Cutting the end off the
+ * text would lose failed spans and logs without a word, so long values are cut
+ * first and then spans are left out, which the text says.
  */
-export function describeTrace(trace: Trace): string {
-  const spans = trace.spans.slice(0, MAX_SPANS);
+export function describeTrace(trace: Trace, maxChars = Infinity): string {
+  let text = describe(trace, MAX_SPANS, (value) => value);
+  for (let spans = MAX_SPANS; text.length > maxChars && spans > 0; spans = Math.floor(spans * 0.75)) {
+    text = describe(trace, spans, (value) => (value.length > MAX_LOG_BODY ? `${value.slice(0, MAX_LOG_BODY)}…` : value));
+  }
+  return text;
+}
+
+function describe(trace: Trace, maxSpans: number, cut: (text: string) => string): string {
+  const spans = shownRows(spanTree(trace.spans), maxSpans);
   const logs = trace.logs.slice(0, MAX_LOGS);
+  const failed = (of: readonly { span: { status: string } }[]) => of.filter(({ span }) => span.status === "error").length;
+  const failedLeftOut = trace.spans.filter((span) => span.status === "error").length - failed(spans);
   const lines = [
     `trace ${trace.id}: ${trace.method} ${trace.rootName} on ${trace.service}`,
-    `status ${trace.status}, ${trace.durationMs}ms, ${trace.spanCount} spans, started ${trace.startedAt}`,
+    `status ${trace.status}, ${ms(trace.durationMs)}, ${trace.spanCount} spans, started ${trace.startedAt}`,
     "",
-    `spans (${spans.length}${spans.length < trace.spans.length ? ` of ${trace.spans.length}, truncated` : ""}):`,
+    `spans (${spans.length}${spans.length < trace.spans.length ? ` of ${trace.spans.length}, truncated, ${failedLeftOut || "no"} failed left out` : ""})` +
+      ", each indented under its parent, +start and duration:",
+    ...spans.map((row) => describeSpan(row, cut)),
   ];
-  for (const span of spans) {
-    const attrs = Object.entries(span.attrs)
-      .map(([key, value]) => `${key}=${value}`)
-      .join(" ");
-    const llm = span.llm
-      ? ` llm=${span.llm.model} in=${span.llm.inputTokens ?? "not reported"} out=${span.llm.outputTokens ?? "not reported"}` +
-        (span.llm.finishReason ? ` finish=${span.llm.finishReason}` : "")
-      : "";
-    lines.push(
-      `  ${span.id} [${span.layer}] ${span.service}/${span.name} +${span.startMs}ms ${span.durationMs}ms ${span.status}` +
-        `${span.statusMessage ? ` "${span.statusMessage}"` : ""}${span.pod ? ` pod=${span.pod}` : ""}` +
-        `${llm}${attrs ? ` ${attrs}` : ""}`,
-    );
-  }
   lines.push("", `logs (${logs.length}${logs.length < trace.logs.length ? ` of ${trace.logs.length}, truncated` : ""}):`);
   for (const log of logs) {
     lines.push(
-      `  ${log.id} +${log.atMs}ms ${log.severity} ${log.pod}/${log.container}: ${log.body.slice(0, MAX_LOG_BODY)}`,
+      `  ${log.id} +${ms(log.atMs)} ${log.severity} ${log.pod}/${log.container}: ${log.body.slice(0, MAX_LOG_BODY)}`,
     );
   }
   if (trace.k8sEvents?.length) {
     lines.push("", "cluster events:");
     for (const event of trace.k8sEvents) {
-      lines.push(`  +${event.atMs}ms ${event.severity} ${event.kind} ${event.pod}: ${event.label}`);
+      lines.push(`  +${ms(event.atMs)} ${event.severity} ${event.kind} ${event.pod}: ${event.label}`);
     }
   }
   return lines.join("\n");

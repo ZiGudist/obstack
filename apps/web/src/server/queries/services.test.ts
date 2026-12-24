@@ -101,15 +101,18 @@ const LIST_ROW = {
   total_services: "137",
 };
 
-test("listServices: one scoped read over spans, mapped exactly, with the pre-cap total (D402)", async () => {
+const isMissingSql = (sql: string) => sql.includes("cost_kind");
+
+test("listServices: scoped reads over spans, mapped exactly, with the pre-cap total (D402)", async () => {
   const { ch, calls } = recorder((sql) => {
     assert.ok(sql.includes("obstack.spans"), "listServices did not read spans");
+    if (isMissingSql(sql)) return [{ sum_of: "agent-worker", cost_kind: "unpriced", calls: "3" }];
     return [LIST_ROW, { ...LIST_ROW, name: "agent-worker", layer: "agent", spans: "720", errors: "0" }];
   });
 
   const list = await listServices(ch);
 
-  assert.equal(calls.length, 1, "the catalog is ONE read — the total rides the same query (D402)");
+  assert.equal(calls.length, 2, "the catalog, whose total rides the same query (D402), and the calls its costs leave out");
   assertEveryCallScoped("listServices", calls);
   assertBoundTo24h("listServices", calls);
   assert.equal(calls[0].params.cap, SERVICE_CAP);
@@ -131,6 +134,7 @@ test("listServices: one scoped read over spans, mapped exactly, with the pre-cap
     models: ["gpt-4o-mini"],
     lastSeenAt: "2026-09-01T09:30Z",
   });
+  assert.equal(list.rows[1].callsWithoutCost, 3);
   assert.equal(list.rows[1].errorPct, 0);
   assert.equal(list.rows[1].spansPerMin, 0.5);
   assert.equal(list.totalServices, 137);
@@ -171,15 +175,16 @@ const DETAIL_CALLS = (sql: string): unknown[] => {
       { name: "chat.completion", spans: "40", errors: "0", total_names: "42" },
     ];
   }
+  if (isMissingSql(sql)) return [{ sum_of: "gateway", cost_kind: "free", calls: "2" }];
   return [LIST_ROW];
 };
 
-test("getService: three scoped reads — the row, its span names, and the summaries' error traces", async () => {
+test("getService: four scoped reads — the row, its span names, the summaries' error traces and the calls its cost leaves out", async () => {
   const { ch, calls } = recorder(DETAIL_CALLS);
 
   const detail = await getService(ch, "gateway");
 
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assertEveryCallScoped("getService", calls);
   assertBoundTo24h("getService", calls);
   for (const call of calls) {
@@ -197,6 +202,7 @@ test("getService: three scoped reads — the row, its span names, and the summar
   assert.ok(summaries.includes("argMinIfMerge(root_name)"));
 
   assert.equal(detail?.name, "gateway");
+  assert.deepEqual([detail?.freeCalls, detail?.callsWithoutCost], [2, undefined]);
   assert.deepEqual(detail?.topSpanNames, [
     { name: "POST /chat", count: 100, errorPct: 5 },
     { name: "chat.completion", count: 40, errorPct: 0 },

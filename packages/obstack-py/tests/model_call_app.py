@@ -78,6 +78,20 @@ def anthropic_raw(client):
     return text(client.messages.with_raw_response.create(**CLAUDE).parse())
 
 
+def anthropic_parse(client):
+    return text(client.messages.parse(**CLAUDE))
+
+
+def anthropic_tool_runner(client):
+    @anthropic.beta_tool
+    def look_up(what: str) -> str:
+        """Look it up."""
+        return f"{what} is high"
+
+    asked = {**CLAUDE, "model": fake_provider.TOOL_RUN_MODEL, "tools": [look_up]}
+    return text(client.messages.tool_runner(**asked).until_done())
+
+
 def anthropic_unread(client):
     with client.messages.with_streaming_response.create(**CLAUDE) as response:
         return text(response.parse())
@@ -177,6 +191,8 @@ def main() -> None:
     client = build(cls) if "client-first" in OPTIONS else None
     handle = obstack.init()
     client = client or build(cls)
+    # Everything there is under `messages`, there is under `beta.messages`.
+    client = client.beta if "beta" in OPTIONS else client
 
     @obstack.trace_agent("answer")
     def step() -> str:

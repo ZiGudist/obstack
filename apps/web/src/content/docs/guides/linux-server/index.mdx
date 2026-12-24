@@ -1,0 +1,111 @@
+export const frontmatter = {
+  title: "Monitor a Linux server",
+  searchTitle: "Monitor a Linux server with OpenTelemetry",
+  description: "Processor, memory, disks and network of a server, with an alert before the disk is full and one when the server goes quiet.",
+};
+
+# How to monitor a Linux server with OpenTelemetry
+
+Run one OpenTelemetry Collector on the server with its host metrics receiver. It
+reads the kernel's own numbers every 30 seconds: processor, memory, disks, network
+and uptime. Then make two alerts: one for a disk that fills up, and one for a server
+that stops reporting.
+
+**Status.** Tested with Docker on a Linux virtual machine, against `df` on the same
+machine.
+
+## What you need
+
+- A Linux server with Docker.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## 1. Start the collector
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+export OTEL_RESOURCE_ATTRIBUTES="host.name=$(hostname)"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/linux-server.yaml
+
+docker run -d --name obstack-server --restart unless-stopped \
+  --network host --log-driver local \
+  -v "$PWD/linux-server.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v /:/hostfs:ro \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+- `-v /:/hostfs:ro` lets it see the server's disks, read-only. Without it the
+  collector would measure its own container.
+- `--network host` is for the same reason, for the network numbers.
+
+Run one on each server, and only one. The `host.name` keeps them apart.
+
+## 2. Check that it worked
+
+After a minute, open **Explore** and pick `system.uptime`. If it is not there, read
+`docker logs obstack-server`. `HTTP Status Code 401` means that the API key is wrong.
+
+## What you see
+
+Everything is in **Explore**, and you can save any chart to a dashboard. Group by
+`host.name` to compare servers.
+
+| Question | Metric | Look at |
+|---|---|---|
+| Is a disk filling up? | `system.filesystem.utilization` | one line for each `mountpoint`, from 0 to 1 |
+| Is the processor busy? | `system.cpu.utilization` | `state` idle, from 0 to 1. The rest is work |
+| Is there a queue for it? | `system.cpu.load_average.5m` | against `system.cpu.logical.count` |
+| Is memory short? | `system.memory.utilization` | `state` used |
+| Is it swapping? | `system.paging.utilization` | `state` used |
+| How much does it read and write? | `system.disk.io` | `direction` |
+| How much goes over the network? | `system.network.io` | `direction` |
+| Did it restart? | `system.uptime` | it falls to zero |
+
+Our two test machines made 69 and 121 series, out of the 25,000 that a workspace holds.
+Metrics do not count as events on the hosted plans.
+
+## 3. Make the two alerts
+
+In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
+Then choose **New rule** and pick the metric from the list:
+
+| | A disk is filling up | A server went quiet |
+|---|---|---|
+| Metric | `system.filesystem.utilization` | `system.uptime` |
+| Rule | max over 15 minutes above 0.85 | min over 5 minutes below 300 |
+| If no data arrives | do nothing | **alert me** |
+| Filter | none | `host.name` = the server's name |
+
+The first one covers every disk of every server. The second one fires after about 6
+minutes without data, and also when the server has just restarted.
+
+**Make the second rule once for each server.** Without the filter, a rule watches all
+servers together, and the data has stopped only when none of them reports.
+
+## Before you do this in production
+
+- **The collector can read every file on the server** through `/hostfs`, though it
+  opens only the kernel's numbers. If that is too much for you, install the collector
+  [as a package](https://opentelemetry.io/docs/collector/install/) and run it as a user
+  of its own, with `root_path` taken out of the file. We have not tried it that way.
+- **It lists real disks only**: ext, XFS, Btrfs, ZFS and FAT. For network drives, add
+  their type to `fs_types` in the file.
+
+## What it does not do
+
+- **Servers are not on the Infrastructure page.** That page is for Kubernetes nodes and
+  pods. A server's numbers are in Explore, dashboards and alerts.
+- **No processes.** It says that memory is short, not which program took it.
+- **No log files.** For containers, see
+  [Collect Docker container logs](/docs/guides/docker-logs).
+- **Not Windows or macOS.** The receiver can do it, this file was not tried there.
+
+## Next
+
+- [Collect Docker container logs](/docs/guides/docker-logs)
+- [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes)
+- [Redis](/docs/connectors/redis), [PostgreSQL](/docs/connectors/postgres),
+  [MongoDB](/docs/connectors/mongodb) and [Kafka](/docs/connectors/kafka) on that server

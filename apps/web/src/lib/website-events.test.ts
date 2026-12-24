@@ -78,7 +78,7 @@ test("the events and their values are exactly these", () => {
   assert.deepEqual(WEBSITE_EVENTS, {
     "Sign-up clicked": { place: places },
     "Setup copied": { what: ["agent prompt", "docs code"] },
-    "Section reached": { section: ["product", "agents", "connections", "pricing", "end"] },
+    "Section reached": { section: ["product", "infrastructure", "agents", "connections", "pricing", "end"] },
     "Question asked in the demo": {},
     "Community link clicked": { which: ["GitHub", "Discord"], place: places },
     "Look chosen": { look: LOOKS },

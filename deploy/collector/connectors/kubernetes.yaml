@@ -1,0 +1,474 @@
+# obstack-monitor — watch a Kubernetes cluster you already have.
+#
+# Plain Kubernetes objects over an unmodified upstream image,
+# `otel/opentelemetry-collector-k8s:0.158.0`. Nothing of obstack itself is
+# installed: the data goes to the obstack your Secret names, hosted or your own.
+# The customer guide is
+# apps/web/src/content/docs/guides/monitor-kubernetes/index.mdx.
+#
+# The chart in deploy/helm/obstack is the other way round: it installs a whole
+# obstack in the cluster, with its own collector. Do not run both against one
+# workspace, or every number and log line arrives twice.
+#
+# Two workloads, because the two halves count differently:
+#   - obstack-node, a DaemonSet: container logs from the node's disk, usage from
+#     the node's own kubelet, and the traces of the apps on that node;
+#   - obstack-cluster, ONE replica: what only the API server knows (readiness,
+#     phase, restarts, requests, limits) and the cluster's events. A second
+#     replica would send all of it twice.
+#
+# It needs the namespace `obstack-monitor` and in it a Secret named `obstack`,
+# with the keys `endpoint` (the HTTP address of the ingest, no path) and
+# `api-key`. The guide creates both.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: obstack-node
+  namespace: obstack-monitor
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: obstack-cluster
+  namespace: obstack-monitor
+---
+# Read only. `nodes/stats` is the kubelet's usage numbers; the rest names the
+# pod, its Deployment and its node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: obstack-node
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "namespaces", "nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]
+---
+# Read only. No Secrets and no ConfigMaps.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: obstack-cluster
+rules:
+  - apiGroups: [""]
+    resources:
+      - events
+      - namespaces
+      - namespaces/status
+      - nodes
+      - nodes/spec
+      - persistentvolumeclaims
+      - persistentvolumes
+      - pods
+      - pods/status
+      - replicationcontrollers
+      - replicationcontrollers/status
+      - resourcequotas
+      - services
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: obstack-node
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: obstack-node
+subjects:
+  - kind: ServiceAccount
+    name: obstack-node
+    namespace: obstack-monitor
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: obstack-cluster
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: obstack-cluster
+subjects:
+  - kind: ServiceAccount
+    name: obstack-cluster
+    namespace: obstack-monitor
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: obstack-node
+  namespace: obstack-monitor
+data:
+  config.yaml: |
+    receivers:
+      # Apps in the cluster can send their traces, logs and metrics here, and
+      # each one gets the name of the pod it came from.
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+
+      file_log:
+        # The folder name is <namespace>_<pod>_<uid>.
+        include:
+          - "/var/log/pods/${env:OBSTACK_LOG_NAMESPACES:-*}_*/*/*.log"
+        exclude:
+          - /var/log/pods/obstack-monitor_*/*/*.log
+        include_file_path: true
+        # A running cluster has days of old logs on disk. Only what is written
+        # from now on is sent. A pod that starts later is read from its first
+        # line, and a restart of this collector goes on where it stopped.
+        start_at: end
+        storage: file_storage
+        operators:
+          - type: container
+          # The level, where the line states one: `level=error`, "level":"error",
+          # or a word in capitals such as ERROR. A line without one is kept as info.
+          - type: regex_parser
+            if: 'body matches "(?i)\\b(level|severity|lvl)\\W{1,4}(trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\\b"'
+            regex: '(?i)\b(?:level|severity|lvl)\W{1,4}(?P<level>trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\b'
+            parse_to: attributes
+            severity: &level
+              parse_from: attributes.level
+              mapping:
+                info: notice
+                warn: warning
+                error: err
+                fatal: [critical, panic]
+          - type: regex_parser
+            if: 'attributes.level == nil and body matches "\\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
+            regex: '\b(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
+            parse_to: attributes
+            severity: *level
+          - type: remove
+            if: 'attributes.level != nil'
+            field: attributes.level
+
+      kubelet_stats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: "https://${env:K8S_NODE_IP}:10250"
+        # Kubelets sign their own certificates, and this never leaves the node.
+        insecure_skip_verify: true
+        metric_groups: [node, pod, container]
+
+    processors:
+      batch: {}
+
+      # What the Infrastructure page reads. Everything else the receiver has
+      # would be stored and shown nowhere but Explore.
+      filter/usage:
+        metrics:
+          include:
+            match_type: strict
+            metric_names:
+              - k8s.node.cpu.usage
+              - k8s.node.memory.working_set
+              - k8s.node.memory.available
+              - k8s.pod.cpu.usage
+              - k8s.pod.memory.working_set
+              - container.cpu.usage
+              - container.memory.working_set
+
+      # The kubelet names the node on the node's own numbers only. The two ids
+      # change with every new pod and would make a new series each time.
+      resource/usage:
+        attributes:
+          - key: k8s.node.name
+            value: "${env:K8S_NODE_NAME}"
+            action: insert
+          - key: k8s.pod.uid
+            action: delete
+          - key: container.id
+            action: delete
+
+      # Names the pod, its node, its Deployment and its service. An app that
+      # sends to this collector is found by its address.
+      k8s_attributes:
+        auth_type: serviceAccount
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.name
+              - from: resource_attribute
+                name: k8s.namespace.name
+          - sources:
+              - from: connection
+        extract:
+          metadata:
+            - k8s.pod.name
+            - k8s.namespace.name
+            - k8s.node.name
+            - k8s.deployment.name
+            - service.name
+
+      # Most apps send their counters as running totals. obstack's hosted ingest
+      # runs as several short-lived copies and cannot take the difference itself.
+      cumulative_to_delta:
+        max_staleness: 0
+
+    exporters:
+      otlp_http:
+        endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+        headers:
+          Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+      file_storage:
+        directory: /var/lib/obstack-monitor
+        create_directory: true
+
+    service:
+      extensions: [health_check, file_storage]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [k8s_attributes, batch]
+          exporters: [otlp_http]
+        logs:
+          receivers: [otlp, file_log]
+          processors: [k8s_attributes, batch]
+          exporters: [otlp_http]
+        metrics:
+          receivers: [kubelet_stats]
+          processors: [filter/usage, resource/usage, batch]
+          exporters: [otlp_http]
+        metrics/apps:
+          receivers: [otlp]
+          processors: [k8s_attributes, cumulative_to_delta, batch]
+          exporters: [otlp_http]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: obstack-cluster
+  namespace: obstack-monitor
+data:
+  config.yaml: |
+    receivers:
+      k8s_events:
+        auth_type: serviceAccount
+
+      k8s_cluster:
+        auth_type: serviceAccount
+        collection_interval: 30s
+        node_conditions_to_report: [Ready, MemoryPressure]
+        allocatable_types_to_report: [cpu, memory]
+
+    processors:
+      batch: {}
+
+      filter/state:
+        metrics:
+          include:
+            match_type: strict
+            metric_names:
+              - k8s.node.condition_ready
+              - k8s.node.condition_memory_pressure
+              - k8s.node.allocatable_cpu
+              - k8s.node.allocatable_memory
+              - k8s.pod.phase
+              - k8s.container.restarts
+              - k8s.container.cpu_request
+              - k8s.container.cpu_limit
+              - k8s.container.memory_request
+              - k8s.container.memory_limit
+
+      resource/state:
+        attributes:
+          - key: k8s.pod.uid
+            action: delete
+          - key: k8s.node.uid
+            action: delete
+          - key: container.id
+            action: delete
+          - key: container.image.name
+            action: delete
+          - key: container.image.tag
+            action: delete
+
+      # An event is about an object and has no service. With a name to filter by,
+      # and the pod's own name when it is about a pod, it stands in Logs next to
+      # that pod's lines.
+      transform/events:
+        log_statements:
+          - set(resource.attributes["service.name"], "kubernetes-events")
+          - set(resource.attributes["k8s.pod.name"], resource.attributes["k8s.object.name"]) where resource.attributes["k8s.object.kind"] == "Pod"
+
+    exporters:
+      otlp_http:
+        endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+        headers:
+          Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
+    service:
+      extensions: [health_check]
+      pipelines:
+        logs:
+          receivers: [k8s_events]
+          processors: [transform/events, batch]
+          exporters: [otlp_http]
+        metrics:
+          receivers: [k8s_cluster]
+          processors: [filter/state, resource/state, batch]
+          exporters: [otlp_http]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: obstack-node
+  namespace: obstack-monitor
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: obstack-node
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: obstack-node
+    spec:
+      serviceAccountName: obstack-node
+      # Every node, the control plane's too.
+      tolerations:
+        - operator: Exists
+      # The log files on a node belong to root.
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-k8s:0.158.0
+          args: ["--config", "/etc/otelcol/config.yaml"]
+          env:
+            - name: OBSTACK_INGEST_ENDPOINT
+              valueFrom:
+                secretKeyRef: { name: obstack, key: endpoint }
+            - name: OBSTACK_COLLECTOR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: obstack, key: api-key }
+            # Which namespaces' logs to send: `shop`, or `{shop,payments}`.
+            - name: OBSTACK_LOG_NAMESPACES
+              value: "*"
+            - name: K8S_NODE_IP
+              valueFrom:
+                fieldRef: { fieldPath: status.hostIP }
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            # No processor limit: the start is busy, and a limit would only slow it.
+            limits: { memory: 256Mi }
+          ports:
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: otlp-http, containerPort: 4318 }
+            - { name: health, containerPort: 13133 }
+          readinessProbe:
+            httpGet: { path: /, port: health }
+          livenessProbe:
+            httpGet: { path: /, port: health }
+            initialDelaySeconds: 15
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol, readOnly: true }
+            - { name: pod-logs, mountPath: /var/log/pods, readOnly: true }
+            # Where the node runs Docker, /var/log/pods holds links into here.
+            - { name: docker-containers, mountPath: /var/lib/docker/containers, readOnly: true }
+            - { name: storage, mountPath: /var/lib/obstack-monitor }
+      volumes:
+        - name: config
+          configMap: { name: obstack-node }
+        - name: pod-logs
+          hostPath: { path: /var/log/pods }
+        - name: docker-containers
+          hostPath: { path: /var/lib/docker/containers }
+        # How far each log file was read. It has to outlive this pod.
+        - name: storage
+          hostPath: { path: /var/lib/obstack-monitor, type: DirectoryOrCreate }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: obstack-cluster
+  namespace: obstack-monitor
+spec:
+  # Not a size. Two copies would send every event and every number twice, which
+  # is also why the old one stops before the new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: obstack-cluster
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: obstack-cluster
+    spec:
+      serviceAccountName: obstack-cluster
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-k8s:0.158.0
+          args: ["--config", "/etc/otelcol/config.yaml"]
+          env:
+            - name: OBSTACK_INGEST_ENDPOINT
+              valueFrom:
+                secretKeyRef: { name: obstack, key: endpoint }
+            - name: OBSTACK_COLLECTOR_API_KEY
+              valueFrom:
+                secretKeyRef: { name: obstack, key: api-key }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            # No processor limit: the start is busy, and a limit would only slow it.
+            limits: { memory: 128Mi }
+          ports:
+            - { name: health, containerPort: 13133 }
+          readinessProbe:
+            httpGet: { path: /, port: health }
+          livenessProbe:
+            httpGet: { path: /, port: health }
+            initialDelaySeconds: 15
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: obstack-cluster }
+---
+# Where the apps in the cluster send OpenTelemetry. `Local` keeps it on the
+# node the app runs on, so the collector sees the pod's own address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: otlp
+  namespace: obstack-monitor
+spec:
+  selector:
+    app.kubernetes.io/name: obstack-node
+  internalTrafficPolicy: Local
+  ports:
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }

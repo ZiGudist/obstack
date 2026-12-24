@@ -49,6 +49,78 @@ WHERE workspace_id = {workspace_id:String}
   )
 ORDER BY trace_id, parent_span_id <> '', start_time, span_id`;
 
+/**
+ * The top spans of a window, for the reads that count requests: one row for each
+ * trace that began in the last `hours` hours and has no root, by the rule above.
+ * A trace with a root is not here, its reader has it from `parent_span_id = ''`.
+ * `columns` and `hours` are this app's own SQL, never a caller's value.
+ *
+ * The summaries come first because they are one row a trace: a workspace whose
+ * traces have roots reads no span here. They also know when a trace began. The
+ * window's edge cuts traces in two, and the first span after it is no top.
+ *
+ * ClickHouse compares hashes, which is several times faster than pairs of strings.
+ * Among a hundred million spans the odds are one in two thousand that two of them
+ * are alike by chance, and that would hide one top.
+ */
+export const topSpansInWindow = (columns: string, hours: string | number): string => {
+  const rootless = `
+          SELECT trace_id
+          FROM obstack.trace_summaries
+          WHERE workspace_id = {workspace_id:String}
+            AND trace_id != ''
+            AND max_seen_date >= toDate(now() - toIntervalHour(${hours}))
+          GROUP BY workspace_id, trace_id
+          HAVING argMinIfMerge(root_name) = ''
+             AND min(min_start) >= now() - toIntervalHour(${hours})`;
+  return `
+    SELECT * EXCEPT (parent_span_id)
+    FROM (
+        SELECT parent_span_id, ${columns}
+        FROM obstack.spans
+        WHERE workspace_id = {workspace_id:String}
+          AND start_time >= now() - toIntervalHour(${hours})
+          AND trace_id IN (${rootless}
+          )
+          AND cityHash64(trace_id, parent_span_id) NOT IN (
+              SELECT cityHash64(trace_id, span_id)
+              FROM obstack.spans
+              WHERE workspace_id = {workspace_id:String}
+                AND start_time >= now() - toIntervalHour(${hours})
+                AND trace_id IN (${rootless}
+                )
+          )
+        ORDER BY trace_id, parent_span_id != '', start_time, span_id
+        LIMIT 1 BY trace_id
+    )
+    WHERE parent_span_id != ''`;
+};
+
+export const topSpansInWindowPg = (columns: string, hours: string | number): string => `
+    SELECT *
+    FROM (
+        SELECT DISTINCT ON (trace_id) ${columns}
+        FROM telemetry.spans AS span
+        WHERE workspace_id = {workspace_id:String}
+          AND start_time >= telemetry.seconds_ago(${hours} * 3600)
+          AND trace_id IN (
+              SELECT trace_id
+              FROM telemetry.trace_summaries
+              WHERE workspace_id = {workspace_id:String}
+                AND trace_id <> ''
+                AND min_start >= telemetry.seconds_ago(${hours} * 3600)
+                AND root_start IS NULL
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM telemetry.spans AS parent
+              WHERE parent.workspace_id = {workspace_id:String}
+                AND parent.trace_id = span.trace_id
+                AND parent.span_id = span.parent_span_id
+          )
+        ORDER BY trace_id, start_time, span_id
+    ) AS tops`;
+
 interface Root {
   trace_id: string;
   root_name: string;

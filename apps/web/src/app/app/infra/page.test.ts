@@ -3,6 +3,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {
+  INFRA_RECS_MIN_OBSERVED_HOURS,
+  INFRA_RECS_WINDOW_HOURS,
+  REC_CPU_NEAR_LIMIT_ABOVE,
+  REC_MEMORY_NEAR_LIMIT_ABOVE,
+  REC_MEMORY_OVERSIZED_BELOW,
+} from "@/lib/infra-types";
 import { resolvedImports } from "@/test-utils/import-specifiers";
 
 // run with: npm test --workspace apps/web
@@ -33,7 +40,7 @@ const PAGE = code(read("page.tsx"));
 const MOCK = code(read("../../../components/infra/InfraMock.tsx"));
 const LIVE = code(read("../../../components/infra/InfraLive.tsx"));
 
-test("the page branches on dataMode and returns the moved mock body first (D367)", () => {
+test("the page branches on dataMode and returns the demo's page first (D367)", () => {
   assert.match(
     PAGE,
     /if \(dataMode !== "live"\) return <InfraMock \/>;/,
@@ -219,27 +226,31 @@ test("D402: each cap sentence renders only when that cap cut something", () => {
   }
 });
 
-test("the mock body is the untouched page body, moved (S6.2 byte-identity)", () => {
+test("the demo's page is the live component over the sample cluster", async () => {
   assert.match(MOCK, /export function InfraMock\(\)\s*\{/, "InfraMock must take no props");
-  // Pinned markers from the original 159-line body: every one of them names a
-  // fixture-only field the live surface cannot derive (a node pool, a GKE
-  // cluster name, a pod age, a right-sizing dollar impact), so they can only
-  // live here — and if one moves or vanishes, the verbatim move this test
-  // exists to catch has drifted.
-  for (const marker of [
-    "prod-cluster (GKE) · 4 nodes · {pods.length} pods · synced via obstack-collector",
-    "{n.pool} · {n.pods} pods",
-    'p.node.replace("gke-prod-", "")',
-    "restarts 24h",
-    "{p.rssMi}/{p.limitMi}Mi",
-    "{p.age}",
-    "rightsizing.map((r)",
-    "→ {r.impact}",
-    "derived from 30d of pod telemetry",
-  ]) {
-    assert.ok(MOCK.includes(marker), `InfraMock lost "${marker}"`);
+  // The demo used to have a page of its own, with a machine type, a pod's age,
+  // out-of-memory kills and CPU-request advice that no copy of obstack shows.
+  // One component leaves it nothing of its own to say.
+  assert.match(MOCK, /return <InfraLive snapshot=\{infraSnapshot\} \/>;/);
+  assert.equal(/<(?!InfraLive)[A-Za-z]/.test(MOCK), false, "the demo's page renders markup of its own");
+
+  // The sample cluster has to be one the queries could have answered with.
+  const { infraSnapshot: s } = await import("@/mock/infra");
+  assert.deepEqual([s.totalNodes, s.totalPods, s.totalRecs], [s.nodes.length, s.pods.length, s.recs.length]);
+  for (const n of s.nodes) assert.equal(n.podCount, s.pods.filter((p) => p.node === n.name).length, `${n.name} counts other pods`);
+  assert.equal(s.pods.reduce((sum, p) => sum + (s.nodes.some((n) => n.name === p.node) ? 1 : 0), 0), s.pods.length, "a pod runs on a node that is not there");
+  for (const r of s.recs) {
+    assert.ok(Math.abs(r.ratio - r.peak / r.limit) < 1e-9);
+    assert.ok(
+      r.kind === "memory-near-limit"
+        ? r.ratio > REC_MEMORY_NEAR_LIMIT_ABOVE
+        : r.kind === "cpu-near-limit"
+          ? r.ratio > REC_CPU_NEAR_LIMIT_ABOVE
+          : r.ratio < REC_MEMORY_OVERSIZED_BELOW && r.observedHours >= INFRA_RECS_MIN_OBSERVED_HOURS,
+      `${r.pod}: the product would not have said ${r.kind}`,
+    );
+    assert.ok(r.observedHours <= INFRA_RECS_WINDOW_HOURS);
+    const p = s.pods.find((x) => x.name === r.pod);
+    assert.ok(p?.memLimitBytes === r.limit && (p.memWorkingSetBytes ?? 0) <= r.peak, `${r.pod}: the table and the advice disagree`);
   }
-  // The moved body keeps its own pod deep link (the companion glob guard in
-  // `lib/logs-filter.test.ts` holds the contract for both halves).
-  assert.ok(MOCK.includes("`/app/logs?pod=${encodeURIComponent(p.name)}`"));
 });

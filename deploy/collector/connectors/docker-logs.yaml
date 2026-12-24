@@ -1,0 +1,109 @@
+# obstack-collector — the logs of every container on one Docker host.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/guides/docker-logs/index.mdx.
+#
+# It reads the files Docker's `json-file` driver writes, which is Docker's
+# default. It needs no Docker socket, which would be root on the host.
+#
+# Run ONE copy per host, or every line arrives twice. Run it with
+# `--log-driver local`, as the guide does, so that it does not read itself.
+
+receivers:
+  file_log:
+    include:
+      - /var/lib/docker/containers/*/*-json.log
+    include_file_path: true
+    # What is already on disk stays there. Only what is written from now on is
+    # sent. A container that starts later is read from its first line.
+    start_at: end
+    # How far each file was read, so that a restart goes on where it stopped.
+    storage: file_storage
+    operators:
+      - type: container
+        format: docker
+        add_metadata_from_filepath: false
+      # Docker keeps the line break at the end of each line.
+      - type: add
+        field: body
+        value: 'EXPR(trimSuffix(body, "\n"))'
+
+      # The file is named by the container's id. Its first 12 characters are what
+      # `docker ps` shows, and they are the name for a container that has none.
+      - type: regex_parser
+        parse_from: attributes["log.file.path"]
+        regex: '/containers/(?P<id>[0-9a-f]{12})'
+        parse_to: attributes.container
+      - type: move
+        from: attributes.container.id
+        to: resource["container.id"]
+      - type: copy
+        from: resource["container.id"]
+        to: resource["service.name"]
+      # The container's name, when Docker was told to write it (`tag`).
+      - type: move
+        if: 'attributes.attrs != nil and attributes.attrs.tag != nil'
+        from: attributes.attrs.tag
+        to: resource["service.name"]
+
+      # The level, where the line states one: `level=error`, "level":"error",
+      # or a word in capitals such as ERROR. A line without one is kept as info.
+      - type: regex_parser
+        if: 'body matches "(?i)\\b(level|severity|lvl)\\W{1,4}(trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\\b"'
+        regex: '(?i)\b(?:level|severity|lvl)\W{1,4}(?P<level>trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\b'
+        parse_to: attributes
+        severity: &level
+          parse_from: attributes.level
+          mapping:
+            info: notice
+            warn: warning
+            error: err
+            fatal: [critical, panic]
+      - type: regex_parser
+        if: 'attributes.level == nil and body matches "\\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
+        regex: '\b(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
+        parse_to: attributes
+        severity: *level
+
+      # Used up above.
+      - type: remove
+        if: 'attributes.level != nil'
+        field: attributes.level
+      - type: remove
+        if: 'attributes.attrs != nil'
+        field: attributes.attrs
+      - type: remove
+        field: attributes.container
+      - type: remove
+        field: attributes["log.file.path"]
+      - type: remove
+        field: attributes["log.file.name"]
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES, such as
+  # host.name, onto every line.
+  resource_detection:
+    detectors: [env]
+    override: false
+
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+extensions:
+  file_storage:
+    directory: /var/lib/otelcol
+    create_directory: true
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    logs:
+      receivers: [file_log]
+      processors: [resource_detection, batch]
+      exporters: [otlp_http]

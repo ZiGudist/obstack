@@ -1,0 +1,82 @@
+export const frontmatter = {
+  title: "obstack and Grafana",
+  searchTitle: "obstack vs the Grafana stack: Loki, Tempo, Mimir and Grafana",
+  description: "Grafana with Loki, Tempo and Mimir does more and scales further. obstack is one small thing to run, with the parts already joined. With sources.",
+};
+
+# obstack vs the Grafana stack
+
+Grafana with Loki for logs, Tempo for traces and Mimir for metrics is older, wider and
+built for far more data than obstack. If you already run it and it works, keep it.
+Choose obstack when you want logs, traces, metrics and alerts from one small install,
+already joined to each other, or when AI agents run on the same servers.
+
+*We make obstack. Everything about Grafana here was checked on Grafana's own pages on
+2026-12-24. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | Grafana, Loki, Tempo and Mimir | obstack |
+|---|---|---|
+| Licence | AGPL-3.0 for [Grafana, Loki, Tempo](https://grafana.com/licensing/) and [Mimir](https://github.com/grafana/mimir) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| What you run | four programs, each with its own settings. [One image](https://github.com/grafana/docker-otel-lgtm) has them all, for development and tests | a web app and an ingest, with Postgres, and [ClickHouse unless you leave it out](/docs/self-hosting/install) |
+| Size | Mimir was [tested by its makers with 1 billion active series](https://github.com/grafana/mimir) | 25,000 active series for a workspace |
+| OpenTelemetry | yes, in [Loki](https://grafana.com/docs/loki/latest/send-data/otel/), [Mimir](https://grafana.com/docs/mimir/latest/configure/configure-otel-collector/) and [Tempo](https://grafana.com/docs/tempo/latest/configuration/), each at its own address | traces, logs and metrics at one address |
+| From a trace to its logs | [set up in the Tempo data source](https://grafana.com/docs/grafana/latest/datasources/tempo/configure-tempo-data-source/configure-trace-to-logs/), where you say which tags match which labels | built in. A log line that carries the trace's id is on the trace |
+| Service map | [made by Tempo or Alloy](https://grafana.com/docs/tempo/latest/metrics-from-traces/service_graphs/) once you turn it on. Databases and services without tracing are on it too | always there. Only services that send traces are on it |
+| Asking questions | [LogQL](https://grafana.com/docs/loki/latest/query/), [TraceQL](https://grafana.com/docs/tempo/latest/traceql/) and PromQL | filters and text search. No query language |
+| Kubernetes | [an app in Grafana Cloud](https://grafana.com/docs/grafana-cloud/monitor-infrastructure/kubernetes-monitoring/) with alerts, costs and predictions, and [ready-made dashboards](https://grafana.com/grafana/dashboards/) for all | [one page](/docs/guides/monitor-kubernetes): nodes, pods, restarts and limits. No costs |
+| For your coding agent | [an MCP server](https://github.com/grafana/mcp-grafana) that reads all three and can also change things | [an MCP address](/docs/mcp) that is part of it and reads only, except for creating an ingest key |
+| Where alerts go | [more than 20 kinds of place](https://grafana.com/docs/grafana/latest/alerting/fundamentals/notifications/contact-points/), email and PagerDuty among them | Slack or a webhook |
+| AI agents | [AI Observability](https://grafana.com/docs/grafana-cloud/monitor-applications/ai-observability/), with tokens, cost and evaluations | prompts, steps, tool calls, tokens and cost on the same trace as the rest. No evaluations |
+| Hosted, free | [each month 50 GB of logs, 50 GB of traces and 10,000 active series, kept 14 days, for 3 users](https://grafana.com/pricing/) | [50,000 spans and log lines a month, kept 7 days](/docs/billing-and-plans). Metrics do not count |
+| Hosted, first paid plan | [$19 a month, then by the amount you send](https://grafana.com/pricing/) | [$49 a month for 1,000,000 spans and log lines, kept 30 days](/docs/billing-and-plans) |
+
+For plain logs, Grafana Cloud's free plan holds far more than ours. That is worth
+knowing before you choose.
+
+## What Grafana does better
+
+- **Dashboards.** Many more kinds of chart, a public library of ready ones, and
+  [data from many other systems](https://grafana.com/docs/grafana/latest/datasources/)
+  beside your telemetry.
+- **Query languages.** When a filter is not enough, you can write the question. In
+  obstack you cannot.
+- **Prometheus.** If your services offer Prometheus metrics, the whole stack speaks it.
+  obstack takes OpenTelemetry only, so a collector has to stand between.
+- **Scale and age.** It is made to spread over many machines. obstack became public in
+  December 2026.
+- **Working in a big team.**
+  [Single sign-on](https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/configure-authentication/)
+  (SAML only in Grafana Cloud and Enterprise) and, in Grafana Cloud,
+  [on-call](https://grafana.com/pricing/). obstack has neither.
+
+## Choose Grafana when
+
+- you have it already, or somebody on your team knows it well;
+- you have many services, or many gigabytes of logs a day;
+- you live in Prometheus, or you want dashboards made to measure;
+- alerts must reach email, a phone or an on-call rota.
+
+## Choose obstack when
+
+- you have a few servers or one cluster, and want to see them today without learning
+  three query languages;
+- you do not want to keep the links between four programs in order;
+- your services and your AI agents run side by side, and you want one trace from the
+  request to the prompt to the pod.
+
+## Try it beside Grafana
+
+You do not have to choose first. If you run an OpenTelemetry Collector, add obstack as a
+second exporter and leave the others alone. If you do not, the
+[Kubernetes](/docs/guides/monitor-kubernetes), [Docker](/docs/guides/docker-logs) and
+[Linux server](/docs/guides/linux-server) guides each add one collector that touches
+nothing else.
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [obstack and Datadog](/docs/compare/datadog)
+- [Run obstack yourself](/docs/self-hosting/install)

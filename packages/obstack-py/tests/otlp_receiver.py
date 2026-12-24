@@ -24,6 +24,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 # classification". A test that counted only obstack's own spans could not see a
 # call another library reported a second time.
 _NOT_A_CALL = ("gen_ai.provider.name", "gen_ai.conversation.id")
+_NOT_A_CALL_OPERATIONS = ("invoke_agent", "execute_tool")
 _NOT_A_CALL_PREFIXES = ("gen_ai.agent.", "gen_ai.tool.")
 
 
@@ -37,6 +38,8 @@ class Span:
 
     @property
     def is_model_call(self) -> bool:
+        if self.attributes.get("gen_ai.operation.name") in _NOT_A_CALL_OPERATIONS:
+            return False
         return any(
             key.startswith("gen_ai.")
             and key not in _NOT_A_CALL

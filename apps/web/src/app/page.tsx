@@ -23,11 +23,11 @@ import "./descent.css";
 import "./descent-looks.css";
 
 const DESCRIPTION =
-  "Follow an AI agent run from the API call to the prompt, the tool call, the log line and the pod, in one " +
-  "OpenTelemetry trace. Open source and free to self-host.";
+  "Logs, metrics, traces and alerts for your servers, containers and Kubernetes, and for your AI agents: from the " +
+  "request to the prompt to the pod. Open source, on OpenTelemetry.";
 
 export const metadata = pageMetadata({
-  title: "obstack — open-source observability for AI agents",
+  title: "obstack — open-source observability for infrastructure and AI agents",
   description: DESCRIPTION,
   path: "/",
 });
@@ -94,6 +94,8 @@ const demo =
         link: "Try the demo",
         note: `No sign-up needed. The demo is the real interface, filled with ${SAMPLE_COPY}.`,
         trace: "Open this run in the demo",
+        infra: "Open Infrastructure in the demo",
+        screens: "Open in the demo:",
       }
     : null;
 const appLink = demo ? demo.link : "Open the app";
@@ -117,6 +119,7 @@ export default function Landing() {
         </Link>
         <nav aria-label="Main">
           <a href="#product">Product</a>
+          <a href="#infrastructure">Infrastructure</a>
           <a href="#agents">Agents</a>
           <a href="#connections">Connections</a>
           <a href="#pricing">Pricing</a>
@@ -149,11 +152,12 @@ export default function Landing() {
           <div className="stratum-text">
             <h1 className="pressure">
               <span>Agents run deep. </span>
-              <span>See to the bottom.</span>
+              <span>Servers run deeper.</span>
             </h1>
             <p>
-              obstack follows an agent run from the request that started it to the pod it ran on. Every step,
-              tool call, prompt, log line and token, in one trace. Your own agents can read it too.
+              See to the bottom of both. Metrics, logs and alerts for your servers, containers and clusters. Every
+              step, tool call, prompt and token of your AI agents. One trace joins them, from the request to the
+              prompt to the pod.
             </p>
             <div className="descent-actions">
               <Link href={appHref("/signup")} className="descent-button glass glass-press">
@@ -164,17 +168,24 @@ export default function Landing() {
               </Link>
               <CommunityLinks className="sm:hidden" />
             </div>
-            {demo && <p className="demo-note">{demo.note}</p>}
+            {demo && (
+              <p className="demo-note">
+                {demo.note} <Link href="/app/infra">{demo.infra}</Link>
+              </p>
+            )}
           </div>
           <div className="surface-water">
             <a href="#dive" className="descent-dive glass glass-press">
               Scroll to follow one failed run down
             </a>
+            <a href="#infrastructure" className="descent-dive glass glass-press">
+              No agents? Go to infrastructure
+            </a>
             {/* One product, in the present tense (D106/D140): signing up is
                 obstack you run - the whole thing, today. */}
             <p className="glass">
-              Signing up creates your workspace {hostingClause}. Point your OpenTelemetry exporter at it with
-              three environment variables, and your traces land there.
+              Signing up creates your workspace {hostingClause}. Point your app&apos;s OpenTelemetry exporter or
+              a collector at it, and your traces, logs and metrics land there.
             </p>
           </div>
         </section>
@@ -217,6 +228,53 @@ export default function Landing() {
             </div>
           </section>
 
+          <section id="infrastructure" className="ground-section" data-ground="infra">
+            <h2 className="pressure">Run servers? Start at the bottom.</h2>
+            <p className="ground-lead">
+              You need no AI for this. The OpenTelemetry Collector reads your machines, containers and clusters.
+              obstack shows you their numbers and their logs, and tells you in Slack or over a webhook when a
+              number crosses your line, or when the data stops.
+            </p>
+            <ScreensShowcase set="infrastructure" />
+            {demo && (
+              <p className="demo-trace">
+                {demo.screens} <Link href="/app/infra">Infrastructure</Link>, <Link href="/app/logs">Logs</Link>,{" "}
+                <Link href="/app/alerts">Alerts</Link>
+              </p>
+            )}
+            <div className="ground-pair">
+              <div>
+                <h3>A Kubernetes cluster</h3>
+                <p>
+                  One file, on a cluster you already have. You get its nodes, pods, restarts and limits, and the
+                  logs of every container.{" "}
+                  <Link href="/docs/guides/monitor-kubernetes">Watch a cluster</Link>
+                </p>
+              </div>
+              <div>
+                <h3>Docker containers</h3>
+                <p>
+                  One container next to yours sends all their logs. Search them by text, level and container.{" "}
+                  <Link href="/docs/guides/docker-logs">Collect Docker logs</Link>
+                </p>
+              </div>
+              <div>
+                <h3>A Linux server</h3>
+                <p>
+                  Processor, memory, disks and network. Set one alert, and you hear it before a disk is full.{" "}
+                  <Link href="/docs/guides/linux-server">Watch a server</Link>
+                </p>
+              </div>
+              <div>
+                <h3>Databases and queues</h3>
+                <p>
+                  Redis, PostgreSQL, MongoDB and Kafka: their own statistics, with one small container for each.{" "}
+                  <Link href="/docs/connectors/overview">See all connectors</Link>
+                </p>
+              </div>
+            </div>
+          </section>
+
           <section id="agents" className="ground-section" data-ground="agent">
             <div className="agents">
             <div>
@@ -251,9 +309,9 @@ export default function Landing() {
           <section className="ground-section" data-ground="infra">
             <h2 className="pressure">The join is the product.</h2>
             <p className="ground-lead">
-              A platform team can wire Grafana into something close, for the infrastructure half. Agent runs,
-              prompts and token cost have no home in that data model, and the seam between the halves is what
-              breaks.
+              A platform team can wire Grafana into something close. The links between logs, traces, metrics and
+              agent runs are then theirs to set up and to keep, and a seam is what breaks.{" "}
+              <Link href="/docs/compare/grafana">Read the comparison</Link>
             </p>
             <div className="ground-pair joined">
               <div>

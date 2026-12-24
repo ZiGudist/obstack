@@ -4,7 +4,8 @@ import { clip, MAX_STRING, tracePanel } from "@/lib/agent-panels";
 import type { AgentPanel, AgentProposalInput, AgentStep } from "@/lib/agent-types";
 import { ALERT_OPS, ALERT_WINDOWS, ON_NO_DATA_ALERT, TRACE_SIGNALS, validateAlertCondition, type AlertEventRow } from "@/lib/alert-types";
 import type { ChangeEventRow } from "@/lib/change-types";
-import { fmtCost, fmtMs } from "@/lib/format";
+import { fmtMs } from "@/lib/format";
+import { costCell } from "@/lib/llm-labels";
 import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/lib/incident-types";
 import type { IssuesResult } from "@/lib/issues-types";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
@@ -122,7 +123,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
         a.status === "error" ? "Failed runs" : "Runs",
         a.status === "error" ? "/app/traces?status=error" : "/app/traces",
         ["Run", "Service", "Started, UTC", "Took", "Cost"],
-        traces.map((t) => ({ cells: [t.rootName, t.service, when(t.startedAt), fmtMs(t.durationMs), fmtCost(t.costUsd)], href: `/app/traces/${t.id}`, bad: t.status === "error" })),
+        traces.map((t) => ({ cells: [t.rootName, t.service, when(t.startedAt), fmtMs(t.durationMs), costCell(t.costUsd, t)], href: `/app/traces/${t.id}`, bad: t.status === "error" })),
         total,
       );
     },
@@ -132,7 +133,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     layer: "agent",
     detail: (a) => String(a.id ?? "").slice(0, 12),
     panel: (result) => tracePanel(result as Trace),
-    text: (result) => clip(describeTrace(result as Trace), 40_000),
+    text: (result) => clip(describeTrace(result as Trace, 40_000), 40_000),
   },
   search_logs: {
     label: "Searched logs",

@@ -121,7 +121,7 @@ test("every /docs/... link in the corpus names a page the manifest carries", () 
   // 404 identically on both mounts — this is the assertion that says so at test
   // time instead.
   const all = pages.flatMap((p) => p.links);
-  assert.equal(all.length, 165, "the corpus's link count changed — update this deliberately"); // S8.1 T5: /docs/mcp links three pages; chart 0.7.0: the helm page links four (billing, quickstart, BYO OTel, mcp); D715: /docs/accounts-and-access links three (mcp, quickstart, absences) and the index links it; the agent: its page links Explain twice, and Explain, the absences page and the accounts page each link it; the gateway guides: 20, of their own and to them; one-command install: it links two pages, and quickstart, the development stack, billing, retention and Explain each link it; /docs/coding-agents: it links three (mcp, quickstart, BYO OTel), and the index, quickstart and /docs/mcp each link it; quickstart links BYO OTel for agent and tool spans; the connectors: the overview links 21 pages (19 guides, quickstart, helm), the absences page links the overview, and ten more in the new guides; the guides: 22 of their own; the comparisons: 41 of their own; the index links all seven; the Heroku guide links the absences page for summaries
+  assert.equal(all.length, 210, "the corpus's link count changed — update this deliberately"); // S8.1 T5: /docs/mcp links three pages; chart 0.7.0: the helm page links four (billing, quickstart, BYO OTel, mcp); D715: /docs/accounts-and-access links three (mcp, quickstart, absences) and the index links it; the agent: its page links Explain twice, and Explain, the absences page and the accounts page each link it; the gateway guides: 20, of their own and to them; one-command install: it links two pages, and quickstart, the development stack, billing, retention and Explain each link it; /docs/coding-agents: it links three (mcp, quickstart, BYO OTel), and the index, quickstart and /docs/mcp each link it; quickstart links BYO OTel for agent and tool spans; the connectors: the overview links 21 pages (19 guides, quickstart, helm), the absences page links the overview, and ten more in the new guides; the guides: 22 of their own; the comparisons: 41 of their own; the index links all seven; the Heroku guide links the absences page for summaries; the infrastructure guides and the Grafana comparison: 33 of their own, and 12 more in the index and the connector overview
   for (const href of all) {
     const [pathname] = href.split("#");
     const segments = pathname.slice(PUBLIC_DOCS_BASE.length).split("/").filter(Boolean);
@@ -178,7 +178,7 @@ test("the rendered body links stay on the mount the reader is on", (t) => {
     t.skip(`${why} — skipped locally, fails on CI`);
     return;
   }
-  assert.equal(docsManifest.length, 46); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +14 under /docs/connectors; +3 under /docs/guides; +4 under /docs/compare
+  assert.equal(docsManifest.length, 50); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +14 under /docs/connectors; +6 under /docs/guides; +5 under /docs/compare
   let checkedBodyLinks = 0;
   for (const p of pages) {
     const at = `/${p.slug.join("/")}`;
@@ -214,7 +214,7 @@ test("the rendered body links stay on the mount the reader is on", (t) => {
       checkedBodyLinks++;
     }
   }
-  assert.equal(checkedBodyLinks, 165, /* S8.1 T5: /docs/mcp's three body links; chart 0.7.0: the helm page's four; D715: the accounts page's three and the index's one; the agent: its page's two, Explain's one, the absences page's one and the accounts page's one; the one-command install: its page's two and one each from quickstart, the development stack, billing, retention and Explain; /docs/coding-agents' three and one each from the index, quickstart and /docs/mcp; quickstart's one to BYO OTel; the connectors: 25, as counted in the first test; the guides and the comparisons: 71, the same way */ "the corpus's link count changed — update this deliberately");
+  assert.equal(checkedBodyLinks, 210, /* S8.1 T5: /docs/mcp's three body links; chart 0.7.0: the helm page's four; D715: the accounts page's three and the index's one; the agent: its page's two, Explain's one, the absences page's one and the accounts page's one; the one-command install: its page's two and one each from quickstart, the development stack, billing, retention and Explain; /docs/coding-agents' three and one each from the index, quickstart and /docs/mcp; quickstart's one to BYO OTel; the connectors: 25, as counted in the first test; the guides and the comparisons: 71, the same way */ "the corpus's link count changed — update this deliberately");
 });
 
 // ───────────────────────────────────────────────── the fragment half (R1 B)

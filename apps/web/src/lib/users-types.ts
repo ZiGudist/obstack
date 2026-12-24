@@ -13,7 +13,7 @@
 /** D394: every aggregate surface renders ONE fixed window, stated in words on the surface ("last 24h"). */
 export const WINDOW_HOURS = 24;
 
-/** D398: "slow" = root span duration at or above this many nanoseconds (2s). The surface states "slow = ≥2s". */
+/** D398: "slow" = a request span's duration at or above this many nanoseconds (2s). The surface states "slow = ≥2s". */
 export const SLOW_NS = 2_000_000_000;
 
 /** D402: cap, ranked by requests — "showing 50 of N users by requests". */
@@ -27,14 +27,14 @@ export const USERS_CAP = 50;
  */
 export type UserRisk = "at-risk" | "degraded" | "healthy";
 
-/** One impacted user, over ROOT spans only, in the last `WINDOW_HOURS`. ABSENT: `org`, `plan` (fixture-only, D13). */
+/** One impacted user in the last `WINDOW_HOURS`, over one span a request: the root, or the top span when the caller sent nothing. ABSENT: `org`, `plan` (fixture-only, D13). */
 export interface ImpactedUser {
   /** `attributes['enduser.id']`, else `attributes['user.id']` (current semconv). */
   userId: string;
   requests: number;
   failures: number;
   slow: number;
-  /** The most recent failing root span, or `null` when this user has none. */
+  /** The most recent failing request, or `null` when this user has none. */
   lastFailure: { traceId: string; rootName: string; at: string } | null;
   risk: UserRisk;
 }

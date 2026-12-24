@@ -26,16 +26,21 @@ WHERE workspace_id = {workspace_id:String}
   AND ${where}
 GROUP BY sum_of, cost_kind`;
 
+const callsPg = (key: string, where: string) => `
+    SELECT
+        trace_id,
+        ${key}     AS sum_of,
+        ${KIND_PG} AS cost_kind
+    FROM telemetry.spans
+    WHERE workspace_id = {workspace_id:String}
+      AND layer = 'llm'
+      AND (cost_usd = 0 OR input_tokens = 0 OR output_tokens = 0)
+      AND ${where}`;
+
 const callsByPg = (key: string, where: string) => `
-SELECT
-    ${key}         AS sum_of,
-    ${KIND_PG}     AS cost_kind,
-    count(*)::text AS calls
-FROM telemetry.spans
-WHERE workspace_id = {workspace_id:String}
-  AND layer = 'llm'
-  AND (cost_usd = 0 OR input_tokens = 0 OR output_tokens = 0)
-  AND ${where}
+SELECT sum_of, cost_kind, count(*)::text AS calls
+FROM (${callsPg(key, where)}
+) AS call
 GROUP BY sum_of, cost_kind`;
 
 const IN_WINDOW = "start_time >= now() - toIntervalHour({window_hours:UInt32})";
@@ -62,16 +67,19 @@ const OF_TRACES = callsBy(
       HAVING min(min_start) >= now() - toIntervalHour({window_hours:UInt32})
   )`,
 );
-const OF_TRACES_PG = callsByPg(
-  "''",
-  `${IN_WINDOW_PG}
-  AND trace_id IN (
-      SELECT trace_id
-      FROM telemetry.trace_summaries
-      WHERE workspace_id = {workspace_id:String}
-        AND min_start >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-  )`,
-);
+/** `trace-roots.ts` says why it is a full join. */
+const OF_TRACES_PG = `
+SELECT sum_of, cost_kind, count(*)::text AS calls
+FROM (${callsPg("''", IN_WINDOW_PG)}
+) AS call
+FULL JOIN (
+    SELECT trace_id
+    FROM telemetry.trace_summaries
+    WHERE workspace_id = {workspace_id:String}
+      AND min_start >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+) AS trace ON trace.trace_id = call.trace_id
+WHERE coalesce(trace.trace_id = call.trace_id, false)
+GROUP BY sum_of, cost_kind`;
 
 async function read(ch: ScopedClickHouse, sql: string, params: Record<string, unknown>): Promise<Map<string, MissingCalls>> {
   const rows = await ch.queryRows<{ sum_of: string; cost_kind: string; calls: string }>(sql, params);

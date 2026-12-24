@@ -1,6 +1,6 @@
-import { context, INVALID_SPAN_CONTEXT, trace, type Tracer, type TracerProvider } from "@opentelemetry/api";
+import { context, trace, type Tracer, type TracerProvider } from "@opentelemetry/api";
 import { swallowed } from "../fail-open";
-import { isModelCall } from "./llm-span";
+import { asRecord, isModelCall } from "./llm-span";
 
 /**
  * Keeps Anthropic's SDK from recording a call that obstack records.
@@ -9,8 +9,8 @@ import { isModelCall } from "./llm-span";
  * application has a tracer provider. Beside obstack's span for the same call they
  * are a second model call, with the same tokens and the same cost.
  *
- * Turning them off altogether would fix that and lose others: the calls that obstack
- * does not record and Anthropic does, such as those of the beta API. So only the
+ * Turning them off altogether would fix that and lose others: what obstack does not
+ * record and Anthropic does, such as the tools that the tool runner calls. So only the
  * duplicate goes.
  * While obstack's span for a call is open, Anthropic's tracer hands out that same
  * span instead of a new one. Trace headers still go out and the HTTP span still
@@ -23,6 +23,11 @@ import { isModelCall } from "./llm-span";
 /** The scope Anthropic documents for its spans, "com.anthropic.sdk.<language>",
  *  with the platform after it on the clients for other clouds. */
 const SCOPE = "com.anthropic.sdk.";
+
+/** Whether the environment turns Anthropic's spans on by name. They are on by default. */
+export function anthropicsSpansAreChosen(): boolean {
+  return process.env.ANTHROPIC_OPEN_TELEMETRY?.trim().toLowerCase() === "true";
+}
 
 const patched = new WeakSet<TracerProvider>();
 
@@ -40,20 +45,16 @@ export function yieldToObstack(provider: TracerProvider): void {
   }
 }
 
-let helperStarts = false;
-
 /**
- * Starts `messages.stream()`. It opens Anthropic's span first and calls `create()`
- * then, where obstack's begins, all before it returns. Without the first one,
- * `create()` asks for a span itself, under obstack's.
+ * The arguments of a `create()` that obstack records, without a span in the options.
+ *
+ * `stream()`, and the tool runner in some versions, open Anthropic's span first and
+ * hand it to `create()`. Without it `create()` asks for one itself, under obstack's.
+ * Nobody ends the one they opened then, and a span that does not end goes nowhere.
  */
-export function withoutSpanOfHelper<T>(start: () => T): T {
-  helperStarts = true;
-  try {
-    return start();
-  } finally {
-    helperStarts = false;
-  }
+export function yieldToObstacksCall(args: unknown[]): unknown[] {
+  const [body, options, ...rest] = args;
+  return asRecord(options)?.__span ? [body, { ...asRecord(options), __span: undefined }, ...rest] : args;
 }
 
 function yielding(tracer: Tracer): Tracer {
@@ -63,7 +64,6 @@ function yielding(tracer: Tracer): Tracer {
       // Not the span itself: Anthropic sets attributes on what it gets and ends
       // it, and this one is still obstack's.
       if (current && isModelCall(current)) return trace.wrapSpanContext(current.spanContext());
-      if (helperStarts) return trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
       return tracer.startSpan(name, options, parent);
     },
     startActiveSpan(...args: unknown[]) {

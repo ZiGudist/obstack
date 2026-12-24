@@ -7,8 +7,8 @@ export const alertChannels: NotificationChannelRow[] = [
 ];
 
 /**
- * Every rule is one the evaluator accepts: a threshold on a trace signal or on
- * a metric the app sends. `corpus-honesty.test.ts` runs the product's own
+ * Every rule is one the evaluator accepts: a threshold on a trace signal, on a
+ * metric the app sends or on a number of its log lines. `corpus-honesty.test.ts` runs the product's own
  * validator over them, so the demo cannot offer a rule nobody can write.
  */
 export const alertRules: AlertRuleRow[] = [
@@ -80,6 +80,18 @@ export const alertRules: AlertRuleRow[] = [
     lastTriggeredAt: "2026-08-09T12:58:20.000Z",
   },
   {
+    id: "rule-slow-queries",
+    name: "Slow queries",
+    condition: { source: "log", service: "postgres", minSeverity: null, text: "slow query", window: "15m", op: ">", threshold: 3 },
+    severity: "warning",
+    channelId: "ch-ops",
+    channelName: "ops webhook",
+    enabled: true,
+    runbook: null,
+    state: "ok",
+    lastTriggeredAt: null,
+  },
+  {
     id: "rule-agent-steps",
     name: "Agent runs too long",
     condition: {
@@ -120,7 +132,7 @@ const event = (
     severity,
     title,
     detail,
-    // The evaluator writes no link, so neither does the demo.
+    // The evaluator links only what a rule on log lines counted, and the demo's has not fired.
     link: null,
     delivery: "delivered",
     at: `2026-08-09T${at}.000Z`,

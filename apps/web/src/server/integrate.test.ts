@@ -110,6 +110,19 @@ test("the settings are the ones that work", async () => {
   }
 });
 
+test("in Next.js the model library stays out of the bundle, and the list that is there stays", async () => {
+  const text = await guide(HOSTED);
+  assert.match(text.split("## Step 2")[0], /whether `next\.config\.\*` has a `serverExternalPackages` list/);
+  const nextjs = text.split("\n### Next.js\n")[1].split("\n### ")[0];
+  assert.ok(nextjs.includes('\nserverExternalPackages: ["openai"],\n'));
+  assert.match(nextjs, /If it has that list, add the missing name and keep every other\s+one/);
+  assert.ok(nextjs.includes("Do not replace the list"));
+});
+
+test("openai 4 gets the instrumentation that it starts with", async () => {
+  assert.match(await guide(HOSTED), /`openai` 4 needs `@arizeai\/openinference-instrumentation-openai@2`/);
+});
+
 test("the agent plans first, stays away from the key and leaves message text out", async () => {
   const text = await guide(HOSTED);
   assert.ok(text.includes("Change nothing until the user has agreed to your plan"));

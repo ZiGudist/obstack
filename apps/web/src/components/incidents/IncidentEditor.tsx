@@ -338,20 +338,21 @@ function NewIncidentForm({ promotable, onDone }: { promotable: PromotableAlertEv
   );
 }
 
+/** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
 export function NewIncidentButton({ promotable }: { promotable: PromotableAlertEvent[] }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="text-right">
+    <>
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
         {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
         {open ? "close" : "New incident"}
       </button>
       {open && (
-        <div className="text-left">
+        <div className="basis-full">
           <NewIncidentForm promotable={promotable} onDone={() => setOpen(false)} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 

@@ -93,13 +93,17 @@ type Notifier interface {
 type Deliverer struct {
 	pool     *pgxpool.Pool
 	notifier Notifier
+	appURL   string
 }
 
 // NewDeliverer builds the loop. The notifier carries the egress policy
 // (D492): strict unless the environment says otherwise, resolved once at boot
 // by the caller so a malformed value fails the process rather than a delivery.
-func NewDeliverer(pool *pgxpool.Pool, n Notifier) *Deliverer {
-	return &Deliverer{pool: pool, notifier: n}
+//
+// appURL is where people open the app (config.EnvAppURL), without a slash at the
+// end. An event's link is a path there; when this is empty a message has no link.
+func NewDeliverer(pool *pgxpool.Pool, n Notifier, appURL string) *Deliverer {
+	return &Deliverer{pool: pool, notifier: n, appURL: appURL}
 }
 
 // Run drains every DeliverInterval until the context is cancelled. Like the
@@ -262,7 +266,7 @@ func (d *Deliverer) deliverOne(ctx context.Context, tx pgx.Tx, e pendingEvent) e
 	err := d.notifier.Deliver(attemptCtx, notify.Delivery{
 		ChannelKind: *e.channelKind,
 		Target:      *e.channelTarget,
-		Payload:     payloadFor(e),
+		Payload:     payloadFor(e, d.appURL),
 	})
 	attempts := e.attempts + 1
 
@@ -302,7 +306,7 @@ func (d *Deliverer) deliverableOrFailed(_ context.Context, e pendingEvent) bool 
 // payloadFor builds the versioned document (D486). A rule-less event — D491's
 // test notification — passes Rule as nil, which T3's payload shape renders as
 // `"rule":null` rather than a fabricated rule with an invented severity.
-func payloadFor(e pendingEvent) notify.Payload {
+func payloadFor(e pendingEvent, appURL string) notify.Payload {
 	p := notify.Payload{
 		Version:   notify.PayloadVersion,
 		Workspace: e.workspaceID,
@@ -312,8 +316,8 @@ func payloadFor(e pendingEvent) notify.Payload {
 			At:     e.createdAt.UTC(),
 		},
 	}
-	if e.link != nil {
-		p.Event.Link = *e.link
+	if e.link != nil && appURL != "" {
+		p.Event.Link = appURL + *e.link
 	}
 	if e.ruleID != nil && e.ruleName != nil && e.ruleSeverity != nil {
 		rule := &notify.RulePayload{Name: *e.ruleName, Severity: *e.ruleSeverity}

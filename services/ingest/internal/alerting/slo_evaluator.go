@@ -145,7 +145,7 @@ type claimedSLO struct {
 // EvaluateDueSLOs runs one SLO tick: claim, read, write, commit — one
 // transaction, the EvaluateDue shape. Exported for the same reason.
 func (e *Evaluator) EvaluateDueSLOs(ctx context.Context) error {
-	_, err := e.evaluateDueSLOs(ctx, claimSLOSQL, noBudget)
+	_, err := e.evaluateDueSLOs(ctx, laterClaimSLOSQL, noBudget)
 	return err
 }
 

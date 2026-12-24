@@ -71,7 +71,8 @@ real `https://` origin the moment this sits behind TLS — that is what
 upgrades the session cookie to the `__Secure-` name better-auth issues over a
 secure origin; left at the http:// default, the cookie stays at its
 downgraded name (D119), the correct tradeoff for a loopback-only install and
-the wrong one past it.
+the wrong one past it. Ingest gets the same value as `OBSTACK_APP_URL`, for the
+link in an alert's message.
 
 ## Collector — optional OTLP + filelog route
 

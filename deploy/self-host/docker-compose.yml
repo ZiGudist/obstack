@@ -86,6 +86,8 @@ services:
       # "true" lets an alert webhook reach private addresses. Anyone who can sign up
       # can create one, so turn it on only where you trust everybody who can.
       OBSTACK_NOTIFIER_ALLOW_PRIVATE: ${OBSTACK_NOTIFIER_ALLOW_PRIVATE:-false}
+      # Where an alert's message links to.
+      OBSTACK_APP_URL: ${OBSTACK_URL:-http://localhost:${OBSTACK_WEB_PORT:-3000}}
       GOMEMLIMIT: 400MiB
     ports:
       - ${OBSTACK_BIND:-127.0.0.1}:${OBSTACK_OTLP_HTTP_PORT:-4318}:4318

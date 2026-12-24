@@ -133,19 +133,20 @@ after(async () => {
 
 async function start(
   files: Record<string, string>,
-  { installed = CLIENTS, args = [] as string[], entry = "app.mjs" } = {},
+  { installed = CLIENTS, args = [] as string[], entry = "app.mjs", more = {} as NodeJS.ProcessEnv } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   const home = path.join(root, `app-${(applications += 1)}`);
   mkdirSync(home);
   for (const [name, alias] of Object.entries(installed)) {
     const link = path.join(home, "node_modules", name);
     mkdirSync(path.dirname(link), { recursive: true });
-    symlinkSync(path.dirname(require.resolve(alias)), link, "junction");
+    const main = path.dirname(require.resolve(alias));
+    symlinkSync(path.basename(main) === "dist" ? path.dirname(main) : main, link, "junction");
   }
   cpSync(path.join(__dirname, "testing", "client-calls.mjs"), path.join(home, "client-calls.mjs"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(home, name), source);
   writeFileSync(path.join(home, "exporter.cjs"), EXPORTER);
-  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env });
+  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env: { ...env, ...more } });
 }
 
 /** What an application was answered, and what obstack recorded. */
@@ -195,11 +196,12 @@ const IMPORT_CLIENTS = `
 `;
 const IMPORT_REST = `
   import * as obstack from "obstack-js";
-  import { allCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
+  import { allCalls, betaCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
 `;
 const TELEMETRY = `import { init } from "obstack-js"; init();`;
 const ALL = `await run(obstack, allCalls({ OpenAI, Anthropic }));`;
 const SOME = `await run(obstack, plainCalls({ OpenAI, Anthropic }));`;
+const BETA = `await run(obstack, betaCalls({ Anthropic }));`;
 
 test("the CommonJS application is a baseline worth comparing with", () => {
   const { answers, spans, loaded } = expected;
@@ -260,6 +262,17 @@ describe("an ES module gets the spans and the answers of CommonJS", { concurrenc
   }
 });
 
+for (const [client, requests] of [["@anthropic-ai/sdk", 2], ["anthropic125", 3]] as const) {
+  test(`Anthropic's beta API gives an ES module the spans of the plain one, with ${client}`, async () => {
+    const installed = { ...CLIENTS, "@anthropic-ai/sdk": client };
+    const { answers, spans } = await record({ "app.mjs": `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${BETA}` }, { installed });
+    assert.deepEqual(answers, Array(requests).fill(ANSWER));
+    // create() and stream() of `messages`.
+    const { 2: plain, 6: streamed } = modelCalls(expected.spans);
+    assert.deepEqual(modelCalls(spans), [plain, ...Array(requests - 1).fill(streamed)]);
+  });
+}
+
 describe("one call is one model call", { concurrency: 4 }, () => {
   test("on a client that was created before init()", async () => {
     const app = `${IMPORT_CLIENTS}${IMPORT_REST}
@@ -305,24 +318,22 @@ describe("one call is one model call", { concurrency: 4 }, () => {
   });
 });
 
+/** Its clients are installed for another package, as npm does when two of them need different versions. */
+const hidden = (rest: string, calls: string) => ({
+  "app.mjs": `
+    import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+    ${IMPORT_REST}
+    mkdirSync("other");
+    renameSync("node_modules", "other/node_modules");
+    writeFileSync("other/clients.mjs", 'export { default as OpenAI } from "openai"; export { default as Anthropic } from "@anthropic-ai/sdk";');
+    const { OpenAI, Anthropic } = await import("./other/clients.mjs");
+    const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
+    ${rest}
+    ${calls}`,
+});
+
 describe("a client that init() does not find", { concurrency: 4 }, () => {
-  // Installed for another package, as npm does when two of them need different versions.
-  const start = (rest: string, calls = SOME, installed = CLIENTS) =>
-    record(
-      {
-        "app.mjs": `
-          import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-          ${IMPORT_REST}
-          mkdirSync("other");
-          renameSync("node_modules", "other/node_modules");
-          writeFileSync("other/clients.mjs", 'export { default as OpenAI } from "openai"; export { default as Anthropic } from "@anthropic-ai/sdk";');
-          const { OpenAI, Anthropic } = await import("./other/clients.mjs");
-          const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
-          ${rest}
-          ${calls}`,
-      },
-      { installed },
-    );
+  const start = (rest: string, calls = SOME, installed = CLIENTS) => record(hidden(rest, calls), { installed });
 
   test("is not recorded by itself", async () => {
     assert.deepEqual(recordedCalls(await start("obstack.init();")), []);
@@ -334,12 +345,53 @@ describe("a client that init() does not find", { concurrency: 4 }, () => {
     assert.deepEqual(recordedCalls(await start(`${wrap} obstack.init(); ${wrap}`)), PLAIN);
   });
 
+  test("is recorded once with wrap() on Anthropic's beta API", async () => {
+    const wrapped = await start("obstack.init(); mine.forEach(obstack.wrap);", BETA, { ...CLIENTS, "@anthropic-ai/sdk": "anthropic125" });
+    const { 2: plain, 6: streamed } = modelCalls(expected.spans);
+    assert.deepEqual(modelCalls(wrapped.spans), [plain, streamed, streamed]);
+  });
+
   test("is recorded once with wrap(), streamed too, when it traces itself", async () => {
     const wrap = `obstack.init(); mine.forEach(obstack.wrap);`;
     const { answers, spans } = await start(wrap, ALL, { ...CLIENTS, "@anthropic-ai/sdk": "anthropic125" });
     assert.deepEqual(answers.slice(0, 9), expected.answers.slice(0, 9));
     assert.deepEqual(recordedCalls({ answers, spans }), recordedCalls(expected));
     for (const span of modelCalls(spans)) assert.match(span.instrumentationScope.name, /^obstack-js/);
+  });
+});
+
+describe("in Next.js, a client that is in the bundle", { concurrency: 4 }, () => {
+  const more = { NEXT_RUNTIME: "nodejs" };
+  // The clients are installed, and what runs is a copy that `init()` cannot find.
+  const INSTALL = `(await import("node:fs")).symlinkSync("other/node_modules", "node_modules");`;
+  const line = (client: string) =>
+    `obstack: cannot record calls to ${client}, because Next.js has bundled it. Add serverExternalPackages: ["${client}"] to your Next.js config, or pass the client to wrap().\n`;
+
+  test("is named once, and the application gets its answers", async () => {
+    const { stdout, stderr } = await start(hidden(`obstack.init(); obstack.init(); ${INSTALL}`, ALL), { more });
+    assert.equal(stderr, line("openai"));
+    assert.deepEqual((JSON.parse(stdout) as Recorded).answers, expected.answers);
+  });
+
+  test("is the one that is named", async () => {
+    const { stderr } = await start(hidden(`obstack.init(); obstack.wrap(mine[0]); ${INSTALL}`, ALL), { more });
+    assert.equal(stderr, line("@anthropic-ai/sdk"));
+  });
+
+  test("is not named with wrap(), and no other client is", async () => {
+    const wrapped = hidden(`obstack.init(); mine.forEach(obstack.wrap); ${INSTALL}`, ALL);
+    assert.deepEqual(recordedCalls(await record(wrapped, { more })), recordedCalls(expected));
+    const found = `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${ALL}`;
+    assert.deepEqual(recordedCalls(await record({ "app.mjs": found }, { more })), recordedCalls(expected));
+  });
+
+  test("is not named if it is openai 4, which the setting does not help", async () => {
+    const call = `await run(obstack, [() =>
+      new OpenAI({ apiKey: "not-a-real-key", baseURL: process.env.OPENAI_URL, fetch }).chat.completions
+        .create({ model: "gpt-4o-mini", messages: [] }).then((r) => r.choices[0].message.content)]);`;
+    const app = hidden(`obstack.init(); ${INSTALL}`, call);
+    const { answers } = await record(app, { more, installed: { ...CLIENTS, openai: "openai487" } });
+    assert.deepEqual(answers, [ANSWER]);
   });
 });
 
@@ -374,6 +426,48 @@ describe("openai 4 chooses its fetch while it loads", { concurrency: 4 }, () => 
     };
     assert.deepEqual(recordedCalls(await record(files, { installed })), PLAIN);
   });
+});
+
+describe("streamText is recorded, whichever way the application loads it", { concurrency: 4 }, () => {
+  const model = `{
+    specificationVersion: "v3", provider: "openai.chat", modelId: "model", supportedUrls: {},
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "1" });
+          controller.enqueue({ type: "text-delta", id: "1", delta: "${ANSWER}" });
+          controller.enqueue({ type: "text-end", id: "1" });
+          controller.enqueue({
+            type: "finish",
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: { inputTokens: { total: 31 }, outputTokens: { total: 6 } },
+          });
+          controller.close();
+        },
+      }),
+    }),
+  }`;
+  const calls = `[() => streamText({ model: ${model}, prompt: "Where do I start?", experimental_telemetry: { isEnabled: true } }).text]`;
+  const applications: Record<string, string> = {
+    "app.mjs": `import { streamText } from "ai"; ${IMPORT_REST} obstack.init(); await run(obstack, ${calls});`,
+    "app.cjs": `
+      const { streamText } = require("ai");
+      const obstack = require("obstack-js");
+      obstack.init();
+      import("./client-calls.mjs").then(({ run }) => run(obstack, ${calls}));`,
+  };
+  for (const ai of ["ai", "ai7"]) {
+    for (const [entry, app] of Object.entries(applications)) {
+      test(`${ai} in ${entry}`, async () => {
+        const { answers, spans } = await record({ [entry]: app }, { entry, installed: { ai } });
+        assert.deepEqual(answers, [ANSWER]);
+        const [span, ...more] = modelCalls(spans);
+        assert.deepEqual(more, []);
+        assert.equal(span!.attributes[D8.completion], ANSWER);
+        assert.equal(span!.attributes[D8.timeToFirstChunk], "measured");
+      });
+    }
+  }
 });
 
 test("an ES module without the clients runs as before", async () => {

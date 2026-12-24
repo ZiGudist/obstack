@@ -79,18 +79,23 @@ export function patchImported(instrumentations: readonly InstrumentationBase[]):
   }
 }
 
-/** The classes with a call to record that a client is made of, whichever file they
- *  came from: the prototype of each, and its name. */
+/** The classes with a call to record that a client is made of, whichever copy they
+ *  came from: the prototype of each, and the end of the name of its file. */
 export function classesOf(client: unknown): Map<object, string> {
   const classes = new Map<object, string>();
   try {
-    const { chat, responses, messages } = (client ?? {}) as Record<string, { completions?: unknown } | undefined>;
-    const resources = { Completions: chat?.completions, Responses: responses, Messages: messages };
-    for (const [name, resource] of Object.entries(resources)) {
+    const { chat, responses, messages, beta } = (client ?? {}) as Record<string, Record<string, unknown> | undefined>;
+    const resources = {
+      "resources/chat/completions/completions.mjs": chat?.completions,
+      "resources/responses/responses.mjs": responses,
+      "resources/messages/messages.mjs": messages,
+      "resources/beta/messages/messages.mjs": beta?.messages,
+    };
+    for (const [file, resource] of Object.entries(resources)) {
       // The class that has the method, so that a subclass does not get a patch of its own on top.
       let prototype = resource ? Object.getPrototypeOf(resource) : null;
       while (prototype && !Object.hasOwn(prototype, "create")) prototype = Object.getPrototypeOf(prototype);
-      if (prototype) classes.set(prototype, name);
+      if (prototype) classes.set(prototype, file);
     }
   } catch (error) {
     swallowed("wrapping a client", error);
@@ -100,8 +105,9 @@ export function classesOf(client: unknown): Map<object, string> {
 
 export function patchClasses(instrumentations: readonly InstrumentationBase[], classes: Map<object, string>): void {
   for (const [prototype, name] of classes) {
-    const file = clientFiles(instrumentations).find((each) => each.specifier.endsWith(`/${name.toLowerCase()}.mjs`));
-    if (file) patch(file, { [name]: { prototype } });
+    const file = clientFiles(instrumentations).find((each) => each.specifier.endsWith(name));
+    // Each file exports one of the three, and its patch looks for no other.
+    if (file) patch(file, { Completions: { prototype }, Responses: { prototype }, Messages: { prototype } });
   }
 }
 
@@ -153,6 +159,18 @@ function installed(specifier: string): Set<string> {
   return found;
 }
 
+/** Whether the application has this version of a client installed, and obstack records it. */
+export function hasInstalled(instrumentations: readonly InstrumentationBase[], client: string, version: string): boolean {
+  return clientFiles(instrumentations)
+    .filter((file) => file.client === client)
+    .some((file) =>
+      [...installed(file.specifier)].some((found) => {
+        const root = rootOf(found, file);
+        return versionIn(root) === version && isSupported(file, root);
+      }),
+    );
+}
+
 /** The directory of the package, from where one of its files was found, `.js` or `.mjs`. */
 function rootOf(found: string, { client, specifier }: ClientFile): string {
   const inside = path.dirname(specifier.slice(client.length + 1)).split("/");
@@ -160,12 +178,16 @@ function rootOf(found: string, { client, specifier }: ClientFile): string {
 }
 
 function isSupported({ versions }: ClientFile, root: string): boolean {
+  const version = versionIn(root);
+  return version !== undefined && versions.some((range) => inRange(version, range));
+}
+
+function versionIn(root: string): string | undefined {
   try {
-    const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
-    return versions.some((range) => inRange(version, range));
+    return (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
   } catch (error) {
     swallowed(`reading the version in ${root}`, error);
-    return false;
+    return undefined;
   }
 }
 

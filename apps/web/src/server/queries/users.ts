@@ -17,7 +17,7 @@ import { forStore } from "@/server/telemetry-store";
  */
 const REQUEST = `trace_id, name, start_time, duration_ns, status_code,
         if(attributes['enduser.id'] != '', attributes['enduser.id'], attributes['user.id']) AS identity`;
-const REQUEST_PG = `trace_id, name, start_time, duration_ns, status_code,
+const MORE_PG = `name, duration_ns, status_code,
         coalesce(nullif(attributes ->> 'enduser.id', ''), attributes ->> 'user.id') COLLATE pg_c_utf8 AS identity`;
 
 /**
@@ -81,12 +81,15 @@ SELECT
                        'YYYY-MM-DD"T"HH24:MI:SS"Z"')              AS last_failure_at,
     (count(*) OVER ())::text                                      AS total_users
 FROM (
-    SELECT ${REQUEST_PG}
+    SELECT trace_id, start_time, ${MORE_PG}
     FROM telemetry.spans
     WHERE workspace_id = {workspace_id:String}
       AND parent_span_id = ''
       AND start_time >= telemetry.seconds_ago(${WINDOW_HOURS} * 3600)
-    UNION ALL${topSpansInWindowPg(REQUEST_PG, WINDOW_HOURS)}
+    UNION ALL
+    SELECT trace_id, start_time, name, duration_ns, status_code, identity
+    FROM (${topSpansInWindowPg(MORE_PG, WINDOW_HOURS)}
+    ) AS tops
 ) AS requests
 WHERE identity != ''
 GROUP BY identity

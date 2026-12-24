@@ -30,10 +30,10 @@ import {
 
 /** D459(a): neither leg has reported inside the freshness window. */
 const NO_METRICS_SENTENCE =
-  "No cluster metrics yet. The obstack-collector chart ships node and pod metrics from chart 0.6.0 — install or upgrade it, and this page fills in from the kubelet and the cluster API.";
+  "No cluster metrics yet. Add one file to your cluster, and a minute later its nodes and pods are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.";
 /** D459(b): the kubelet leg alone. */
 const KUBELET_ONLY_NOTE =
-  "Readiness, pod phase, restarts, requests and limits come from the cluster collector (collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.";
+  "Readiness, pod phase, restarts, requests and limits come from the cluster collector (the obstack-cluster deployment; in the Helm chart, collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.";
 /** D459(d): the cluster leg alone. */
 const CLUSTER_ONLY_NOTE =
   "CPU and memory usage come from the node collector (the DaemonSet's kubelet_stats receiver), which is not reporting — check its nodes/stats access; usage cells show — until it does.";
@@ -112,15 +112,22 @@ function usageCell(used: number | null, limit: number | null, fmt: (n: number) =
 }
 
 /** D458's three sentences, each stated with its window and its basis. */
+/** How long a container has been seen: a new one for minutes, and never for "0h". */
+function observedSpan(hours: number): string {
+  if (hours >= 1) return `${Math.round(hours)}h`;
+  const minutes = Math.round(hours * 60);
+  return minutes > 1 ? `${minutes} minutes` : "minute";
+}
+
 function recSentence(r: RightsizingRec): string {
   const target = `${r.namespace}/${r.pod}/${r.container}`;
   const pct = Math.round(r.ratio * 100);
-  const hours = Math.round(r.observedHours);
+  const span = observedSpan(r.observedHours);
   if (r.kind === "cpu-near-limit") {
-    return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${hours}h — near its limit`;
+    return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${span} — near its limit`;
   }
   const verdict = r.kind === "memory-limit-oversized" ? "the limit is oversized" : "near its limit";
-  return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${hours}h — ${verdict}`;
+  return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;
 }
 
 export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
@@ -145,10 +152,10 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
             {NO_METRICS_SENTENCE}
           </p>
           <Link
-            href="/app/docs/self-hosting/helm-chart"
+            href="/app/docs/guides/monitor-kubernetes"
             className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
           >
-            Helm chart docs
+            How to monitor a Kubernetes cluster
           </Link>
         </section>
       </div>

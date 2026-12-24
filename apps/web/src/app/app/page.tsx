@@ -185,7 +185,7 @@ export default async function OverviewPage() {
     <>
     <AgentHome health={health} />
     <div id="numbers" className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="font-display text-[19px] font-semibold text-ink">Overview</h1>
         {/* F2 — the mock half of this row said "ingesting", which is the exact
             claim `shell-honesty.test.ts` bans from the TopBar one component
@@ -196,11 +196,11 @@ export default async function OverviewPage() {
             row IS backed by ingested telemetry. The mode seam is the one this
             page already holds; `app/app/page.tsx` joins the honesty test's
             reach so the word cannot come back. */}
-        <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-[11px] text-faint">
           <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-ok)" }} />
           {live ? (
             <>
-              ingesting <SampleMark title={SAMPLE_TITLE} /> · {data.workspaceId} · last 6h
+              ingesting <SampleMark title={SAMPLE_TITLE} /> <span className="max-sm:hidden">·</span> {data.workspaceId} · last 6h
             </>
           ) : (
             <>sample data · loopwork-prod · last 6h</>

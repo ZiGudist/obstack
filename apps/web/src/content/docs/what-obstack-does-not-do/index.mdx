@@ -18,10 +18,11 @@ OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
 
 {/* D259 */}
 
-**obstack-js does not record `streamText` of the Vercel AI SDK**, on any version of
-`ai`. It records the streamed calls of `openai` and `@anthropic-ai/sdk`, but a streamed
-chat completion has no token counts unless the app asks OpenAI for them, and a stream
-that the app stops reading has only the counts that came before.
+**obstack-js does not record `generateObject` and `streamObject` on `ai` 7**, the newest
+Vercel AI SDK. It does on `ai` 5 and 6, and on 7 it records `generateText` and
+`streamText` with `Output.object()`. A streamed chat completion of `openai` has no token counts unless the app
+asks OpenAI for them, and a stream that the app stops reading has only the counts that
+came before.
 
 {/* D308 */}
 
@@ -31,9 +32,11 @@ that the app stops reading has only the counts that came before.
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
 
-**obstack-js does not find a model client that is inside your bundle**, and
-nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
-esbuild that is `--packages=external`.
+**obstack-js does not find a model client that is inside your bundle.** In
+`next dev` one line on the console says so, except for `openai` 4. Elsewhere, do not
+count on a warning. Pass the client to `wrap()`, or keep the packages outside: with
+esbuild that is `--packages=external`, and with Next.js
+[`serverExternalPackages`](/docs/sdks/typescript#nextjs).
 
 {/* D302 */}
 
@@ -151,7 +154,14 @@ never calls data missing that did not arrive at least twice in the last 24 hours
 or that usually comes less often than about every eight hours. It does alert on
 data that stops every night. A rule on a metric without a filter watches all its
 series together, so one queue or host that stops is not missing data while the
-others go on. An SLO keeps its status when its traces stop, because nothing fails
+others go on. A rule on log lines counts the lines that match a service, a lowest
+severity and a text, and alerts when there are more than you allow. It cannot alert on
+too few lines or on none, and it does not know "if no data arrives". The text is words
+that all have to be in the line, in any order, also as part of a longer word: no exact
+phrase and no regular expression. A line that arrives after its window has passed is not counted. When
+counting takes longer than 5 seconds, the rule is not checked in that minute, and
+nobody is told; the form says so when you write such a rule. The message never holds
+the text of a line. An SLO keeps its status when its traces stop, because nothing fails
 without traffic: the page says how long ago the last one arrived, but only an
 alert rule tells anyone.
 

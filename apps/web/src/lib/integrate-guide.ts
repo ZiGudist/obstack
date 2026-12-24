@@ -66,6 +66,7 @@ Find out, without opening any env file that holds real values:
 - the language, the framework, and the package manager (use the one whose lock file is there);
 - how the app starts, in development and in production, and how it loads its env file;
 - which model libraries it uses, and where it calls them;
+- in a Next.js project, whether \`next.config.*\` has a \`serverExternalPackages\` list;
 - whether OpenTelemetry is already there: search the code, the dependencies and the
   example env file for \`opentelemetry\`, \`OTEL_\`, \`TracerProvider\`, \`NodeSDK\`,
   \`registerOTel\`, \`Sentry\`, \`Traceloop\`;
@@ -224,6 +225,9 @@ Packages: \`@opentelemetry/sdk-node\`, \`@opentelemetry/exporter-trace-otlp-prot
 | \`@anthropic-ai/sdk\`, recent | nothing: it traces itself, without message text | nothing |
 | \`@anthropic-ai/sdk\`, older | \`@arizeai/openinference-instrumentation-anthropic\` | the same as for \`openai\`, with \`AnthropicInstrumentation\` and \`Anthropic\` |
 
+\`openai\` 4 needs \`@arizeai/openinference-instrumentation-openai@2\`. With a newer one the app
+does not start, or its calls to \`openai\` fail.
+
 \`@anthropic-ai/sdk\` traces itself if this prints a file name:
 \`grep -rl opentelemetry node_modules/@anthropic-ai/sdk --include="*.js" | head -1\`
 
@@ -276,6 +280,20 @@ if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   registerTelemetry(new OpenTelemetry());
 }
 \`\`\`
+
+**If the project calls \`openai\` itself**, or an older \`@anthropic-ai/sdk\`, add the line
+for it from the table above to \`instrumentation.node.ts\`. That is not enough: Next.js
+puts these libraries into its bundle, where the instrumentation does not reach them, and
+the calls are missing without an error. Keep them out of it in \`next.config.*\`:
+
+\`\`\`ts
+serverExternalPackages: ["openai"],
+\`\`\`
+
+Look at the config first. If it has that list, add the missing name and keep every other
+one. Do not replace the list and do not write a second one. Name only libraries the
+project calls and an instrumentation patches. A recent \`@anthropic-ai/sdk\` and the AI SDK
+need no entry: they report their calls from inside the bundle.
 
 If the project has \`@vercel/otel\`, keep it and do not add NodeSDK: they do not install
 together, and only one of them can be in charge.
@@ -396,6 +414,9 @@ In December 2026, on macOS with Node 26 and Python 3.12, against a real obstack:
   Next.js 16.5 with \`next start\`, \`ai\` 7.1 and 6.0, \`openai\` 7.82, \`@anthropic-ai/sdk\`
   0.121 and 1.25, OpenTelemetry 0.303. The second exporter also on 0.223.
 - A second exporter beside an existing one, in both languages.
+- Without an obstack, by the spans that left the app: Next.js 16.5 that calls \`openai\` 7.82
+  and \`@anthropic-ai/sdk\` 0.121 and 1.25 itself, with \`next start\` and \`next dev\`, and
+  \`openai\` 4.104 with \`next start\` and on Node.
 
 **Not tested:** serverless hosts, Windows, Bun, Deno, other web frameworks, LangChain and
 the other agent frameworks, \`ai\` 5, projects with \`@vercel/otel\` or Sentry, and every other

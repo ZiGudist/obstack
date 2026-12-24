@@ -18,6 +18,7 @@ import { fakeProvider, modelCalls } from "./testing/harness";
  * own cost.
  */
 type Anthropic = typeof import("@anthropic-ai/sdk");
+type Client = InstanceType<Anthropic["Anthropic"]>;
 type Options = ConstructorParameters<Anthropic["Anthropic"]>[0] & { openTelemetry?: unknown };
 
 const ANSWER = "Check the collector first.";
@@ -36,14 +37,25 @@ const MESSAGE = {
   stop_sequence: null,
   usage: { input_tokens: 24, output_tokens: 11 },
 };
-const EVENTS = [
-  { type: "message_start", message: { ...MESSAGE, content: [], stop_reason: null, usage: { input_tokens: 24, output_tokens: 1 } } },
-  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: ANSWER } },
-  { type: "content_block_stop", index: 0 },
-  { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 11 } },
-  { type: "message_stop" },
-];
+/** What a model says that has a tool and has not used it. */
+const TOOL_USE = { ...MESSAGE, content: [{ type: "tool_use", id: "toolu_1", name: "look_up", input: {} }], stop_reason: "tool_use" };
+
+const answerTo = (asked: unknown): typeof MESSAGE | typeof TOOL_USE => {
+  const { tools, messages } = asked as { tools?: unknown; messages: unknown[] };
+  return tools && messages.length === 1 ? TOOL_USE : MESSAGE;
+};
+const eventsFor = (asked: unknown) => {
+  const message = answerTo(asked);
+  const [block] = message.content;
+  return [
+    { type: "message_start", message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 24, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: "text" in block! ? { ...block, text: "" } : block },
+    { type: "content_block_delta", index: 0, delta: "text" in block! ? { type: "text_delta", text: ANSWER } : { type: "input_json_delta", partial_json: "{}" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 11 } },
+    { type: "message_stop" },
+  ];
+};
 
 const OBSTACK = "obstack-js/anthropic";
 const ANTHROPIC = "com.anthropic.sdk.typescript";
@@ -70,7 +82,7 @@ function aliased(alias: string, expected: string): Anthropic {
 }
 
 before(async () => {
-  provider = await fakeProvider(MESSAGE, EVENTS);
+  provider = await fakeProvider(answerTo, eventsFor);
   delete process.env.ANTHROPIC_OPEN_TELEMETRY;
   OTLPTraceExporter.prototype.export = (spans, done) => {
     exported.push(...spans);
@@ -88,7 +100,7 @@ after(async () => {
 async function calls(
   leg: Leg,
   options: Options,
-  call: (client: InstanceType<Anthropic["Anthropic"]>) => Promise<string>,
+  call: (client: Client) => Promise<string>,
 ): Promise<ReadableSpan[]> {
   const { Anthropic } = leg.sdk();
   const client = new Anthropic({ apiKey: "not-a-real-key", baseURL: provider.baseURL, maxRetries: 0, ...options });
@@ -103,36 +115,56 @@ async function calls(
 }
 
 function assertOne(found: ReadableSpan[], scope: string): ReadableSpan {
+  assertEach(found, 1, scope);
+  return found[0]!;
+}
+
+function assertEach(found: ReadableSpan[], requests: number, scope: string): void {
   assert.deepEqual(
     found.map((span) => span.instrumentationScope.name),
-    [scope],
-    "one call was made",
+    Array(requests).fill(scope),
+    "every request is one model call",
   );
-  assert.equal(found[0]!.attributes[D8.inputTokens], 24);
-  assert.equal(found[0]!.attributes[D8.outputTokens], 11);
-  return found[0]!;
+  for (const { attributes } of found) assert.deepEqual([attributes[D8.inputTokens], attributes[D8.outputTokens]], [24, 11]);
 }
 
 const textOf = (message: unknown): string => (message as typeof MESSAGE).content[0]!.text;
 
-const RECORDED: Record<string, Parameters<typeof calls>[2]> = {
-  "create()": async (client) => textOf(await client.messages.create(REQUEST)),
-  "create().withResponse()": async (client) =>
-    textOf((await client.messages.create(REQUEST).withResponse()).data),
-  "create().asResponse()": async (client) =>
-    textOf(await (await client.messages.create(REQUEST).asResponse()).json()),
-  "create({ stream: true })": async (client) => {
+const WAYS: Record<string, (messages: Client["messages"]) => Promise<string>> = {
+  "create()": async (messages) => textOf(await messages.create(REQUEST)),
+  "create().withResponse()": async (messages) => textOf((await messages.create(REQUEST).withResponse()).data),
+  "create().asResponse()": async (messages) => textOf(await (await messages.create(REQUEST).asResponse()).json()),
+  "create({ stream: true })": async (messages) => {
     let text = "";
-    for await (const event of await client.messages.create({ ...REQUEST, stream: true })) {
+    for await (const event of await messages.create({ ...REQUEST, stream: true })) {
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") text += event.delta.text;
     }
     return text;
   },
-  "stream()": (client) => client.messages.stream(REQUEST).finalText(),
+  "stream()": (messages) => messages.stream(REQUEST).finalText(),
+  "parse()": async (messages) => textOf(await messages.parse(REQUEST)),
 };
+/** The beta API has a class of its own, with types of its own, and is asked the same. */
+const RECORDED: Record<string, Parameters<typeof calls>[2]> = Object.fromEntries(
+  Object.entries(WAYS).flatMap(([name, call]) => [
+    [`messages.${name}`, (client: Client) => call(client.messages)],
+    [`beta.messages.${name}`, (client: Client) => call(client.beta.messages as never)],
+  ]),
+);
 
 /** A plain call and a streamed one, which reaches `create()` by a longer way. */
-const BOTH = [RECORDED["create()"]!, RECORDED["stream()"]!];
+const BOTH = ["messages.create()", "messages.stream()", "beta.messages.create()", "beta.messages.stream()"].map((name) => RECORDED[name]!);
+
+const TOOL = {
+  name: "look_up",
+  description: "Looks it up",
+  input_schema: { type: "object" as const },
+  run: () => "The rate is high.",
+  parse: () => ({}),
+};
+/** Asks for a tool, and answers when it has run. In 0.137.0, starting the tools while the
+ *  answer still arrives is another way to `create()`, and in 1.25.0 all of them are. */
+const TOOL_RUNS = [{}, { stream: true }, { stream: true, runToolsEagerly: true }];
 
 for (const leg of LEGS) {
   for (const [name, call] of Object.entries(RECORDED)) {
@@ -146,7 +178,7 @@ for (const leg of LEGS) {
 
   test(`${leg.version}: options on the client change nothing`, async () => {
     const options = { openTelemetry: { traces: { contentMode: "content" } } };
-    assertOne(await calls(leg, options, RECORDED["create()"]!), OBSTACK);
+    assertOne(await calls(leg, options, RECORDED["messages.create()"]!), OBSTACK);
   });
 
   test(`${leg.version}: ANTHROPIC_OPEN_TELEMETRY=false leaves obstack's span`, async (t) => {
@@ -166,9 +198,21 @@ for (const leg of LEGS) {
     }
   });
 
+  for (const options of TOOL_RUNS) {
+    test(`${leg.version}: a tool runner is one model call for each request ${JSON.stringify(options)}`, async () => {
+      const run = async (client: Client) =>
+        textOf(await client.beta.messages.toolRunner({ ...REQUEST, ...options, tools: [TOOL] }));
+      const found = await calls(leg, {}, run);
+      assertEach(found, 2, OBSTACK);
+      assert.deepEqual(found.map((span) => span.attributes[D8.completion]), ["", ANSWER]);
+      const others = exported.filter((span) => span.instrumentationScope.name === ANTHROPIC).map((span) => span.name);
+      assert.deepEqual(others, leg.tracesItself ? ["anthropic.custom_tool_use look_up", "anthropic.messages.tool_runner"] : []);
+    });
+  }
+
   if (leg.tracesItself) {
     test(`${leg.version}: the trace header Anthropic sends names obstack's span`, async () => {
-      const span = assertOne(await calls(leg, {}, RECORDED["create()"]!), OBSTACK);
+      const span = assertOne(await calls(leg, {}, RECORDED["messages.create()"]!), OBSTACK);
       const { traceId, spanId } = span.spanContext();
       assert.equal(provider.headers[provider.headers.length - 1]!.traceparent, `00-${traceId}-${spanId}-01`);
     });

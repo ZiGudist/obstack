@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "A service map you can follow",
+};
+
+The service map now puts callers on the left and what they call to the right, so a request reads from left to right. Before, a service stood in the column of its layer, and an ordinary web system landed in one or two columns with lines running behind the boxes. Every call now has a line of its own that passes no other service, an arrow that shows its direction, and a label that covers nothing. Point at a service, or reach it with the Tab key, and its own calls and neighbours stand out while the rest fades. The layer is still the color on the left edge of each box. Services that call nobody, and that nobody calls, stand in rows at the bottom. A large map scrolls inside its own frame. Databases and services outside your system are not on the map yet, because they send no spans of their own.

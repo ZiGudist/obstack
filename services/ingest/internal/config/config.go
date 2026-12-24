@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -72,6 +73,9 @@ type Config struct {
 	// RevokeDevKey revokes the public key the migrations seed, at every boot and
 	// before anything is served; see EnvRevokeDevKey.
 	RevokeDevKey bool
+
+	// AppURL is where the web app is, without a slash at the end; see EnvAppURL.
+	AppURL string
 }
 
 // PlansApply reports whether plans limit anything here. Without them no export is
@@ -122,6 +126,11 @@ const (
 	StoreClickHouse   = "clickhouse"
 	StorePostgres     = "postgres"
 )
+
+// EnvAppURL is where people open the web app, "https://obstack.example.com". An
+// alert's message links there. Unset, the message has no link. It is the web app's
+// own variable of the same name and meaning.
+const EnvAppURL = "OBSTACK_APP_URL"
 
 // EnvCronSecret is the name Vercel Cron reads its bearer secret from, so it is
 // the platform's spelling rather than an OBSTACK_ one.
@@ -179,6 +188,7 @@ func Load() (Config, error) {
 		Serverless:        serverless,
 		RetentionDays:     retentionDays,
 		RevokeDevKey:      revokeDevKey,
+		AppURL:            loadAppURL(),
 	}
 	if serverless {
 		if cfg.ListenAddr, err = loadPort(); err != nil {
@@ -217,6 +227,22 @@ func loadRetentionDays() (int32, error) {
 		return 0, fmt.Errorf("%s must be a whole number of days from 1 to %d, got %q", EnvRetentionDays, MaxRetentionDays, v)
 	}
 	return int32(days), nil
+}
+
+// loadAppURL drops an address that would make a broken link in every message. It
+// does not refuse to start: telemetry is worth more than a link.
+func loadAppURL() string {
+	v := strings.TrimRight(strings.TrimSpace(os.Getenv(EnvAppURL)), "/")
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		slog.Warn("alert messages will have no link: this is not the web app's address, like https://obstack.example.com",
+			"variable", EnvAppURL, "value", v)
+		return ""
+	}
+	return v
 }
 
 func loadServerless() (bool, error) {

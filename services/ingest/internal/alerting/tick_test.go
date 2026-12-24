@@ -30,7 +30,7 @@ func TestDrainAttemptsEveryPendingEventOnce(t *testing.T) {
 	}
 
 	n := &flakyNotifier{titles: map[string]int{}}
-	if err := NewDeliverer(f.pool, n).Drain(ctx); err != nil {
+	if err := NewDeliverer(f.pool, n, "").Drain(ctx); err != nil {
 		t.Fatalf("Drain: %v", err)
 	}
 	if len(n.titles) != backlog {

@@ -6,6 +6,7 @@ import {
 } from "@opentelemetry/instrumentation";
 import type { TracerProvider } from "@opentelemetry/api";
 import { SYSTEM_ANTHROPIC } from "../attributes";
+import { comesThrough } from "../bundled";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
 import {
@@ -17,7 +18,7 @@ import {
   type LlmResponse,
   type LlmShape,
 } from "./llm-span";
-import { withoutSpanOfHelper, yieldToObstack } from "./self-tracing";
+import { anthropicsSpansAreChosen, yieldToObstack, yieldToObstacksCall } from "./self-tracing";
 
 /**
  * Auto-instrumentation for `@anthropic-ai/sdk`'s messages call — the same shape
@@ -28,14 +29,22 @@ import { withoutSpanOfHelper, yieldToObstack } from "./self-tracing";
  * 0.100.1, 0.117.1, 0.137.0 and 1.25.0 (checked). 0.30.1 has no such path, which
  * is where the lower bound of the supported range comes from.
  *
- * `messages.stream()` calls this `create` with `stream: true`, so it is covered too.
+ * `client.beta.messages` has a class of its own in all of them, with the same name and
+ * nothing shared, so it is patched as well, and no call passes through both.
+ *
+ * Everything else that asks for a message ends in one of these two: `stream()` calls
+ * `create` with `stream: true`, `parse()` calls it, and so do the tool runner and the
+ * threads of the beta API, once for each request.
  *
  * Anthropic's SDK traces itself from 0.134.0. `yieldToObstack` keeps it from
- * adding a second span to the calls recorded here, and leaves it the calls that
- * are not, such as those of `client.beta.messages`.
+ * adding a second span to the calls recorded here, and leaves it the rest, such as
+ * the run of the tool runner and the tools it calls.
  */
 const ANTHROPIC_VERSIONS = [">=0.50 <2"];
-const MESSAGES_MODULE = "@anthropic-ai/sdk/resources/messages/messages.js";
+const MESSAGES_MODULES = [
+  "@anthropic-ai/sdk/resources/messages/messages.js",
+  "@anthropic-ai/sdk/resources/beta/messages/messages.js",
+];
 
 export class AnthropicInstrumentation extends InstrumentationBase {
   constructor() {
@@ -49,26 +58,26 @@ export class AnthropicInstrumentation extends InstrumentationBase {
   }
 
   protected init(): InstrumentationNodeModuleDefinition {
-    const messages = new InstrumentationNodeModuleFile(
-      MESSAGES_MODULE,
-      ANTHROPIC_VERSIONS,
-      (moduleExports: { Messages?: { prototype: Record<string, unknown> } }) => {
-        const prototype = moduleExports?.Messages?.prototype;
-        if (!prototype) {
-          swallowed(`patching ${MESSAGES_MODULE}`, new Error("no Messages.prototype export"));
-          return moduleExports;
-        }
-        if (isWrapped(prototype.create)) this._unwrap(prototype, "create");
-        this._wrap(prototype, "create", this.patchCreate());
-        if (isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
-        this._wrap(prototype, "stream", patchStream);
-        return moduleExports;
-      },
-      (moduleExports: { Messages?: { prototype: Record<string, unknown> } } | undefined) => {
-        const prototype = moduleExports?.Messages?.prototype;
-        if (prototype && isWrapped(prototype.create)) this._unwrap(prototype, "create");
-        if (prototype && isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
-      },
+    const messages = MESSAGES_MODULES.map(
+      (name) =>
+        new InstrumentationNodeModuleFile(
+          name,
+          ANTHROPIC_VERSIONS,
+          (moduleExports: { Messages?: { prototype: Record<string, unknown> } }) => {
+            const prototype = moduleExports?.Messages?.prototype;
+            if (!prototype) {
+              swallowed(`patching ${name}`, new Error("no Messages.prototype export"));
+              return moduleExports;
+            }
+            if (isWrapped(prototype.create)) this._unwrap(prototype, "create");
+            this._wrap(prototype, "create", this.patchCreate());
+            return moduleExports;
+          },
+          (moduleExports: { Messages?: { prototype: Record<string, unknown> } } | undefined) => {
+            const prototype = moduleExports?.Messages?.prototype;
+            if (prototype && isWrapped(prototype.create)) this._unwrap(prototype, "create");
+          },
+        ),
     );
 
     return new InstrumentationNodeModuleDefinition(
@@ -76,7 +85,7 @@ export class AnthropicInstrumentation extends InstrumentationBase {
       ANTHROPIC_VERSIONS,
       undefined,
       undefined,
-      [messages],
+      messages,
     );
   }
 
@@ -84,24 +93,17 @@ export class AnthropicInstrumentation extends InstrumentationBase {
     const instrumentation = this;
     return (original: unknown) =>
       function patchedCreate(this: unknown, ...args: unknown[]): unknown {
+        comesThrough("@anthropic-ai/sdk");
         if (askedForOwnSpans(this)) return (original as (...a: unknown[]) => unknown).apply(this, args);
         return traceLlmCall(
           instrumentation.tracer,
           ANTHROPIC_SHAPE,
           original as (...a: unknown[]) => unknown,
           this,
-          args,
+          yieldToObstacksCall(args),
         );
       };
   }
-}
-
-/** Adds no span: the helper calls `create()` for that. */
-function patchStream(original: unknown) {
-  return function patchedStream(this: unknown, ...args: unknown[]): unknown {
-    const start = (): unknown => Reflect.apply(original as (...a: unknown[]) => unknown, this, args);
-    return askedForOwnSpans(this) ? start() : withoutSpanOfHelper(start);
-  };
 }
 
 /**
@@ -113,7 +115,7 @@ function patchStream(original: unknown) {
  * that was given other options, and then somebody still has to record the call.
  */
 function askedForOwnSpans(messages: unknown): boolean {
-  if (process.env.ANTHROPIC_OPEN_TELEMETRY?.trim().toLowerCase() !== "true") return false;
+  if (!anthropicsSpansAreChosen()) return false;
   const client = asRecord(asRecord(messages)?._client);
   return asRecord(asRecord(client?.openTelemetry)?.traces)?.enabled === true;
 }
@@ -142,19 +144,20 @@ const ANTHROPIC_SHAPE: LlmShape = {
   response(value: unknown, request: LlmRequest): LlmResponse | undefined {
     const body = asRecord(value);
     if (!body) return undefined;
-    const usage = asRecord(body.usage);
-    const input = reportedCount(usage?.input_tokens);
+    const parts = billedParts(asRecord(body.usage));
+    const count = (name: string) => total(parts.map((part) => reportedCount(part[name])));
+    const input = count("input_tokens");
     const cached = {
-      read: reportedCount(usage?.cache_read_input_tokens),
-      created: reportedCount(usage?.cache_creation_input_tokens),
-      createdForAnHour: writtenForAnHour(usage),
+      read: count("cache_read_input_tokens"),
+      created: count("cache_creation_input_tokens"),
+      createdForAnHour: total(parts.map(writtenForAnHour)),
     };
     return {
       model: typeof body.model === "string" ? body.model : request.model,
       completion: textOf(body.content),
       // Anthropic counts the cached tokens beside input_tokens, not in it.
       inputTokens: input === undefined ? undefined : input + (cached.read ?? 0) + (cached.created ?? 0),
-      outputTokens: reportedCount(usage?.output_tokens),
+      outputTokens: count("output_tokens"),
       cached,
       // stop_reason passed verbatim (D82) — "end_turn", "max_tokens", …
       finishReason: typeof body.stop_reason === "string" ? body.stop_reason : "",
@@ -170,6 +173,8 @@ const ANTHROPIC_SHAPE: LlmShape = {
       switch (event.type) {
         case "content_block_start": {
           const block = asRecord(event.content_block);
+          // The model that was asked declined, and this one answers.
+          if (block?.type === "fallback") model = asRecord(block.to)?.model ?? model;
           // Reasoning can be unreadable, and is `data` then.
           return { text: textOf([block]), isOutput: !!(block?.text || block?.thinking || block?.data || block?.name) };
         }
@@ -182,14 +187,14 @@ const ANTHROPIC_SHAPE: LlmShape = {
           const message = asRecord(event.message);
           model = message?.model;
           // Not the output count: this early it is a placeholder.
-          usage = { ...asRecord(message?.usage), output_tokens: undefined };
+          usage = { ...asRecord(message?.usage), output_tokens: undefined, iterations: undefined };
           return { answer: answer() };
         }
         case "message_delta": {
+          const ended = asRecord(event.usage);
           const written = usage.cache_creation_input_tokens;
-          for (const [name, total] of Object.entries(asRecord(event.usage) ?? {})) {
-            if (TOTALS.has(name) && reportedCount(total) !== undefined) usage[name] = total;
-          }
+          for (const name of TOTALS) if (reportedCount(ended?.[name]) !== undefined) usage[name] = ended![name];
+          usage.iterations = ended?.iterations;
           // More was written, and nothing says for how long.
           if (usage.cache_creation_input_tokens !== written) usage.cache_creation = undefined;
           return { answer: answer(asRecord(event.delta)?.stop_reason) };
@@ -202,7 +207,24 @@ const ANTHROPIC_SHAPE: LlmShape = {
 
 /** The counts of the event that ends a message. The input has grown when a web search
  *  found something, for example. Each is the total so far and replaces the earlier one. */
-const TOTALS = new Set(["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]);
+const TOTALS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
+
+/**
+ * Where the counts of a call are: the message's, and those of a compaction.
+ *
+ * When Anthropic sums up a long conversation within a call, it bills that to the call
+ * and leaves it out of the message's counts. It leaves out what an advisor took as
+ * well, but that is another model, with another price.
+ */
+function billedParts(usage: Record<string, unknown> = {}): Record<string, unknown>[] {
+  const iterations = Array.isArray(usage.iterations) ? usage.iterations : [];
+  return [usage, ...iterations.filter((part) => asRecord(part)?.type === "compaction")];
+}
+
+/** Undefined when there is nothing to add up, which is not the same as 0. */
+function total(counts: (number | undefined)[]): number | undefined {
+  return counts.reduce((sum, count) => (count === undefined ? sum : (sum ?? 0) + count), undefined);
+}
 
 /**
  * A Message's content is a list of blocks; only the text ones are what a person

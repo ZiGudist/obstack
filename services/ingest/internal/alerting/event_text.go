@@ -24,6 +24,7 @@ package alerting
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,12 +40,17 @@ import (
 // unit the comparison happened in — a threshold of 8000 against a metric
 // reported in milliseconds is 8000 milliseconds, and printing it bare would
 // invite the reader to supply their own unit.
+//
+// A count of log lines has no unit, so its sentence says what was counted.
 func firingText(ruleName string, c Condition, obs observation) (title, detail string) {
 	title = fmt.Sprintf("%s: %s %s %s",
 		ruleName,
 		formatObserved(obs.value, obs.unit),
 		c.Op,
 		formatObserved(c.Threshold, obs.unit))
+	if c.Source == SourceLog {
+		return title, fmt.Sprintf("%s, more than the %s of the rule.", countedLines(c, obs), formatNumber(c.Threshold))
+	}
 	detail = fmt.Sprintf("%s measured %s against a threshold of %s.",
 		conditionScope(c),
 		formatObserved(obs.value, obs.unit),
@@ -57,6 +63,9 @@ func firingText(ruleName string, c Condition, obs observation) (title, detail st
 // detail says what the value is now.
 func resolutionText(ruleName string, c Condition, obs observation) (title, detail string) {
 	title = ruleName + ": resolved"
+	if c.Source == SourceLog {
+		return title, fmt.Sprintf("%s, not more than the %s of the rule.", countedLines(c, obs), formatNumber(c.Threshold))
+	}
 	detail = fmt.Sprintf("%s measured %s, back within the %s threshold.",
 		conditionScope(c),
 		formatObserved(obs.value, obs.unit),
@@ -115,9 +124,45 @@ func formatQuiet(d time.Duration) string {
 	}
 }
 
+// countedLines says how many lines matched, and what they had to match. It names
+// the filters, which the rule's author wrote, and never a line: lines can hold
+// anything, and this text goes to Slack.
+//
+//	"12 log lines from service nginx at error or above in the last 5m"
+func countedLines(c Condition, obs observation) string {
+	lines := "log lines"
+	if obs.value == 1 {
+		lines = "log line"
+	}
+	return formatNumber(obs.value) + " " + lines + logScope(c) + " in the last " + c.Window
+}
+
+func logScope(c Condition) string {
+	scope := ""
+	if c.Service != nil {
+		scope += " from service " + *c.Service
+	}
+	switch c.MinSeverity {
+	case "":
+	case "fatal":
+		scope += " at fatal"
+	default:
+		scope += " at " + c.MinSeverity + " or above"
+	}
+	if terms := searchTerms(c.Text); len(terms) == 1 {
+		scope += fmt.Sprintf(" containing %q", terms[0])
+	} else if len(terms) > 1 {
+		scope += " containing all the words of " + strconv.Quote(strings.Join(terms, " "))
+	}
+	return scope
+}
+
 // conditionScope names WHAT was measured, over what window, under what scope —
 // the sentence fragment both event details are built on.
 func conditionScope(c Condition) string {
+	if c.Source == SourceLog {
+		return "log lines" + logScope(c) + " over the last " + c.Window
+	}
 	if c.Source == SourceTrace {
 		scope := "across all services"
 		if c.Service != nil {
@@ -164,9 +209,21 @@ func formatObserved(value float64, unit string) string {
 	return formatNumber(value) + unitSuffix(unit)
 }
 
+// annotation is what UCUM, the unit code OpenTelemetry uses, puts in curly braces:
+// a note on what was counted, and not a unit. `{restart}` is a plain number.
+var annotation = regexp.MustCompile(`\{[^{}]*\}`)
+
+// unitSuffix is the part of a unit that belongs behind a number: nothing of
+// "{restart}", and "/s" of "{request}/s". The app writes units the same way
+// (`unitLabel`, apps/web/src/lib/format.ts), and `testdata/unit-fixtures.json`
+// holds the two together.
 func unitSuffix(unit string) string {
-	if unit == "" || unit == "1" {
+	unit = strings.TrimSuffix(annotation.ReplaceAllString(unit, ""), "/")
+	if unit == "1" {
 		return ""
+	}
+	if strings.HasPrefix(unit, "1/") {
+		return unit[1:] // or 8 of "1/s" would read as 81/s
 	}
 	return unit
 }

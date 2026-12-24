@@ -117,6 +117,16 @@ the whole cluster, or the collector in it, goes quiet.
 `k8s.container.restarts` counts from the pod's start and does not go back down, so
 the first alert stays on until the pod is replaced.
 
+A rule can also count log lines. Choose **log lines** as the source:
+
+| Alert | Lines | Rule |
+|---|---|---|
+| An app writes errors | service: the app, lowest severity: error or above | more than the number you accept in 5 minutes |
+| Pods do not start | service: `kubernetes-events`, text: `back-off` | more than 0 in 15 minutes |
+
+The form shows how many lines match now, so you can see what is normal before you
+choose the number.
+
 ## Send your apps' traces the same way
 
 The collector also takes OpenTelemetry from the apps in the cluster, and writes the

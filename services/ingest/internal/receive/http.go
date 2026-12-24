@@ -187,7 +187,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, req payload, acc
 		// failure — otherwise an exporter shipping unreadable bytes is a silent
 		// hole in the pipeline. One, not a record count: how many records an
 		// unreadable payload held is unknowable.
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			writeError(w, enc, http.StatusRequestEntityTooLarge, codes.InvalidArgument, message)
 			return

@@ -173,6 +173,7 @@ type fakeMeter struct {
 	acceptedMetric []acceptedMetricsCall
 	acceptedChange []acceptedChangeCall
 	dropped        []droppedCall
+	refusals       []string
 }
 
 type acceptedCall struct {
@@ -223,6 +224,20 @@ func (m *fakeMeter) RecordDropped(workspaceID, keyID string, reason metering.Dro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.dropped = append(m.dropped, droppedCall{workspaceID, keyID, reason, records})
+}
+
+func (m *fakeMeter) RecordRefusal(_, _, why string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if why != "" {
+		m.refusals = append(m.refusals, why)
+	}
+}
+
+func (m *fakeMeter) refusalSentences() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.refusals...)
 }
 
 func (m *fakeMeter) acceptedCalls() []acceptedCall {

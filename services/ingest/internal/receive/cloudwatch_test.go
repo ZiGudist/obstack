@@ -3,9 +3,12 @@ package receive_test
 import (
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/collector/pdata/plog"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 )
 
 // The CloudWatch fixtures are the vendor's published payloads, captured
@@ -103,6 +106,24 @@ func TestCloudWatchRefusesMalformedPayload(t *testing.T) {
 	}
 	if _, logs := rec.counts(); logs != 0 {
 		t.Errorf("consumed %d malformed payloads, want 0", logs)
+	}
+}
+
+// JSON that is no CloudWatch delivery used to be a 200, with nothing stored and nothing
+// counted. AWS's own envelope, which a forwarder has to undo, is the likely one.
+func TestCloudWatchRefusesWhatIsNoDelivery(t *testing.T) {
+	for _, body := range []string{`{"awslogs":{"data":"H4sIAAAA"}}`, `{}`, `{"messageType":"DATA_MESSAGE","logEvents":null}`} {
+		srv, _, meter := startMetered(t, false, nil)
+		resp := post(t, srv, httpRequest{path: cloudWatchPath, contentType: contentTypeJSON, body: []byte(body), bearer: "Bearer " + testKey})
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", body, resp.StatusCode)
+		}
+		if got := meter.droppedRecords(t, metering.DropDecode); got != 1 {
+			t.Errorf("%s: counted %d refused, want 1", body, got)
+		}
+		if whys := meter.refusalSentences(); len(whys) != 1 || !strings.Contains(whys[0], "logEvents") {
+			t.Errorf("%s: the owner reads %q, want that there are no logEvents", body, whys)
+		}
 	}
 }
 

@@ -81,6 +81,15 @@ const (
 	// reader that does not exist. Enforced in the same transaction as the
 	// writes, which is what bounds this table with nothing scheduled.
 	windowRetention = 15 * time.Minute
+
+	// refusalRetention is windowRetention for a minute in which something was refused:
+	// the product says how many in this time, so that one bad record of yesterday does
+	// not look like a sender whose every record is refused. A key that is refused all
+	// the time has a row for each minute of it, 10,080.
+	refusalRetention = 7 * 24 * time.Hour
+
+	// maxRefusal is how many characters of a sentence about a refusal are kept.
+	maxRefusal = 500
 )
 
 // The UPSERTs of record (D162). They add rather than set, which is the whole
@@ -98,8 +107,11 @@ ON CONFLICT (workspace_id, period_start) DO UPDATE
 	// here: a flush carrying only drops leaves an existing last_event_at alone,
 	// and a key that has never carried an accepted record keeps NULL rather than
 	// rendering as the epoch.
-	healthUpsertSQL = `INSERT INTO api_key_health (key_id, workspace_id, accepted, dropped_decode, dropped_unsupported, dropped_quota, dropped_cardinality, last_event_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	//
+	// The last refusal is the later one, whichever flush commits last, and a flush
+	// without one compares to NULL and leaves it alone.
+	healthUpsertSQL = `INSERT INTO api_key_health (key_id, workspace_id, accepted, dropped_decode, dropped_unsupported, dropped_quota, dropped_cardinality, last_event_at, last_refused_at, last_refusal)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (key_id) DO UPDATE
   SET accepted = api_key_health.accepted + EXCLUDED.accepted,
       dropped_decode = api_key_health.dropped_decode + EXCLUDED.dropped_decode,
@@ -107,6 +119,9 @@ ON CONFLICT (key_id) DO UPDATE
       dropped_quota = api_key_health.dropped_quota + EXCLUDED.dropped_quota,
       dropped_cardinality = api_key_health.dropped_cardinality + EXCLUDED.dropped_cardinality,
       last_event_at = GREATEST(api_key_health.last_event_at, EXCLUDED.last_event_at),
+      last_refused_at = GREATEST(api_key_health.last_refused_at, EXCLUDED.last_refused_at),
+      last_refusal = CASE WHEN EXCLUDED.last_refused_at >= coalesce(api_key_health.last_refused_at, '-infinity')
+                          THEN EXCLUDED.last_refusal ELSE api_key_health.last_refusal END,
       updated_at = now()`
 
 	// The windowed counterpart (D260): the same add-never-set semantics on a
@@ -123,7 +138,8 @@ ON CONFLICT (key_id, bucket_start) DO UPDATE
 
 	// Retention, in the same transaction as the writes: the table's bound is a
 	// property of the flush rather than of a job someone has to remember.
-	windowTrimSQL = `DELETE FROM api_key_health_windows WHERE bucket_start < $1`
+	windowTrimSQL = `DELETE FROM api_key_health_windows
+WHERE bucket_start < $1 AND (dropped_decode + dropped_unsupported + dropped_cardinality = 0 OR bucket_start < $2)`
 )
 
 // Ops-only counters for the flusher itself. They live here rather than in
@@ -225,6 +241,14 @@ type healthCell struct {
 	droppedQuota       int64
 	droppedCardinality int64
 	lastEventAt        time.Time
+	// Never set in a window's cell.
+	lastRefusedAt time.Time
+	lastRefusal   string
+}
+
+// refused is what the product calls refused: not what the plan's sampling left out.
+func (c healthCell) refused() int64 {
+	return c.droppedDecode + c.droppedUnsupported + c.droppedCardinality
 }
 
 type ledgerCell struct{ spans, logs int64 }
@@ -359,6 +383,32 @@ func (m *Meter) RecordDropped(workspaceID, keyID string, reason DropReason, reco
 	})
 }
 
+// RecordRefusal keeps why something was refused, for the owner of the key; the count is
+// RecordDropped's. Only the last sentence of a flush is written, so many refusals cost
+// no write more than one. why must hold nothing from a record but a name that is safe
+// to show, and is cut at maxRefusal.
+func (m *Meter) RecordRefusal(workspaceID, keyID, why string) {
+	if why == "" || workspaceID == "" || keyID == "" {
+		return
+	}
+	at := m.now().UTC()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := healthKey{workspaceID: workspaceID, keyID: keyID}
+	cell := m.health[key]
+	cell.lastRefusedAt, cell.lastRefusal = at, shorten(why)
+	m.health[key] = cell
+}
+
+func shorten(why string) string {
+	if runes := []rune(why); len(runes) > maxRefusal {
+		return string(runes[:maxRefusal-1]) + "…"
+	}
+	return why
+}
+
 // updateHealth applies one change to a key's cell. Callers hold m.mu.
 //
 // A blank key id is skipped rather than accumulated: api_key_health.key_id is a
@@ -491,9 +541,13 @@ func (m *Meter) retain(b batch) {
 	// Window buckets are retained on the same terms as the health cells they
 	// mirror; the retention cutoff below is what keeps a long outage from
 	// accumulating buckets nothing will ever render.
-	cutoff := m.now().UTC().Add(-windowRetention)
+	now := m.now().UTC()
 	for key, cell := range b.windows {
-		if key.bucketStart.Before(cutoff) {
+		keep := windowRetention
+		if cell.refused() > 0 {
+			keep = refusalRetention
+		}
+		if key.bucketStart.Before(now.Add(-keep)) {
 			continue
 		}
 		live := m.windows[key]
@@ -535,6 +589,9 @@ func (c *healthCell) add(o healthCell) {
 	if o.lastEventAt.After(c.lastEventAt) {
 		c.lastEventAt = o.lastEventAt
 	}
+	if o.lastRefusedAt.After(c.lastRefusedAt) {
+		c.lastRefusedAt, c.lastRefusal = o.lastRefusedAt, o.lastRefusal
+	}
 }
 
 // flushPostgres writes one snapshot as one transaction: either every count in it
@@ -566,7 +623,7 @@ func (m *Meter) flushPostgres(ctx context.Context, b batch) error {
 	// delete the same rows and agree (D296).
 	cutoff := m.now().UTC().Add(-windowRetention).Truncate(time.Minute)
 	if cutoff.After(m.lastTrimmed) {
-		if _, err := tx.Exec(ctx, windowTrimSQL, cutoff); err != nil {
+		if _, err := tx.Exec(ctx, windowTrimSQL, cutoff, refusalCutoff(cutoff)); err != nil {
 			return fmt.Errorf("api key health window trim: %w", err)
 		}
 		m.lastTrimmed = cutoff
@@ -579,6 +636,11 @@ func (m *Meter) flushPostgres(ctx context.Context, b batch) error {
 		return fmt.Errorf("commit metering flush: %w", err)
 	}
 	return nil
+}
+
+// refusalCutoff is a window cutoff moved to where minutes with a refusal are trimmed.
+func refusalCutoff(cutoff time.Time) time.Time {
+	return cutoff.Add(windowRetention - refusalRetention)
 }
 
 // rolledBack reports whether a COMMIT that failed is known to have done nothing: it
@@ -606,8 +668,13 @@ func (b batch) upserts(exec func(what, sql string, args ...any) error) error {
 		if !cell.lastEventAt.IsZero() {
 			lastEventAt = cell.lastEventAt
 		}
+		var lastRefusedAt, lastRefusal any
+		if !cell.lastRefusedAt.IsZero() {
+			lastRefusedAt, lastRefusal = cell.lastRefusedAt, cell.lastRefusal
+		}
 		if err := exec("api key health", healthUpsertSQL, key.keyID, key.workspaceID,
-			cell.accepted, cell.droppedDecode, cell.droppedUnsupported, cell.droppedQuota, cell.droppedCardinality, lastEventAt); err != nil {
+			cell.accepted, cell.droppedDecode, cell.droppedUnsupported, cell.droppedQuota, cell.droppedCardinality, lastEventAt,
+			lastRefusedAt, lastRefusal); err != nil {
 			return err
 		}
 	}

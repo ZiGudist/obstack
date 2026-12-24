@@ -17,7 +17,6 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
-	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 )
@@ -160,7 +159,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 	// first would verify a digest of something the sender never signed.
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
@@ -173,7 +172,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 		if !validVercelSignature(raw, r.Header.Get(vercelSignatureHeader), secret) {
 			// Counted like any other post-auth refusal (D26): this is telemetry
 			// from a known workspace that we would not take.
-			s.countDrop(identity, dropUnsupported, 1)
+			s.countDrop(identity, dropUnsupported.because("A delivery was refused: its signature is not the one that the drain's secret on this server gives."), 1)
 			writeJSONError(w, http.StatusUnauthorized, "signature did not match")
 			return
 		}
@@ -181,7 +180,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 
 	body, err := decompressBody(raw, r.Header.Get("Content-Encoding"))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
@@ -190,7 +189,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries, err := decodeVercelLogs(body)
+	raws, err := decodeVercelLogs(body)
 	if err != nil {
 		// One 4xx ends it (D6): a payload we cannot read will not become
 		// readable on a retry of the same bytes.
@@ -199,23 +198,13 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ld := vercelLogsToPdata(entries)
-	if ld.LogRecordCount() > 0 {
-		if _, err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
-			identity.WorkspaceID, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
-			httpStatus, _, message := s.refuseStore(w, identity, err)
-			writeJSONError(w, httpStatus, message)
-			return
-		}
-	}
-
 	// 200 fast, and never a status that depends on ClickHouse: Vercel marks a
 	// drain as errored after ~80% failures, and enqueue is what this endpoint
 	// acknowledges (D23) exactly as the OTLP path does. In serverless mode there
-	// is no queue to acknowledge, so the 503 above is the only honest answer to a
-	// write that failed. The vendor says deliveries are retried, but not how
-	// often or for which statuses.
-	writeJSONOK(w)
+	// is no queue to acknowledge, so a 503 is the only honest answer to a write
+	// that failed.
+	entries, unread := readEntries[vercelLog](raws)
+	s.deliver(w, r, identity, vercelLogsToPdata(entries), unread)
 }
 
 // decompressBody undoes the gzip a sender may have applied, after the raw bytes
@@ -257,24 +246,24 @@ func validVercelSignature(body []byte, header, secret string) bool {
 // array, and NDJSON, since a newline between objects is whitespace to a JSON
 // stream decoder. That also covers the unbracketed sequence the vendor's page
 // showed as its JSON example until late 2026.
-func decodeVercelLogs(body []byte) ([]vercelLog, error) {
+func decodeVercelLogs(body []byte) ([]json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
 		return nil, nil
 	}
 
 	if trimmed[0] == '[' {
-		var entries []vercelLog
+		var entries []json.RawMessage
 		if err := json.Unmarshal(trimmed, &entries); err != nil {
 			return nil, err
 		}
 		return entries, nil
 	}
 
-	var entries []vercelLog
+	var entries []json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	for {
-		var entry vercelLog
+		var entry json.RawMessage
 		if err := dec.Decode(&entry); err != nil {
 			if errors.Is(err, io.EOF) {
 				break

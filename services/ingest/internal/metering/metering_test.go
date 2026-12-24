@@ -3,6 +3,7 @@ package metering
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -514,6 +515,55 @@ func TestRetainedWindowsRespectRetention(t *testing.T) {
 	}
 	if len(m.windows) != 0 {
 		t.Errorf("retained %d buckets past the retention, want 0", len(m.windows))
+	}
+}
+
+// A minute with a refusal is kept longer, because the product counts them over it.
+func TestRetainedWindowsKeepRefusalsLonger(t *testing.T) {
+	m, flush, clock := newTestMeter(t)
+	flush.err = errors.New("postgres away")
+	m.RecordDropped("ws", "key", DropUnsupported, 1)
+
+	clock.advance(refusalRetention - time.Minute)
+	_ = m.Flush(context.Background())
+	if len(m.windows) != 1 {
+		t.Errorf("retained %d buckets within refusalRetention, want 1", len(m.windows))
+	}
+	clock.advance(2 * time.Minute)
+	_ = m.Flush(context.Background())
+	if len(m.windows) != 0 {
+		t.Errorf("retained %d buckets past refusalRetention, want 0", len(m.windows))
+	}
+}
+
+// One flush has one sentence for a key, however many records were refused: the last. A
+// flush that failed does not bring an older one back.
+func TestTheLastRefusalOfAFlushIsTheOneKept(t *testing.T) {
+	m, flush, clock := newTestMeter(t)
+	flush.err = errors.New("postgres away")
+	m.RecordRefusal("ws", "key", "first")
+	taken := m.take()
+	clock.advance(time.Second)
+	m.RecordRefusal("ws", "key", "second")
+	m.retain(taken)
+
+	m.RecordRefusal("ws", "key", "")
+	m.RecordRefusal("ws", "", "no key")
+	want := healthCell{lastRefusedAt: clock.t.UTC(), lastRefusal: "second"}
+	if got := m.health[healthKey{"ws", "key"}]; got != want || len(m.health) != 1 {
+		t.Errorf("health = %+v, want one cell with %+v", m.health, want)
+	}
+}
+
+func TestARefusalIsCutBetweenCharacters(t *testing.T) {
+	m, _, _ := newTestMeter(t)
+	m.RecordRefusal("ws", "key", strings.Repeat("é", 600))
+	if got, want := m.health[healthKey{"ws", "key"}].lastRefusal, strings.Repeat("é", 499)+"…"; got != want {
+		t.Errorf("kept %d bytes, want 499 characters and an ellipsis", len(got))
+	}
+	m.RecordRefusal("ws", "key", strings.Repeat("é", 500))
+	if got := m.health[healthKey{"ws", "key"}].lastRefusal; got != strings.Repeat("é", 500) {
+		t.Errorf("500 characters were cut to %d bytes", len(got))
 	}
 }
 

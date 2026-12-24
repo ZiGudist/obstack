@@ -521,6 +521,30 @@ func TestHTTPDecodeAndUnsupportedDropsFeedTheHealthRow(t *testing.T) {
 	}
 }
 
+// Whatever the sender speaks, the owner of the key reads why something was refused, and
+// nothing that the sender wrote but the name of a service, a metric or a span.
+func TestHTTPRefusalsAreToldToTheOwner(t *testing.T) {
+	const bearer = "Bearer " + testKey
+	for _, tc := range []struct {
+		name string
+		req  httpRequest
+		want string
+	}{
+		{"a body that is no OTLP", httpRequest{path: "/v1/traces", contentType: contentTypeJSON, body: []byte("secret"), bearer: bearer}, "its body could not be read"},
+		{"a format it does not take", httpRequest{path: "/v1/logs", contentType: "application/x-secret", body: []byte("secret"), bearer: bearer}, "its headers name a format"},
+		{"a body over the limit", httpRequest{path: "/v1/metrics", contentType: contentTypeProto, body: make([]byte, 16<<20+1), bearer: bearer}, "over the 16MiB limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, meter := startMetered(t, false, nil)
+			post(t, srv, tc.req)
+			whys := meter.refusalSentences()
+			if len(whys) != 1 || !strings.Contains(whys[0], tc.want) || strings.Contains(whys[0], "secret") {
+				t.Errorf("the owner reads %q, want one sentence with %q", whys, tc.want)
+			}
+		})
+	}
+}
+
 func TestHTTPRejectsOtherMethods(t *testing.T) {
 	srv, _ := startServer(t)
 

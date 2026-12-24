@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/collector/pdata/plog"
-	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 )
@@ -41,7 +40,7 @@ type cloudWatchPayload struct {
 	LogStream           string            `json:"logStream"`
 	SubscriptionFilters []string          `json:"subscriptionFilters"`
 	MessageType         string            `json:"messageType"`
-	LogEvents           []cloudWatchEvent `json:"logEvents"`
+	LogEvents           []json.RawMessage `json:"logEvents"` // each a cloudWatchEvent
 }
 
 type cloudWatchEvent struct {
@@ -78,7 +77,7 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
@@ -89,7 +88,7 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 
 	body, err := decompressBody(raw, r.Header.Get("Content-Encoding"))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
@@ -111,24 +110,24 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ld := cloudWatchToPdata(payload)
-	if ld.LogRecordCount() > 0 {
-		// The forwarder throws on any non-2xx, which has Lambda run it again, so
-		// the 503 is retried.
-		if _, err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
-			identity.WorkspaceID, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
-			httpStatus, _, message := s.refuseStore(w, identity, err)
-			writeJSONError(w, httpStatus, message)
-			return
-		}
+	if payload.LogEvents == nil {
+		// Some other JSON, such as AWS's envelope that nobody decoded. A 200 would say
+		// that it was stored.
+		s.countDrop(identity, dropDecode.because("A delivery was refused: it has no logEvents. This address takes the decoded JSON of a CloudWatch Logs subscription."), 1)
+		writeJSONError(w, http.StatusBadRequest, "no logEvents; send the decoded JSON of a CloudWatch Logs subscription")
+		return
 	}
-	writeJSONOK(w)
+
+	// The forwarder throws on any non-2xx, which has Lambda run it again, so a 503
+	// is retried.
+	events, unread := readEntries[cloudWatchEvent](payload.LogEvents)
+	s.deliver(w, r, identity, cloudWatchToPdata(payload, events), unread)
 }
 
 // cloudWatchToPdata maps one delivery to log records: one resource for the
 // delivery, because a subscription-filter delivery is by construction one log
 // group and one stream.
-func cloudWatchToPdata(payload cloudWatchPayload) plog.Logs {
+func cloudWatchToPdata(payload cloudWatchPayload, events []cloudWatchEvent) plog.Logs {
 	ld := plog.NewLogs()
 
 	rl := ld.ResourceLogs().AppendEmpty()
@@ -151,7 +150,7 @@ func cloudWatchToPdata(payload cloudWatchPayload) plog.Logs {
 	sl.Scope().SetName(scopeCloudWatch)
 	records := sl.LogRecords()
 
-	for _, e := range payload.LogEvents {
+	for _, e := range events {
 		record := records.AppendEmpty()
 		setUnixMilli(record, e.Timestamp)
 		// CloudWatch carries no level of its own — the message is whatever the

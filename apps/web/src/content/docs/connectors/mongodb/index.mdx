@@ -1,0 +1,171 @@
+export const frontmatter = {
+  title: "MongoDB",
+  description: "Send MongoDB operations, connections, cache, sizes and restarts to obstack with one small collector.",
+};
+
+# MongoDB
+
+One small container reads your MongoDB server's own statistics every minute and
+sends them to obstack as metrics. Your app does not change.
+
+**Status.** Tested with real MongoDB 7.0 and 8.0 servers, including a replica
+set, restarts and TLS. MongoDB Atlas has not been tried yet.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/mongodbreceiver)
+with a config file from the obstack repository. With the user below it can read
+counters and sizes, and the names of your databases and collections. It cannot
+read your documents or your queries.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- Admin access to MongoDB, once, to create a user. The collector also supports
+  versions from 4.4, but obstack has not tried those.
+- A machine with Docker that can reach MongoDB.
+
+## 1. Create a MongoDB user
+
+Open `mongosh` as an admin and run this. It asks for a password: use a long
+random one and put it in your secret store. On a replica set, run it once, on
+the primary.
+
+```js
+use admin
+
+db.createRole({
+  role: "obstackMonitor",
+  roles: [],
+  privileges: [
+    { resource: { cluster: true }, actions: ["serverStatus", "listDatabases", "top"] },
+    { resource: { db: "", collection: "" }, actions: ["dbStats", "indexStats"] },
+    { resource: { db: "config", collection: "" }, actions: ["dbStats", "indexStats"] },
+    { resource: { db: "local", collection: "" }, actions: ["dbStats", "indexStats"] }
+  ]
+})
+
+db.createUser({
+  user: "obstack_monitor",
+  pwd: passwordPrompt(),
+  roles: ["obstackMonitor"]
+})
+```
+
+MongoDB's built-in
+[`clusterMonitor`](https://www.mongodb.com/docs/manual/reference/built-in-roles/)
+role works too, but it allows more. It can read the server log, the queries that
+are running and, on a replica set, the oplog, which holds the documents your
+apps write.
+
+## 2. Start the collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `MONGODB_ENDPOINT` | host and port of one server, such as `mongo-1.internal:27017` |
+| `MONGODB_USERNAME` | `obstack_monitor` |
+| `MONGODB_PASSWORD` | the password from step 1 |
+| `MONGODB_TLS_INSECURE` | `true` only if your server does not use TLS; otherwise leave it out |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what this server is, such as `service.name=orders-db,deployment.environment.name=production` |
+
+In the last one, add `cloud.provider` or `cloud.region` if you know them. obstack
+stores them with every number.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/mongodb.yaml
+
+docker run -d --name obstack-mongodb --restart unless-stopped \
+  -v "$PWD/mongodb.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e MONGODB_ENDPOINT -e MONGODB_USERNAME -e MONGODB_PASSWORD \
+  -e MONGODB_TLS_INSECURE \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+Inside the container, `localhost` is the container itself, so use the server's
+real host name.
+
+Run one container for each MongoDB server, and only one. Two containers on the
+same server count everything twice. For a replica set, run one for each member.
+
+## 3. Check that it worked
+
+After two minutes, open **Explore** and pick `mongodb.uptime`. It should climb.
+If it is not there, read `docker logs obstack-mongodb`:
+
+| the log says | what to fix |
+|---|---|
+| `AuthenticationFailed` | the MongoDB username or password |
+| `not authorized on` | the role is missing a line from step 1 |
+| `certificate signed by unknown authority` | set `MONGODB_TLS_CA_FILE`, below |
+| `server selection error`, and nothing about a certificate | the address, or a server without TLS: set `MONGODB_TLS_INSECURE` |
+| `HTTP Status Code 401` | the obstack API key |
+
+## What you see
+
+| question | metrics |
+|---|---|
+| What is it busy with? | `mongodb.operation.count`, `mongodb.document.operation.count` |
+| Are operations getting slower? | `mongodb.operation.time` divided by `mongodb.operation.count`, for the same `operation` |
+| Is it running out of connections? | `mongodb.connection.count`: `current` against `available` |
+| Does the working data fit in memory? | `mongodb.cache.operations`: more `miss` means more reads from disk |
+| What is growing? | `mongodb.data.size`, `mongodb.storage.size` and `mongodb.index.size`, for each database |
+| Is a secondary copying writes? | `mongodb.operation.repl.count` |
+| Did it restart? | `mongodb.uptime` drops |
+
+`mongodb.operation.time` is in microseconds. On a replica set, the `command` and
+`getmore` operations include the replication traffic between members.
+
+Every metric carries `server.address` and `server.port`, the name the server
+gives itself. One server makes 36 series, plus 6 for each database and 1 for each
+collection.
+
+## TLS
+
+TLS is on, and the server's certificate is checked. If a public authority did not
+sign the certificate, mount the CA file into the container and set
+`MONGODB_TLS_CA_FILE` to its path there.
+
+## MongoDB Atlas
+
+**Not tried yet.** This is what the
+[Atlas documentation](https://www.mongodb.com/docs/atlas/unsupported-commands/)
+says. It lists no limit on the commands used here for clusters of size M10 and
+larger. Free and Flex clusters return a short version of `serverStatus`, without
+document, cursor and cache numbers, and refuse `dbStats` on two system databases.
+Expect fewer metrics there, and repeated errors in the collector's log. Create
+the user in Atlas instead of step 1, with `clusterMonitor` or, if Atlas offers
+them all, a custom role with the same actions. For `MONGODB_ENDPOINT`, use the
+host name of one member, not the `mongodb+srv` address.
+
+## Slow queries are off
+
+The collector can also send slow and running queries as logs. obstack leaves this
+off. Upstream marks it as in development, and it needs the wider
+`clusterMonitor` role. In our test it replaced the values inside a query with
+`?`, but sent the query's comment, the user name and the client address as they
+were. If your apps put customer details in query comments, those would leave your
+database.
+
+## What it does not do
+
+- **Numbers only.** No MongoDB log lines, no slow queries, and no link from a
+  metric to the trace that caused it.
+- **No replication lag or member state.** You see that a secondary copies writes,
+  not how far behind it is, or which member is the primary.
+- **No history.** Counting starts at the collector's first reading. Whatever
+  happens while the collector is stopped is not counted. Index use in a new
+  collection also counts from its second reading.
+- **The last minute before a restart is lost.** MongoDB resets its counters when
+  it restarts, so activity after the last reading is never read. The first
+  reading after the restart is only a new starting point.
+- **Many collections make it slower.** Each reading asks for index statistics
+  once per collection. With thousands of collections, raise
+  `collection_interval` in the config file.
+- **Sharded clusters have not been tried.** Do not point it at `mongos`, which
+  refuses one of the commands.

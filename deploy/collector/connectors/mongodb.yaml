@@ -1,0 +1,135 @@
+# MongoDB connector: reads one mongod's own statistics and sends them to obstack.
+#
+# A CONFIGURATION over an unmodified upstream image, like config.yaml:
+# `otel/opentelemetry-collector-contrib:0.158.0` (the `k8s` image that the other
+# files here use does not carry the `mongodb` receiver). The user guide is
+# apps/web/src/content/docs/connectors/mongodb/index.mdx.
+#
+# Everything a deployment has to supply comes from the environment:
+#
+#   OBSTACK_INGEST_ENDPOINT     base address of ingest, without /v1/metrics
+#   OBSTACK_COLLECTOR_API_KEY   the obstack API key
+#   MONGODB_ENDPOINT            host:port of ONE mongod
+#   MONGODB_USERNAME, MONGODB_PASSWORD
+#   OTEL_RESOURCE_ATTRIBUTES    service.name=…,deployment.environment.name=…
+#   MONGODB_TLS_INSECURE        optional: true for a server without TLS
+#   MONGODB_TLS_CA_FILE         optional: a private CA, as a path in the container
+#
+# Run ONE copy per mongod. `cumulative_to_delta` keeps the last value of each
+# counter in memory, so two copies would store every count twice.
+#
+# WHY SO MUCH TRANSFORM. The hosted ingest runs as several short-lived copies,
+# so only deltas and gauges may leave here. At the pinned version the receiver
+# sends every number as a cumulative sum and labels many of them wrongly, so
+# `cumulative_to_delta` alone would skip real counters, and turn a size into a
+# difference. `transform/mongodb` corrects the labels first. Each correction was
+# compared with the server's own `serverStatus` and `top` answers.
+
+receivers:
+  mongodb:
+    # One mongod, read directly. Without `direct_connection` the driver looks for
+    # the replica set's primary and reads only that, so the secondaries are never
+    # measured and a failover silently moves the numbers to another server.
+    hosts:
+      - endpoint: "${env:MONGODB_ENDPOINT}"
+    direct_connection: true
+    username: "${env:MONGODB_USERNAME}"
+    password: "${env:MONGODB_PASSWORD}"
+    collection_interval: 60s
+    # TLS with certificate checks is the default. A plain connection has to be
+    # asked for.
+    tls:
+      insecure: ${env:MONGODB_TLS_INSECURE:-false}
+      ca_file: "${env:MONGODB_TLS_CA_FILE:-}"
+    resource_attributes:
+      # `unknown_service:mongodb`, OpenTelemetry's own fallback, until
+      # OTEL_RESOURCE_ATTRIBUTES names the service.
+      service.name:
+        enabled: true
+      # Beside `server.address`, which is on by default: tells two servers on one
+      # host apart, or their series mix.
+      server.port:
+        enabled: true
+    metrics:
+      # A drop in this number is a restart.
+      mongodb.uptime:
+        enabled: true
+      # Writes copied from the primary. `mongodb.operation.count` leaves them out,
+      # so without this a busy secondary looks idle.
+      mongodb.operation.repl.count:
+        enabled: true
+      # Upstream reads `globalLock.totalTime`, which MongoDB documents as the
+      # time since the server started. It says nothing about locks.
+      mongodb.global_lock.time:
+        enabled: false
+    # `events:` is absent on purpose, and there is no logs pipeline. The two
+    # query events are marked "development" upstream. They mask the values in a
+    # query, but send its comment, user name and client address as they are.
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name,
+  # deployment.environment.name, cloud.region, …) onto every metric. Only the
+  # `env` detector: the cloud detectors describe the machine the COLLECTOR runs
+  # on, which need not be the database's.
+  resource_detection:
+    detectors: [env]
+
+  transform/mongodb:
+    error_mode: propagate
+    metric_statements:
+      - context: metric
+        statements:
+          # These three are facts about the whole server, but the receiver
+          # repeats them once per database. Added up, a server with five
+          # databases would show five times its real writes. All copies come from
+          # one scrape, so the largest is the newest.
+          - aggregate_on_attributes("max", ["operation"]) where metric.name == "mongodb.document.operation.count"
+          - aggregate_on_attributes("max", ["type"]) where metric.name == "mongodb.connection.count" or metric.name == "mongodb.memory.usage"
+
+          # Counters that upstream does not mark as such. `cumulative_to_delta`
+          # skips every sum that is not monotonic.
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.document.operation.count"
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.index.access.count"
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.cursor.timeout.count"
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.network.io.receive"
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.network.io.transmit"
+          - set(metric.is_monotonic, true) where metric.name == "mongodb.network.request.count"
+
+          # Marked as counters, but they are readings of the moment.
+          - convert_sum_to_gauge() where metric.name == "mongodb.storage.size" or metric.name == "mongodb.uptime"
+
+          # What is still not a counter is a level: connections, cursors, sizes.
+          - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false
+
+          # `top` reports microseconds. Upstream passes them on labelled "ms".
+          - set(metric.unit, "us") where metric.name == "mongodb.operation.time"
+
+  # `initial_value: drop`, not the default `auto`: the receiver stamps its own
+  # start time on every counter, so `auto` takes the first reading for new
+  # activity and sends the server's whole history as one minute's work each time
+  # this collector starts. `drop` keeps the first reading as the baseline.
+  #
+  # `max_staleness: 0` keeps that baseline for as long as the collector runs. The
+  # default forgets it after an hour in which the database could not be read.
+  cumulative_to_delta:
+    initial_value: drop
+    max_staleness: 0
+
+  # The hosted ingest refuses a request above 4.5 MB.
+  batch:
+    send_batch_size: 1000
+    send_batch_max_size: 1000
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    # The order matters: labels are corrected before anything becomes a delta.
+    metrics:
+      receivers: [mongodb]
+      processors: [resource_detection, transform/mongodb, cumulative_to_delta, batch]
+      exporters: [otlp_http]

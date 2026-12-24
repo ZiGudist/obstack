@@ -54,6 +54,18 @@ func dueThisMinute(claim string) string {
 	return dueBy(claim, "< date_trunc('minute', now()) + interval '1 minute'")
 }
 
+// In the loop these two claims start when the one before them is done, a little
+// earlier or later in every tick. With `<= now()` a row rescheduled whole minutes
+// ahead would not be due yet in an earlier tick, and wait another minute.
+var (
+	laterClaimLogsSQL = dueWithMargin(claimLogsSQL)
+	laterClaimSLOSQL  = dueWithMargin(claimSLOSQL)
+)
+
+func dueWithMargin(claim string) string {
+	return dueBy(claim, "<= now() + interval '10 seconds'")
+}
+
 // dueBy is a claim with another test for what is due.
 func dueBy(claim, bound string) string {
 	const loop = "next_eval_at <= now()"

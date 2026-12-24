@@ -115,6 +115,10 @@ Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
 
+To count visits, open the website project's **Analytics** page, press **Enable**
+and redeploy. It is billed per event. Only the website's production build loads the
+script: the web app, previews and self-hosted copies never do.
+
 **6. DNS.** Add each domain to its Vercel project and create the record Vercel
 shows.
 

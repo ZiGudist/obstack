@@ -1,6 +1,8 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import { Anybody, Instrument_Sans, Martian_Mono } from "next/font/google";
 import { GlassLens } from "@/components/shell/GlassLens";
+import { countsVisits } from "@/lib/website-analytics";
 import "./globals.css";
 
 // All three faces have a WIDTH axis, and the identity is built on it: the type is
@@ -44,6 +46,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         {children}
         <GlassLens />
+        {countsVisits(process.env) && <Analytics />}
       </body>
     </html>
   );

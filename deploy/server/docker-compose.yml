@@ -70,6 +70,8 @@ services:
       # Neon's DIRECT connection string (no -pooler in the host name).
       OBSTACK_POSTGRES_DSN: ${OBSTACK_POSTGRES_DSN:?set it in .env}
       OBSTACK_VERCEL_DRAIN_SECRET: ${OBSTACK_VERCEL_DRAIN_SECRET:-}
+      # Where an alert's message links to. Empty leaves the link out.
+      OBSTACK_APP_URL: ${OBSTACK_APP_URL:-}
       GOMEMLIMIT: 400MiB
       # Never add OBSTACK_NOTIFIER_ALLOW_PRIVATE: it lets alert webhooks reach
       # private addresses, which on a cloud server include its metadata service.

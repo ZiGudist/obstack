@@ -162,7 +162,8 @@ web:
   # once this sits behind the Ingress below (or any other real hostname): a
   # `https://` origin here is what upgrades better-auth's session cookie to
   # the `__Secure-` name it issues over TLS; left at `http://`, the cookie
-  # stays downgraded.
+  # stays downgraded. Ingest gets the same value as OBSTACK_APP_URL, for the
+  # link in an alert's message.
   betterAuthUrl: "http://localhost:3000"
   # 0.7.0 (D692): the mode Explain and incident RCA run
   # in. The chart now SETS `OBSTACK_EXPLAIN_MODE` on the web Deployment,

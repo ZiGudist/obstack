@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "new",
+  title: "An alert when the data stops",
+};
+
+A service that crashes sends nothing, and until now an alert rule said nothing about it either. Each rule now has a choice, "if no data arrives". With "alert me", the rule fires when nothing has arrived for its whole window, says for how long and for which metric or service, and resolves when the data is back within the threshold. Data that usually comes with longer gaps gets longer before it counts as missing, so one late report does not wake anyone. A metric that has not arrived at least twice in the last 24 hours never counts as missing, so a misspelled name stays quiet. Rules you already have do not change: they do nothing on missing data until you choose otherwise. For data that stops every night, leave it that way.

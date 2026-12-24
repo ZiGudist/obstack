@@ -33,7 +33,8 @@ package alerting
 import (
 	"context"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -56,14 +57,6 @@ type metricRow struct {
 // that varies the text; every value — the metric name, the type, the window,
 // every filter key AND value — is bound, never spliced.
 func metricSQL(filterCount int) string {
-	var filters strings.Builder
-	for i := 0; i < filterCount; i++ {
-		// The attribute map is `anyLast`-merged per series and constant per
-		// series_hash by construction (0005's own comment), so filtering it in
-		// the inner WHERE — before any merge — is exact, and is what metrics.ts
-		// does for the same reason.
-		filters.WriteString("\n          AND attributes[?] = ?")
-	}
 	return `
 SELECT
     sum(sum_delta)                                                  AS sum_delta,
@@ -94,17 +87,38 @@ FROM (
     WHERE workspace_id = ?
       AND name = ?
       AND type = ?
-      AND bucket >= toStartOfMinute(now() - toIntervalSecond(?))` + filters.String() + `
+      AND bucket >= toStartOfMinute(now() - toIntervalSecond(?))` + filterSQL(filterCount) + `
     GROUP BY series_hash
 )`
 }
 
-func (s clickhouseStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	args := []any{workspaceID, c.Metric, c.Type, window}
+// filterSQL is one predicate per filter.
+//
+// The attribute map is `anyLast`-merged per series and constant per series_hash
+// by construction (0005's own comment), so filtering it before any merge is
+// exact, and is what metrics.ts does for the same reason.
+func filterSQL(filterCount int) string {
+	return strings.Repeat("\n      AND attributes[?] = ?", filterCount)
+}
+
+// metricArgs binds what every ClickHouse read of a condition's metric names, in
+// the order the statements name it.
+func metricArgs(workspaceID string, c Condition, filterKeys []string, seconds int64) []any {
+	args := []any{workspaceID, c.Metric, c.Type, seconds}
 	for _, k := range filterKeys {
 		args = append(args, k, c.Filters[k])
 	}
-	err = s.conn.QueryRow(ctx, metricSQL(len(filterKeys)), args...).ScanStruct(&row)
+	return args
+}
+
+// filterKeys is sorted so the same condition always produces the same statement
+// text, whatever order the JSONB document happened to store its keys in.
+func filterKeys(c Condition) []string {
+	return slices.Sorted(maps.Keys(c.Filters))
+}
+
+func (s clickhouseStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
+	err = s.conn.QueryRow(ctx, metricSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(window))...).ScanStruct(&row)
 	return row, err
 }
 
@@ -117,22 +131,14 @@ func (e *Evaluator) evalMetric(ctx context.Context, workspaceID string, c Condit
 		return observation{}, err
 	}
 
-	// Sorted so the same condition always produces the same statement text,
-	// whatever order the JSONB document happened to store its keys in.
-	keys := make([]string, 0, len(c.Filters))
-	for k := range c.Filters {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	row, err := e.store.metric(ctx, workspaceID, c, keys, window)
+	row, err := e.store.metric(ctx, workspaceID, c, filterKeys(c), window)
 	if err != nil {
 		return observation{}, fmt.Errorf("evaluate metric %q: %w", c.Metric, err)
 	}
 
 	// No series matched at all: the window is empty, which is not a zero.
 	if row.SeriesCount == 0 {
-		return observation{unit: row.Unit}, nil
+		return observation{unit: row.Unit, silent: true}, nil
 	}
 
 	value, ok := metricValue(c, row, float64(window))

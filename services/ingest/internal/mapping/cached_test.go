@@ -98,7 +98,8 @@ func TestCachedInputIsPricedAsCached(t *testing.T) {
 	if err := req.UnmarshalJSON(body); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range mapping.SpanRows(workspaceID, req.Traces(), pricing.Default) {
+	rows, _ := mapping.SpanRows(workspaceID, req.Traces(), pricing.Default)
+	for _, row := range rows {
 		model := row.GenAIRequestModel
 		if model == "" {
 			model = row.GenAIResponseModel
@@ -169,7 +170,7 @@ func TestCachedInputThatIsNotCertain(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows := mapping.SpanRows(workspaceID, td, tc.prices)
+		rows, _ := mapping.SpanRows(workspaceID, td, tc.prices)
 		if got := rows[0].CostUSD; math.Abs(got-tc.want) > 1e-12 {
 			t.Errorf("%s: cost_usd = %v, want %v", tc.name, got, tc.want)
 		}
@@ -189,7 +190,8 @@ func TestClaudeCodeSessionCostsWhatClaudeCodeSays(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := 0.0
-	for _, row := range mapping.SpanRows(workspaceID, req.Traces(), pricing.Default) {
+	rows, _ := mapping.SpanRows(workspaceID, req.Traces(), pricing.Default)
+	for _, row := range rows {
 		own, err := strconv.ParseFloat(row.Attributes["cost_usd"], 64)
 		if err != nil || math.Abs(row.CostUSD-own) > 1e-12 {
 			t.Errorf("%s: cost_usd = %v, Claude Code says %v (%v)", row.SpanID, row.CostUSD, own, err)
@@ -274,7 +276,7 @@ func TestCacheWritesKeptForAnHour(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows := mapping.SpanRows(workspaceID, td, tc.prices)
+		rows, _ := mapping.SpanRows(workspaceID, td, tc.prices)
 		if got := rows[0].CostUSD; math.Abs(got-tc.want) > 1e-12 {
 			t.Errorf("%s: cost_usd = %v, want %v", tc.name, got, tc.want)
 		}

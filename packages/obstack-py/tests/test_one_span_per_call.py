@@ -8,6 +8,7 @@ any library's span about a model call is a model call, with its own cost.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -35,6 +36,8 @@ RECORDED = [
     "openai_async",
     "openai_raw",
 ]
+if importlib.util.find_spec("openai.resources.responses") is not None:
+    RECORDED += ["openai_responses", "openai_responses_stream"]
 
 STREAMED_BY_ANTHROPIC = [
     "anthropic_stream",
@@ -81,7 +84,7 @@ def test_a_streamed_anthropic_call_is_left_to_anthropic(
         _has_tokens(span, call)
 
 
-def test_a_streamed_openai_call_is_not_recorded(provider_url: str) -> None:
+def test_a_streamed_chat_completion_is_not_recorded(provider_url: str) -> None:
     assert _run(provider_url, "openai_stream").model_calls == []
 
 

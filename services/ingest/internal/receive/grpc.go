@@ -84,10 +84,11 @@ type traceService struct {
 }
 
 func (t *traceService) Export(ctx context.Context, req ptraceotlp.ExportRequest) (ptraceotlp.ExportResponse, error) {
-	if err := t.srv.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req); err != nil {
+	rejected, err := t.srv.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+	if err != nil {
 		return ptraceotlp.NewExportResponse(), status.Error(codes.Unavailable, storeRetryMessage)
 	}
-	return ptraceotlp.NewExportResponse(), nil
+	return tracesResponse(rejected), nil
 }
 
 type logService struct {
@@ -108,8 +109,9 @@ type metricService struct {
 }
 
 func (m *metricService) Export(ctx context.Context, req pmetricotlp.ExportRequest) (pmetricotlp.ExportResponse, error) {
-	if err := m.srv.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req); err != nil {
+	rejected, err := m.srv.consumeMetrics(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+	if err != nil {
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, storeRetryMessage)
 	}
-	return pmetricotlp.NewExportResponse(), nil
+	return metricsResponse(rejected), nil
 }

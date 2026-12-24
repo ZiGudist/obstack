@@ -13,12 +13,14 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
 type qaA3Consumer struct{ spans, logs int }
 
-func (c *qaA3Consumer) ConsumeTraces(_ context.Context, _ string, td ptrace.Traces) {
+func (c *qaA3Consumer) ConsumeTraces(_ context.Context, _ string, td ptrace.Traces) mapping.Rejected {
 	c.spans += td.SpanCount()
+	return mapping.Rejected{}
 }
 
 func (c *qaA3Consumer) ConsumeLogs(_ context.Context, _ string, ld plog.Logs) {
@@ -27,7 +29,9 @@ func (c *qaA3Consumer) ConsumeLogs(_ context.Context, _ string, ld plog.Logs) {
 
 // ConsumeMetrics only needs to exist to satisfy Consumer — this harness's A3
 // sampling proof is about traces/logs, never metrics.
-func (c *qaA3Consumer) ConsumeMetrics(_ context.Context, _ string, _ pmetric.Metrics) int { return 0 }
+func (c *qaA3Consumer) ConsumeMetrics(_ context.Context, _ string, _ pmetric.Metrics) mapping.Rejected {
+	return mapping.Rejected{}
+}
 
 const qaA3Workspace = "ws_qa_a3_tracelesss"
 

@@ -1,8 +1,8 @@
 package alerting
 
-// store.go — the three reads an evaluation makes of the telemetry store, and
-// their Postgres half (OBSTACK_TELEMETRY_STORE=postgres). The ClickHouse half
-// stays in eval_metric.go, eval_trace.go and eval_slo.go, with what each number
+// store.go — the reads an evaluation makes of the telemetry store, and their
+// Postgres half (OBSTACK_TELEMETRY_STORE=postgres). The ClickHouse half stays in
+// eval_metric.go, eval_trace.go, eval_slo.go and silence.go, with what each number
 // means; the statements here have to return the same ones.
 
 import (
@@ -20,6 +20,10 @@ type telemetryStore interface {
 	metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (metricRow, error)
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
+	// metricArrivals and traceArrivals name the minutes, counted back from now and
+	// in any order, in which there was anything for metric or traces to read.
+	metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) ([]int64, error)
+	traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) ([]int64, error)
 	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
 }
 
@@ -33,11 +37,6 @@ type postgresStore struct{ pool *pgxpool.Pool }
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
 // enough: a gauge's average is its sum over its count, whatever the grouping.
 func pgMetricSQL(filterCount int) string {
-	var filters strings.Builder
-	for i := range filterCount {
-		// A key the series does not carry reads as '', as it does from a Map.
-		fmt.Fprintf(&filters, "\n   AND coalesce(s.attributes ->> $%d::text, '') = $%d", 5+2*i, 6+2*i)
-	}
 	return `
 SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(min(p.gauge_min), 0),
@@ -55,15 +54,21 @@ SELECT coalesce(sum(p.sum_delta), 0),
  WHERE s.workspace_id = $1
    AND s.name = $2
    AND s.type = $3::text::telemetry.metric_type
-   AND p.bucket >= telemetry.interval_start(telemetry.seconds_ago($4), 1)` + filters.String()
+   AND p.bucket >= telemetry.interval_start(telemetry.seconds_ago($4), 1)` + pgFilterSQL(filterCount)
+}
+
+// pgFilterSQL is filterSQL, for a statement whose own four parameters come first.
+func pgFilterSQL(filterCount int) string {
+	var filters strings.Builder
+	for i := range filterCount {
+		// A key the series does not carry reads as '', as it does from a Map.
+		fmt.Fprintf(&filters, "\n   AND coalesce(s.attributes ->> $%d::text, '') = $%d", 5+2*i, 6+2*i)
+	}
+	return filters.String()
 }
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	args := []any{workspaceID, c.Metric, c.Type, int64(window)}
-	for _, k := range filterKeys {
-		args = append(args, k, c.Filters[k])
-	}
-	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys)), args...).Scan(
+	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
 		&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
 		&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
 	return row, err
@@ -83,6 +88,32 @@ func (s postgresStore) traces(ctx context.Context, workspaceID string, service *
 	err = s.pool.QueryRow(ctx, pgTraceSQL, workspaceID, int64(window), service).Scan(
 		&row.ErrorSpans, &row.TotalSpans, &row.P95Ms, &row.TraceCount)
 	return row, err
+}
+
+func (s postgresStore) metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) (minutesAgo []int64, err error) {
+	sql := `
+SELECT coalesce(array_agg(DISTINCT (telemetry.seconds_ago(0) - p.bucket) / 60000000000), '{}')
+  FROM telemetry.metric_series s
+  JOIN telemetry.metric_points_1m p USING (workspace_id, series_hash)
+ WHERE s.workspace_id = $1
+   AND s.name = $2
+   AND s.type = $3::text::telemetry.metric_type
+   AND p.bucket >= telemetry.seconds_ago($4)` + pgFilterSQL(len(filterKeys))
+	err = s.pool.QueryRow(ctx, sql, metricArgs(workspaceID, c, filterKeys, int64(lookback))...).Scan(&minutesAgo)
+	return minutesAgo, err
+}
+
+// Both times are cut to whole seconds before they are compared, as ClickHouse cuts
+// them. "Now" has no fraction and a trace's start does, and a trace of exactly
+// eight minutes ago would otherwise be one of seven.
+func (s postgresStore) traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) (minutesAgo []int64, err error) {
+	err = s.pool.QueryRow(ctx, `
+SELECT coalesce(array_agg(DISTINCT (telemetry.seconds_ago(0) / 1000000000 - min_start / 1000000000) / 60), '{}')
+  FROM telemetry.trace_summaries
+ WHERE workspace_id = $1
+   AND min_start >= telemetry.seconds_ago($2)
+   AND ($3::text IS NULL OR $3 = ANY (services))`, workspaceID, int64(lookback), service).Scan(&minutesAgo)
+	return minutesAgo, err
 }
 
 const pgSLOSQL = `

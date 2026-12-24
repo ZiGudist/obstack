@@ -1,49 +1,44 @@
 package mapping
 
 import (
-	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
-
-	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 )
 
 // LogRows maps a decoded log payload to obstack.logs rows. Trace context is kept
 // as-is: a record without it gets empty ids, which is a first-class case (not
 // every log line happens inside a span) and sorts to the head of the ordering
-// key rather than polluting a trace's range read.
+// key rather than polluting a trace's range read. No record is refused.
 func LogRows(workspaceID string, ld plog.Logs) []LogRow {
+	arrived := pcommon.NewTimestampFromTime(time.Now())
 	rows := make([]LogRow, 0, ld.LogRecordCount())
 	for _, rl := range ld.ResourceLogs().All() {
 		res := mapResource(rl.Resource().Attributes())
 		for _, sl := range rl.ScopeLogs().All() {
 			for _, record := range sl.LogRecords().All() {
-				row, err := mapLogRecord(workspaceID, res, record)
-				if err != nil {
-					metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
-					continue
-				}
-				rows = append(rows, row)
+				rows = append(rows, mapLogRecord(workspaceID, res, record, arrived))
 			}
 		}
 	}
 	return rows
 }
 
-func mapLogRecord(workspaceID string, res resource, record plog.LogRecord) (LogRow, error) {
+func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, arrived pcommon.Timestamp) LogRow {
 	// Emitters that cannot read the wall clock (browser exporters, some log
 	// bridges) leave Timestamp unset and only fill ObservedTimestamp — the time
 	// the pipeline saw the record, which is the better answer than no time at
-	// all. With neither, the row would partition into 1970 and never be found.
+	// all. With neither, the time it arrived here is the first anyone saw of it;
+	// zero would partition the row into 1970, where it would never be found.
 	ts := record.Timestamp()
 	if ts == 0 {
 		ts = record.ObservedTimestamp()
 	}
 	if ts == 0 {
-		return LogRow{}, fmt.Errorf("log record has no timestamp")
+		ts = arrived
 	}
 
 	// The column is a UInt8 and the spec's range is 0..24; anything outside it
@@ -88,7 +83,7 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord) (LogR
 		ResourceAttributes: res.attributes,
 	}
 	readEventName(&row, record)
-	return row, nil
+	return row
 }
 
 // OTLP has an event_name beside the body, and two kinds of sender put their

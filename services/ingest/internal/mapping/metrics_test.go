@@ -1,8 +1,11 @@
 package mapping_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -41,6 +44,13 @@ func newCumulativeSumMetrics(name string, value float64, startTime, ts time.Time
 	dp.SetDoubleValue(value)
 	dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+	return md
+}
+
+// newUpDownMetrics is newCumulativeSumMetrics for a sum that can go down.
+func newUpDownMetrics(name string, value float64, startTime, ts time.Time) pmetric.Metrics {
+	md := newCumulativeSumMetrics(name, value, startTime, ts)
+	md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().SetIsMonotonic(false)
 	return md
 }
 
@@ -283,12 +293,9 @@ func TestCumulativeHistogramResetEmitsRawSnapshot(t *testing.T) {
 }
 
 // Contract test: a data point carrying more than the 64-attribute limit is
-// dropped whole (ReasonMapping) — a partial attribute set would corrupt the
-// series identity it belongs to.
+// dropped whole — a partial attribute set would corrupt the series identity it
+// belongs to — and the sender is told.
 func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	cache := newTestCache(noCapPressure)
 	md := newGaugeMetrics("queue.depth", 1, t0)
 	dp := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Gauge().DataPoints().At(0)
@@ -296,12 +303,13 @@ func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
 		dp.Attributes().PutStr(string(rune('a'+i%26))+string(rune('0'+i/26)), "v")
 	}
 
-	rows, _ := mapping.MetricRows(workspaceID, md, cache)
+	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 0 {
 		t.Fatalf("got %d rows, want 0", len(rows))
 	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 1 {
-		t.Errorf("mapping drop delta = %v, want 1", delta)
+	const want = `Data points rejected. 1 (first metric: "queue.depth"): each has more than 64 attributes. Send fewer.`
+	if rejected.Total() != 1 || rejected.Message() != want {
+		t.Errorf("rejected %d, %q; want 1, %q", rejected.Total(), rejected.Message(), want)
 	}
 	// The dropped point must not have touched the cache — it never had a
 	// valid identity to register.
@@ -379,11 +387,8 @@ func TestSeriesHashIsOrderIndependent(t *testing.T) {
 
 // Unsupported metric types (no column shape in the D363 raw table) are
 // dropped per data point and counted, same posture as every other mapping
-// drop — the export's other metrics still land.
+// drop — the export's other metrics still land, and the sender is told.
 func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	cache := newTestCache(noCapPressure)
 	md := pmetric.NewMetrics()
 	rm := md.ResourceMetrics().AppendEmpty()
@@ -403,12 +408,157 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	dp.SetDoubleValue(1)
 	dp.SetTimestamp(pcommon.NewTimestampFromTime(t0))
 
-	rows, _ := mapping.MetricRows(workspaceID, md, cache)
+	rows, rejected := mapping.MetricRows(workspaceID, md, cache)
 	if len(rows) != 1 || rows[0].Name != "queue.depth" {
 		t.Fatalf("got %d rows, want the one mappable gauge", len(rows))
 	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 2 {
-		t.Errorf("mapping drop delta = %v, want 2 (summary + exponential histogram)", delta)
+	const want = `Data points rejected. 2 (first metric: "legacy.summary"): obstack does not store summaries or ` +
+		`exponential histograms. Send a histogram with explicit buckets, or gauges and sums.`
+	if rejected.Total() != 2 || rejected.Message() != want {
+		t.Errorf("rejected %d, %q; want 2, %q", rejected.Total(), rejected.Message(), want)
+	}
+}
+
+// A cumulative sum that can go down is a level: how long the queue is, how many
+// connections are open. It is stored as it is, from the first point on, and a
+// drop or a restart is not a counter reset.
+func TestNonMonotonicCumulativeSumIsStoredAsItsLevel(t *testing.T) {
+	cache := newTestCache(noCapPressure)
+	restarted := t0.Add(2 * time.Minute)
+	for i, point := range []struct {
+		value     float64
+		startTime time.Time
+	}{{10, t0}, {4, t0}, {4, t0}, {7, restarted}, {-1, restarted}} {
+		at := t0.Add(time.Duration(i) * time.Minute)
+		rows, rejected := mapping.MetricRows(workspaceID, newUpDownMetrics("queue.length", point.value, point.startTime, at), cache)
+		if len(rows) != 1 || rejected.Total() != 0 {
+			t.Fatalf("point %d: got %d rows, rejected %+v; want 1 and nothing", i, len(rows), rejected)
+		}
+		if rows[0].Value != point.value || rows[0].Type != mapping.MetricTypeGauge {
+			t.Errorf("point %d: stored %s %v, want gauge %v", i, rows[0].Type, rows[0].Value, point.value)
+		}
+	}
+
+	// The same series as a gauge of that name would be, so a sender that turns
+	// such sums into gauges itself sees no change.
+	asSum, _ := mapping.MetricRows(workspaceID, newUpDownMetrics("queue.length", 1, t0, t0), cache)
+	asGauge, _ := mapping.MetricRows(workspaceID, newGaugeMetrics("queue.length", 1, t0), cache)
+	if asSum[0].SeriesHash != asGauge[0].SeriesHash {
+		t.Error("an up-down counter and a gauge of the same name are two series")
+	}
+
+	// A delta one already says what changed, and stays a sum.
+	delta := newUpDownMetrics("queue.length", -6, t0, t0)
+	delta.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().
+		SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	rows, _ := mapping.MetricRows(workspaceID, delta, cache)
+	if len(rows) != 1 || rows[0].Type != mapping.MetricTypeSum || rows[0].Value != -6 {
+		t.Errorf("delta sum = %+v, want one sum row of -6", rows)
+	}
+}
+
+// A point flagged "no recorded value" says that its series has stopped: the
+// Prometheus receiver sends one when a target goes away. Its zero is not a
+// reading. It gives no row, it is not a counter reset, and it takes no place under
+// the cap.
+func TestPointWithoutARecordedValueGivesNoRow(t *testing.T) {
+	noValue := func(md pmetric.Metrics) pmetric.Metrics {
+		metric := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0)
+		flags := pmetric.DefaultDataPointFlags.WithNoRecordedValue(true)
+		switch metric.Type() {
+		case pmetric.MetricTypeGauge:
+			metric.Gauge().DataPoints().At(0).SetFlags(flags)
+		case pmetric.MetricTypeSum:
+			metric.Sum().DataPoints().At(0).SetFlags(flags)
+		case pmetric.MetricTypeHistogram:
+			metric.Histogram().DataPoints().At(0).SetFlags(flags)
+		}
+		return md
+	}
+	at := func(minute int) time.Time { return t0.Add(time.Duration(minute) * time.Minute) }
+
+	for name, tc := range map[string]struct {
+		export func(value float64, minute int) pmetric.Metrics
+		read   func(mapping.MetricRow) float64
+		want   []float64 // of 100, 110, no value, 115
+	}{
+		"gauge": {func(v float64, m int) pmetric.Metrics { return newGaugeMetrics("g", v, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{100, 110, 115}},
+		"up-down counter": {func(v float64, m int) pmetric.Metrics { return newUpDownMetrics("u", v, t0, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{100, 110, 115}},
+		"counter": {func(v float64, m int) pmetric.Metrics { return newCumulativeSumMetrics("c", v, t0, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{10, 5}},
+		"histogram": {func(v float64, m int) pmetric.Metrics {
+			return newCumulativeHistogramMetrics("h", []float64{1}, []uint64{uint64(v), 0}, v, uint64(v), t0, at(m))
+		}, func(r mapping.MetricRow) float64 { return r.HSum }, []float64{10, 5}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cache := newTestCache(noCapPressure)
+			var got []float64
+			send := func(md pmetric.Metrics) {
+				rows, rejected := mapping.MetricRows(workspaceID, md, cache)
+				if rejected.Total() != 0 {
+					t.Errorf("rejected %+v, want nothing: the sender did nothing wrong", rejected)
+				}
+				for _, r := range rows {
+					got = append(got, tc.read(r))
+				}
+			}
+			send(noValue(tc.export(0, 0)))
+			if active := cache.ActiveCount(workspaceID); active != 0 {
+				t.Errorf("%d active series after a point without a value, want none", active)
+			}
+			send(tc.export(100, 1))
+			send(tc.export(110, 2))
+			send(noValue(tc.export(0, 3)))
+			send(tc.export(115, 4))
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("stored %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Only what is stored as a difference needs its baseline held.
+func TestHasCumulativeIsAboutBaselines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		md   pmetric.Metrics
+		want bool
+	}{
+		"counter":         {newCumulativeSumMetrics("c", 1, t0, t0), true},
+		"histogram":       {newCumulativeHistogramMetrics("h", []float64{1}, []uint64{1, 0}, 1, 1, t0, t0), true},
+		"up-down counter": {newUpDownMetrics("u", 1, t0, t0), false},
+		"gauge":           {newGaugeMetrics("g", 1, t0), false},
+	} {
+		if got := mapping.HasCumulative(tc.md); got != tc.want {
+			t.Errorf("%s: HasCumulative = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// An export can lose points for more than one reason, and the sender has to act on
+// each. A metric's name is the sender's own bytes: the message has to stay short,
+// and valid UTF-8, or gRPC cannot send it.
+func TestRejectedMessageNamesEveryReason(t *testing.T) {
+	md := newGaugeMetrics("a", 1, t0)
+	all := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	over := all.AppendEmpty()
+	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
+	over.SetEmptyGauge().DataPoints().AppendEmpty()
+	summary := all.AppendEmpty()
+	summary.SetName("c")
+	summary.SetEmptySummary().DataPoints().AppendEmpty()
+
+	_, rejected := mapping.MetricRows(workspaceID, md, newTestCache(1))
+	message := rejected.Message()
+	if rejected.Total() != 2 || !utf8.ValidString(message) || len(message) > 600 {
+		t.Errorf("rejected %d, %d bytes, valid UTF-8 %v; want 2 in a short, valid message",
+			rejected.Total(), len(message), utf8.ValidString(message))
+	}
+	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", `1 (first metric: "c")`, "does not store summaries"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to contain %q", message, want)
+		}
 	}
 }
 
@@ -537,6 +687,7 @@ func TestTwoResourcesWithIdenticalPointAttrsAreIndependentSeries(t *testing.T) {
 		metric.SetName("requests.total")
 		sum := metric.SetEmptySum()
 		sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		sum.SetIsMonotonic(true)
 		dp := sum.DataPoints().AppendEmpty()
 		dp.Attributes().PutStr("route", "/a") // identical point attrs on both resources
 		dp.SetDoubleValue(value)
@@ -584,21 +735,21 @@ func TestCapRejectsNewSeriesButKeepsEstablishedAdmitted(t *testing.T) {
 	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonCardinality)
 	before := testutil.ToFloat64(counter)
 
-	first, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.a", 1, t0), cache)
-	if len(first) != 1 || drops != 0 {
-		t.Fatalf("got %d rows / %d cardinality drops, want 1/0", len(first), drops)
+	first, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.a", 1, t0), cache)
+	if len(first) != 1 || rejected.Total() != 0 || rejected.Message() != "" {
+		t.Fatalf("got %d rows / rejected %+v, want 1 and nothing", len(first), rejected)
 	}
 	if got := cache.ActiveCount(workspaceID); got != 1 {
 		t.Fatalf("ActiveCount = %d, want 1", got)
 	}
 
 	// cap reject: a distinct, never-seen series with the cap full.
-	second, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, t0), cache)
+	second, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, t0), cache)
 	if len(second) != 0 {
 		t.Fatalf("got %d rows, want 0 — the workspace is at cap", len(second))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1 returned to the consumer (D376)", drops)
+	if want := (mapping.RejectedRecords{Count: 1, First: "metric.b"}); rejected.NewSeries != want {
+		t.Errorf("rejected = %+v, want %+v returned to the consumer (D376)", rejected.NewSeries, want)
 	}
 	// D376: mapping returns the count and does NOT fire the Prometheus leg —
 	// receive's countDrop is the one call site that fires both that counter and
@@ -654,12 +805,12 @@ func TestSeedMakesSeriesEstablished(t *testing.T) {
 	}
 
 	// A genuinely new series is rejected — the seed already spent the cap.
-	rejected, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("other.metric", 1, t0), cache)
-	if len(rejected) != 0 {
-		t.Fatalf("got %d rows, want 0 — the cap was already spent by the seeded series", len(rejected))
+	rows, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("other.metric", 1, t0), cache)
+	if len(rows) != 0 {
+		t.Fatalf("got %d rows, want 0 — the cap was already spent by the seeded series", len(rows))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1", drops)
+	if rejected.NewSeries.Count != 1 {
+		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }
 
@@ -711,12 +862,12 @@ func TestActivityClockIsIngestWallClockNotPointTimestamp(t *testing.T) {
 
 	// And it still trips the cap: a second, distinct series is rejected even
 	// though the first series' own data claims to be three days old.
-	rejected, drops := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, backdated), cache)
-	if len(rejected) != 0 {
-		t.Fatalf("got %d rows, want 0 — the cap must be tripped by wall-clock admission, not point time", len(rejected))
+	rows, rejected := mapping.MetricRows(workspaceID, newGaugeMetrics("metric.b", 1, backdated), cache)
+	if len(rows) != 0 {
+		t.Fatalf("got %d rows, want 0 — the cap must be tripped by wall-clock admission, not point time", len(rows))
 	}
-	if drops != 1 {
-		t.Errorf("cardinality drops = %d, want 1", drops)
+	if rejected.NewSeries.Count != 1 {
+		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }
 

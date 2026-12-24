@@ -104,6 +104,17 @@ def openai_stream(client):
     return "".join(c.choices[0].delta.content or "" for c in chunks)
 
 
+def openai_responses(client):
+    asked = {"model": GPT["model"], "input": MESSAGES}
+    return client.responses.create(**asked).output_text
+
+
+def openai_responses_stream(client):
+    asked = {"model": GPT["model"], "input": MESSAGES}
+    events = client.responses.create(**asked, stream=True)
+    return "".join(e.delta for e in events if e.type == "response.output_text.delta")
+
+
 async def openai_async(client):
     completion = await client.chat.completions.create(**GPT)
     return completion.choices[0].message.content

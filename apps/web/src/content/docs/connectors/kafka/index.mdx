@@ -168,8 +168,8 @@ takes `SCRAM-SHA-256` or `SCRAM-SHA-512`, and you create the user with
 ## What it does not do
 
 - **It does not tell you by itself that all of Kafka is down.** Lag and topic
-  numbers stop, but `kafka.brokers` repeats its last count. An alert in obstack
-  does not fire on numbers that stopped arriving.
+  numbers stop, but `kafka.brokers` repeats its last count. To be told, make an
+  alert rule on a lag or topic number and set "if no data arrives" to "alert me".
 - **No message or byte rates, and nothing from inside a broker.** Request times,
   disk use and controller state are in Kafka's JMX metrics, which this does not
   read.

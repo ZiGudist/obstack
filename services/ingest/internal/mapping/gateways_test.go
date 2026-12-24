@@ -238,7 +238,7 @@ func TestGatewayExports(t *testing.T) {
 			if err := req.UnmarshalJSON(body); err != nil {
 				t.Fatal(err)
 			}
-			rows := mapping.SpanRows(workspaceID, req.Traces(), pricing.Default)
+			rows, _ := mapping.SpanRows(workspaceID, req.Traces(), pricing.Default)
 			slices.SortStableFunc(rows, func(a, b mapping.SpanRow) int { return a.StartTime.Compare(b.StartTime) })
 
 			var calls []gatewayCall

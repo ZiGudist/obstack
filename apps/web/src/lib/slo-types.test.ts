@@ -10,6 +10,7 @@ import {
   SLO_WINDOWS,
   formatSloObjective,
   sloBudget,
+  tracesStopped,
   validateSloIndicator,
 } from "./slo-types";
 
@@ -153,4 +154,20 @@ test("validateSloIndicator's sentences name the field (D430)", () => {
     assert.ok(!result.ok);
     assert.equal(result.error, sentence);
   }
+});
+
+test("the time without traces reads as words", () => {
+  const quiet = (minutes: number | null) => tracesStopped(minutes).text.split(". ")[0];
+  assert.deepEqual(
+    [15, 59, 60, 61, 200, 1439, null].map(quiet),
+    [
+      "No traces for 15 minutes",
+      "No traces for 59 minutes",
+      "No traces for 1 hour",
+      "No traces for 1 hour and 1 minute",
+      "No traces for 3 hours and 20 minutes",
+      "No traces for 23 hours and 59 minutes",
+      "No traces for more than 24 hours",
+    ],
+  );
 });

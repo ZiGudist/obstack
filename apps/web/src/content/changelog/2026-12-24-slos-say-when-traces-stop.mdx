@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "An SLO says when its traces stop",
+};
+
+A service that crashes sends no traces, so nothing fails, and its SLO stayed healthy without a word. Now the SLO says how long ago the last trace arrived, and offers the alert rule for it with the service and "alert me" filled in. It waits as long as such a rule does, so a service that is quiet between its usual requests is not called silent. The status, the budget and the notifications of an SLO are counted as before. In the rule form you now pick the metric from the ones that have arrived, and a second filter offers only the values that occur together with the first.

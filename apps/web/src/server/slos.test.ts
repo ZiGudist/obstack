@@ -69,6 +69,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   total_count: "1000",
   evaluated_at: new Date("2026-09-02T10:00:00Z"),
   last_transition_at: new Date("2026-09-02T09:55:00Z"),
+  on_schedule: true,
   ...over,
 });
 
@@ -297,6 +298,7 @@ test("listSlos maps Postgres strings to numbers and dates to ISO, and null measu
   assert.equal(m.evaluatedAt, "2026-09-02T10:00:00.000Z");
   assert.equal(m.lastTransitionAt, "2026-09-02T09:55:00.000Z");
   assert.equal(m.channelName, "#incidents");
+  assert.equal(m.onSchedule, true);
 
   const fresh = recordingQuery(
     engine({

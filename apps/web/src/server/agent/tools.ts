@@ -190,8 +190,8 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     layer: "llm",
     detail: () => "",
     panel: (result) => {
-      const { slos } = result as { slos: SloRow[] };
-      return table("slos", "Objectives", "/app/slos", ["Objective", "Status", "Now", "Target"], slos.map((s) => ({ cells: [s.name, s.status, pct(s.currentPct), pct(s.target)], bad: s.status === "breached" })));
+      const { slos } = result as { slos: (SloRow & { note?: string | null })[] };
+      return table("slos", "Objectives", "/app/slos", ["Objective", "Status", "Now", "Target"], slos.map((s) => ({ cells: [s.name, words(s.status + (s.note ? "." : ""), s.note), pct(s.currentPct), pct(s.target)], bad: s.status === "breached" })));
     },
   },
   list_incidents: {

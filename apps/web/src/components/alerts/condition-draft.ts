@@ -6,6 +6,8 @@ import {
   type AlertCondition,
 } from "@/lib/alert-types";
 import { VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
+import { SLO_SILENCE_WINDOW } from "@/lib/silence";
+import type { SloRow } from "@/lib/slo-types";
 
 /** What the form offers for `onNoData`; the first is the key left out. */
 export const NO_DATA_CHOICES = ["do nothing", "alert me"] as const;
@@ -69,6 +71,33 @@ export function draftFrom(condition: AlertCondition): ConditionDraft {
   };
 }
 
+/**
+ * A rule that says so when the traces of an objective stop. The window is the one
+ * they were judged by. The threshold stays the author's to choose: an objective is
+ * a limit over days, and as one over minutes it would alert on every small spike.
+ */
+export function draftForSlo(slo: SloRow): ConditionDraft {
+  return {
+    ...EMPTY_DRAFT,
+    source: "trace",
+    signal: slo.indicator.kind === "latency" ? "p95_ms" : "error_rate_pct",
+    service: slo.indicator.service ?? "",
+    window: SLO_SILENCE_WINDOW,
+    onNoData: "alert me",
+  };
+}
+
+/** The draft with another metric. An aggregation that its type does not have gives way to the type's first (D390). */
+export function withMetric(draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft {
+  const aggs: readonly string[] = VALID_AGGS[metricType];
+  return { ...draft, metric, metricType, agg: aggs.includes(draft.agg) ? draft.agg : aggs[0] };
+}
+
+/** The filters that are complete, as a condition holds them. */
+export function chosenFilters(filters: FilterDraft[]): Record<string, string> {
+  return Object.fromEntries(filters.flatMap((f) => (f.key === "" || f.value === null ? [] : [[f.key, f.value]])));
+}
+
 /** The structured condition the draft states. The store re-validates (D483's
  *  web half) — this builds, it never judges. */
 export function conditionFrom(draft: ConditionDraft): unknown {
@@ -83,7 +112,7 @@ export function conditionFrom(draft: ConditionDraft): unknown {
       window: draft.window,
       op: draft.op,
       threshold,
-      filters: Object.fromEntries(draft.filters.filter((f) => f.value !== null).map((f) => [f.key, f.value])),
+      filters: chosenFilters(draft.filters),
       ...onNoData,
     };
   }
@@ -105,7 +134,7 @@ export function conditionFrom(draft: ConditionDraft): unknown {
 export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null, failed: boolean): string {
   const metric = draft.metric.trim();
   if (failed) return "The attributes could not be read. Filters that are set stay as they are.";
-  if (metric === "") return "Name the metric first, then pick what to watch in it.";
+  if (metric === "") return "Choose the metric first, then what to watch in it.";
   if (catalog === null) return "Reading the attributes of this metric.";
 
   const arrived = catalog.filter((m) => m.name === metric);

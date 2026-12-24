@@ -152,7 +152,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "get_slo_status",
     kind: "read",
-    description: "Every objective's status, current percentage, budget burned, counts and last evaluation",
+    description: "Every objective's status, current percentage, budget burned, counts and last evaluation, and a note when its traces stopped",
     example: "get_slo_status({})",
   },
   {

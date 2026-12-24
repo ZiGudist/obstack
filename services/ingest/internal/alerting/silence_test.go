@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,54 +32,68 @@ func every(gap, quiet int64) (minutesAgo []int64) {
 	return minutesAgo
 }
 
-func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
-	// A two-hour outage earlier today, in data that comes every minute.
-	outageToday := slices.DeleteFunc(every(1, 6), func(m int64) bool { return m > 300 && m < 420 })
-	twoOutages := func(quiet int64) []int64 {
-		return slices.DeleteFunc(every(1, quiet), func(m int64) bool {
-			return (m > 300 && m < 421) || (m > 600 && m < 721)
-		})
+// silenceFixtures is what the app's own judgement has to agree with as well
+// (apps/web/src/lib/silence.test.ts).
+type silenceFixtures struct {
+	LookbackMinutes int
+	SLOEvalMinutes  int
+	SLOLateMinutes  int
+	Cases           []struct {
+		Name          string
+		WindowMinutes int
+		Arrivals      []struct{ From, To, Every, Minutes int64 }
+		Stopped       bool
 	}
-	// Half an hour of data every hour, last seen `quiet` minutes ago.
-	bursts := func(quiet int64) []int64 {
-		return slices.DeleteFunc(every(1, quiet), func(m int64) bool { return (m-quiet)%60 >= 30 })
-	}
+}
 
-	for _, tc := range []struct {
-		name       string
-		minutesAgo []int64
-		window     time.Duration
-		want       bool
-	}{
-		{"never seen", nil, 5 * time.Minute, false},
-		{"seen in one minute only: no rhythm to miss", []int64{30}, 5 * time.Minute, false},
-		{"every minute, just out of the window", every(1, 6), 5 * time.Minute, true},
-		{"every minute, a longer window decides", every(1, 14), 15 * time.Minute, false},
-		{"every ten minutes, one is late", every(10, 12), 5 * time.Minute, false},
-		{"every ten minutes, two are missing", every(10, 29), 5 * time.Minute, false},
-		{"every ten minutes, three are missing", every(10, 30), 5 * time.Minute, true},
-		{"every hour, one is late", every(60, 75), time.Hour, false},
-		{"every hour, three are missing", every(60, 180), time.Hour, true},
-		{"an outage today does not slow down the next alert", outageToday, 5 * time.Minute, true},
-		{"two outages today: the third is noticed after as long and a window", twoOutages(125), 5 * time.Minute, false},
-		{"two outages today: and not later than that", twoOutages(126), 5 * time.Minute, true},
-		{"in bursts, between two of them", bursts(30), 5 * time.Minute, false},
-		{"in bursts, the next one a little late", bursts(35), 5 * time.Minute, false},
-		{"in bursts, the next one did not come", bursts(36), 5 * time.Minute, true},
-		{"one hour of data a day", every(1, 6)[:60], 5 * time.Minute, true},
-		{"a new service, silent again after its first outage", []int64{6, 7, 8, 9, 18, 19, 20, 21}, 5 * time.Minute, true},
-		{"three uneven arrivals: the longer gap is all there is to go by", []int64{20, 25, 85}, 5 * time.Minute, false},
-		{"a new service that sent for two minutes", []int64{6, 7}, 5 * time.Minute, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			quiet, silent := silentFor(tc.minutesAgo, tc.window)
-			if silent != tc.want {
-				t.Errorf("silent = %v, want %v", silent, tc.want)
+func readSilenceFixtures(t *testing.T) (f silenceFixtures) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/silence-fixtures.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
+	fixtures := readSilenceFixtures(t)
+	if len(fixtures.Cases) == 0 {
+		t.Fatal("the shared fixture has no cases")
+	}
+	for _, tc := range fixtures.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var minutesAgo []int64
+			for _, run := range tc.Arrivals {
+				for start := run.From; start < run.To; start += run.Every {
+					for m := start; m < min(start+max(run.Minutes, 1), run.To); m++ {
+						minutesAgo = append(minutesAgo, m)
+					}
+				}
 			}
-			if silent && quiet != time.Duration(tc.minutesAgo[0])*time.Minute {
+			quiet, silent := silentFor(minutesAgo, time.Duration(tc.WindowMinutes)*time.Minute)
+			if silent != tc.Stopped {
+				t.Errorf("silent = %v, want %v", silent, tc.Stopped)
+			}
+			if silent && quiet != time.Duration(minutesAgo[0])*time.Minute {
 				t.Errorf("quiet = %s, want the time since the last arrival", quiet)
 			}
 		})
+	}
+}
+
+func TestTheAppReadsTheSameTimesFromAnObjective(t *testing.T) {
+	fixtures := readSilenceFixtures(t)
+	for name, pair := range map[string][2]time.Duration{
+		"silenceLookback": {silenceLookback, time.Duration(fixtures.LookbackMinutes) * time.Minute},
+		"SLOEvalInterval": {SLOEvalInterval, time.Duration(fixtures.SLOEvalMinutes) * time.Minute},
+		"sloLateAfter":    {sloLateAfter, time.Duration(fixtures.SLOLateMinutes) * time.Minute},
+	} {
+		if pair[0] != pair[1] {
+			t.Errorf("%s = %s, the shared fixture says %s", name, pair[0], pair[1])
+		}
 	}
 }
 

@@ -158,6 +158,14 @@ test("S8.1: the real route against real stores — tenancy per tool, the setup m
       assert.equal(structured<{ total: number }>(incidents).total, 1);
       const slos = await ca.callTool({ name: "get_slo_status", arguments: {} });
       assert.deepEqual(structured<{ slos: { id: string }[] }>(slos).slos.map((s) => s.id), [slo.id]);
+      // Measured healthy, and nothing has arrived from its service for a day: the page's own sentence.
+      await queryRows(
+        `UPDATE slos SET indicator = '{"kind":"availability","service":"mcp-it-gone"}', status = 'healthy', good_count = 10, total_count = 10,
+                evaluated_at = now(), next_eval_at = now() + interval '5 minutes' WHERE id = $1`,
+        [slo.id],
+      );
+      const gone = structured<{ slos: { status: string; note: string | null }[] }>(await ca.callTool({ name: "get_slo_status", arguments: {} })).slos[0];
+      assert.deepEqual([gone.status, gone.note], ["healthy", "No traces for more than 24 hours. The status is from before that."]);
       const alerts = await ca.callTool({ name: "list_alerts", arguments: { eventLimit: 10 } });
       assert.deepEqual(structured<{ events: { id: string }[] }>(alerts).events.map((e) => e.id), [eventId]);
       const changes = await ca.callTool({ name: "list_changes", arguments: {} });

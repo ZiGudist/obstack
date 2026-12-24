@@ -29,6 +29,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { queryTopology } from "@/server/queries/topology";
+import { readSloSilence } from "@/server/slo-silence";
 import { listSlos } from "@/server/slos";
 import { getUsage } from "@/server/usage";
 
@@ -172,7 +173,14 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
 const getSloStatus: ToolDefinition<Record<string, never>> = {
   name: "get_slo_status",
   inputSchema: z.object({}),
-  handler: (_args, ctx) => guard("get_slo_status", "the SLO store", async () => ok({ slos: await listSlos(ctx.workspaceId, ctx.query) })),
+  // `note` is the sentence the page has on the card: a status alone says nothing
+  // about a service that sends no traces.
+  handler: (_args, ctx) =>
+    guard("get_slo_status", "the SLO store", async () => {
+      const slos = await listSlos(ctx.workspaceId, ctx.query);
+      const silence = await readSloSilence(ctx.ch, slos);
+      return ok({ slos: slos.map((slo) => ({ ...slo, note: silence.get(slo.id)?.text ?? null })) });
+    }),
 };
 
 const listIncidentsTool: ToolDefinition<Record<string, never>> = {

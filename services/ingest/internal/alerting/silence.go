@@ -47,6 +47,10 @@ const (
 // which data arrived: how long there has been none, and whether that is longer
 // than both the window and what is usual for this data.
 //
+// The app judges the traces of an objective the same way (`stoppedFor`,
+// apps/web/src/lib/silence.ts), and `testdata/silence-fixtures.json` holds the two
+// together.
+//
 // Usual is the 95th percentile of the gaps and not the longest one: an outage
 // earlier today is one long gap among many, and must not make the next outage
 // take as long to notice. With few gaps the percentile is the longest one, so that

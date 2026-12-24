@@ -4,6 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { isImported, patchImported, warnAboutRequired } from "./es-modules";
 import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
@@ -20,7 +21,10 @@ export interface ObstackSDK {
   shutdown(): Promise<void>;
 }
 
-let sdk: ObstackSDK | undefined;
+/** On the global object, so that a second copy of this package finds the first
+ *  one's handle instead of recording every call again. */
+const HANDLE = Symbol.for("obstack-js.sdk");
+const shared = globalThis as { [HANDLE]?: ObstackSDK };
 
 /**
  * The second of the two lines. Configures tracing and logging from the standard
@@ -38,9 +42,11 @@ let sdk: ObstackSDK | undefined;
  * once on stderr.
  */
 export function init(): ObstackSDK {
-  if (sdk) return sdk;
+  if (shared[HANDLE]) return shared[HANDLE];
 
+  let sdk: ObstackSDK;
   try {
+    const clients = [new OpenAIInstrumentation(), new AnthropicInstrumentation()];
     // No OTEL_SEMCONV_STABILITY_OPT_IN default here, deliberately (D91).
     // @opentelemetry/instrumentation-http at the pinned range contains zero
     // references to that variable and emits the stable `http.request.method`
@@ -70,12 +76,16 @@ export function init(): ObstackSDK {
         // plain node:http server span carries http.request.method, which is
         // what ingest classifies on (D77(c)).
         new HttpInstrumentation(),
-        new OpenAIInstrumentation(),
-        new AnthropicInstrumentation(),
+        ...clients,
       ],
     });
 
     node.start();
+
+    // The instrumentations above patch what is required from here on. An ES module
+    // requires nothing, and has loaded its imports before it gets here.
+    if (isImported()) patchImported(clients);
+    else warnAboutRequired(clients);
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed
     // onto `globalThis.AI_SDK_TELEMETRY_INTEGRATIONS`. Not an instrumentation
@@ -110,5 +120,5 @@ export function init(): ObstackSDK {
     sdk = { shutdown: async () => {} };
   }
 
-  return sdk;
+  return (shared[HANDLE] = sdk);
 }

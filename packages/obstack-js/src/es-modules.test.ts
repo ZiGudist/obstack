@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import type { ReadableSpan } from "@opentelemetry/sdk-trace";
+import { inRange } from "./es-modules";
+import { D8 } from "./testing/d8-contract";
+import { fakeProvider, modelCalls } from "./testing/harness";
+
+/**
+ * A native ES module records what CommonJS does.
+ *
+ * Each case is an application in a directory of its own, with obstack-js installed
+ * as npm would install it, and Node runs it without anything that translates
+ * modules: under `tsx`, as in the rest of this suite, `import` and `require()` do
+ * not behave as they do for a user. What is expected is not written down here. It
+ * is what the CommonJS application gets.
+ */
+const run = promisify(execFile);
+const PACKAGE = path.join(__dirname, "..");
+const TSX = pathToFileURL(require.resolve("tsx")).href;
+const ANSWER = "Check the collector first.";
+
+interface Recorded {
+  readonly answers: string[];
+  readonly spans: (ReadableSpan & { readonly parent?: string })[];
+  readonly loaded?: string[];
+}
+
+const chat = {
+  id: "chatcmpl-obstack-test",
+  model: "gpt-4o-mini-2024-07-18",
+  choices: [{ index: 0, message: { role: "assistant", content: ANSWER }, finish_reason: "stop" }],
+  usage: { prompt_tokens: 31, completion_tokens: 6 },
+};
+const response = {
+  id: "resp_obstack_test",
+  object: "response",
+  type: "response",
+  model: "gpt-4o-mini-2024-07-18",
+  status: "completed",
+  output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: ANSWER, annotations: [] }] }],
+  usage: { input_tokens: 31, output_tokens: 6 },
+};
+const message = {
+  id: "msg_obstack_test",
+  type: "message",
+  role: "assistant",
+  model: "claude-opus-4-6",
+  content: [{ type: "text", text: ANSWER }],
+  stop_reason: "end_turn",
+  stop_sequence: null,
+  usage: { input_tokens: 24, output_tokens: 11 },
+};
+
+/** An application's own node_modules: what is installed, by the name it is imported under. */
+type Installed = Record<string, string>;
+const CLIENTS: Installed = { openai: "openai", "@anthropic-ai/sdk": "@anthropic-ai/sdk" };
+
+let root: string;
+let env: NodeJS.ProcessEnv;
+let expected: Recorded;
+let applications = 0;
+/** `fakeProvider`'s events, with whatever else they carry. */
+const events = (...list: ({ type: string } & Record<string, unknown>)[]) => list;
+const providers: Awaited<ReturnType<typeof fakeProvider>>[] = [];
+
+before(async () => {
+  // Real paths, as Node has them: macOS keeps its temporary directory behind a link.
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "obstack-js-")));
+  const obstack = path.join(root, "node_modules", "obstack-js");
+  mkdirSync(obstack, { recursive: true });
+  cpSync(path.join(PACKAGE, "package.json"), path.join(obstack, "package.json"));
+  await run(process.execPath, [
+    require.resolve("typescript/bin/tsc"),
+    "-p",
+    path.join(PACKAGE, "tsconfig.build.json"),
+    "--outDir",
+    path.join(obstack, "dist"),
+  ]);
+  const scope = `${path.sep}@opentelemetry${path.sep}`;
+  const api = require.resolve("@opentelemetry/api");
+  symlinkSync(api.slice(0, api.lastIndexOf(scope) + scope.length - 1), path.join(root, "node_modules", "@opentelemetry"), "junction");
+
+  providers.push(
+    await fakeProvider(chat, events({ type: "chunk", choices: [{ index: 0, delta: { content: ANSWER } }] })),
+    await fakeProvider(response, events({ type: "response.output_text.delta", delta: ANSWER })),
+    await fakeProvider(
+      message,
+      events(
+        { type: "message_start", message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 24, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: ANSWER } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 11 } },
+        { type: "message_stop" },
+      ),
+    ),
+  );
+  env = {
+    ...process.env,
+    OPENAI_URL: `${providers[0]!.baseURL}/v1`,
+    RESPONSES_URL: `${providers[1]!.baseURL}/v1`,
+    ANTHROPIC_URL: providers[2]!.baseURL,
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1",
+  };
+  // This suite runs under tsx, and the applications must not.
+  delete env.NODE_OPTIONS;
+  delete env.ANTHROPIC_OPEN_TELEMETRY;
+
+  expected = await record({ "app.cjs": COMMONJS }, { entry: "app.cjs" });
+});
+
+after(async () => {
+  await Promise.all(providers.map((provider) => provider.close()));
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function start(
+  files: Record<string, string>,
+  { installed = CLIENTS, args = [] as string[], entry = "app.mjs" } = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const home = path.join(root, `app-${(applications += 1)}`);
+  mkdirSync(home);
+  for (const [name, alias] of Object.entries(installed)) {
+    const link = path.join(home, "node_modules", name);
+    mkdirSync(path.dirname(link), { recursive: true });
+    symlinkSync(path.dirname(require.resolve(alias)), link, "junction");
+  }
+  cpSync(path.join(__dirname, "testing", "client-calls.mjs"), path.join(home, "client-calls.mjs"));
+  for (const [name, source] of Object.entries(files)) writeFileSync(path.join(home, name), source);
+  writeFileSync(path.join(home, "exporter.cjs"), EXPORTER);
+  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env });
+}
+
+/** What an application was answered, and what obstack recorded. */
+async function record(...application: Parameters<typeof start>): Promise<Recorded> {
+  const { stdout, stderr } = await start(...application);
+  assert.equal(stderr, "", "obstack, or Node because of obstack, had something to say");
+  return JSON.parse(stdout) as Recorded;
+}
+
+/** Goes before the application with `--require`, and takes what `init()`'s exporter is given. */
+const EXPORTER = `
+  globalThis.exportedSpans = [];
+  require("@opentelemetry/exporter-trace-otlp-proto").OTLPTraceExporter.prototype.export = (spans, done) => {
+    exportedSpans.push(...spans);
+    done({ code: 0 });
+  };
+`;
+
+/** The names of the model calls, counted as ingest counts them. */
+const recordedCalls = ({ spans }: Recorded): string[] => modelCalls(spans).map((span) => span.name);
+
+const PLAIN = ["chat gpt-4o-mini", "chat gpt-4o-mini", "chat claude-opus-4-6"];
+
+/** Requires the clients after `init()`, and keeps a list of the ES module files that Node loads. */
+const COMMONJS = `
+  const loaded = [];
+  require("node:module").registerHooks?.({
+    load(url, context, next) {
+      if (/openai|anthropic/.test(url) && url.endsWith(".mjs")) loaded.push(url);
+      return next(url, context);
+    },
+  });
+  const obstack = require("obstack-js");
+  obstack.init();
+  const { OpenAI } = require("openai");
+  const { Anthropic } = require("@anthropic-ai/sdk");
+  import("./client-calls.mjs").then(({ allCalls, run }) =>
+    run(obstack, allCalls({ OpenAI, Anthropic }), { loaded }));
+`;
+
+const IMPORT_CLIENTS = `
+  import OpenAI from "openai";
+  import Anthropic from "@anthropic-ai/sdk";
+`;
+const IMPORT_REST = `
+  import * as obstack from "obstack-js";
+  import { allCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
+`;
+const TELEMETRY = `import { init } from "obstack-js"; init();`;
+const ALL = `await run(obstack, allCalls({ OpenAI, Anthropic }));`;
+const SOME = `await run(obstack, plainCalls({ OpenAI, Anthropic }));`;
+
+test("the CommonJS application is a baseline worth comparing with", () => {
+  const { answers, spans, loaded } = expected;
+  assert.equal(answers.length, 12);
+  assert.deepEqual(new Set(answers.slice(0, 9)), new Set([ANSWER]));
+  for (const failed of answers.slice(9)) assert.match(failed, /Connection error/);
+
+  // The streamed calls have no span; the failed ones have one that says so.
+  const calls = modelCalls(spans) as Recorded["spans"];
+  assert.deepEqual(recordedCalls(expected), [...PLAIN, ...PLAIN.slice(0, 2), ...PLAIN]);
+  assert.deepEqual(calls.map((span) => span.status.code), [0, 0, 0, 0, 0, 2, 2, 2]);
+  for (const span of calls.slice(0, 5)) {
+    assert.equal(span.attributes[D8.completion], ANSWER);
+    assert.ok(span.attributes[D8.inputTokens]);
+    assert.equal(span.parent, "agent.answer");
+  }
+  assert.deepEqual(loaded, [], "obstack loaded the ES modules of a client in an application that has none");
+});
+
+describe("an ES module gets the spans and the answers of CommonJS", { concurrency: 4 }, () => {
+  const applications: Record<string, Parameters<typeof start>> = {
+    "init() below the imports": [{ "app.mjs": `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${ALL}` }],
+    "init() above the imports": [{ "app.mjs": `${IMPORT_REST} obstack.init(); ${IMPORT_CLIENTS} ${ALL}` }],
+    "init() in a file that is imported first": [
+      { "telemetry.mjs": TELEMETRY, "app.mjs": `import "./telemetry.mjs"; ${IMPORT_CLIENTS}${IMPORT_REST}${ALL}` },
+    ],
+    "init() in a file that --import loads": [
+      { "telemetry.mjs": TELEMETRY, "app.mjs": `${IMPORT_CLIENTS}${IMPORT_REST}${ALL}` },
+      { args: ["--import", "./telemetry.mjs"] },
+    ],
+    "clients that are imported later": [
+      {
+        "app.mjs": `${IMPORT_REST} obstack.init();
+          const { OpenAI } = await import("openai");
+          const { Anthropic } = await import("@anthropic-ai/sdk");
+          ${ALL}`,
+      },
+    ],
+    "under tsx": [
+      { "telemetry.ts": TELEMETRY, "app.mts": `import "./telemetry.ts"; ${IMPORT_CLIENTS}${IMPORT_REST}${ALL}` },
+      { args: ["--import", TSX], entry: "app.mts" },
+    ],
+  };
+  for (const [name, application] of Object.entries(applications)) {
+    test(name, async () => {
+      const { answers, spans } = await record(...application);
+      assert.deepEqual({ answers, spans }, { answers: expected.answers, spans: expected.spans });
+    });
+  }
+});
+
+describe("one call is one model call", { concurrency: 4 }, () => {
+  test("on a client that was created before init()", async () => {
+    const app = `${IMPORT_CLIENTS}${IMPORT_REST}
+      const openai = openaiAt(OpenAI, process.env.OPENAI_URL);
+      obstack.init();
+      await run(obstack, plainCalls({ OpenAI, Anthropic, openai }));`;
+    assert.deepEqual(recordedCalls(await record({ "app.mjs": app })), PLAIN);
+  });
+
+  test("with both builds of the clients loaded, one of them before init()", async () => {
+    const app = `${IMPORT_CLIENTS}${IMPORT_REST}
+      import { createRequire } from "node:module";
+      const require = createRequire(import.meta.url);
+      const required = { OpenAI: require("openai").OpenAI };
+      obstack.init();
+      required.Anthropic = require("@anthropic-ai/sdk").Anthropic;
+      if (required.OpenAI === OpenAI || required.Anthropic === Anthropic) throw new Error("there is only one build");
+      await run(obstack, [...plainCalls({ OpenAI, Anthropic }), ...plainCalls(required)]);`;
+    assert.deepEqual(recordedCalls(await record({ "app.mjs": app })), [...PLAIN, ...PLAIN]);
+  });
+
+  test("with init() called twice, and by a second copy of obstack-js", async () => {
+    const app = `${IMPORT_CLIENTS}${IMPORT_REST}
+      import { cpSync } from "node:fs";
+      cpSync("../node_modules/obstack-js", "node_modules/copy", { recursive: true });
+      const copy = await import("copy");
+      if (copy.init === obstack.init) throw new Error("there is only one copy");
+      const handles = [obstack.init(), obstack.init(), copy.init()];
+      if (new Set(handles).size !== 1) throw new Error("a second handle");
+      ${SOME}`;
+    assert.deepEqual(recordedCalls(await record({ "app.mjs": app })), PLAIN);
+  });
+
+  test("with a client that traces itself", async () => {
+    const app = `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${ALL}`;
+    const { spans } = await record({ "app.mjs": app }, { installed: { ...CLIENTS, "@anthropic-ai/sdk": "anthropic125" } });
+    const anthropic = modelCalls(spans).filter((span) => span.instrumentationScope.name !== "obstack-js/openai");
+    assert.deepEqual(
+      anthropic.map((span) => span.instrumentationScope.name),
+      // create(), create({ stream: true }), stream(), and the create() that fails.
+      ["obstack-js/anthropic", "com.anthropic.sdk.typescript", "com.anthropic.sdk.typescript", "obstack-js/anthropic"],
+    );
+  });
+});
+
+describe("openai 4 chooses its fetch while it loads", { concurrency: 4 }, () => {
+  const installed = { ...CLIENTS, openai: "openai487" };
+
+  test("so obstack does not load it before the application has chosen", async () => {
+    const files = {
+      "telemetry.mjs": TELEMETRY,
+      "app.mjs": `import "./telemetry.mjs"; import "openai/shims/web"; ${IMPORT_CLIENTS}${IMPORT_REST}${SOME}`,
+    };
+    const { answers } = await record(files, { installed });
+    assert.equal(answers[0], ANSWER);
+  });
+
+  test("and records it when init() runs in a file that imports it", async () => {
+    const files = {
+      "telemetry.mjs": `import "openai"; ${TELEMETRY}`,
+      "app.mjs": `import "./telemetry.mjs"; ${IMPORT_CLIENTS}${IMPORT_REST}${SOME}`,
+    };
+    assert.deepEqual(recordedCalls(await record(files, { installed })), PLAIN);
+  });
+});
+
+test("an ES module without the clients runs as before", async () => {
+  const app = `${IMPORT_REST} obstack.init(); await run(obstack, [async () => "done"]);`;
+  const { answers, spans } = await record({ "app.mjs": app }, { installed: {} });
+  assert.deepEqual(answers, ["done"]);
+  assert.deepEqual(spans.map((span) => span.name), ["agent.answer"]);
+});
+
+test("a CommonJS application that loads a client before init() is told so, once", async () => {
+  const app = `
+    const { OpenAI } = require("openai");
+    const obstack = require("obstack-js");
+    obstack.init();
+    obstack.init();
+  `;
+  const { stderr } = await start({ "app.cjs": app }, { entry: "app.cjs" });
+  assert.equal(
+    stderr,
+    "obstack: calls to openai are not recorded, because init() ran after the import. Call init() in a file of its own, and import that file first.\n",
+  );
+});
+
+test("the versions that are patched in an ES module are those of the require hook", () => {
+  const answers = ["4.84.1", "4.85.0", "4.104.0", "5.0.0-beta.1", "5.0.0", "7.8.0", "8.0.0"].map((version) =>
+    inRange(version, ">=4.85 <8"),
+  );
+  assert.deepEqual(answers, [false, true, true, false, true, true, false]);
+  assert.equal(inRange("0.50.0", ">=0.50 <2"), true);
+  assert.equal(inRange("0.49.9", ">=0.50 <2"), false);
+});

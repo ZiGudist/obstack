@@ -3,17 +3,24 @@ import test from "node:test";
 import { browserVoice, englishVoice, type VoiceTrouble } from "./voice";
 
 /** A browser with a scripted microphone and a loudspeaker that writes down what it said. */
-function browser() {
+function browser(available?: () => Promise<string>) {
   const said: string[] = [];
+  const starts: string[] = [];
   const mics: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   const queue: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   class SpeechRecognition {
+    static available = available;
+    processLocally = false;
+    started = false;
     constructor() {
       mics.push(this);
     }
-    start() {}
+    start() {
+      this.started = true;
+      starts.push(this.processLocally ? "on the device" : "anywhere");
+    }
     stop() {
-      (this as any).onend(); // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (this.started) (this as any).onend(); // eslint-disable-line @typescript-eslint/no-explicit-any
     }
     abort() {}
   }
@@ -35,8 +42,17 @@ function browser() {
       }
     },
     said,
+    starts,
   };
 }
+
+/** A browser that is asked whether it can listen on the device, and answers when the test says so. */
+function askedBrowser() {
+  const answers: { yes(state: string): void; no(why: Error): void }[] = [];
+  const b = browser(() => new Promise((yes, no) => answers.push({ yes, no })));
+  return { ...b, answers };
+}
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 const listener = () => {
   const log: string[] = [];
@@ -76,6 +92,72 @@ test("silence is not a question", () => {
   const { log, on } = listener();
   b.voice.listen(on).finish();
   assert.deepEqual(log, ["trouble silent"]);
+});
+
+test("the browser is asked about the device by the first recording, which waits for the answer", async () => {
+  const b = askedBrowser();
+  assert.equal(b.answers.length, 0);
+
+  const { log, on } = listener();
+  const first = b.voice.listen(on);
+  assert.equal(b.answers.length, 1);
+  await settled();
+  assert.deepEqual(b.starts, []);
+  b.answers[0].yes("available");
+  await settled();
+  assert.deepEqual(b.starts, ["on the device"]);
+  b.hear("why");
+  first.finish();
+  assert.deepEqual(log, ["heard why", "done why"]);
+
+  // From then on the answer is known: no question and no wait.
+  b.voice.listen(on);
+  assert.deepEqual(b.starts, ["on the device", "on the device"]);
+  assert.equal(b.answers.length, 1);
+});
+
+test("a browser that cannot listen on the device, or fails to say, starts as soon as that is known", async () => {
+  const cannot = askedBrowser();
+  cannot.voice.listen(listener().on);
+  cannot.answers[0].yes("downloadable");
+  const fails = askedBrowser();
+  fails.voice.listen(listener().on);
+  fails.answers[0].no(new Error("no service"));
+  await settled();
+  assert.deepEqual([cannot.starts, fails.starts], [["anywhere"], ["anywhere"]]);
+});
+
+test("a browser that does not answer starts after a short wait, once, and a late answer still counts for the next recording", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const b = askedBrowser();
+  b.voice.listen(listener().on);
+  t.mock.timers.tick(249);
+  assert.deepEqual(b.starts, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(b.starts, ["anywhere"]);
+  b.answers[0].yes("available");
+  await settled();
+  assert.deepEqual(b.starts, ["anywhere"]);
+  b.voice.listen(listener().on);
+  assert.deepEqual(b.starts, ["anywhere", "on the device"]);
+});
+
+test("a recording ended during the wait never opens the microphone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [how, expected] of [["cancel", []], ["finish", ["trouble silent"]]] as const) {
+    for (const answered of [true, false]) {
+      const b = askedBrowser();
+      const { log, on } = listener();
+      const listening = b.voice.listen(on);
+      listening[how]();
+      listening[how]();
+      assert.deepEqual(log, expected);
+      if (answered) b.answers[0].yes("available");
+      await settled();
+      t.mock.timers.tick(10_000);
+      assert.deepEqual([b.starts, log], [[], expected]);
+    }
+  }
 });
 
 test("speech runs sentence by sentence, and being interrupted ends it once", () => {

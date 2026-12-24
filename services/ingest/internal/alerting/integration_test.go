@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -693,6 +695,54 @@ func newEvaluatorAgainstStore(ctx context.Context, t *testing.T, pool *pgxpool.P
 	}
 	t.Cleanup(ev.Close)
 	return ev
+}
+
+// Points have to be looked up by their series. By the workspace alone, each series
+// reads all of its points again, and that is what Postgres chose for a workspace
+// that its statistics do not know yet.
+func TestPostgresLooksPointsUpByTheirSeries(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	store := telemetrytest.Open(t)
+	if store.PG == nil {
+		return
+	}
+	f := newFixture(ctx, t)
+	known, unknown := f.workspace, f.workspace+"_b"
+	store.Forget(t, known)
+	store.Forget(t, unknown)
+	for _, ws := range []string{known, unknown} {
+		if _, err := store.PG.Exec(ctx, `
+			WITH series AS (
+				INSERT INTO telemetry.metric_series (workspace_id, series_hash, last_seen, type, name, unit, service, attributes)
+				SELECT $1, i, telemetry.seconds_ago(0), 'gauge', 'cpu', '', '', '{}' FROM generate_series(1, 200) i)
+			INSERT INTO telemetry.metric_points_1m (workspace_id, series_hash, bucket, sum_delta, points,
+				gauge_min, gauge_max, gauge_last, gauge_last_at, h_sum, h_count, bounds, hist_counts)
+			SELECT $1, i, telemetry.interval_start(telemetry.seconds_ago(m * 60), 1), 1, 1, 1, 1, 1, 0, 0, 0, '{}', '{}'
+			  FROM generate_series(1, 200) i, generate_series(1, 10) m`, ws); err != nil {
+			t.Fatalf("seed points: %v", err)
+		}
+		if ws == known {
+			if _, err := store.PG.Exec(ctx, "ANALYZE telemetry.metric_series, telemetry.metric_points_1m"); err != nil {
+				t.Fatalf("analyze: %v", err)
+			}
+		}
+	}
+
+	for name, sql := range map[string]string{"the rule": pgMetricSQL(0), "the silence check": pgArrivalsSQL(0)} {
+		rows, err := store.PG.Query(ctx, "EXPLAIN "+sql, unknown, "cpu", "gauge", int64(900))
+		if err != nil {
+			t.Fatalf("explain %s: %v", name, err)
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatalf("explain %s: %v", name, err)
+		}
+		if text := strings.Join(plan, "\n"); !regexp.MustCompile(`on metric_points_1m.*\n.*Index Cond: .*series_hash = `).MatchString(text) {
+			t.Errorf("%s does not look points up by their series:\n%s", name, text)
+		}
+	}
 }
 
 func TestMetricLegObservesTheWindow(t *testing.T) {

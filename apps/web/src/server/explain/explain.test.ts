@@ -285,6 +285,12 @@ test("llm.prompt and llm.completion never reach the provider", () => {
   assert.equal(sent.includes("CUSTOMER-COMPLETION-SENTINEL"), false, "the customer's completion went to a third party");
   // The shape of the LLM span is what a root cause is read from, and it stays.
   assert.match(sent, /llm=claude-sonnet-4-5 in=900 out=300 finish=error/);
+  withLlm.spans[1].llm = { model: "claude-sonnet-4-5", prompt: "", completion: "" };
+  assert.match(
+    buildExplainPrompt(withLlm).user,
+    /llm=claude-sonnet-4-5 in=not reported out=not reported(?! finish)/,
+    "what the sender left out is not a 0, and no reason is named",
+  );
   // And the ids validation checks against are the ids the model was given.
   assert.ok(sent.includes(SPAN_ID) && sent.includes(LOG_ID));
 });

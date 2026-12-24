@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ServicesLive } from "@/components/services/ServicesLive";
@@ -6,6 +7,8 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { listServices } from "@/server/queries/services";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Service catalog — obstack" };
 
 /**
  * The service catalog, live-wired (D367): a server component branching on

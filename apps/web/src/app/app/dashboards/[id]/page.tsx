@@ -1,14 +1,21 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DashboardDetailLive } from "@/components/dashboards/DashboardDetailLive";
 import { DashboardDetailMock } from "@/components/dashboards/DashboardDetailMock";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
-import { getDashboard } from "@/server/dashboards";
+import { getDashboard as readDashboard } from "@/server/dashboards";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 import { listMetricCatalog } from "@/server/queries/metrics";
 import { loadWidgetResults } from "@/server/widget-results";
+import { titleOf } from "@/lib/page-title";
+import { seedDashboards } from "@/mock/dashboards";
+
+/** One statement for the page and its title: `cache` lasts as long as the request. */
+const getDashboard = cache(readDashboard);
 
 /**
  * One dashboard, live-wired (D367/D431), same shape as the list beside it. The
@@ -47,4 +54,14 @@ export default async function DashboardDetailPage({
   ]);
 
   return <DashboardDetailLive dashboard={dashboard} catalog={catalog} loads={loads} />;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  // A dashboard somebody adds in the demo is known to their browser only.
+  if (dataMode !== "live") return { title: titleOf(seedDashboards.find((d) => d.id === id)?.name ?? "Dashboard") };
+  await connection();
+  const session = await getSessionContext();
+  const dashboard = session && (await getDashboard(session.workspaceId, id, queryRows));
+  return { title: titleOf(dashboard?.name ?? "Dashboard") };
 }

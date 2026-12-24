@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ConnectionsHub } from "@/components/connections/ConnectionsHub";
@@ -12,6 +13,8 @@ import { connectedSources } from "@/mock/connectors";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Connections — obstack" };
 
 /** UTC on the server, like every other rendered instant (settings/page.tsx). */
 const asMinute = (at: Date): string => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;

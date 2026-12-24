@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ExploreLive } from "@/components/explore/ExploreLive";
@@ -10,6 +11,8 @@ import { queryRows } from "@/server/postgres";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { getSessionContext } from "@/server/session";
 import { activeSeriesCount, SERIES_CAP } from "./series-cap";
+
+export const metadata: Metadata = { title: "Explore metrics — obstack" };
 
 const RANGES: MetricRange[] = ["1h", "6h", "24h"];
 const isRange = (v: unknown): v is MetricRange => RANGES.includes(v as MetricRange);

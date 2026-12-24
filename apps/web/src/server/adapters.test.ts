@@ -130,14 +130,53 @@ test("llm span carries the GenAI columns, response model wins", () => {
   });
 });
 
-test("finish reason folds onto the UI union", () => {
+test("a count that the sender did not report is absent, and so is the cost", () => {
+  const call = (row: Partial<SpanRow>) => {
+    const { inputTokens, outputTokens, costUsd, costAtLeastUsd } = toSpan({ ...llmRow, ...row }, "t", NO_FILL).llm!;
+    return { inputTokens, outputTokens, costUsd, costAtLeastUsd };
+  };
+  const none = { inputTokens: undefined, outputTokens: undefined, costUsd: undefined, costAtLeastUsd: undefined };
+  const zero = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
+  assert.deepEqual(call(zero), none, "a stream without usage");
+  assert.deepEqual(
+    call({ ...zero, attributes: { "gen_ai.usage.input_tokens": "0", "llm.token_count.completion": "0" } }),
+    { ...none, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    "a reported 0 stays 0",
+  );
+  assert.deepEqual(
+    call({ output_tokens: 0, cost_usd: 0.002 }),
+    { ...none, inputTokens: 76, costAtLeastUsd: 0.002 },
+    "a stream left early: the cost covers the input alone",
+  );
+  const unpriced = { ...none, inputTokens: 76, outputTokens: 33 };
+  assert.deepEqual(call({ cost_usd: 0 }), unpriced, "no price is not a price of 0");
+  assert.deepEqual(call({ cost_usd: 0, attributes: { "obstack.cost.free": "true" } }), { ...unpriced, costUsd: 0 });
+  // Absent, not null or undefined: this object is what the MCP server sends.
+  assert.equal("inputTokens" in toSpan({ ...llmRow, ...zero }, "t", NO_FILL).llm!, false);
+});
+
+test("a trace says how many calls its totals leave out", () => {
+  const rows = [llmRow, { ...llmRow, span_id: "b5", output_tokens: 0 }, { ...llmRow, span_id: "b6", cost_usd: 0 }];
+  const trace = toTrace(summaryRow, rows, [], []);
+  assert.deepEqual([trace.callsWithoutTokens, trace.callsWithoutCost], [1, 2]);
+  assert.equal("callsWithoutTokens" in toTrace(summaryRow, [llmRow], [], []), false);
+});
+
+test("finish reasons share one word, and one that is unknown or missing is not a stop", () => {
   const reason = (finish_reason: string, status_code = "unset") =>
     toSpan({ ...llmRow, finish_reason, status_code }, "t", NO_FILL)!.llm!.finishReason;
   assert.equal(reason("max_tokens"), "length");
   assert.equal(reason("content_filter"), "truncated");
   assert.equal(reason("end_turn"), "stop");
-  assert.equal(reason("something_new"), "stop");
+  assert.equal(reason("stop"), "stop");
+  assert.equal(reason("interrupted"), "interrupted");
+  assert.equal(reason("interrupted", "error"), "interrupted");
+  assert.equal(reason("tool_calls"), "tool_calls");
+  assert.equal(reason("constructor"), "constructor");
+  assert.equal(reason("x".repeat(500)), "x".repeat(60));
+  assert.equal(reason(""), undefined);
   assert.equal(reason("stop", "error"), "error");
+  assert.equal(reason("", "error"), "error");
 });
 
 test("unclassified layer falls back to other", () => {
@@ -206,6 +245,31 @@ test("root span name and service backfill a summary whose root has not merged ye
   const trace = toTrace({ ...summaryRow, root_name: "", root_service: "" }, [spanRow, llmRow], [], []);
   assert.equal(trace.rootName, "POST /chat");
   assert.equal(trace.service, "demo-agent");
+});
+
+test("with a caller that sent nothing, the topmost span names the trace", () => {
+  const rootless = { ...summaryRow, root_name: "", root_method: "", root_service: "" };
+  // As SPANS_SQL orders them: by start.
+  const gateway: SpanRow = {
+    ...spanRow,
+    span_id: "b2",
+    parent_span_id: "not-received",
+    name: "gateway request",
+    service: "gateway",
+    attributes: { "http.request.method": "PUT" },
+  };
+  const late: SpanRow = { ...gateway, span_id: "b3", name: "second call", start_offset_ns: "900" };
+  const trace = toTrace(rootless, [gateway, llmRow, late], [], []);
+  assert.equal(trace.rootName, "gateway request");
+  assert.equal(trace.method, "PUT");
+  assert.equal(trace.service, "gateway");
+
+  // A child can start first when two clocks disagree. Its parent is here, so it is not the top.
+  assert.equal(toTrace(rootless, [llmRow, gateway], [], []).rootName, "gateway request");
+  // A real root names the trace, even when a stray span started before it.
+  assert.equal(toTrace(rootless, [gateway, spanRow], [], []).rootName, "POST /chat");
+  // Nothing to name it by.
+  assert.equal(toTrace(rootless, [{ ...gateway, name: "" }], [], []).rootName, "(unnamed root)");
 });
 
 // D37.4: nearby rows are a second, unrelated read (trace_id always ''), merged

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ServiceDetailLive } from "@/components/services/ServiceDetailLive";
@@ -8,6 +9,7 @@ import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getService } from "@/server/queries/services";
 import { getSessionContext } from "@/server/session";
+import { titleOf } from "@/lib/page-title";
 
 /**
  * One service, live-wired (D367), same shape as the catalog above it. The mock
@@ -50,4 +52,9 @@ export default async function ServiceDetailPage({
   ]);
 
   return <ServiceDetailLive name={id} detail={detail} deploys={deploys} />;
+}
+
+/** The segment is the service's name, in the demo too. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  return { title: titleOf((await params).id) };
 }

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -26,6 +27,8 @@ import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 import { getUsage, listPlans } from "@/server/usage";
 import { settingsErrorMessage } from "./errors";
+
+export const metadata: Metadata = { title: "Settings — obstack" };
 
 /**
  * The reads of the settings surface; the writes are `actions.ts`.

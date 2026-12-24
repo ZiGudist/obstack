@@ -3,6 +3,7 @@ import test from "node:test";
 import { COSTS_GROUP_CAP, DEFAULT_COSTS_RANGE, type CostsRange } from "@/lib/costs-types";
 import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { TOKENS_MISSING } from "@/server/token-counts";
 import { parseCostsRange, queryCosts } from "./costs";
 
 // run with: npm test --workspace apps/web -- costs
@@ -71,11 +72,10 @@ function assertEveryCallScopedToLlm(label: string, calls: Call[]): void {
 }
 
 const MODEL_IDENTITY = "if(gen_ai_response_model != '', gen_ai_response_model, gen_ai_request_model)";
-const UNPRICED = "input_tokens + output_tokens > 0 AND cost_usd = 0";
 
 const byModel = (sql: string): boolean => sql.includes("total_models");
 const byService = (sql: string): boolean => sql.includes("total_services");
-const unpriced = (sql: string): boolean => sql.includes("total_unpriced_models");
+const unknownCosts = (sql: string): boolean => sql.includes("total_unknown_costs");
 const isSeries = (sql: string): boolean => sql.includes("bucket_epoch_s");
 
 /** The totals ride every model row (one grouped set, one answer) — so both rows carry them. */
@@ -85,7 +85,9 @@ const ALL_TOTALS = {
   all_input_tokens: "1012",
   all_output_tokens: "203",
   all_calls: "12",
+  all_uncounted_calls: "1",
   all_unpriced_calls: "2",
+  all_free_calls: "1",
 };
 
 const MODEL_ROWS = [
@@ -96,7 +98,9 @@ const MODEL_ROWS = [
     input_tokens: "1000",
     output_tokens: "200",
     calls: "10",
+    uncounted_calls: "1",
     unpriced_calls: "0",
+    free_calls: "1",
     ...ALL_TOTALS,
   },
   {
@@ -107,7 +111,9 @@ const MODEL_ROWS = [
     input_tokens: "12",
     output_tokens: "3",
     calls: "2",
+    uncounted_calls: "0",
     unpriced_calls: "2",
+    free_calls: "0",
     ...ALL_TOTALS,
   },
 ];
@@ -117,13 +123,15 @@ const SERVICE_ROWS = [
     service: "agent",
     cost_usd: 1.5,
     calls: "10",
+    uncounted_calls: "1",
     unpriced_calls: "0",
+    free_calls: "1",
     model_count: "3",
     total_services: "4",
   },
 ];
 
-const UNPRICED_ROWS = [{ model: "acme-ft", calls: "2", total_unpriced_models: "7" }];
+const UNKNOWN_ROWS = [{ model: "acme-ft", reason: "unpriced", calls: "2", total_unknown_costs: "9", total_unpriced_models: "7" }];
 
 /** The current bucket's epoch second for a bucket width — the grid's own flooring. */
 const flooredNow = (bucketMinutes: number): number =>
@@ -149,7 +157,7 @@ const NOW_OFF_BOUNDARY = "2026-09-01T10:30:00.000Z";
 const NOW_ON_BOUNDARY = "2026-09-01T00:00:00.000Z";
 
 function respond(sql: string): unknown[] {
-  if (unpriced(sql)) return UNPRICED_ROWS;
+  if (unknownCosts(sql)) return UNKNOWN_ROWS;
   if (byModel(sql)) return MODEL_ROWS;
   if (byService(sql)) return SERVICE_ROWS;
   if (isSeries(sql)) return [{ bucket_epoch_s: flooredNow(60), cost_usd: 0.75, calls: "3" }];
@@ -183,20 +191,23 @@ test("queryCosts: the model identity is response-model-first, on every grouped r
   }
 });
 
-test("queryCosts: the unpriced predicate is ONE text — counted per group, and the list's own WHERE", async () => {
+test("queryCosts: what a call's cost of 0 means is ONE text, in every statement that counts or lists it", async () => {
   const { ch, calls } = recorder(respond);
   await queryCosts(ch, "24h");
 
-  const model = calls.find((c) => byModel(c.sql));
-  const service = calls.find((c) => byService(c.sql));
-  const list = calls.find((c) => unpriced(c.sql));
-  assert.ok(model?.sql.includes(`countIf(${UNPRICED})`), "byModel does not count unpriced calls");
-  assert.ok(service?.sql.includes(`countIf(${UNPRICED})`), "byService does not count unpriced calls");
-  assert.ok(list?.sql.includes(`AND ${UNPRICED}`), "the unpriced list is not filtered by the predicate");
-  // The series is spend over time only — an unpriced call has no spend to plot,
-  // and its honesty lives in the totals and the list above.
-  const series = calls.find((c) => isSeries(c.sql));
-  assert.equal(series?.sql.includes(UNPRICED), false);
+  const kinds = (sql: string) => new Set(sql.match(/CASE[\s\S]*?END/g));
+  const [model, service, list] = [byModel, byService, unknownCosts].map((is) => calls.find((c) => is(c.sql))!.sql);
+  const [kind] = kinds(model);
+  assert.ok(kind.includes(`WHEN ${TOKENS_MISSING} THEN 'uncounted'`), "a missing count comes first: it is why the cost is not known");
+  assert.ok(kind.includes("WHEN mapContains(attributes, 'obstack.cost.free') THEN 'free'"), "only ingest's mark makes a 0 a price");
+  for (const sql of [model, service, list]) assert.deepEqual([...kinds(sql)], [kind]);
+  for (const sql of [model, service]) {
+    for (const name of ["uncounted", "unpriced", "free"]) assert.ok(sql.includes(`countIf(${kind} = '${name}')`), `${name} is not counted`);
+  }
+  assert.ok(list.includes("HAVING reason IN ('uncounted', 'unpriced')"), "the list holds the calls without a known cost, no others");
+  // The series is spend over time only — a call without a known cost has none to
+  // plot, and its honesty lives in the totals and the list above.
+  assert.equal(calls.find((c) => isSeries(c.sql))!.sql.includes("CASE"), false);
 });
 
 test("queryCosts: each grouped list is capped by a BOUND parameter with its pre-truncation total (D402)", async () => {
@@ -225,7 +236,7 @@ test("queryCosts: byModel ranks spend then volume; the unpriced list ranks volum
   assert.ok(calls.find((c) => byService(c.sql))?.sql.includes("ORDER BY cost DESC, n_calls DESC, service"));
   // Cost-ranked, an unpriced model (cost 0) never places — so it gets a list of
   // its own, ranked by the only number it has.
-  assert.ok(calls.find((c) => unpriced(c.sql))?.sql.includes("ORDER BY n_calls DESC, model"));
+  assert.ok(calls.find((c) => unknownCosts(c.sql))?.sql.includes("ORDER BY n_calls DESC, model"));
   assert.ok(
     calls.find((c) => byService(c.sql))?.sql.includes(`uniqExact(${MODEL_IDENTITY})`),
     "a service's model count is a distinct count, not an array of names",
@@ -245,7 +256,9 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
       inputTokens: 1000,
       outputTokens: 200,
       calls: 10,
+      uncountedCalls: 1,
       unpricedCalls: 0,
+      freeCalls: 1,
     },
     {
       model: "acme-ft",
@@ -254,13 +267,16 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
       inputTokens: 12,
       outputTokens: 3,
       calls: 2,
+      uncountedCalls: 0,
       unpricedCalls: 2,
+      freeCalls: 0,
     },
   ]);
   assert.deepEqual(report.byService, [
-    { service: "agent", costUsd: 1.5, calls: 10, unpricedCalls: 0, modelCount: 3 },
+    { service: "agent", costUsd: 1.5, calls: 10, uncountedCalls: 1, unpricedCalls: 0, freeCalls: 1, modelCount: 3 },
   ]);
-  assert.deepEqual(report.unpricedModels, [{ model: "acme-ft", calls: 2 }]);
+  assert.deepEqual(report.unknownCosts, [{ model: "acme-ft", reason: "unpriced", calls: 2 }]);
+  assert.equal(report.totalUnknownCosts, 9);
   assert.deepEqual(report.totals, {
     costUsd: 1.5,
     inputTokens: 1012,
@@ -268,7 +284,9 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
     // 12 calls, 2 of which bought tokens nobody could price: the page says so
     // rather than adding $0.00 to the bill.
     calls: 12,
+    uncountedCalls: 1,
     unpricedCalls: 2,
+    freeCalls: 1,
   });
 });
 
@@ -281,11 +299,13 @@ test("queryCosts: no rows is no calls — zeroed totals, empty lists, and a char
     inputTokens: 0,
     outputTokens: 0,
     calls: 0,
+    uncountedCalls: 0,
     unpricedCalls: 0,
+    freeCalls: 0,
   });
   assert.deepEqual(report.byModel, []);
   assert.deepEqual(report.byService, []);
-  assert.deepEqual(report.unpricedModels, []);
+  assert.deepEqual(report.unknownCosts, []);
   assert.equal(report.totalModels, 0);
   assert.equal(report.totalServices, 0);
   assert.equal(report.totalUnpricedModels, 0);

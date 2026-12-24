@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { KV, KVBox, PromptBlock } from "@/components/trace/SpanDetail";
-import { copiesNote, cutText, exactTime, logLineHref } from "@/lib/log-line";
+import { Attributes, KV, KVBox, PromptBlock } from "@/components/trace/SpanDetail";
+import { copiesNote, exactTime, logLineHref } from "@/lib/log-line";
 import type { LogLineMatches } from "@/server/data";
 
 type Line = LogLineMatches["lines"][number];
@@ -90,38 +90,6 @@ function LineBody({ line }: { line: Line }) {
         <Attributes label="attributes" values={line.attributes} />
         <Attributes label="resource attributes" values={line.resourceAttributes} />
       </div>
-    </>
-  );
-}
-
-/** Another system wrote these: they are text here, whatever they look like. */
-function Attributes({ label, values }: { label: string; values: Record<string, string> }) {
-  const entries = Object.entries(values);
-  if (entries.length === 0) return null;
-  return (
-    <KVBox label={label}>
-      {entries.map(([k, v]) => (
-        <KV key={k} k={k} v={<LongText text={v} />} fit={k.length + v.length > 44 || v.includes("\n") ? "below" : "wrap"} />
-      ))}
-    </KVBox>
-  );
-}
-
-function LongText({ text }: { text: string }) {
-  const [whole, setWhole] = useState(false);
-  const cut = cutText(text);
-  if (cut === text) return text;
-  return (
-    <>
-      {whole ? text : `${cut}…`}
-      <button
-        type="button"
-        aria-expanded={whole}
-        onClick={() => setWhole(!whole)}
-        className="mt-1 block text-faint underline decoration-dotted underline-offset-2 hover:text-ink"
-      >
-        {whole ? "show less" : `show all ${text.length.toLocaleString("en-US")} characters`}
-      </button>
     </>
   );
 }

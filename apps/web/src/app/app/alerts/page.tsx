@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AlertsLive } from "@/components/alerts/AlertsLive";
@@ -6,6 +7,8 @@ import { listAlertEvents, listAlertRules, listNotificationChannels } from "@/ser
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Alerts — obstack" };
 
 /**
  * Alerts, live-wired (S7.1 T6, the D367/D431 shape): a server component

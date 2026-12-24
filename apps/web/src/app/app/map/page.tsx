@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ServiceMapLive } from "@/components/map/ServiceMapLive";
@@ -6,6 +7,8 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { queryTopology } from "@/server/queries/topology";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Service map — obstack" };
 
 /**
  * The service map, live-wired (D367): a server component branching on

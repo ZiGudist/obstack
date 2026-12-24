@@ -97,12 +97,17 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		K8sContainer: res.k8sContainer,
 		K8sNode:      res.k8sNode,
 
-		Attributes:         flattenAttributes(attrs, moved...),
+		Attributes:         flattenAttributes(attrs, append(moved, attrCostFree)...),
 		ResourceAttributes: res.attributes,
 	}
 
 	if layer == LayerLLM {
-		row.CostUSD = callCost(res.service, scope, attrs, call, prices)
+		usd, known := callCost(res.service, scope, attrs, call, prices)
+		row.CostUSD = usd
+		// Without a token count the 0 says nothing about the price.
+		if known && usd == 0 && call.inputTokens+call.outputTokens > 0 {
+			row.Attributes[attrCostFree] = "true"
+		}
 	}
 
 	return row, nil

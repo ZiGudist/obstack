@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { InfraLive } from "@/components/infra/InfraLive";
@@ -6,6 +7,8 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { queryInfraSnapshot } from "@/server/queries/infra";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Infrastructure — obstack" };
 
 /**
  * The infrastructure surface, live-wired (D367): a server component branching

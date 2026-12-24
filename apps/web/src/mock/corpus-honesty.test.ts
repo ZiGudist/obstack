@@ -320,8 +320,8 @@ test("sample model calls cost what the shipped price table says they cost", () =
   for (const trace of allTraces) {
     for (const { llm, name } of trace.spans) {
       const row = modelPrices.find((p) => p.model === llm?.model);
-      if (!llm || !row || llm.costUsd === 0) continue;
-      const cost = (llm.inputTokens * row.inputPerM + llm.outputTokens * row.outputPerM) / 1_000_000;
+      if (!llm || !row || !llm.costUsd) continue;
+      const cost = (llm.inputTokens! * row.inputPerM + llm.outputTokens! * row.outputPerM) / 1_000_000;
       assert.ok(Math.abs(cost - llm.costUsd) < 0.0002, `${trace.id} ${name}: ${llm.costUsd} shown, ${cost.toFixed(4)} at the shipped price`);
       priced++;
     }

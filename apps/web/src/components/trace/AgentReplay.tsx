@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { fmtMs } from "@/lib/format";
+import { tokensInOut } from "@/lib/llm-labels";
 import { layerColor, layerLabel } from "@/lib/layers";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Span, Trace } from "@/lib/types";
@@ -88,8 +89,7 @@ function StepCard({ span, active, index }: { span: Span; active: boolean; index:
       {span.llm && (
         <>
           <p className="mt-2 font-mono text-[10.5px] text-faint">
-            {span.llm.model} · {span.llm.inputTokens}→{span.llm.outputTokens} tok ·{" "}
-            {span.llm.finishReason}
+            {[span.llm.model, tokensInOut(span.llm), span.llm.finishReason].filter(Boolean).join(" · ")}
           </p>
           <PromptBlock label="prompt" text={span.llm.prompt} />
           <PromptBlock label="completion" text={span.llm.completion} defaultOpen />

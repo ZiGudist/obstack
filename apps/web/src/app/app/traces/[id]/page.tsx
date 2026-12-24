@@ -1,9 +1,12 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { dataForSession, dataMode, referenceNowMs } from "@/server/data";
 import { TraceExplorer } from "@/components/trace/TraceExplorer";
 import { allTraces } from "@/mock/traces";
 import { usage } from "@/mock/workspace";
+import { titleOf } from "@/lib/page-title";
 import type { Trace } from "@/lib/types";
 
 /**
@@ -53,6 +56,9 @@ function compareLink(trace: Trace): { href: string } | null {
   return partner ? { href: `/app/traces/diff?a=${trace.id}&b=${partner.id}` } : null;
 }
 
+/** One read for the page and its title: `cache` lasts as long as the request. */
+const getTrace = cache(async (id: string) => (await dataForSession()).getTrace(id));
+
 export default async function TracePage({
   params,
 }: {
@@ -68,8 +74,7 @@ export default async function TracePage({
   // The lookup is scoped to the signed-in session's workspace (D113), so a
   // trace id from another workspace resolves to nothing and this page 404s —
   // the same answer as an id that never existed.
-  const data = await dataForSession();
-  const trace = await data.getTrace(id);
+  const trace = await getTrace(id);
   if (!trace) notFound();
   // The "started" stat is an age, so it takes the request's clock (D50/D64) —
   // the same one the list ages its rows against.
@@ -81,4 +86,10 @@ export default async function TracePage({
       explain={await explainLeg()}
     />
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  if (dataMode === "live") await connection();
+  return { title: titleOf((await getTrace(id))?.rootName ?? "Trace") };
 }

@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Explain reads the errors in your logs first",
+};
+
+Explain and the agent read at most 60 log lines of a trace, and until now those were the first 60, so an error at the end of a long request was often missing. Now the errors come first, then the warnings, then the lines closest in time to the failure, and the model is told how many lines were left out and how many of those were errors. A line that only comes from the same pods around that time, and may belong to another request, is marked as nearby. What Explain sends about one trace now has a limit of 120,000 characters: long values are cut first, then spans are left out, the failed ones last.

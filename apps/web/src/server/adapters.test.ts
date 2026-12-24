@@ -130,14 +130,53 @@ test("llm span carries the GenAI columns, response model wins", () => {
   });
 });
 
-test("finish reason folds onto the UI union", () => {
+test("a count that the sender did not report is absent, and so is the cost", () => {
+  const call = (row: Partial<SpanRow>) => {
+    const { inputTokens, outputTokens, costUsd, costAtLeastUsd } = toSpan({ ...llmRow, ...row }, "t", NO_FILL).llm!;
+    return { inputTokens, outputTokens, costUsd, costAtLeastUsd };
+  };
+  const none = { inputTokens: undefined, outputTokens: undefined, costUsd: undefined, costAtLeastUsd: undefined };
+  const zero = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
+  assert.deepEqual(call(zero), none, "a stream without usage");
+  assert.deepEqual(
+    call({ ...zero, attributes: { "gen_ai.usage.input_tokens": "0", "llm.token_count.completion": "0" } }),
+    { ...none, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    "a reported 0 stays 0",
+  );
+  assert.deepEqual(
+    call({ output_tokens: 0, cost_usd: 0.002 }),
+    { ...none, inputTokens: 76, costAtLeastUsd: 0.002 },
+    "a stream left early: the cost covers the input alone",
+  );
+  const unpriced = { ...none, inputTokens: 76, outputTokens: 33 };
+  assert.deepEqual(call({ cost_usd: 0 }), unpriced, "no price is not a price of 0");
+  assert.deepEqual(call({ cost_usd: 0, attributes: { "obstack.cost.free": "true" } }), { ...unpriced, costUsd: 0 });
+  // Absent, not null or undefined: this object is what the MCP server sends.
+  assert.equal("inputTokens" in toSpan({ ...llmRow, ...zero }, "t", NO_FILL).llm!, false);
+});
+
+test("a trace says how many calls its totals leave out", () => {
+  const rows = [llmRow, { ...llmRow, span_id: "b5", output_tokens: 0 }, { ...llmRow, span_id: "b6", cost_usd: 0 }];
+  const trace = toTrace(summaryRow, rows, [], []);
+  assert.deepEqual([trace.callsWithoutTokens, trace.callsWithoutCost], [1, 2]);
+  assert.equal("callsWithoutTokens" in toTrace(summaryRow, [llmRow], [], []), false);
+});
+
+test("finish reasons share one word, and one that is unknown or missing is not a stop", () => {
   const reason = (finish_reason: string, status_code = "unset") =>
     toSpan({ ...llmRow, finish_reason, status_code }, "t", NO_FILL)!.llm!.finishReason;
   assert.equal(reason("max_tokens"), "length");
   assert.equal(reason("content_filter"), "truncated");
   assert.equal(reason("end_turn"), "stop");
-  assert.equal(reason("something_new"), "stop");
+  assert.equal(reason("stop"), "stop");
+  assert.equal(reason("interrupted"), "interrupted");
+  assert.equal(reason("interrupted", "error"), "interrupted");
+  assert.equal(reason("tool_calls"), "tool_calls");
+  assert.equal(reason("constructor"), "constructor");
+  assert.equal(reason("x".repeat(500)), "x".repeat(60));
+  assert.equal(reason(""), undefined);
   assert.equal(reason("stop", "error"), "error");
+  assert.equal(reason("", "error"), "error");
 });
 
 test("unclassified layer falls back to other", () => {

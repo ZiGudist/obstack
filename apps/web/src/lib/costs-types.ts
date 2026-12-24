@@ -13,15 +13,19 @@ export const DEFAULT_COSTS_RANGE: CostsRange = "24h";
 export const COSTS_GROUP_CAP = 10;
 
 /**
- * "Unpriced" = tokens moved, cost_usd = 0, and ingest did not say that 0 is the
- * price: its no-price-row sentinel (pricing.go Cost). Rendered as "—" and named,
- * never $0. "Free" = it did say so.
+ * Two kinds of call have no known cost. They are named, and never shown as $0.
+ * "Uncounted" = the sender did not report the tokens, or only the input or the
+ * output (`server/token-counts.ts`): `costUsd` holds what the reported part cost.
+ * "Unpriced" = the tokens are there, cost_usd = 0, and ingest did not say that 0
+ * is the price: its no-price-row sentinel (pricing.go Cost).
+ * No call is both. "Free" = ingest did say that 0 is the price.
  */
 export interface CostsTotals {
   costUsd: number;
   inputTokens: number;
   outputTokens: number;
   calls: number;
+  uncountedCalls: number;
   unpricedCalls: number;
   freeCalls: number;
 }
@@ -34,6 +38,7 @@ export interface ModelCost {
   inputTokens: number;
   outputTokens: number;
   calls: number;
+  uncountedCalls: number;
   unpricedCalls: number;
   freeCalls: number;
 }
@@ -42,13 +47,16 @@ export interface ServiceCost {
   service: string;
   costUsd: number;
   calls: number;
+  uncountedCalls: number;
   unpricedCalls: number;
   freeCalls: number;
   modelCount: number;
 }
 
-export interface UnpricedModel {
+/** A model once per reason, so its calls can be told apart. */
+export interface UnknownCost {
   model: string;
+  reason: "uncounted" | "unpriced";
   calls: number;
 }
 
@@ -67,7 +75,9 @@ export interface CostsReport {
   totalModels: number;
   byService: ServiceCost[];
   totalServices: number;
-  unpricedModels: UnpricedModel[];
+  unknownCosts: UnknownCost[];
+  totalUnknownCosts: number;
+  /** models with an unpriced call */
   totalUnpricedModels: number;
   series: CostsPoint[];
 }

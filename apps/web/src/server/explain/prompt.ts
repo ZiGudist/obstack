@@ -65,7 +65,8 @@ export function describeTrace(trace: Trace): string {
       .map(([key, value]) => `${key}=${value}`)
       .join(" ");
     const llm = span.llm
-      ? ` llm=${span.llm.model} in=${span.llm.inputTokens} out=${span.llm.outputTokens} finish=${span.llm.finishReason}`
+      ? ` llm=${span.llm.model} in=${span.llm.inputTokens ?? "not reported"} out=${span.llm.outputTokens ?? "not reported"}` +
+        (span.llm.finishReason ? ` finish=${span.llm.finishReason}` : "")
       : "";
     lines.push(
       `  ${span.id} [${span.layer}] ${span.service}/${span.name} +${span.startMs}ms ${span.durationMs}ms ${span.status}` +

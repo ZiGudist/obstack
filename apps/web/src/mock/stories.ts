@@ -569,10 +569,8 @@ function rateAttempt(n: number, startMs: number, backoffNote: string): Span {
     statusMessage: `429 rate_limit_exceeded (attempt ${n}/5)${backoffNote}`,
     attrs: { "obstack.agent.step": "classify_intent", "retry.attempt": n },
     llm: {
+      // Refused before the model read anything: a 429 reports no tokens.
       model: "claude-haiku-4-5",
-      inputTokens: 366,
-      outputTokens: 0,
-      costUsd: 0,
       prompt:
         'Classify the intent: "Bulk update: closing 1,800 resolved tickets from our migration."',
       completion: "",
@@ -675,8 +673,10 @@ export const rateTrace: Trace = {
   durationMs: 10000,
   status: "error",
   spanCount: rateSpans.length,
-  totalTokens: 1830,
-  costUsd: 0.0004,
+  totalTokens: 0,
+  costUsd: 0,
+  callsWithoutTokens: 5,
+  callsWithoutCost: 5,
   services: ["gateway", "agent-worker"],
   models: ["claude-haiku-4-5"],
   spans: rateSpans,

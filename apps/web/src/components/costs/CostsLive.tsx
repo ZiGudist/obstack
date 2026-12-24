@@ -60,10 +60,26 @@ function SpendBars({ series }: { series: CostsReport["series"] }) {
   );
 }
 
-/** $0.00 is a claim: free calls are behind it, and none whose price is unknown. */
-function cost(of: { costUsd: number; unpricedCalls: number; freeCalls: number }): string {
-  return of.costUsd === 0 && of.freeCalls > 0 && of.unpricedCalls === 0 ? "$0.00" : fmtCost(of.costUsd);
+type Spend = { costUsd: number; calls: number; uncountedCalls: number; unpricedCalls: number; freeCalls: number };
+
+const unknownCalls = (of: Spend) => of.uncountedCalls + of.unpricedCalls;
+
+/** $0.00 is a claim: free calls are behind it, and none whose cost is unknown. */
+function cost(of: Spend): string {
+  return of.costUsd === 0 && of.freeCalls > 0 && unknownCalls(of) === 0 ? "$0.00" : fmtCost(of.costUsd);
 }
+
+/** The cost of a row, with the calls that are not in it. */
+function costCell(of: Spend): string {
+  const unknown = unknownCalls(of);
+  if (unknown === 0) return cost(of);
+  return unknown === of.calls && of.costUsd === 0 ? "—" : `${fmtCost(of.costUsd)} (${unknown.toLocaleString("en-US")} unknown)`;
+}
+
+/** A sum of 0 tokens is a dash when a call left its count out: it is not 0. */
+const tokens = (sum: number, of: Spend) => (sum === 0 && of.uncountedCalls > 0 ? "—" : fmtTokens(sum));
+
+const REASON = { uncounted: "tokens not reported", unpriced: "unpriced: no price for the model" };
 
 /**
  * Costs, live (D367): trace-derived LLM unit economics, fed exclusively by
@@ -74,12 +90,12 @@ function cost(of: { costUsd: number; unpricedCalls: number; freeCalls: number })
  * has a field on `CostsReport` at all, so none of it can be rendered.
  *
  * D461: pricing happens at ingest, so a model with no price row lands in
- * `cost_usd` as 0. Every figure below that could be that silent zero is named
- * "unpriced" instead of shown as `$0.00`, which is kept for calls ingest marked
- * as free (`cost` above): `fmtCost` itself renders an exact 0 as "—",
- * which is the wanted output for a fully-unpriced cost cell; the stat card,
- * the by-model cost cell and the closing sentence all read
- * `unpricedCalls`/`unpricedModels` so the honesty is never silent.
+ * `cost_usd` as 0, and so does a call whose sender did not report its tokens.
+ * Every figure below that could be that silent zero is named "unknown" instead of
+ * shown as `$0.00`, which is kept for calls ingest marked as free (`cost` above):
+ * `fmtCost` itself renders an exact 0 as "—", which is the wanted output for a
+ * row without one known cost; the stat card, both cost cells and the closing
+ * section all read the counts, so the honesty is never silent.
  */
 export function CostsLive({ report }: { report: CostsReport }) {
   const { totals, range } = report;
@@ -117,9 +133,9 @@ export function CostsLive({ report }: { report: CostsReport }) {
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Stat label={`LLM cost · last ${rangeLabel}`} value={cost(totals)} />
             <Stat label="calls" value={totals.calls.toLocaleString("en-US")} />
-            <Stat label="tokens in" value={fmtTokens(totals.inputTokens)} />
-            <Stat label="tokens out" value={fmtTokens(totals.outputTokens)} />
-            <Stat label="unpriced calls" value={totals.unpricedCalls.toLocaleString("en-US")} />
+            <Stat label="tokens in" value={tokens(totals.inputTokens, totals)} />
+            <Stat label="tokens out" value={tokens(totals.outputTokens, totals)} />
+            <Stat label="calls · cost unknown" value={unknownCalls(totals).toLocaleString("en-US")} />
           </div>
 
           {/* spend over time */}
@@ -146,40 +162,32 @@ export function CostsLive({ report }: { report: CostsReport }) {
                 <thead>
                   <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
                     <th className="py-2 pl-3.5 font-medium">model</th>
-                    <th className="py-2 font-medium">system</th>
-                    <th className="py-2 text-right font-medium">cost</th>
+                    <th className="py-2 pl-4 font-medium">system</th>
+                    <th className="py-2 pl-4 text-right font-medium">cost</th>
                     <th className="py-2 pl-4 text-right font-medium">calls</th>
                     <th className="py-2 pl-4 text-right font-medium">tokens in</th>
                     <th className="py-2 pr-3.5 pl-4 text-right font-medium">tokens out</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {report.byModel.map((m) => {
-                    const costCell =
-                      m.unpricedCalls === m.calls
-                        ? "—"
-                        : m.unpricedCalls > 0
-                          ? `${fmtCost(m.costUsd)} (${m.unpricedCalls} unpriced)`
-                          : cost(m);
-                    return (
-                      <tr key={m.model} className="border-b border-line/50 last:border-0">
-                        <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
-                          {m.model === "" ? "unknown" : m.model}
-                        </td>
-                        <td className="py-2.5 font-mono text-[11.5px] text-faint">{m.system}</td>
-                        <td className="py-2.5 text-right font-mono text-[12px] text-mid">{costCell}</td>
-                        <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
-                          {m.calls.toLocaleString("en-US")}
-                        </td>
-                        <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-faint">
-                          {fmtTokens(m.inputTokens)}
-                        </td>
-                        <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
-                          {fmtTokens(m.outputTokens)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {report.byModel.map((m) => (
+                    <tr key={m.model} className="border-b border-line/50 last:border-0">
+                      <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
+                        {m.model === "" ? "unknown" : m.model}
+                      </td>
+                      <td className="py-2.5 pl-4 font-mono text-[11.5px] text-faint">{m.system}</td>
+                      <td className="py-2.5 pl-4 text-right whitespace-nowrap font-mono text-[12px] text-mid">{costCell(m)}</td>
+                      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
+                        {m.calls.toLocaleString("en-US")}
+                      </td>
+                      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+                        {tokens(m.inputTokens, m)}
+                      </td>
+                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+                        {tokens(m.outputTokens, m)}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </section>
@@ -209,7 +217,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
                       <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
                         {s.service === "" ? "(no service)" : s.service}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{cost(s)}</td>
+                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{costCell(s)}</td>
                       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
                         {s.calls.toLocaleString("en-US")}
                       </td>
@@ -223,23 +231,32 @@ export function CostsLive({ report }: { report: CostsReport }) {
             </section>
           </div>
 
-          {totals.unpricedCalls > 0 && (
+          {unknownCalls(totals) > 0 && (
             <section className="mt-4 rounded-lg border border-line bg-surface">
               <div className="border-b border-line px-3.5 py-2.5">
-                <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">unpriced calls</h2>
+                <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">calls without a known cost</h2>
               </div>
-              <p className="px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-faint">
-                {`${totals.unpricedCalls} calls across ${report.totalUnpricedModels} models carry no price row, so their cost is unknown — not $0.`}{" "}
-                <Link
-                  href="/app/docs/what-obstack-does-not-do"
-                  className="underline decoration-line underline-offset-2 hover:text-mid"
-                >
-                  why
-                </Link>
-              </p>
-              {report.totalUnpricedModels > report.unpricedModels.length && (
+              <div className="space-y-2 px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-faint">
+                {totals.uncountedCalls > 0 && (
+                  <p>
+                    {`${totals.uncountedCalls} calls did not report all of their tokens, so the totals above can be too low. A stream without usage, a stream left early or a failed call often reports none.`}
+                  </p>
+                )}
+                {totals.unpricedCalls > 0 && (
+                  <p>
+                    {`${totals.unpricedCalls} calls across ${report.totalUnpricedModels} models carry no price row, so their cost is unknown — not $0.`}{" "}
+                    <Link
+                      href="/app/docs/what-obstack-does-not-do"
+                      className="underline decoration-line underline-offset-2 hover:text-mid"
+                    >
+                      why
+                    </Link>
+                  </p>
+                )}
+              </div>
+              {report.totalUnknownCosts > report.unknownCosts.length && (
                 <p className="border-t border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
-                  {`showing ${COSTS_GROUP_CAP} of ${report.totalUnpricedModels} unpriced models`}
+                  {`showing ${COSTS_GROUP_CAP} of ${report.totalUnknownCosts}`}
                 </p>
               )}
               <table className="w-full min-w-[320px] border-collapse">
@@ -247,19 +264,19 @@ export function CostsLive({ report }: { report: CostsReport }) {
                   <tr className="border-b border-t border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
                     <th className="py-2 pl-3.5 font-medium">model</th>
                     <th className="py-2 text-right font-medium">calls</th>
-                    <th className="py-2 pr-3.5 pl-4 text-right font-medium">cost</th>
+                    <th className="py-2 pr-3.5 pl-4 text-right font-medium">why</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {report.unpricedModels.map((u) => (
-                    <tr key={u.model} className="border-b border-line/50 last:border-0">
+                  {report.unknownCosts.map((u) => (
+                    <tr key={`${u.model} ${u.reason}`} className="border-b border-line/50 last:border-0">
                       <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
                         {u.model === "" ? "unknown" : u.model}
                       </td>
                       <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">
                         {u.calls.toLocaleString("en-US")}
                       </td>
-                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">—</td>
+                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">{REASON[u.reason]}</td>
                     </tr>
                   ))}
                 </tbody>

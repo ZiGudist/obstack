@@ -10,6 +10,7 @@ import type {
   Trace,
 } from "@/lib/types";
 import { NEARBY_LOG_CAP } from "@/lib/nearby-logs";
+import { reportedTokens } from "@/server/token-counts";
 
 /**
  * ClickHouse rows → the view-model types in `src/lib/types.ts` (D12). No new UI
@@ -122,17 +123,38 @@ const toLayer = (value: string): Layer => (LAYERS.includes(value) ? (value as La
 
 const toStatus = (statusCode: string): SpanStatus => (statusCode === "error" ? "error" : "ok");
 
-/** Maps the open-ended OTel finish reason onto the UI's closed union; unknown → "stop" (D12). */
-const FINISH_REASONS: Record<string, LlmDetail["finishReason"]> = {
-  stop: "stop",
+/** One word for the finish reasons that providers name differently (D12). */
+const FINISH_REASONS: Record<string, string> = {
   end_turn: "stop",
   stop_sequence: "stop",
   length: "length",
   max_tokens: "length",
   truncated: "truncated",
   content_filter: "truncated",
-  error: "error",
 };
+
+/** Long enough for any provider's word. The sender chooses it, and it goes into a prompt too. */
+const FINISH_REASON_MAX = 60;
+
+/** A word this table does not know is shown as it came, and none is claimed when none came. */
+function toFinishReason(reason: string, status: SpanStatus): string | undefined {
+  // The application left the stream. That says more than the failed span around it.
+  if (status === "error" && reason !== "interrupted") return "error";
+  if (Object.hasOwn(FINISH_REASONS, reason)) return FINISH_REASONS[reason];
+  return reason.slice(0, FINISH_REASON_MAX) || undefined;
+}
+
+/**
+ * What a call cost, as far as that is known. Ingest writes 0 for a call without a
+ * price and marks one that is free (`attrCostFree`, mapping.go); `queries/costs.ts`
+ * counts by the same rules.
+ */
+function toCost(row: SpanRow, counted: boolean): Pick<LlmDetail, "costUsd" | "costAtLeastUsd"> {
+  if (!counted) return row.cost_usd > 0 ? { costAtLeastUsd: row.cost_usd } : {};
+  const free = Object.hasOwn(row.attributes, "obstack.cost.free");
+  const unpriced = row.cost_usd === 0 && row.input_tokens + row.output_tokens > 0 && !free;
+  return unpriced ? {} : { costUsd: row.cost_usd };
+}
 
 /**
  * D42(d) read-time coalesce: per (span_id, field), the earliest-timestamp log
@@ -163,19 +185,20 @@ function toLlmDetail(
   status: SpanStatus,
   eventFill: { prompt?: string; completion?: string } | undefined,
 ): LlmDetail {
+  const reported = reportedTokens(row);
+  const finishReason = toFinishReason(row.finish_reason, status);
   return {
     model: row.gen_ai_response_model || row.gen_ai_request_model,
-    inputTokens: row.input_tokens,
-    outputTokens: row.output_tokens,
-    costUsd: row.cost_usd,
+    ...(reported.input ? { inputTokens: row.input_tokens } : {}),
+    ...(reported.output ? { outputTokens: row.output_tokens } : {}),
+    ...toCost(row, reported.input && reported.output),
     // D42(d): a non-empty span column always wins; only when it is empty does
     // the earliest event-derived row fill it in, per field independently.
     // Content never enters cost/token computation above — those stay
     // span-attribute-sourced (D9) regardless of which branch fills the text.
     prompt: row.prompt || eventFill?.prompt || "",
     completion: row.completion || eventFill?.completion || "",
-    finishReason:
-      status === "error" ? "error" : (FINISH_REASONS[row.finish_reason] ?? "stop"),
+    ...(finishReason ? { finishReason } : {}),
   };
 }
 
@@ -391,11 +414,16 @@ export function toTrace(
   const nearby = nearbyLogRows.slice(0, NEARBY_LOG_CAP);
   const renderedLogs = logRows.filter((row) => !isContentCarrier(row));
   const k8sEvents = eventRows.map(toK8sEvent);
+  const calls = spans.flatMap((s) => s.llm ?? []);
+  const callsWithoutTokens = calls.filter((c) => c.inputTokens === undefined || c.outputTokens === undefined).length;
+  const callsWithoutCost = calls.filter((c) => c.costUsd === undefined).length;
   return {
     ...toTraceSummary(summary),
     rootName: summary.root_name || root?.name || "(unnamed root)",
     method: summary.root_method || root?.attrs["http.request.method"]?.toString() || "—",
     service: summary.root_service || root?.service || "",
+    ...(callsWithoutTokens > 0 ? { callsWithoutTokens } : {}),
+    ...(callsWithoutCost > 0 ? { callsWithoutCost } : {}),
     spans,
     logs: [...renderedLogs, ...nearby].map((row, i) => toLogRecord(row, i)),
     ...(nearbyLogsTruncated ? { nearbyLogsTruncated: true } : {}),

@@ -140,31 +140,33 @@ test("D461: the unpriced sentence and the zero-calls empty state are frozen and 
 /**
  * `fmtCost(0)` already returns "—", so a fully-unpriced row would print "—"
  * even if nobody meant it to. These pin the DELIBERATE path — the cell reads
- * `unpricedCalls`, not the formatter's zero — so replacing `fmtCost` with a
+ * the counts, not the formatter's zero — so replacing `fmtCost` with a
  * `$0.00`-printing formatter cannot silently turn this page into a liar.
  */
 const FLAT = LIVE.replace(/\s+/g, " ");
 
-test("D461: unpriced is read from the counts, not inferred from a zero cost", () => {
+test("D461: an unknown cost is read from the counts, not inferred from a zero cost", () => {
   assert.ok(
     FLAT.includes(
-      'm.unpricedCalls === m.calls ? "—" : m.unpricedCalls > 0 ? `${fmtCost(m.costUsd)} (${m.unpricedCalls} unpriced)` : cost(m)',
+      'if (unknown === 0) return cost(of); return unknown === of.calls && of.costUsd === 0 ? "—" : `${fmtCost(of.costUsd)} (${unknown.toLocaleString("en-US")} unknown)`;',
     ),
-    "an all-unpriced model row must render — from unpricedCalls === calls, and a mixed row its priced sum plus (N unpriced)",
+    "a row without one known cost must render —, and a mixed row its known sum plus (N unknown)",
   );
+  assert.ok(FLAT.includes("const unknownCalls = (of: Spend) => of.uncountedCalls + of.unpricedCalls;"), "both reasons count as unknown");
+  assert.ok(FLAT.includes("{costCell(m)}") && FLAT.includes("{costCell(s)}"), "both tables say what their sum leaves out");
   assert.ok(
-    FLAT.includes('of.costUsd === 0 && of.freeCalls > 0 && of.unpricedCalls === 0 ? "$0.00" : fmtCost(of.costUsd)'),
-    "$0.00 may be printed for calls ingest marked as free, and never beside one whose price is unknown",
+    FLAT.includes('of.costUsd === 0 && of.freeCalls > 0 && unknownCalls(of) === 0 ? "$0.00" : fmtCost(of.costUsd)'),
+    "$0.00 may be printed for calls ingest marked as free, and never beside one whose cost is unknown",
   );
   assert.equal(FLAT.split('"$0.00"').length, 2, "$0.00 is printed in one place, behind that condition");
-  const statAt = FLAT.indexOf('<Stat label="unpriced calls" value={totals.unpricedCalls');
-  assert.ok(statAt > 0, "the 'unpriced calls' stat card is missing");
+  const statAt = FLAT.indexOf('<Stat label="calls · cost unknown" value={unknownCalls(totals)');
+  assert.ok(statAt > 0, "the 'calls · cost unknown' stat card is missing");
   assert.ok(
-    statAt < FLAT.indexOf("totals.unpricedCalls > 0 &&"),
-    "the stat card must sit above the unpriced section's gate — it is a count, shown at 0 too (D461)",
+    statAt < FLAT.indexOf("unknownCalls(totals) > 0 &&"),
+    "the stat card must sit above the section's gate — it is a count, shown at 0 too (D461)",
   );
-  const unpricedTable = FLAT.slice(FLAT.indexOf("report.unpricedModels.map"));
-  assert.ok(unpricedTable.includes(">—</td>"), "every unpriced model's cost cell must read —, never a price");
+  const unknownTable = FLAT.slice(FLAT.indexOf("report.unknownCosts.map"));
+  assert.ok(unknownTable.includes("{REASON[u.reason]}</td>"), "every row must say why its cost is unknown");
   assert.ok(FLAT.includes("> why </Link>"), "the not-do doc link's text must be 'why'");
 });
 
@@ -172,7 +174,7 @@ test("D402/D475: the cap sentences fire only on truncation, and the chart render
   for (const gate of [
     "report.totalModels > report.byModel.length &&",
     "report.totalServices > report.byService.length &&",
-    "report.totalUnpricedModels > report.unpricedModels.length &&",
+    "report.totalUnknownCosts > report.unknownCosts.length &&",
   ]) {
     assert.ok(FLAT.includes(gate), `a cap sentence must be gated on truncation: ${gate}`);
   }

@@ -10,6 +10,7 @@ import {
 } from "@/lib/costs-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
+import { TOKENS_MISSING, TOKENS_MISSING_PG } from "@/server/token-counts";
 
 /**
  * Trace-derived LLM unit economics (D460/D461). Every statement here reads
@@ -21,33 +22,40 @@ import { forStore } from "@/server/telemetry-store";
  * Cost is priced at INGEST (`services/ingest/internal/pricing`), so a model
  * with no price row lands in `cost_usd` as 0, and so does a call that was
  * genuinely free. Only ingest can tell them apart, and it marks the free one
- * (`FREE` below). Naming the unpriced ones is this module's job, not the
- * page's: every grouped read carries `unpricedCalls`, and the unpriced models
- * get a list of their own (D461) — they have cost 0 and would fall straight
- * out of a top-10 ranked by spend.
+ * (`callKind` below). A call whose sender did not report its tokens is a 0 too, or
+ * the price of the one count it did report. Naming the calls without a known
+ * cost is this module's job, not the page's: every grouped read counts them by
+ * reason, and their models get a list of their own (D461) — most have cost 0 and
+ * would fall straight out of a top-10 ranked by spend.
  */
 
 /** Response model when the provider named one, else what was asked for (`adapters.ts:167`). */
 const MODEL = "if(gen_ai_response_model != '', gen_ai_response_model, gen_ai_request_model)";
 
 /**
- * A call whose price is known and is 0: a `:free` model, an answer from a
+ * What `cost_usd` says about a call. One text, used by every statement that
+ * counts or lists calls without a known cost, so the page's numbers and the
+ * list's cannot drift apart.
+ *
+ * `uncounted`: a token count is missing, so the cost is 0 or a part.
+ * `free`: the price is known and is 0 — a `:free` model, an answer from a
  * gateway's cache, a self-hosted model a workspace priced at 0. Ingest writes
  * this attribute and drops a sender's (`attrCostFree`, mapping.go).
+ * `unpriced`: ingest's no-price-row sentinel (`pricing.go` Cost) — tokens moved,
+ * nothing was charged, and nothing says that this is the price. A call without
+ * the mark stays unpriced: that is the side to be wrong on.
+ *
+ * The attributes are the slow part of a row. Only a call with a 0 in it needs
+ * them, and no call needs them twice.
  */
-const FREE = "mapContains(attributes, 'obstack.cost.free')";
-const FREE_PG = "attributes ? 'obstack.cost.free'";
-
-/**
- * Ingest's no-price-row sentinel (`pricing.go` Cost): tokens moved, nothing was
- * charged, and nothing says that this is the price. One text, used by every
- * statement that counts or lists unpriced calls, so the page's "unpriced" and
- * the list's "unpriced" cannot drift apart. A call without the mark stays
- * unpriced: that is the side to be wrong on.
- */
-const unpriced = (free: string) => `input_tokens + output_tokens > 0 AND cost_usd = 0 AND NOT ${free}`;
-const UNPRICED = unpriced(FREE);
-const UNPRICED_PG = unpriced(FREE_PG);
+const callKind = (missing: string, free: string) => `CASE
+          WHEN ${missing} THEN 'uncounted'
+          WHEN cost_usd > 0 OR input_tokens + output_tokens = 0 THEN 'known'
+          WHEN ${free} THEN 'free'
+          ELSE 'unpriced'
+        END`;
+const KIND = callKind(TOKENS_MISSING, "mapContains(attributes, 'obstack.cost.free')");
+const KIND_PG = callKind(TOKENS_MISSING_PG, "attributes ? 'obstack.cost.free'");
 
 /**
  * The scope predicate every statement carries, plus the layer fence. `spans` is
@@ -87,6 +95,7 @@ SELECT
     toString(in_tokens)               AS input_tokens,
     toString(out_tokens)              AS output_tokens,
     toString(n_calls)                 AS calls,
+    toString(n_uncounted)             AS uncounted_calls,
     toString(n_unpriced)              AS unpriced_calls,
     toString(n_free)                  AS free_calls,
     toString(count() OVER ())         AS total_models,
@@ -94,6 +103,7 @@ SELECT
     toString(sum(in_tokens) OVER ())  AS all_input_tokens,
     toString(sum(out_tokens) OVER ()) AS all_output_tokens,
     toString(sum(n_calls) OVER ())    AS all_calls,
+    toString(sum(n_uncounted) OVER ()) AS all_uncounted_calls,
     toString(sum(n_unpriced) OVER ()) AS all_unpriced_calls,
     toString(sum(n_free) OVER ())     AS all_free_calls
 FROM (
@@ -104,8 +114,9 @@ FROM (
         sum(input_tokens)    AS in_tokens,
         sum(output_tokens)   AS out_tokens,
         count()              AS n_calls,
-        countIf(${UNPRICED}) AS n_unpriced,
-        countIf(${FREE})     AS n_free
+        countIf(${KIND} = 'uncounted') AS n_uncounted,
+        countIf(${KIND} = 'unpriced')  AS n_unpriced,
+        countIf(${KIND} = 'free')      AS n_free
     FROM obstack.spans${LLM_IN_WINDOW}
     GROUP BY model
 )
@@ -122,6 +133,7 @@ SELECT
     service,
     cost                      AS cost_usd,
     toString(n_calls)         AS calls,
+    toString(n_uncounted)     AS uncounted_calls,
     toString(n_unpriced)      AS unpriced_calls,
     toString(n_free)          AS free_calls,
     toString(n_models)        AS model_count,
@@ -131,8 +143,9 @@ FROM (
         service,
         sum(cost_usd)        AS cost,
         count()              AS n_calls,
-        countIf(${UNPRICED}) AS n_unpriced,
-        countIf(${FREE})     AS n_free,
+        countIf(${KIND} = 'uncounted') AS n_uncounted,
+        countIf(${KIND} = 'unpriced')  AS n_unpriced,
+        countIf(${KIND} = 'free')      AS n_free,
         uniqExact(${MODEL})  AS n_models
     FROM obstack.spans${LLM_IN_WINDOW}
     GROUP BY service
@@ -145,20 +158,24 @@ LIMIT {cap:UInt32}`;
  * never place in `BY_MODEL_SQL`'s ranking once a single priced model exists —
  * ranking these by call volume is the only way the page can name them.
  */
-const UNPRICED_MODELS_SQL = `
+const UNKNOWN_COSTS_SQL = `
 SELECT
     model,
-    toString(n_calls)         AS calls,
-    toString(count() OVER ()) AS total_unpriced_models
+    reason,
+    toString(n_calls)                              AS calls,
+    toString(count() OVER ())                      AS total_unknown_costs,
+    toString(countIf(reason = 'unpriced') OVER ()) AS total_unpriced_models
 FROM (
     SELECT
         ${MODEL} AS model,
+        ${KIND} AS reason,
         count()  AS n_calls
     FROM obstack.spans${LLM_IN_WINDOW}
-      AND ${UNPRICED}
-    GROUP BY model
+      AND (cost_usd = 0 OR input_tokens = 0 OR output_tokens = 0)
+    GROUP BY model, reason
+    HAVING reason IN ('uncounted', 'unpriced')
 )
-ORDER BY n_calls DESC, model
+ORDER BY n_calls DESC, model, reason
 LIMIT {cap:UInt32}`;
 
 /**
@@ -183,6 +200,12 @@ const LLM_IN_WINDOW_PG = `
       AND layer = 'llm'
       AND start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600)`;
 
+/** Grouped by kind first: written into each `FILTER`, the kind would be worked out once per count. */
+const countKindsPg = `
+        coalesce(sum(n) FILTER (WHERE kind = 'uncounted'), 0) AS n_uncounted,
+        coalesce(sum(n) FILTER (WHERE kind = 'unpriced'), 0)  AS n_unpriced,
+        coalesce(sum(n) FILTER (WHERE kind = 'free'), 0)      AS n_free`;
+
 const BY_MODEL_SQL_PG = `
 SELECT
     model,
@@ -191,6 +214,7 @@ SELECT
     in_tokens::text                   AS input_tokens,
     out_tokens::text                  AS output_tokens,
     n_calls::text                     AS calls,
+    n_uncounted::text                 AS uncounted_calls,
     n_unpriced::text                  AS unpriced_calls,
     n_free::text                      AS free_calls,
     (count(*) OVER ())::text          AS total_models,
@@ -198,19 +222,29 @@ SELECT
     (sum(in_tokens) OVER ())::text    AS all_input_tokens,
     (sum(out_tokens) OVER ())::text   AS all_output_tokens,
     (sum(n_calls) OVER ())::text      AS all_calls,
+    (sum(n_uncounted) OVER ())::text  AS all_uncounted_calls,
     (sum(n_unpriced) OVER ())::text   AS all_unpriced_calls,
     (sum(n_free) OVER ())::text       AS all_free_calls
 FROM (
     SELECT
-        ${MODEL_PG}          AS model,
-        max(gen_ai_system)   AS system,
-        sum(cost_usd)        AS cost,
-        sum(input_tokens)    AS in_tokens,
-        sum(output_tokens)   AS out_tokens,
-        count(*)             AS n_calls,
-        count(*) FILTER (WHERE ${UNPRICED_PG}) AS n_unpriced,
-        count(*) FILTER (WHERE ${FREE_PG})     AS n_free
-    FROM telemetry.spans${LLM_IN_WINDOW_PG}
+        model,
+        max(system)     AS system,
+        sum(cost)       AS cost,
+        sum(in_tokens)  AS in_tokens,
+        sum(out_tokens) AS out_tokens,
+        sum(n)          AS n_calls,${countKindsPg}
+    FROM (
+        SELECT
+            ${MODEL_PG}        AS model,
+            ${KIND_PG} AS kind,
+            max(gen_ai_system) AS system,
+            sum(cost_usd)      AS cost,
+            sum(input_tokens)  AS in_tokens,
+            sum(output_tokens) AS out_tokens,
+            count(*)           AS n
+        FROM telemetry.spans${LLM_IN_WINDOW_PG}
+        GROUP BY 1, 2
+    ) AS kinds
     GROUP BY model
 ) AS models
 ORDER BY cost DESC, n_calls DESC, model
@@ -219,26 +253,52 @@ LIMIT {cap:UInt32}`;
 const BY_SERVICE_SQL_PG = `
 SELECT
     service,
-    sum(cost_usd)                                 AS cost_usd,
-    count(*)::text                                AS calls,
-    (count(*) FILTER (WHERE ${UNPRICED_PG}))::text AS unpriced_calls,
-    (count(*) FILTER (WHERE ${FREE_PG}))::text    AS free_calls,
-    count(DISTINCT ${MODEL_PG})::text             AS model_count,
-    (count(*) OVER ())::text                      AS total_services
-FROM telemetry.spans${LLM_IN_WINDOW_PG}
-GROUP BY service
-ORDER BY sum(cost_usd) DESC, count(*) DESC, service
+    cost                     AS cost_usd,
+    n_calls::text            AS calls,
+    n_uncounted::text        AS uncounted_calls,
+    n_unpriced::text         AS unpriced_calls,
+    n_free::text             AS free_calls,
+    n_models::text           AS model_count,
+    (count(*) OVER ())::text AS total_services
+FROM (
+    SELECT
+        service,
+        sum(cost)             AS cost,
+        sum(n)                AS n_calls,${countKindsPg},
+        count(DISTINCT model) AS n_models
+    FROM (
+        SELECT
+            service,
+            ${MODEL_PG}   AS model,
+            ${KIND_PG} AS kind,
+            sum(cost_usd) AS cost,
+            count(*)      AS n
+        FROM telemetry.spans${LLM_IN_WINDOW_PG}
+        GROUP BY 1, 2, 3
+    ) AS kinds
+    GROUP BY service
+) AS services
+ORDER BY cost DESC, n_calls DESC, service
 LIMIT {cap:UInt32}`;
 
-const UNPRICED_MODELS_SQL_PG = `
+const UNKNOWN_COSTS_SQL_PG = `
 SELECT
-    ${MODEL_PG}              AS model,
-    count(*)::text           AS calls,
-    (count(*) OVER ())::text AS total_unpriced_models
-FROM telemetry.spans${LLM_IN_WINDOW_PG}
-  AND ${UNPRICED_PG}
-GROUP BY model
-ORDER BY count(*) DESC, model
+    model,
+    reason,
+    n_calls::text                                               AS calls,
+    (count(*) OVER ())::text                                    AS total_unknown_costs,
+    (count(*) FILTER (WHERE reason = 'unpriced') OVER ())::text AS total_unpriced_models
+FROM (
+    SELECT
+        ${MODEL_PG} AS model,
+        ${KIND_PG} AS reason,
+        count(*) AS n_calls
+    FROM telemetry.spans${LLM_IN_WINDOW_PG}
+      AND (cost_usd = 0 OR input_tokens = 0 OR output_tokens = 0)
+    GROUP BY 1, 2
+) AS calls
+WHERE reason IN ('uncounted', 'unpriced')
+ORDER BY n_calls DESC, model, reason
 LIMIT {cap:UInt32}`;
 
 const SERIES_SQL_PG = `
@@ -257,6 +317,7 @@ interface ModelRowSql {
   input_tokens: string;
   output_tokens: string;
   calls: string;
+  uncounted_calls: string;
   unpriced_calls: string;
   free_calls: string;
   total_models: string;
@@ -264,6 +325,7 @@ interface ModelRowSql {
   all_input_tokens: string;
   all_output_tokens: string;
   all_calls: string;
+  all_uncounted_calls: string;
   all_unpriced_calls: string;
   all_free_calls: string;
 }
@@ -272,15 +334,18 @@ interface ServiceRowSql {
   service: string;
   cost_usd: number;
   calls: string;
+  uncounted_calls: string;
   unpriced_calls: string;
   free_calls: string;
   model_count: string;
   total_services: string;
 }
 
-interface UnpricedRowSql {
+interface UnknownCostRowSql {
   model: string;
+  reason: "uncounted" | "unpriced";
   calls: string;
+  total_unknown_costs: string;
   total_unpriced_models: string;
 }
 
@@ -293,7 +358,7 @@ interface SeriesRowSql {
 /** No model rows is no LLM calls — every total is 0, which is a fact, not a missing price. */
 function totalsOf(rows: ModelRowSql[]): CostsTotals {
   if (rows.length === 0) {
-    return { costUsd: 0, inputTokens: 0, outputTokens: 0, calls: 0, unpricedCalls: 0, freeCalls: 0 };
+    return { costUsd: 0, inputTokens: 0, outputTokens: 0, calls: 0, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0 };
   }
   const row = rows[0];
   return {
@@ -301,6 +366,7 @@ function totalsOf(rows: ModelRowSql[]): CostsTotals {
     inputTokens: Number(row.all_input_tokens),
     outputTokens: Number(row.all_output_tokens),
     calls: Number(row.all_calls),
+    uncountedCalls: Number(row.all_uncounted_calls),
     unpricedCalls: Number(row.all_unpriced_calls),
     freeCalls: Number(row.all_free_calls),
   };
@@ -350,7 +416,7 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
     keys.push(k);
   }
 
-  const [modelRows, serviceRows, unpricedRows, seriesRows] = await Promise.all([
+  const [modelRows, serviceRows, unknownRows, seriesRows] = await Promise.all([
     ch.queryRows<ModelRowSql>(forStore(BY_MODEL_SQL, BY_MODEL_SQL_PG), {
       window_hours: windowHours,
       cap: COSTS_GROUP_CAP,
@@ -359,7 +425,7 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
       window_hours: windowHours,
       cap: COSTS_GROUP_CAP,
     }),
-    ch.queryRows<UnpricedRowSql>(forStore(UNPRICED_MODELS_SQL, UNPRICED_MODELS_SQL_PG), {
+    ch.queryRows<UnknownCostRowSql>(forStore(UNKNOWN_COSTS_SQL, UNKNOWN_COSTS_SQL_PG), {
       window_hours: windowHours,
       cap: COSTS_GROUP_CAP,
     }),
@@ -397,6 +463,7 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
       inputTokens: Number(row.input_tokens),
       outputTokens: Number(row.output_tokens),
       calls: Number(row.calls),
+      uncountedCalls: Number(row.uncounted_calls),
       unpricedCalls: Number(row.unpriced_calls),
       freeCalls: Number(row.free_calls),
     })),
@@ -407,14 +474,15 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
       service: row.service,
       costUsd: row.cost_usd,
       calls: Number(row.calls),
+      uncountedCalls: Number(row.uncounted_calls),
       unpricedCalls: Number(row.unpriced_calls),
       freeCalls: Number(row.free_calls),
       modelCount: Number(row.model_count),
     })),
     totalServices: serviceRows.length === 0 ? 0 : Number(serviceRows[0].total_services),
-    unpricedModels: unpricedRows.map((row) => ({ model: row.model, calls: Number(row.calls) })),
-    totalUnpricedModels:
-      unpricedRows.length === 0 ? 0 : Number(unpricedRows[0].total_unpriced_models),
+    unknownCosts: unknownRows.map((row) => ({ model: row.model, reason: row.reason, calls: Number(row.calls) })),
+    totalUnknownCosts: unknownRows.length === 0 ? 0 : Number(unknownRows[0].total_unknown_costs),
+    totalUnpricedModels: unknownRows.length === 0 ? 0 : Number(unknownRows[0].total_unpriced_models),
     series,
   };
 }

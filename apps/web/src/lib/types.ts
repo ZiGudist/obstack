@@ -5,12 +5,17 @@ export type SpanStatus = "ok" | "error";
 
 export interface LlmDetail {
   model: string;
-  inputTokens: number;
-  outputTokens: number;
-  costUsd: number;
+  /** absent when the sender did not report it, which is not 0 */
+  inputTokens?: number;
+  outputTokens?: number;
+  /** absent when it is not known: no price for the model, or a missing token count */
+  costUsd?: number;
+  /** instead of `costUsd`, when a token count is missing: what the other one cost */
+  costAtLeastUsd?: number;
   prompt: string;
   completion: string;
-  finishReason: "stop" | "length" | "truncated" | "error";
+  /** stop, length, truncated, interrupted, error, or a word of the sender's own; absent when there was none */
+  finishReason?: string;
 }
 
 export interface Span {
@@ -105,6 +110,9 @@ export interface Trace {
   spanCount: number;
   totalTokens: number;
   costUsd: number;
+  /** how many model calls the two totals above leave out, or count in part; omitted when none, and on lists, which do not know */
+  callsWithoutTokens?: number;
+  callsWithoutCost?: number;
   services: string[];
   models: string[];
   spans: Span[];

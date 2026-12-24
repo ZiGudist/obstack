@@ -68,7 +68,7 @@ export function costsReport(range: CostsRange): CostsReport {
       model.outputTokens += row.outputTokens;
     } else {
       const { model: name, system, costUsd, calls, inputTokens, outputTokens } = row;
-      byModel.push({ model: name, system, costUsd, calls, inputTokens, outputTokens, unpricedCalls: 0, freeCalls: 0 });
+      byModel.push({ model: name, system, costUsd, calls, inputTokens, outputTokens, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0 });
     }
     const service = byService.find((s) => s.service === row.service);
     if (service) {
@@ -76,7 +76,7 @@ export function costsReport(range: CostsRange): CostsReport {
       service.calls += row.calls;
       service.modelCount += 1;
     } else {
-      byService.push({ service: row.service, costUsd: row.costUsd, calls: row.calls, unpricedCalls: 0, freeCalls: 0, modelCount: 1 });
+      byService.push({ service: row.service, costUsd: row.costUsd, calls: row.calls, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, modelCount: 1 });
     }
   }
   const dearestFirst = (a: { costUsd: number }, b: { costUsd: number }) => b.costUsd - a.costUsd;
@@ -86,12 +86,13 @@ export function costsReport(range: CostsRange): CostsReport {
   const total = (key: "costUsd" | "calls" | "inputTokens" | "outputTokens") => rows.reduce((sum, row) => sum + row[key], 0);
   return {
     range,
-    totals: { costUsd: total("costUsd"), calls: total("calls"), inputTokens: total("inputTokens"), outputTokens: total("outputTokens"), unpricedCalls: 0, freeCalls: 0 },
+    totals: { costUsd: total("costUsd"), calls: total("calls"), inputTokens: total("inputTokens"), outputTokens: total("outputTokens"), uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0 },
     byModel,
     totalModels: byModel.length,
     byService,
     totalServices: byService.length,
-    unpricedModels: [],
+    unknownCosts: [],
+    totalUnknownCosts: 0,
     totalUnpricedModels: 0,
     series: series(range, total("costUsd"), total("calls")),
   };

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { fmtCost, fmtMs, fmtTokens } from "@/lib/format";
+import { fmtMs } from "@/lib/format";
+import { callCost, tokenCount } from "@/lib/llm-labels";
 import { cutText } from "@/lib/log-line";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -162,11 +163,11 @@ export function SpanDetail({ span }: { span: Span }) {
         <div className="mt-3 rounded-md border border-line bg-raised p-2.5">
           <div className="grid grid-cols-2 gap-x-4">
             <KV k="model" v={span.llm.model} />
-            <KV k="finish" v={span.llm.finishReason} />
-            <KV k="tokens.in" v={fmtTokens(span.llm.inputTokens)} />
-            <KV k="tokens.out" v={fmtTokens(span.llm.outputTokens)} />
-            <KV k="cost" v={fmtCost(span.llm.costUsd)} />
             <KV k="latency" v={fmtMs(span.durationMs)} />
+            <KV k="tokens.in" v={tokenCount(span.llm.inputTokens)} fit="wrap" />
+            <KV k="tokens.out" v={tokenCount(span.llm.outputTokens)} fit="wrap" />
+            <KV k="cost" v={callCost(span.llm)} fit="wrap" />
+            {span.llm.finishReason && <KV k="finish" v={span.llm.finishReason} />}
           </div>
           <PromptBlock label="prompt" text={span.llm.prompt} />
           <PromptBlock

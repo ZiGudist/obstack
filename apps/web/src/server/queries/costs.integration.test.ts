@@ -35,6 +35,8 @@ const WORKSPACE_CAP = `ws_itc_${randomBytes(4).toString("hex")}`;
 const WORKSPACE_EDGE = `ws_ite_${randomBytes(4).toString("hex")}`;
 /** Calls that cost 0, with and without a price that says so. */
 const WORKSPACE_FREE = `ws_itf_${randomBytes(4).toString("hex")}`;
+/** Calls whose sender left out a token count. */
+const WORKSPACE_UNCOUNTED = `ws_itu_${randomBytes(4).toString("hex")}`;
 
 const NS_PER_SECOND = BigInt(1_000_000_000);
 const NS_PER_MS = BigInt(1_000_000);
@@ -244,6 +246,27 @@ const FREE_SPANS = [
   }),
 );
 
+/** What a sender can leave out. The columns hold 0 for all of it. */
+const COUNTED = { "gen_ai.usage.input_tokens": "0", "gen_ai.usage.output_tokens": "0" };
+const UNCOUNTED_CALLS: Omit<Parameters<typeof spanRow>[0], "start_time">[] = [
+  // Streams without usage. The second one names a part of the input, which is not the input.
+  { span_id: "u1", service: "chat", gen_ai_request_model: "gpt-4o" },
+  { span_id: "u2", service: "chat", gen_ai_request_model: "gpt-4o", attributes: { "gen_ai.usage.cache_read.input_tokens": "0" } },
+  { span_id: "u3", service: "chat", gen_ai_request_model: "gpt-4o", input_tokens: 10, output_tokens: 5, cost_usd: 0.5 },
+  // A stream left early: the cost is that of the input alone.
+  { span_id: "u4", service: "agent", gen_ai_request_model: "claude", input_tokens: 10, cost_usd: 0.25, attributes: { "gen_ai.usage.input_tokens": "10" } },
+  // The same without a price for the model: one call, one reason.
+  { span_id: "u5", service: "agent", gen_ai_request_model: "acme-ft", input_tokens: 10, attributes: { "gen_ai.usage.input_tokens": "10" } },
+  { span_id: "u6", service: "agent", gen_ai_request_model: "acme-ft", input_tokens: 10, output_tokens: 5 },
+  // Complete: a reported 0, one under older names, and an embedding, which has no output.
+  { span_id: "u7", service: "whole", gen_ai_request_model: "zero", attributes: COUNTED },
+  { span_id: "u8", service: "whole", gen_ai_request_model: "zero", attributes: { "gen_ai.usage.prompt_tokens": "0", "llm.token_count.completion": "0" } },
+  { span_id: "u9", service: "whole", gen_ai_request_model: "text-Embedding-3", input_tokens: 8, cost_usd: 0.125 },
+];
+const UNCOUNTED_SPANS = UNCOUNTED_CALLS.map((call) =>
+  spanRow({ workspace_id: WORKSPACE_UNCOUNTED, start_time: chTimestamp(hoursAgo(1)), ...call }),
+);
+
 /** What each range's window reaches, and what the chart's head must therefore draw. */
 const EDGE_WINDOWS = [
   { range: "24h" as const, costUsd: 0.5625, calls: 2, head: 0.5 },
@@ -263,7 +286,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
   await seed.insert({
     table: "spans",
     format: "JSONEachRow",
-    values: [...WORKSPACE_A_SPANS, ...WORKSPACE_B_SPANS, ...CAP_SPANS, ...EDGE_SPANS, ...FREE_SPANS],
+    values: [...WORKSPACE_A_SPANS, ...WORKSPACE_B_SPANS, ...CAP_SPANS, ...EDGE_SPANS, ...FREE_SPANS, ...UNCOUNTED_SPANS],
   });
 
   const ch = forWorkspace(WORKSPACE_ID);
@@ -278,6 +301,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
       // The `tool` span and the 25h-old call are both absent: five spans are in
       // this workspace's window and four of them are LLM calls.
       calls: 4,
+      uncountedCalls: 0,
       unpricedCalls: 1,
       freeCalls: 0,
     });
@@ -313,6 +337,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         inputTokens: 150,
         outputTokens: 30,
         calls: 2,
+        uncountedCalls: 0,
         unpricedCalls: 0,
         freeCalls: 0,
       },
@@ -323,6 +348,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         inputTokens: 8,
         outputTokens: 4,
         calls: 1,
+        uncountedCalls: 0,
         unpricedCalls: 0,
         freeCalls: 0,
       },
@@ -335,6 +361,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         inputTokens: 12,
         outputTokens: 3,
         calls: 1,
+        uncountedCalls: 0,
         unpricedCalls: 1,
         freeCalls: 0,
       },
@@ -345,22 +372,22 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
   await t.test("by service: spend and its distinct model count, ranked by spend", async () => {
     const report = await queryCosts(ch, "24h");
     assert.deepEqual(report.byService, [
-      { service: "agent", costUsd: 0.75, calls: 2, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
-      { service: "worker", costUsd: 0.125, calls: 2, unpricedCalls: 1, freeCalls: 0, modelCount: 2 },
+      { service: "agent", costUsd: 0.75, calls: 2, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
+      { service: "worker", costUsd: 0.125, calls: 2, uncountedCalls: 0, unpricedCalls: 1, freeCalls: 0, modelCount: 2 },
     ]);
     assert.equal(report.totalServices, 2);
   });
 
   await t.test("the unpriced call is NAMED, never folded into $0 (D461)", async () => {
     const report = await queryCosts(ch, "24h");
-    assert.deepEqual(report.unpricedModels, [{ model: "acme-ft", calls: 1 }]);
+    assert.deepEqual(report.unknownCosts, [{ model: "acme-ft", reason: "unpriced", calls: 1 }]);
     assert.equal(report.totalUnpricedModels, 1);
     // The same call, told three ways, all of them from the same seeded row: a
     // count in the totals, a per-model count, and a name in its own list.
     assert.equal(report.totals.unpricedCalls, 1);
     assert.equal(report.byModel.find((m) => m.model === "acme-ft")?.unpricedCalls, 1);
     // A priced model never appears here, however cheap it is.
-    assert.equal(report.unpricedModels.some((m) => m.model === "claude-haiku"), false);
+    assert.equal(report.unknownCosts.some((m) => m.model === "claude-haiku"), false);
   });
 
   await t.test("a call whose price is 0 is free; one without a price stays unpriced beside it", async () => {
@@ -376,7 +403,33 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
       Object.fromEntries(report.byService.map((s) => [s.service, counts(s)])),
       { local: [2, 0, 2], mixed: [2, 1, 1] },
     );
-    assert.deepEqual(report.unpricedModels, [{ model: "deepseek-v9", calls: 1 }]);
+    assert.deepEqual(report.unknownCosts, [{ model: "deepseek-v9", reason: "unpriced", calls: 1 }]);
+  });
+
+  await t.test("a call whose tokens were not reported is counted apart, and a reported 0 is not", async () => {
+    const report = await queryCosts(forWorkspace(WORKSPACE_UNCOUNTED), "24h");
+    const counts = (row: { calls: number; uncountedCalls: number; unpricedCalls: number }) => [row.calls, row.uncountedCalls, row.unpricedCalls];
+    assert.deepEqual(counts(report.totals), [9, 4, 1]);
+    assert.equal(report.totals.costUsd, 0.875);
+    assert.deepEqual(Object.fromEntries(report.byModel.map((m) => [m.model, counts(m)])), {
+      "gpt-4o": [3, 2, 0],
+      claude: [1, 1, 0],
+      "acme-ft": [2, 1, 1],
+      zero: [2, 0, 0],
+      "text-Embedding-3": [1, 0, 0],
+    });
+    assert.deepEqual(Object.fromEntries(report.byService.map((s) => [s.service, counts(s)])), {
+      chat: [3, 2, 0],
+      agent: [3, 2, 1],
+      whole: [3, 0, 0],
+    });
+    assert.deepEqual(report.unknownCosts, [
+      { model: "gpt-4o", reason: "uncounted", calls: 2 },
+      { model: "acme-ft", reason: "uncounted", calls: 1 },
+      { model: "acme-ft", reason: "unpriced", calls: 1 },
+      { model: "claude", reason: "uncounted", calls: 1 },
+    ]);
+    assert.deepEqual([report.totalUnknownCosts, report.totalUnpricedModels], [4, 1]);
   });
 
   await t.test("the hourly grid draws the window's spend, and every empty hour as 0", async () => {
@@ -450,12 +503,12 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
     assert.deepEqual(report.byModel.map((m) => m.model), ["acme-ft"]);
     assert.equal(report.byModel[0].costUsd, 9.5);
     assert.deepEqual(report.byService, [
-      { service: "agent", costUsd: 9.5, calls: 1, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
+      { service: "agent", costUsd: 9.5, calls: 1, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
     ]);
     assert.equal(report.totalServices, 1, "A's `worker` is the other tenant's");
     // `acme-ft` is unpriced in A and priced here: the unpriced list is scoped
     // like every other number on the page.
-    assert.deepEqual(report.unpricedModels, []);
+    assert.deepEqual(report.unknownCosts, []);
     assert.equal(report.totalUnpricedModels, 0);
   });
 

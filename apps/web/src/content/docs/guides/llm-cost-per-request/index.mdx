@@ -46,6 +46,12 @@ A model that obstack has no price for is shown as **unpriced**, never as $0. A c
 that is known to cost nothing, such as one to a `:free` model at OpenRouter, is
 shown as $0.00.
 
+A call that arrives without its token counts has no known cost either. A trace shows
+them as **not reported**, and **Costs** counts such calls apart, so you can see that a
+total is not complete. Two common reasons: a stream without usage (for OpenAI chat
+completions, set `stream_options: { include_usage: true }`), and a stream that your
+application left early.
+
 ## Six ways to count it wrong
 
 1. **Counting a run twice.** Many libraries put the run's total on the agent span

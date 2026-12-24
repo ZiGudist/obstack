@@ -118,7 +118,7 @@ html[data-look="light"] {
   --color-mid: #3d434e;
   --color-faint: #4f5663;
 }
-[data-look] :is(.glass-panel, .home-talk) .text-bg {
+:is([data-look="dark"], [data-look="light"]) :is(.glass-panel, .home-talk) .text-bg {
   color: var(--paper);
 }
 [data-look="light"] .hover\:bg-white\/10:hover {

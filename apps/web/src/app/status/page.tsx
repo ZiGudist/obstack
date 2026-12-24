@@ -1,10 +1,10 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { STATUS_COMPONENT_IDS, type IncidentStatus, type StatusComponentId } from "@/lib/docs/incidents";
 import { loadIncidents } from "@/lib/docs/incidents-load";
+import { pageMetadata } from "@/lib/site";
 import { statusMonitorUrl } from "@/lib/status-monitor";
 
 /**
@@ -57,10 +57,11 @@ import { statusMonitorUrl } from "@/lib/status-monitor";
  * edge.
  */
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "Status — obstack",
   description: "obstack's components, its monitoring, and any incident notices it has published.",
-};
+  path: "/status",
+});
 
 /**
  * What each component IS — one true sentence apiece, and nothing else. No

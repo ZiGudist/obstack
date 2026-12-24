@@ -11,6 +11,7 @@ import robots from "./robots";
 
 function reset(): void {
   delete process.env.OBSTACK_DATA_MODE;
+  delete process.env.OBSTACK_SITE_ORIGIN;
 }
 
 test("unset (the live default): every agent disallowed, but for the coding agents' guide", () => {
@@ -25,7 +26,26 @@ test("live: every agent disallowed, but for the coding agents' guide", () => {
   reset();
 });
 
-test("mock: every agent allowed", () => {
+test("the website: public pages open, the demo closed, one group for every crawler", () => {
+  reset();
+  process.env.OBSTACK_DATA_MODE = "mock";
+  process.env.OBSTACK_SITE_ORIGIN = "https://site.example.test";
+  assert.deepEqual(robots(), {
+    rules: { userAgent: "*", allow: "/", disallow: ["/app$", "/app/", "/api/"] },
+    sitemap: "https://site.example.test/sitemap.xml",
+  });
+  reset();
+});
+
+test("live with the website's address set: still closed, and it names no sitemap", () => {
+  reset();
+  process.env.OBSTACK_DATA_MODE = "live";
+  process.env.OBSTACK_SITE_ORIGIN = "https://site.example.test";
+  assert.deepEqual(robots(), { rules: { userAgent: "*", allow: "/integrate.md", disallow: "/" } });
+  reset();
+});
+
+test("mock without an address: every agent allowed, to see the noindex it is served", () => {
   reset();
   process.env.OBSTACK_DATA_MODE = "mock";
   assert.deepEqual(robots(), { rules: { userAgent: "*", allow: "/" } });

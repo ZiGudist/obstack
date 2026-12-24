@@ -3,9 +3,11 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { StructuredData } from "@/components/shell/StructuredData";
 import { DocsPage } from "@/components/docs/DocsPage";
-import { docsStaticParams } from "@/lib/docs/docs";
-import { docsMetadata } from "@/lib/docs/load";
+import { docsStaticParams, hrefFor } from "@/lib/docs/docs";
+import { docsMetadata, loadDoc } from "@/lib/docs/load";
+import { docsStructuredData } from "@/lib/structured-data";
 
 /**
  * The PUBLIC docs mount — the site a stranger reads before signing up.
@@ -58,8 +60,10 @@ export default async function PublicDocsPage({
   params: Promise<{ slug?: string[] }>;
 }) {
   const { slug } = await params;
+  const { entry, frontmatter } = await loadDoc(slug ?? []);
   return (
     <div className="flex min-h-screen flex-col bg-bg">
+      <StructuredData data={docsStructuredData({ ...frontmatter, path: hrefFor("/docs", entry.slug) })} />
       <header className="glass glass-header">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-3">

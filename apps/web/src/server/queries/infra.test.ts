@@ -12,6 +12,7 @@ import {
   REC_CPU_NEAR_LIMIT_ABOVE,
   REC_MEMORY_NEAR_LIMIT_ABOVE,
   REC_MEMORY_OVERSIZED_BELOW,
+  SERVER_METRICS,
 } from "@/lib/infra-types";
 import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
@@ -20,10 +21,10 @@ import { queryInfraSnapshot } from "./infra";
 // run with: npm test --workspace apps/web -- infra
 //
 // Hermetic (D96/D113), like services.test.ts: nothing here needs a live
-// ClickHouse. What the two statements COMPUTE — the merge read, the freshness
+// ClickHouse. What the statements COMPUTE — the merge read, the freshness
 // bound, the tenancy — is proven against a seeded server in
 // infra.integration.test.ts; this file proves what the module SENDS and what it
-// makes of the rows it gets back.
+// makes of the rows it gets back. The servers are in infra-servers.test.ts.
 
 // ---- unscoped-SQL tripwire, proven red per table --------------------------
 
@@ -62,8 +63,9 @@ function recorder(responder: (sql: string) => unknown[]): { ch: ScopedClickHouse
   };
 }
 
-/** Statement 2 is the only one that names the 24h window. */
+/** Each statement by the column only it returns. */
 const isWindowCall = (sql: string): boolean => sql.includes("first_bucket_s");
+const isFreshCall = (sql: string): boolean => sql.includes("argMaxMerge(gauge_last)");
 
 // ---- the fixture: rows shaped exactly as ClickHouse returns them ----------
 
@@ -141,29 +143,25 @@ const WINDOW_ROWS = [
 const respond =
   (freshRows: unknown[], windowRows: unknown[] = []) =>
   (sql: string): unknown[] =>
-    isWindowCall(sql) ? windowRows : freshRows;
+    isWindowCall(sql) ? windowRows : isFreshCall(sql) ? freshRows : [];
 
 // ---- the statements ------------------------------------------------------
 
-test("two scoped reads of metric_points_1m, both parameterised, neither naming a service (D457)", async () => {
+test("four scoped reads of the metric store, all parameterised, none naming a service (D457)", async () => {
   const { ch, calls } = recorder(respond(FRESH_ROWS, WINDOW_ROWS));
   await queryInfraSnapshot(ch);
 
-  assert.equal(calls.length, 2, "D457 rules exactly two statements");
+  assert.equal(calls.length, 4, "the logs are asked only for servers, and there is none here");
+  // Who reported in the last days comes from the list of series, never from days of points.
+  assert.deepEqual(
+    calls.map((call) => call.sql.match(/FROM obstack\.(\w+)/)?.[1]).sort(),
+    ["metric_points_1m", "metric_points_1m", "metric_points_1m", "metric_series"],
+  );
   for (const call of calls) {
-    assert.ok(
-      call.sql.includes("FROM obstack.metric_points_1m"),
-      `infra read a table other than the 1m rollup: ${call.sql.trim().split("\n")[0]}`,
-    );
-    assert.equal(
-      /obstack\.(?!metric_points_1m)/.test(call.sql),
-      false,
-      "the only obstack table this module may read is metric_points_1m",
-    );
     assert.ok(call.sql.includes("{workspace_id:String}"), "a statement lost its tenancy predicate");
     assert.ok(!("workspace_id" in call.params), "the scope is the only thing allowed to bind it (D113)");
     assert.ok(!call.sql.includes("FINAL"), "the house rule is GROUP BY plus the matching combinator (D7)");
-    // kubeletstats/k8s_cluster emit no `service.name`: every k8s series carries
+    // The three receivers emit no `service.name`: every series here carries
     // `service = ''`, so a service predicate would return the empty set.
     assert.equal(
       /\bservice\b\s*(=|IN)/.test(call.sql),
@@ -180,19 +178,18 @@ test("two scoped reads of metric_points_1m, both parameterised, neither naming a
       false,
       `the statement names the service column: ${call.sql}`,
     );
-    assert.ok(call.sql.includes("GROUP BY name, series_hash"), "one row per series is the whole point");
+    assert.ok(/GROUP BY (name, )?series_hash/.test(call.sql), "parts of one series are merged before anything reads them");
   }
 });
 
-test("the 17 metric names are BOUND, never spliced into the statement (D11)", async () => {
+test("the metric names are BOUND, never spliced into the statement (D11)", async () => {
   const { ch, calls } = recorder(respond([]));
   await queryInfraSnapshot(ch);
 
-  const [freshCall, windowCall] = calls[0].sql.includes("first_bucket_s")
-    ? [calls[1], calls[0]]
-    : [calls[0], calls[1]];
+  const freshCall = calls.find((call) => isFreshCall(call.sql))!;
+  const windowCall = calls.find((call) => isWindowCall(call.sql))!;
 
-  assert.deepEqual(freshCall.params.names, [...KUBELET_METRICS, ...CLUSTER_METRICS]);
+  assert.deepEqual(freshCall.params.names, [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS]);
   assert.equal(freshCall.params.stale_minutes, INFRA_STALE_MINUTES);
   assert.ok(freshCall.sql.includes("name IN {names:Array(String)}"));
   assert.ok(freshCall.sql.includes("now() - INTERVAL {stale_minutes:UInt32} MINUTE"));
@@ -204,7 +201,7 @@ test("the 17 metric names are BOUND, never spliced into the statement (D11)", as
   assert.ok(windowCall.sql.includes("now() - INTERVAL {window_hours:UInt32} HOUR"));
   assert.ok(windowCall.sql.includes("max(gauge_max)"));
 
-  for (const name of [...KUBELET_METRICS, ...CLUSTER_METRICS]) {
+  for (const name of [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS]) {
     for (const call of calls) {
       assert.equal(
         call.sql.includes(`'${name}'`),
@@ -268,6 +265,11 @@ test("nothing fresh is nothing claimed: empty lists, both flags false, asOf null
     totalRecs: 0,
     hasKubeletMetrics: false,
     hasClusterMetrics: false,
+    clusterQuietSince: null,
+    servers: [],
+    totalServers: 0,
+    quietServers: 0,
+    hasUnnamedServers: false,
     asOf: null,
   });
 });

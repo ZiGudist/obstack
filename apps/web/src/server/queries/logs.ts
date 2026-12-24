@@ -57,6 +57,8 @@ export interface LogFilter {
   service?: string;
   /** exact `k8s_pod` match; absent or empty = every pod */
   pod?: string;
+  /** exact match on the sender's `host.name`; absent or empty = every host */
+  host?: string;
   /** keep only rows carrying a trace id */
   onTraceOnly?: boolean;
   /** window back from the reference clock (D50); default `DEFAULT_LOG_RANGE_MS` */
@@ -226,6 +228,7 @@ FROM (
       AND severity_rank >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({host:String} = '' OR resource_attributes['host.name'] = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}`,
 `
     ORDER BY ${ROW_ORDER}
@@ -253,6 +256,7 @@ FROM (
       AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({host:String} = '' OR resource_attributes ->> 'host.name' = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
         { length: termCount },
         (_, i) => `\n      AND body ILIKE telemetry.containing({q${i}:String})`,
@@ -350,6 +354,7 @@ function searchParams(filter: LogFilter) {
     min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
     service: filter.service ?? "",
     pod: filter.pod ?? "",
+    host: filter.host ?? "",
     on_trace_only: filter.onTraceOnly ? 1 : 0,
     fetch_limit: LOG_SEARCH_CAP + 1,
   };
@@ -385,6 +390,51 @@ export async function queryLogSearch(
     pods: optionNames(options.map((row) => row.k8s_pod)),
     nowMs,
   };
+}
+
+// ---- which servers have lines -----------------------------------------------
+
+/**
+ * How many of the newest lines are looked at. A host's name is an attribute
+ * without an index, so without a bound a busy workspace would have every line of
+ * the window read to draw one link.
+ */
+const HOST_LOG_SCAN = 20_000;
+
+const HOSTS_WITH_LOGS_SQL = `
+SELECT DISTINCT host
+FROM (
+    SELECT resource_attributes['host.name'] AS host
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
+      AND ${NOT_CONTENT_CARRIER}
+    ORDER BY timestamp DESC
+    LIMIT {scan:UInt32}
+)
+WHERE host IN {hosts:Array(String)}`;
+
+const HOSTS_WITH_LOGS_SQL_PG = `
+SELECT DISTINCT host
+FROM (
+    SELECT resource_attributes ->> 'host.name' AS host
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= {since_ms:Int64} * 1000000
+      AND ${NOT_CONTENT_CARRIER}
+    ORDER BY timestamp DESC
+    LIMIT {scan:UInt32}
+) AS newest
+WHERE host = ANY ({hosts:Array(String)})`;
+
+/** Those of these hosts whose lines the logs page would show, in its usual window. */
+export async function queryHostsWithLogs(ch: ScopedClickHouse, hosts: string[]): Promise<Set<string>> {
+  const rows = await ch.queryRows<{ host: string }>(forStore(HOSTS_WITH_LOGS_SQL, HOSTS_WITH_LOGS_SQL_PG), {
+    since_ms: Date.now() - DEFAULT_LOG_RANGE_MS,
+    scan: HOST_LOG_SCAN,
+    hosts,
+  });
+  return new Set(rows.map((row) => row.host));
 }
 
 // ---- one line ---------------------------------------------------------------

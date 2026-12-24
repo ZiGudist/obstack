@@ -26,7 +26,7 @@ export interface McpLiveKey {
 /**
  * The live MCP page (S8.1 D654): four sections and no fifth — the real
  * endpoint (D653), the three client setups generated from it, this workspace's
- * admitted keys, the fifteen tools from THE registry — and the one sentence
+ * admitted keys, the tools from THE registry — and the one sentence
  * about what is not kept (D655). The token is never printed: the header line
  * carries the placeholder, and the keys list carries names, prefixes and
  * scopes. The copy button is on the ENDPOINT, which is not a credential; the

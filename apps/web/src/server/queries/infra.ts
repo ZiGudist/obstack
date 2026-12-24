@@ -1,18 +1,24 @@
 import "server-only";
 import {
   CLUSTER_METRICS,
+  HOST_METRICS,
   INFRA_NODE_CAP,
   INFRA_POD_CAP,
   INFRA_RECS_CAP,
   INFRA_RECS_MIN_OBSERVED_HOURS,
   INFRA_RECS_WINDOW_HOURS,
+  INFRA_SERVER_CAP,
+  INFRA_SERVER_KEEP_DAYS,
   INFRA_STALE_MINUTES,
   KUBELET_METRICS,
   REC_CPU_NEAR_LIMIT_ABOVE,
   REC_MEMORY_NEAR_LIMIT_ABOVE,
   REC_MEMORY_OVERSIZED_BELOW,
+  SERVER_METRICS,
+  SERVER_NETWORK_METRIC,
   type InfraNode,
   type InfraPod,
+  type InfraServer,
   type InfraSnapshot,
   type PodPhase,
   type RecKind,
@@ -20,23 +26,26 @@ import {
 } from "@/lib/infra-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
+import { queryHostsWithLogs } from "./logs";
 
 /**
- * The cluster view (D457), read from the S6.1 metric store and nothing else:
- * the collector's `kubelet_stats` and `k8s_cluster` legs (D450) land in
- * `metric_points_1m` like every other metric, and the k8s identity lives in the
- * rollup's MERGED `attributes` map (D375) rather than in columns of its own.
+ * Servers and the cluster (D457), read from the S6.1 metric store: the
+ * collector's `host_metrics`, `kubelet_stats` and `k8s_cluster` legs (D450) land
+ * in `metric_points_1m` like every other metric, and what a series is about lives
+ * in the rollup's MERGED `attributes` map (D375) rather than in columns of its
+ * own.
  *
- * Two statements, both `GROUP BY` the series key with the matching combinators
+ * Four statements, all `GROUP BY` the series key with the matching combinators
  * (never FINAL, never a bare SELECT — the D7 house rule the 0005 DDL restates):
- * one for the FRESH state of every k8s series, one for the 24h peaks the
- * right-sizing recommendations are made of. Everything after that — which
- * series belongs to which node, pod and container, the caps, the totals and the
- * recs — is TypeScript over at most a few thousand rows (the ingest series cap
- * is 25k per workspace per day, and this reads a 17-name slice of it).
+ * the FRESH state of every series, the 24h peaks the right-sizing
+ * recommendations are made of, who reported in the last days, and the servers'
+ * network traffic. Everything after that — which series belongs to which server,
+ * node, pod and container, the caps, the totals and the recs — is TypeScript over
+ * at most a few thousand rows (the ingest series cap is 25k per workspace per
+ * day, and this reads a slice of it by name).
  *
- * There is NO `service` predicate anywhere below, deliberately: kubeletstats
- * and k8s_cluster emit no `service.name`, so every series here has
+ * There is NO `service` predicate anywhere below, deliberately: none of the
+ * three receivers emits a `service.name`, so every series here has
  * `service = ''` and a catalog-style `service != ''` filter would return the
  * empty set. `infra.test.ts` holds that as a tripwire.
  *
@@ -45,7 +54,10 @@ import { forStore } from "@/server/telemetry-store";
  */
 
 /** The whole whitelist (D450), bound as one parameter — never spelled into the SQL (D11). */
-const FRESH_NAMES = [...KUBELET_METRICS, ...CLUSTER_METRICS];
+const FRESH_NAMES = [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS];
+
+/** Who reported: a host by what only a host sends, and a node by one series of each leg. */
+const REPORTED_NAMES = [...HOST_METRICS, "k8s.node.cpu.usage", "k8s.node.condition_ready"];
 
 /** The two container gauges the recs read over 24h; the type pins both to the whitelist (condition 13). */
 const WINDOW_NAMES: (typeof KUBELET_METRICS)[number][] = [
@@ -53,8 +65,10 @@ const WINDOW_NAMES: (typeof KUBELET_METRICS)[number][] = [
   "container.cpu.usage",
 ];
 
-/** The statement binds exactly the two lists, so "not kubelet" is "cluster". */
 const KUBELET_NAMES = new Set<string>(KUBELET_METRICS);
+const CLUSTER_NAMES = new Set<string>(CLUSTER_METRICS);
+const SERVER_NAMES = new Set<string>(SERVER_METRICS);
+const HOST_NAMES = new Set<string>(HOST_METRICS);
 
 /**
  * One row per fresh series. `gauge_last` is an `AggregateFunction(argMax, …)`,
@@ -128,6 +142,109 @@ WHERE workspace_id = {workspace_id:String}
   AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
 GROUP BY series.workspace_id, series.series_hash`;
 
+/**
+ * One row per host and per node that sent anything in the last days, from the
+ * list of series and not from their points: this is what keeps a server that went
+ * quiet on the page without reading a week of minutes.
+ *
+ * Host metrics that name a pod describe the pod or the node under it, and never a
+ * server of its own.
+ */
+const REPORTED_SQL = `
+SELECT
+    host,
+    node,
+    formatDateTime(toStartOfMinute(max(seen)), '%Y-%m-%dT%H:%iZ', 'UTC') AS last_seen_iso
+FROM (
+    SELECT
+        anyLast(attributes)['host.name']     AS host,
+        anyLast(attributes)['k8s.node.name'] AS node,
+        max(last_seen)                       AS seen
+    FROM obstack.metric_series
+    WHERE workspace_id = {workspace_id:String}
+      AND name IN {names:Array(String)}
+      AND NOT mapContains(attributes, 'k8s.pod.name')
+    GROUP BY name, series_hash
+)
+WHERE seen >= now() - INTERVAL {keep_days:UInt32} DAY
+GROUP BY host, node`;
+
+const REPORTED_SQL_PG = `
+SELECT
+    coalesce(attributes ->> 'host.name', '')                       AS host,
+    coalesce(attributes ->> 'k8s.node.name', '')                   AS node,
+    telemetry.utc_text(max(last_seen), 'YYYY-MM-DD"T"HH24:MI"Z"') AS last_seen_iso
+FROM telemetry.metric_series
+WHERE workspace_id = {workspace_id:String}
+  AND name = ANY ({names:Array(String)})
+  AND NOT attributes ? 'k8s.pod.name'
+  AND last_seen >= telemetry.seconds_ago({keep_days:UInt32} * 86400)
+GROUP BY host, node`;
+
+/**
+ * Bytes per second for each host and direction, all its network cards together.
+ * Of each card's last minutes the newest is left out, because it is still being
+ * filled, and the five before it are averaged. A card with one minute so far has
+ * no rate yet.
+ */
+const NETWORK_SQL = `
+SELECT host, direction, sum(per_second) AS bytes_per_second
+FROM (
+    SELECT
+        anyLast(attributes)['host.name']                                AS host,
+        anyLast(attributes)['direction']                                AS direction,
+        arraySlice(arrayReverseSort(groupArray((bucket, bytes))), 2, 5) AS minutes,
+        arraySum(minute -> minute.2, minutes) / length(minutes) / 60    AS per_second
+    FROM (
+        SELECT series_hash, bucket, anyLast(attributes) AS attributes, sum(sum_delta) AS bytes
+        FROM obstack.metric_points_1m
+        WHERE workspace_id = {workspace_id:String}
+          AND name = {metric:String}
+          AND type = 'sum'
+          AND bucket >= now() - INTERVAL {stale_minutes:UInt32} MINUTE
+        GROUP BY series_hash, bucket
+    )
+    GROUP BY series_hash
+    HAVING length(minutes) > 0
+)
+GROUP BY host, direction`;
+
+const NETWORK_SQL_PG = `
+SELECT
+    coalesce(attributes ->> 'host.name', '') AS host,
+    coalesce(attributes ->> 'direction', '') AS direction,
+    sum(per_second)                          AS bytes_per_second
+FROM telemetry.metric_series AS series
+CROSS JOIN LATERAL (
+    SELECT avg(sum_delta) / 60 AS per_second
+    FROM (
+        SELECT sum_delta
+        FROM telemetry.metric_points_1m
+        WHERE workspace_id = series.workspace_id
+          AND series_hash = series.series_hash
+          AND bucket >= telemetry.seconds_ago({stale_minutes:UInt32} * 60)
+        ORDER BY bucket DESC
+        LIMIT 5 OFFSET 1
+    ) AS minutes
+) AS recent
+WHERE workspace_id = {workspace_id:String}
+  AND name = {metric:String}
+  AND type = 'sum'
+  AND per_second IS NOT NULL
+GROUP BY host, direction`;
+
+interface ReportedRow {
+  host: string;
+  node: string;
+  last_seen_iso: string;
+}
+
+interface NetworkRow {
+  host: string;
+  direction: string;
+  bytes_per_second: number;
+}
+
 interface FreshRow {
   name: string;
   value: number;
@@ -149,6 +266,7 @@ const NODE_ATTR = "k8s.node.name";
 const NAMESPACE_ATTR = "k8s.namespace.name";
 const POD_ATTR = "k8s.pod.name";
 const CONTAINER_ATTR = "k8s.container.name";
+const HOST_ATTR = "host.name";
 
 /** A space cannot occur in a k8s name, so a composite key can never collide. */
 const key = (...parts: string[]): string => parts.join(" ");
@@ -295,14 +413,119 @@ function compareRecs(a: RightsizingRec, b: RightsizingRec): number {
   );
 }
 
+// ---- servers ---------------------------------------------------------------
+
+/** Images that are written once and mounted full, so "100%" says nothing about them. */
+const ALWAYS_FULL = new Set(["squashfs", "iso9660", "erofs", "udf"]);
+
+/** How close a server is to a limit of its own: 1 is there, and a load can go past it. */
+function pressure(s: InfraServer): number {
+  const load = s.load5m !== null && s.cores !== null && s.cores > 0 ? s.load5m / s.cores : 0;
+  return Math.max(s.cpuUsed ?? 0, s.memoryUsed ?? 0, s.fullestDisk?.used ?? 0, load);
+}
+
 /**
- * The whole cluster view in two reads. Nodes, pods and containers are assembled
- * from the fresh set; the recs join that set's LATEST limits against the
- * window's peaks, so a limit that stopped being reported takes its
- * recommendations with it rather than leaving a stale one on the page.
+ * A server that stopped in the last day comes before every other, the last one to
+ * stop first. After that it is known or gone for good, and goes to the end. In
+ * between, the one closest to a limit is first.
+ */
+export function compareServers(dayAgoIso: string) {
+  const group = (s: InfraServer) => (!s.quiet ? 1 : s.lastSeen >= dayAgoIso ? 0 : 2);
+  return (a: InfraServer, b: InfraServer): number =>
+    group(a) - group(b) ||
+    (a.quiet ? b.lastSeen.localeCompare(a.lastSeen) : pressure(b) - pressure(a)) ||
+    a.name.localeCompare(b.name);
+}
+
+const mean = (values: number[]): number | null =>
+  values.length === 0 ? null : values.reduce((sum, v) => sum + v, 0) / values.length;
+
+/**
+ * One server from its fresh series. More than one series can answer for the
+ * processor: a collector that does not fold them sends one per core, and their
+ * mean is the machine.
+ */
+function serverFrom(name: string, lastSeen: string, rows: FreshRow[], network: NetworkRow[]): InfraServer {
+  const newest = (metric: string): number | null => {
+    let found: FreshRow | null = null;
+    for (const row of rows) {
+      if (row.name === metric && (found === null || row.last_seen_iso > found.last_seen_iso)) found = row;
+    }
+    return found === null ? null : found.value;
+  };
+  const inState = (metric: string, state: string): number | null =>
+    mean(rows.filter((row) => row.name === metric && row.attributes.state === state).map((row) => row.value));
+
+  let fullestDisk: InfraServer["fullestDisk"] = null;
+  for (const row of rows) {
+    if (row.name !== "system.filesystem.utilization" || ALWAYS_FULL.has(row.attributes.type)) continue;
+    const mountpoint = row.attributes.mountpoint ?? "";
+    // One disk is often mounted in several places. The shortest path is the one people know it by.
+    if (
+      fullestDisk === null ||
+      row.value > fullestDisk.used ||
+      (row.value === fullestDisk.used && mountpoint.length < fullestDisk.mountpoint.length)
+    ) {
+      fullestDisk = { mountpoint, used: row.value };
+    }
+  }
+
+  const quiet = rows.length === 0;
+  const rate = (direction: string): number | null =>
+    quiet ? null : (network.find((row) => row.direction === direction)?.bytes_per_second ?? null);
+  const idle = inState("system.cpu.utilization", "idle");
+  return {
+    name,
+    quiet,
+    lastSeen,
+    uptimeSeconds: newest("system.uptime"),
+    cpuUsed: idle === null ? null : Math.min(1, Math.max(0, 1 - idle)),
+    cores: newest("system.cpu.logical.count"),
+    load5m: newest("system.cpu.load_average.5m"),
+    memoryUsed: inState("system.memory.utilization", "used"),
+    fullestDisk,
+    networkInBytesPerSecond: rate("receive"),
+    networkOutBytesPerSecond: rate("transmit"),
+    hasLogs: false,
+  };
+}
+
+function byHost<Row>(rows: Row[], hostOf: (row: Row) => string): Map<string, Row[]> {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = groups.get(hostOf(row));
+    if (group) group.push(row);
+    else groups.set(hostOf(row), [row]);
+  }
+  return groups;
+}
+
+/**
+ * Every host that reported in the last days and is not a node of the cluster. A
+ * collector in the cluster can send host metrics too: its series carry the node's
+ * name, or their `host.name` is a node's.
+ */
+function buildServers(reported: ReportedRow[], fresh: FreshRow[], network: NetworkRow[]): InfraServer[] {
+  const nodeNames = new Set(reported.map((row) => row.node).filter((name) => name !== ""));
+  const freshByHost = byHost(fresh, (row) => row.attributes[HOST_ATTR]);
+  const networkByHost = byHost(network, (row) => row.host);
+  return reported
+    .filter((row) => row.host !== "" && row.node === "" && !nodeNames.has(row.host))
+    .map((row) =>
+      serverFrom(row.host, row.last_seen_iso, freshByHost.get(row.host) ?? [], networkByHost.get(row.host) ?? []),
+    )
+    .sort(compareServers(new Date(Date.now() - 86_400_000).toISOString()));
+}
+
+/**
+ * The whole page in four reads, and a fifth when there are servers: which of them
+ * have logs. Nodes, pods and containers are assembled from the fresh set; the
+ * recs join that set's LATEST limits against the window's peaks, so a limit that
+ * stopped being reported takes its recommendations with it rather than leaving a
+ * stale one on the page.
  */
 export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSnapshot> {
-  const [fresh, windowRows] = await Promise.all([
+  const [fresh, windowRows, reported, network] = await Promise.all([
     ch.queryRows<FreshRow>(forStore(FRESH_SERIES_SQL, FRESH_SERIES_SQL_PG), {
       names: FRESH_NAMES,
       stale_minutes: INFRA_STALE_MINUTES,
@@ -310,6 +533,14 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     ch.queryRows<WindowRow>(forStore(CONTAINER_WINDOW_SQL, CONTAINER_WINDOW_SQL_PG), {
       names: WINDOW_NAMES,
       window_hours: INFRA_RECS_WINDOW_HOURS,
+    }),
+    ch.queryRows<ReportedRow>(forStore(REPORTED_SQL, REPORTED_SQL_PG), {
+      names: REPORTED_NAMES,
+      keep_days: INFRA_SERVER_KEEP_DAYS,
+    }),
+    ch.queryRows<NetworkRow>(forStore(NETWORK_SQL, NETWORK_SQL_PG), {
+      metric: SERVER_NETWORK_METRIC,
+      stale_minutes: INFRA_STALE_MINUTES,
     }),
   ]);
 
@@ -320,15 +551,26 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
   let asOf: string | null = null;
   let hasKubeletMetrics = false;
   let hasClusterMetrics = false;
+  let hasUnnamedServers = false;
+  const serverSeries: FreshRow[] = [];
 
   for (const row of fresh) {
-    asOf = asOf === null ? row.last_seen_iso : later(asOf, row.last_seen_iso);
-    if (KUBELET_NAMES.has(row.name)) hasKubeletMetrics = true;
-    else hasClusterMetrics = true;
-
     const attrs = row.attributes ?? {};
     const nodeName = attrs[NODE_ATTR] ?? "";
     const podName = attrs[POD_ATTR] ?? "";
+
+    if (SERVER_NAMES.has(row.name)) {
+      if (nodeName !== "" || podName !== "") continue;
+      if ((attrs[HOST_ATTR] ?? "") !== "") serverSeries.push({ ...row, attributes: attrs });
+      else if (HOST_NAMES.has(row.name)) hasUnnamedServers = true;
+      else continue;
+      asOf = asOf === null ? row.last_seen_iso : later(asOf, row.last_seen_iso);
+      continue;
+    }
+
+    asOf = asOf === null ? row.last_seen_iso : later(asOf, row.last_seen_iso);
+    if (KUBELET_NAMES.has(row.name)) hasKubeletMetrics = true;
+    else if (CLUSTER_NAMES.has(row.name)) hasClusterMetrics = true;
     const namespace = attrs[NAMESPACE_ATTR] ?? "";
     const containerName = attrs[CONTAINER_ATTR] ?? "";
 
@@ -419,6 +661,19 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     }))
     .sort(comparePods);
 
+  const servers = buildServers(reported, serverSeries, network);
+  const shown = servers.slice(0, INFRA_SERVER_CAP);
+  const withLogs =
+    shown.length === 0
+      ? new Set<string>()
+      : await queryHostsWithLogs(
+          ch,
+          shown.map((server) => server.name),
+        );
+
+  const nodeTimes = reported.filter((row) => row.node !== "").map((row) => row.last_seen_iso);
+  const clusterIsQuiet = !hasKubeletMetrics && !hasClusterMetrics && nodeTimes.length > 0;
+
   return {
     nodes: nodeRows.slice(0, INFRA_NODE_CAP),
     totalNodes: nodeRows.length,
@@ -428,6 +683,11 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     totalRecs: recs.length,
     hasKubeletMetrics,
     hasClusterMetrics,
+    clusterQuietSince: clusterIsQuiet ? nodeTimes.reduce(later) : null,
+    servers: shown.map((server) => ({ ...server, hasLogs: withLogs.has(server.name) })),
+    totalServers: servers.length,
+    quietServers: servers.filter((server) => server.quiet).length,
+    hasUnnamedServers,
     asOf,
   };
 }

@@ -63,6 +63,7 @@ const BODY_PINS: Record<string, string> = {
 const RENDER_ORDER = [
   "2026-12-24-three-looks",
   "2026-12-24-no-silent-drops",
+  "2026-12-24-names-and-prices",
   "2026-12-24-more-connectors",
   "2026-12-24-logs-say-their-service",
   "2026-12-24-alerts-when-data-stops",

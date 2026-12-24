@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "Free calls, named traces and long values",
+};
+
+The costs page now shows a call that is free as $0.00: a `:free` model, an answer from a gateway's cache, or a model whose price you set to 0. Only calls without a known price are listed as unpriced. This holds for calls that arrive from now on. A trace that begins behind a caller obstack never heard from is named by its first known span instead of "(unnamed root)". In a trace you can open a long attribute value and copy it, a long log message no longer fills the screen, and each page of the app has its own browser title.

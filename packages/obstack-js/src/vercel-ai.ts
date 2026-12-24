@@ -42,6 +42,8 @@ import { followParts, partReader } from "./vercel-ai-stream";
  *                                  gen_ai.usage.input_tokens/output_tokens and
  *                                  gen_ai.response.finish_reasons in exactly the
  *                                  D8 spelling.
+ *   ai.generateObject.doGenerate — the same for `generateObject`, with the answer in
+ *                                  `ai.response.object`.
  *   ai.streamText.doStream,
  *   ai.streamObject.doStream     — the same for a streamed call.
  *
@@ -83,7 +85,7 @@ import { followParts, partReader } from "./vercel-ai-stream";
 /** Upstream's names. Theirs, not ours — hence not in `attributes.ts`. */
 const AI_OPERATION_ID = "ai.operationId";
 const AI_STREAMED_CALLS: unknown[] = ["ai.streamText.doStream", "ai.streamObject.doStream"];
-const AI_PROVIDER_CALLS: unknown[] = ["ai.generateText.doGenerate", ...AI_STREAMED_CALLS];
+const AI_PROVIDER_CALLS: unknown[] = ["ai.generateText.doGenerate", "ai.generateObject.doGenerate", ...AI_STREAMED_CALLS];
 const AI_MODEL_PROVIDER = "ai.model.provider";
 const AI_PROMPT = "ai.prompt";
 const AI_PROMPT_MESSAGES = "ai.prompt.messages";

@@ -31,6 +31,7 @@ interface Result {
 interface Ai {
   streamText(options: Json): Result;
   generateText(options: Json): Promise<unknown>;
+  generateObject(options: Json): Promise<{ object: unknown }>;
   streamObject(options: Json): { partialObjectStream: AsyncIterable<unknown> };
   ToolLoopAgent: new (options: Json) => { stream(options: Json): Promise<Result> };
   Output: { object(options: Json): unknown };
@@ -119,7 +120,8 @@ function modelOf({ specificationVersion }: Leg, ...answers: Turn[][]): Model {
       async doGenerate() {
         const parts = answer() as Json[];
         const { finishReason, usage } = parts.find((part) => part.type === "finish")!;
-        return { content: [{ type: "text", text: ANSWER }], finishReason, usage, warnings: [], response };
+        const said = parts.map(({ delta }) => delta ?? "").join("");
+        return { content: [{ type: "text", text: said }], finishReason, usage, warnings: [], response };
       },
       async doStream({ abortSignal }: { abortSignal?: AbortSignal }) {
         const turns = [...answer()];
@@ -400,15 +402,29 @@ test("the last part of ai 5 has plain numbers and a plain reason", () => {
   assert.deepEqual(said("unknown", { inputTokens: undefined, outputTokens: undefined }), [undefined, undefined, ""]);
 });
 
-test("streamObject is recorded on ai 6", async () => {
+test("generateObject and streamObject are recorded on ai 6", async () => {
   const leg = LEGS[0]!;
   const object = '{"step":"collector"}';
   const answer = [...begun, { type: "text-delta", id: "1", delta: object }, { type: "text-end", id: "1" }, ended()];
   const schema = leg.ai.jsonSchema({ type: "object", properties: { step: { type: "string" } } });
-  const [span] = await recorded(() =>
-    read(leg.ai.streamObject({ ...PROMPT, ...leg.on, model: modelOf(leg, answer).model, schema }).partialObjectStream),
-  );
-  assert.deepEqual([span!.attributes[D8.system], span!.attributes[D8.completion], reasonOf(span!)], ["openai", object, ["stop"]]);
+  const asked = (telemetry: Json) => ({ ...PROMPT, ...telemetry, model: modelOf(leg, answer).model, schema });
+  const generated = async (telemetry: Json) => {
+    const [span] = await recorded(async () => {
+      assert.deepEqual((await leg.ai.generateObject(asked(telemetry))).object, JSON.parse(object));
+    });
+    return span!;
+  };
+
+  const plain = await generated(leg.on);
+  const [span] = await recorded(() => read(leg.ai.streamObject(asked(leg.on)).partialObjectStream));
+  const { [D8.timeToFirstChunk]: first, ...rest } = genAi(span!);
+  assert.equal(typeof first, "number");
+  assert.deepEqual([span!.name, span!.kind, rest], [plain.name, plain.kind, genAi(plain)]);
+  assert.deepEqual([rest[D8.system], rest[D8.completion], rest[D8.finishReasons]], ["openai", object, ["stop"]]);
+  assert.match(String(rest[D8.prompt]), /Where do I start/);
+
+  const quiet = genAi(await generated(leg.noOutputs));
+  assert.deepEqual(new Set(Object.keys(rest).filter((name) => !(name in quiet))), new Set([D8.prompt, D8.completion]));
 });
 
 test("a call of ai 6 with a tracer of its own is translated", async () => {

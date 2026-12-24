@@ -101,9 +101,11 @@
 //
 // # Scaling seam (packet §1, recorded not silent)
 //
-// SeriesCache state lives in one process's memory, so each replica counts the
-// series it has seen itself: with several, a workspace can go over its cap by that
-// much. Running totals do not depend on it.
+// SeriesCache state lives in one process's memory. The writers read the store's
+// active series into it every minute, so each replica counts what the others have
+// admitted, up to a minute late: with several, a workspace that sends many new series
+// within a minute can go over its cap by that much. Running totals do not depend on
+// it.
 package mapping
 
 import (
@@ -476,14 +478,16 @@ func (c *SeriesCache) reap(workspaceID string) {
 // boot reconciliation from obstack.metric_series (packet §2: the hashes with
 // last_seen >= today). Seeded hashes become established immediately: D376's
 // cap can never reject a series that predates this process, and they count
-// toward ActiveCount right away. A hash already present is left alone.
+// toward ActiveCount right away. A hash already present is left alone, unless it
+// was last seen here before today.
 func (c *SeriesCache) Seed(workspaceID string, hashes []uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ws := c.workspaceLocked(workspaceID)
 	now := c.Now()
+	today := startOfUTCDay(now)
 	for _, h := range hashes {
-		if _, ok := ws[h]; !ok {
+		if lastSeen, ok := ws[h]; !ok || lastSeen.Before(today) {
 			ws[h] = now
 		}
 	}

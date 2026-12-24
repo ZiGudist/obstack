@@ -767,6 +767,24 @@ func TestActiveCountOnlyCountsTodaysSeries(t *testing.T) {
 	}
 }
 
+// The store's active series are read into the cache again and again, for the ones that
+// other receivers have let in. A series that this one knows from yesterday counts
+// today when the store says so.
+func TestSeedCountsASeriesKnownFromYesterday(t *testing.T) {
+	cache := mapping.NewSeriesCache(1)
+	now := t0
+	cache.Now = func() time.Time { return now }
+	cache.Seed(workspaceID, []uint64{1})
+	now = t0.Add(24 * time.Hour)
+	if got := cache.ActiveCount(workspaceID); got != 0 {
+		t.Fatalf("ActiveCount = %d on the next day, want 0", got)
+	}
+	cache.Seed(workspaceID, []uint64{1})
+	if got := cache.ActiveCount(workspaceID); got != 1 {
+		t.Errorf("ActiveCount = %d after the store named it again, want 1", got)
+	}
+}
+
 // Binding test (D380): the activity clock is ingest wall-clock, full stop —
 // a producer cannot backdate its way around the cap. A stream whose points
 // are all timestamped well before today's UTC midnight still counts toward

@@ -229,7 +229,7 @@ func TestWriterCloseSharesOneDeadlineAcrossEveryBatcher(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1), stopRefresh: func() {}}
 	w.spans = newBatcher("spans", 1000, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID },
 		func(ctx context.Context, _ []mapping.SpanRow) error { return blockUntilDone(ctx) })
@@ -298,7 +298,7 @@ func TestWriterCloseDeadlineReachesBothBatchersBeforeEitherDrains(t *testing.T) 
 		return errors.New("clickhouse is down")
 	}
 
-	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1)}
+	w := &Writer{conn: fakeConn{}, sending: make(chan struct{}, 1), stopRefresh: func() {}}
 	w.spans = newBatcher("spans", 1, time.Hour,
 		func(r mapping.SpanRow) string { return r.WorkspaceID }, spansInsert)
 	w.logs = newBatcher("logs", 1, time.Hour,

@@ -57,9 +57,11 @@ def test_what_is_waiting_is_sent_and_the_signal_still_kills() -> None:
     assert ended.stderr == "disk almost full\n"
 
 
+# `os.write`, because the signal can arrive while `print("ready")` still holds stdout,
+# and Python refuses a second print inside the first one.
 HANDLER = """
 def on_stop(signum, frame):
-    print("handler ran", signum == signal.SIGTERM, frame is not None, flush=True)
+    os.write(1, f"handler ran {{signum == signal.SIGTERM}} {{frame is not None}}\\n".encode())
     {ending}
 signal.signal(signal.SIGTERM, on_stop)
 """
@@ -90,7 +92,7 @@ before = signal.getsignal(signal.SIGTERM)
 def on_stop(signum, frame):
     if callable(before):
         before(signum, frame)
-    print("finished the work", flush=True)
+    os.write(1, b"finished the work\\n")
     os._exit(0)
 signal.signal(signal.SIGTERM, on_stop)
 """

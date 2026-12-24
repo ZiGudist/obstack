@@ -52,5 +52,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-anthropic-beta-in-typescript" },
   { slug: "2026-12-25-explain-reads-errors-first" },
   { slug: "2026-12-25-prometheus-exporters" },
+  { slug: "2026-12-25-service-map-callers-left" },
   { slug: "2026-12-25-vercel-ai-streams" },
 ];

@@ -1,57 +1,109 @@
-/** Kubernetes inventory: nodes and pods with health, joined to logs and traces. */
+/**
+ * Kubernetes inventory: nodes and pods with health, joined to logs and traces.
+ *
+ * In the shape the live page is fed (`lib/infra-types.ts`), and drawn by the
+ * live page's own component, so the demo cannot show a field the product does
+ * not have. It used to: a machine type per node, a pod's age, out-of-memory
+ * kills, advice on CPU requests, a month of history.
+ */
+import type { InfraNode, InfraPod, InfraSnapshot, RightsizingRec } from "@/lib/infra-types";
+import { NOW } from "./generate";
 
-export interface K8sNode {
-  name: string;
-  pool: string;
-  cpuPct: number;
-  memPct: number;
-  pods: number;
-  status: "ready" | "pressure";
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+/** The newest full minute, as the page would read it. */
+const AS_OF = new Date(NOW - 60_000).toISOString();
+const NAMESPACE = "loopwork-prod";
+
+function pod(name: string, node: string, restarts: number, memMib: number, limitMib: number, cpuCores: number, cpuLimitCores: number): InfraPod {
+  return {
+    namespace: NAMESPACE,
+    name,
+    node,
+    phase: "running",
+    restarts,
+    cpuUsageCores: cpuCores,
+    cpuLimitCores,
+    memWorkingSetBytes: memMib * MIB,
+    memLimitBytes: limitMib * MIB,
+    lastSeen: AS_OF,
+  };
 }
 
-export const nodes: K8sNode[] = [
-  { name: "gke-prod-pool1-a3f2", pool: "pool1 · e2-standard-4", cpuPct: 46, memPct: 58, pods: 14, status: "ready" },
-  { name: "gke-prod-pool1-f21a", pool: "pool1 · e2-standard-4", cpuPct: 38, memPct: 44, pods: 11, status: "ready" },
-  { name: "gke-prod-pool2-b7c9", pool: "pool2 · n2-highmem-4", cpuPct: 71, memPct: 86, pods: 9, status: "pressure" },
-  { name: "gke-prod-pool3-d4e8", pool: "pool3 · n2-standard-8 (kafka)", cpuPct: 52, memPct: 61, pods: 6, status: "ready" },
+const POOL1A = "gke-prod-pool1-a3f2";
+const POOL1B = "gke-prod-pool1-f21a";
+const POOL2 = "gke-prod-pool2-b7c9";
+const POOL3 = "gke-prod-pool3-d4e8";
+
+/** By memory in use, the order the page's query answers in. */
+export const pods: InfraPod[] = [
+  pod("kafka-broker-2", POOL3, 0, 3072, 4096, 0.94, 2),
+  pod("postgres-0", POOL3, 0, 2458, 4096, 0.66, 2),
+  pod("kb-service-5c66d-qp4wn", POOL1B, 0, 601, 1024, 0.55, 1),
+  pod("agent-worker-7d9fb-kx2rq", POOL2, 3, 492, 512, 0.64, 1),
+  pod("redis-master-0", POOL1A, 0, 412, 1024, 0.09, 1),
+  pod("agent-worker-7d9fb-m8xzt", POOL2, 0, 361, 512, 0.41, 1),
+  pod("agent-worker-7d9fb-p2vnc", POOL2, 0, 344, 512, 0.38, 1),
+  pod("tools-6b6f4-w9qp2", POOL1A, 0, 244, 768, 0.09, 0.5),
+  pod("gateway-84c5f-jw6th", POOL1A, 0, 187, 384, 0.11, 0.5),
+  pod("gateway-84c5f-r2d8m", POOL1B, 0, 179, 384, 0.1, 0.5),
+  pod("sync-worker-59fd7-hh2kq", POOL2, 1, 156, 256, 0.06, 0.5),
+  pod("notifier-6d98c-v7slj", POOL1B, 0, 132, 256, 0.04, 0.5),
 ];
 
-export interface K8sPod {
-  name: string;
-  service: string;
-  node: string;
-  status: "running" | "crashloop" | "pending";
-  restarts24h: number;
-  rssMi: number;
-  limitMi: number;
-  cpuPct: number;
-  age: string;
+function node(name: string, cpuPct: number, memPct: number, cores: number, gib: number, memoryPressure = false): InfraNode {
+  return {
+    name,
+    ready: true,
+    memoryPressure,
+    cpuUsageCores: (cores * cpuPct) / 100,
+    cpuAllocatableCores: cores,
+    memWorkingSetBytes: (gib * GIB * memPct) / 100,
+    memAvailableBytes: (gib * GIB * (100 - memPct)) / 100,
+    memAllocatableBytes: gib * GIB,
+    podCount: pods.filter((p) => p.node === name).length,
+    lastSeen: AS_OF,
+  };
 }
 
-export const pods: K8sPod[] = [
-  { name: "agent-worker-7d9fb-kx2rq", service: "agent-worker", node: "gke-prod-pool2-b7c9", status: "running", restarts24h: 3, rssMi: 492, limitMi: 512, cpuPct: 64, age: "2d" },
-  { name: "agent-worker-7d9fb-m8xzt", service: "agent-worker", node: "gke-prod-pool2-b7c9", status: "running", restarts24h: 0, rssMi: 361, limitMi: 512, cpuPct: 41, age: "2d" },
-  { name: "agent-worker-7d9fb-p2vnc", service: "agent-worker", node: "gke-prod-pool2-b7c9", status: "running", restarts24h: 0, rssMi: 344, limitMi: 512, cpuPct: 38, age: "6h" },
-  { name: "gateway-84c5f-jw6th", service: "gateway", node: "gke-prod-pool1-a3f2", status: "running", restarts24h: 0, rssMi: 187, limitMi: 512, cpuPct: 22, age: "6d" },
-  { name: "gateway-84c5f-r2d8m", service: "gateway", node: "gke-prod-pool1-f21a", status: "running", restarts24h: 0, rssMi: 179, limitMi: 512, cpuPct: 19, age: "6d" },
-  { name: "tools-6b6f4-w9qp2", service: "tools", node: "gke-prod-pool1-a3f2", status: "running", restarts24h: 0, rssMi: 244, limitMi: 768, cpuPct: 17, age: "6d" },
-  { name: "kb-service-5c66d-qp4wn", service: "kb-service", node: "gke-prod-pool1-f21a", status: "running", restarts24h: 0, rssMi: 601, limitMi: 1024, cpuPct: 55, age: "12d" },
-  { name: "sync-worker-59fd7-hh2kq", service: "sync-worker", node: "gke-prod-pool2-b7c9", status: "running", restarts24h: 1, rssMi: 156, limitMi: 384, cpuPct: 12, age: "3d" },
-  { name: "notifier-6d98c-v7slj", service: "notifier", node: "gke-prod-pool1-f21a", status: "running", restarts24h: 0, rssMi: 132, limitMi: 256, cpuPct: 8, age: "9d" },
-  { name: "kafka-broker-2", service: "kafka", node: "gke-prod-pool3-d4e8", status: "running", restarts24h: 0, rssMi: 3072, limitMi: 4096, cpuPct: 47, age: "31d" },
-  { name: "postgres-0", service: "postgres", node: "gke-prod-pool3-d4e8", status: "running", restarts24h: 0, rssMi: 2458, limitMi: 4096, cpuPct: 33, age: "31d" },
-  { name: "redis-master-0", service: "redis", node: "gke-prod-pool1-a3f2", status: "running", restarts24h: 0, rssMi: 412, limitMi: 1024, cpuPct: 9, age: "31d" },
+const nodes: InfraNode[] = [
+  node(POOL1A, 46, 58, 3.92, 13),
+  node(POOL1B, 38, 44, 3.92, 13),
+  node(POOL2, 71, 86, 3.92, 29, true),
+  node(POOL3, 52, 61, 7.91, 29),
 ];
 
-export const rightsizing = [
+const recs: RightsizingRec[] = [
   {
-    title: "agent-worker: raise memory 512Mi → 1Gi",
-    detail: "3 OOM kills in 24h at 96% of limit while streaming. n2-highmem headroom exists on pool2.",
-    impact: "prevents the INC-42 class of failure",
+    namespace: NAMESPACE,
+    pod: "agent-worker-7d9fb-kx2rq",
+    container: "agent-worker",
+    kind: "memory-near-limit",
+    peak: 502 * MIB,
+    limit: 512 * MIB,
+    ratio: 502 / 512,
+    observedHours: 24,
   },
   {
-    title: "tools: reduce CPU request 500m → 250m",
-    detail: "p95 CPU is 17% of request across 30d — the rest is reserved and idle.",
-    impact: "frees 250m of reserved CPU per pod",
+    namespace: NAMESPACE,
+    pod: "tools-6b6f4-w9qp2",
+    container: "tools",
+    kind: "memory-limit-oversized",
+    peak: 262 * MIB,
+    limit: 768 * MIB,
+    ratio: 262 / 768,
+    observedHours: 24,
   },
 ];
+
+export const infraSnapshot: InfraSnapshot = {
+  nodes,
+  totalNodes: nodes.length,
+  pods,
+  totalPods: pods.length,
+  recs,
+  totalRecs: recs.length,
+  hasKubeletMetrics: true,
+  hasClusterMetrics: true,
+  asOf: AS_OF,
+};

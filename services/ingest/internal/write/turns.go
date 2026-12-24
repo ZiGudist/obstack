@@ -13,6 +13,7 @@ import (
 
 // seriesRefresh is how often a workspace's active series are re-read into this
 // instance's cap count, so series admitted by other instances are counted here.
+// Between two reads, each instance can admit as many as were left at the first.
 const seriesRefresh = time.Minute
 
 // metricTurns is what storing a metrics export before its response takes besides

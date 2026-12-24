@@ -153,6 +153,8 @@ interface RenderedPodContainer {
   name?: string;
   env?: RenderedEnv[];
   volumeMounts?: RenderedMount[];
+  livenessProbe?: { timeoutSeconds?: number };
+  readinessProbe?: { timeoutSeconds?: number };
 }
 interface RenderedDoc {
   kind?: string;
@@ -213,6 +215,9 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
  *   6. (0.8.0, the air-gap posture) ClickHouse's crash reporting is switched
  *      off on every render; the notifier hatch and the Explain gateway values
  *      render nothing until set, and exactly their env lines when set.
+ *   7. (0.9.0) every liveness and readiness check states how long it waits:
+ *      the second that Kubernetes takes otherwise restarts healthy pods on a
+ *      busy node.
  *
  * `OBSTACK_CHART_DIR` points every arm at another chart directory: that is
  * how each was proven RED against a deliberately broken copy before it was
@@ -403,6 +408,21 @@ function chartRenderChecks(): void {
     "0.8.0 the web pod states NEXT_TELEMETRY_DISABLED",
     envOf(web(base), "web", "NEXT_TELEMETRY_DISABLED")?.value === "1",
     `value ${JSON.stringify(envOf(web(base), "web", "NEXT_TELEMETRY_DISABLED")?.value ?? null)}`,
+  );
+
+  // 7. the health checks (0.9.0)
+  const checks = base.flatMap((d) =>
+    (d.spec?.template?.spec?.containers ?? []).flatMap((c) =>
+      (["livenessProbe", "readinessProbe"] as const)
+        .filter((probe) => c[probe])
+        .map((probe) => ({ at: `${docKey(d)} ${c.name} ${probe}`, seconds: c[probe]?.timeoutSeconds })),
+    ),
+  );
+  const hasty = checks.filter((c) => c.seconds !== 5).map((c) => c.at);
+  arm(
+    "0.9.0 every health check waits 5 seconds",
+    checks.length > 0 && hasty.length === 0,
+    hasty.length > 0 ? `not these: ${hasty.join(", ")}` : `${checks.length} checks`,
   );
 
   if (problems.length > 0) {

@@ -3,7 +3,6 @@ package mapping
 import (
 	"maps"
 	"strings"
-	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -12,22 +11,27 @@ import (
 // LogRows maps a decoded log payload to obstack.logs rows. Trace context is kept
 // as-is: a record without it gets empty ids, which is a first-class case (not
 // every log line happens inside a span) and sorts to the head of the ordering
-// key rather than polluting a trace's range read. No record is refused.
-func LogRows(workspaceID string, ld plog.Logs) []LogRow {
-	arrived := pcommon.NewTimestampFromTime(time.Now())
-	rows := make([]LogRow, 0, ld.LogRecordCount())
+// key rather than polluting a trace's range read. rejected holds the records whose
+// time is too long ago or too far ahead, for the sender to be told.
+func LogRows(workspaceID string, ld plog.Logs) (rows []LogRow, rejected Rejected) {
+	arrived := pcommon.NewTimestampFromTime(Now())
+	rows = make([]LogRow, 0, ld.LogRecordCount())
 	for _, rl := range ld.ResourceLogs().All() {
 		res := mapResource(rl.Resource().Attributes())
 		for _, sl := range rl.ScopeLogs().All() {
 			for _, record := range sl.LogRecords().All() {
-				rows = append(rows, mapLogRecord(workspaceID, res, record, arrived))
+				at := logTime(record, arrived)
+				if rejected.LogTimes.refuses(res.service, at) {
+					continue
+				}
+				rows = append(rows, mapLogRecord(workspaceID, res, record, at))
 			}
 		}
 	}
-	return rows
+	return rows, rejected
 }
 
-func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, arrived pcommon.Timestamp) LogRow {
+func logTime(record plog.LogRecord, arrived pcommon.Timestamp) pcommon.Timestamp {
 	// Emitters that cannot read the wall clock (browser exporters, some log
 	// bridges) leave Timestamp unset and only fill ObservedTimestamp — the time
 	// the pipeline saw the record, which is the better answer than no time at
@@ -40,7 +44,10 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, arriv
 	if ts == 0 {
 		ts = arrived
 	}
+	return ts
+}
 
+func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, at pcommon.Timestamp) LogRow {
 	// The column is a UInt8 and the spec's range is 0..24; anything outside it
 	// is a broken emitter, and clamping keeps the row rather than losing the
 	// message it carries.
@@ -56,7 +63,7 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, arriv
 
 	row := LogRow{
 		WorkspaceID:    workspaceID,
-		Timestamp:      ts.AsTime(),
+		Timestamp:      at.AsTime(),
 		TraceID:        record.TraceID().String(),
 		SpanID:         record.SpanID().String(),
 		SeverityNumber: uint8(severity),

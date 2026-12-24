@@ -65,8 +65,8 @@ func (s *Server) httpHandler() http.Handler {
 	mux.HandleFunc("POST /v1/logs", func(w http.ResponseWriter, r *http.Request) {
 		req := plogotlp.NewExportRequest()
 		s.export(w, r, req, func(ctx context.Context) (payload, error) {
-			err := s.consumeLogs(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
-			return plogotlp.NewExportResponse(), err
+			rejected, err := s.consumeLogs(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+			return logsResponse(rejected), err
 		})
 	})
 	mux.HandleFunc("POST /v1/metrics", func(w http.ResponseWriter, r *http.Request) {

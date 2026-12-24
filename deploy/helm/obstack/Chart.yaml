@@ -55,7 +55,13 @@ type: application
 # receivers that are all inside the network) and `web.explainBaseUrl` /
 # `web.explainModel` (an internal Anthropic-compatible gateway). Additive;
 # nothing removes or renames a 0.7.0 object — README.md, "Upgrading to 0.8.0".
-version: 0.8.0
+# 0.9.0: every health check waits 5 seconds for its answer. Kubernetes waits one
+# when a chart says nothing, and on a busy node that restarted ClickHouse, ingest and
+# the collector while nothing was wrong with them. Every pod with such a check rolls
+# once on the upgrade. Ingest also gets OBSTACK_APP_URL, from web.betterAuthUrl, for
+# the link in an alert's message. Additive; no value is new and no object is added,
+# removed or renamed — README.md, "Upgrading to 0.9.0".
+version: 0.9.0
 appVersion: "0.1.0"
 annotations:
   artifacthub.io/license: AGPL-3.0-only

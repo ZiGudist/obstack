@@ -23,8 +23,9 @@ func (c *qaA3Consumer) ConsumeTraces(_ context.Context, _ string, td ptrace.Trac
 	return mapping.Rejected{}
 }
 
-func (c *qaA3Consumer) ConsumeLogs(_ context.Context, _ string, ld plog.Logs) {
+func (c *qaA3Consumer) ConsumeLogs(_ context.Context, _ string, ld plog.Logs) mapping.Rejected {
 	c.logs += ld.LogRecordCount()
+	return mapping.Rejected{}
 }
 
 // ConsumeMetrics only needs to exist to satisfy Consumer — this harness's A3

@@ -76,8 +76,8 @@ func newCumulativeHistogramMetrics(name string, bounds []float64, counts []uint6
 }
 
 var (
-	t0 = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	t1 = time.Date(2026, 9, 1, 12, 0, 10, 0, time.UTC)
+	t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	t1 = time.Date(2026, 12, 1, 12, 0, 10, 0, time.UTC)
 )
 
 // newSummaryMetrics builds a summary point; quantiles are pairs of a quantile and its
@@ -532,7 +532,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 	all := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	over := all.AppendEmpty()
 	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
-	over.SetEmptyGauge().DataPoints().AppendEmpty()
+	over.SetEmptyGauge().DataPoints().AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(t0))
 	expo := all.AppendEmpty()
 	expo.SetName("c")
 	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
@@ -764,6 +764,24 @@ func TestActiveCountOnlyCountsTodaysSeries(t *testing.T) {
 	cache.Now = func() time.Time { return nextDay }
 	if got := cache.ActiveCount(workspaceID); got != 0 {
 		t.Errorf("ActiveCount = %d, want 0 — the series' last_seen is not today", got)
+	}
+}
+
+// The store's active series are read into the cache again and again, for the ones that
+// other receivers have let in. A series that this one knows from yesterday counts
+// today when the store says so.
+func TestSeedCountsASeriesKnownFromYesterday(t *testing.T) {
+	cache := mapping.NewSeriesCache(1)
+	now := t0
+	cache.Now = func() time.Time { return now }
+	cache.Seed(workspaceID, []uint64{1})
+	now = t0.Add(24 * time.Hour)
+	if got := cache.ActiveCount(workspaceID); got != 0 {
+		t.Fatalf("ActiveCount = %d on the next day, want 0", got)
+	}
+	cache.Seed(workspaceID, []uint64{1})
+	if got := cache.ActiveCount(workspaceID); got != 1 {
+		t.Errorf("ActiveCount = %d after the store named it again, want 1", got)
 	}
 }
 

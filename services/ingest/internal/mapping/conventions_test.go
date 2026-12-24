@@ -671,7 +671,7 @@ func TestHugeSpansStayCheap(t *testing.T) {
 			// Built from its wire form: PutStr looks for the key first, so adding
 			// this many would itself be quadratic.
 			var body strings.Builder
-			body.WriteString(`{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","startTimeUnixNano":"1","attributes":[{"key":"openinference.span.kind","value":{"stringValue":"LLM"}}`)
+			body.WriteString(`{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","startTimeUnixNano":"1798012600000000000","attributes":[{"key":"openinference.span.kind","value":{"stringValue":"LLM"}}`)
 			for i := range n {
 				k, v := fill(i)
 				fmt.Fprintf(&body, `,{"key":%q,"value":{"stringValue":%q}}`, k, v)

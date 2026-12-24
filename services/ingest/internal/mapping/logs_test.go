@@ -31,7 +31,7 @@ func mapLog(t *testing.T, eventName string, body any, attrs map[string]any) mapp
 	if err := record.Attributes().FromRaw(attrs); err != nil {
 		t.Fatal(err)
 	}
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}

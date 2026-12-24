@@ -135,10 +135,11 @@ func (d *Direct) StoreTraces(ctx context.Context, workspaceID string, td ptrace.
 }
 
 // StoreLogs is StoreTraces for a decoded log export.
-func (d *Direct) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, _ metering.Usage) error {
+func (d *Direct) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, _ metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return store(ctx, d, insertLogRows, mapping.LogRows(workspaceID, ld))
+	rows, rejected := mapping.LogRows(workspaceID, ld)
+	return rejected, store(ctx, d, insertLogRows, rows)
 }
 
 // StoreMetrics is StoreTraces for a decoded metrics export.

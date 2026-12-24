@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -200,7 +201,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 
 	ld := vercelLogsToPdata(entries)
 	if ld.LogRecordCount() > 0 {
-		if err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
+		if _, err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
 			identity.WorkspaceID, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
 			httpStatus, _, message := s.refuseStore(w, identity, err)
 			writeJSONError(w, httpStatus, message)
@@ -377,12 +378,16 @@ func vercelLogsToPdata(entries []vercelLog) plog.Logs {
 
 // setUnixMilli puts a vendor's time, in unix milliseconds, on a record. One that
 // came without a time goes on without one: internal/mapping stores it at the time
-// it arrived.
+// it arrived. A time past the year 2262 becomes the last one there is, for
+// internal/mapping to refuse, where the overflow would be some other time.
 func setUnixMilli(record plog.LogRecord, ms int64) {
 	if ms <= 0 {
 		return
 	}
-	ts := pcommon.NewTimestampFromTime(time.UnixMilli(ms))
+	ts := pcommon.Timestamp(math.MaxInt64)
+	if perMilli := int64(time.Millisecond); ms <= math.MaxInt64/perMilli {
+		ts = pcommon.Timestamp(ms * perMilli)
+	}
 	record.SetTimestamp(ts)
 	record.SetObservedTimestamp(ts)
 }

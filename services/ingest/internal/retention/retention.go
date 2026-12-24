@@ -214,9 +214,13 @@ type Sweeper struct {
 	// wake runs before the first delete of a pass. Nil outside serverless mode.
 	wake func(ctx context.Context) error
 
-	// telemetryWorkspaces lists every workspace that has telemetry in Postgres.
-	// It is set only where the telemetry is kept there (postgres.go).
-	telemetryWorkspaces func(ctx context.Context) ([]string, error)
+	// postgresTelemetry is Config's.
+	postgresTelemetry bool
+	// outer is what the outer bound takes from Postgres, of every workspace that
+	// outerWorkspaces lists: those with rows there, whether or not they still exist
+	// (postgres.go).
+	outer           []pgDelete
+	outerWorkspaces func(ctx context.Context) ([]string, error)
 }
 
 // Config describes one sweeper.
@@ -244,9 +248,11 @@ type Config struct {
 func New(ctx context.Context, cfg Config) (*Sweeper, error) {
 	if cfg.PostgresTelemetry {
 		return &Sweeper{
-			plans:               plansReader(cfg.Pool, cfg.Days),
-			pgDel:               pgDeleter(cfg.Pool),
-			telemetryWorkspaces: telemetryWorkspacesReader(cfg.Pool),
+			plans:             plansReader(cfg.Pool, cfg.Days),
+			pgDel:             pgDeleter(cfg.Pool),
+			postgresTelemetry: true,
+			outer:             telemetryDeletes,
+			outerWorkspaces:   workspacesReader(cfg.Pool, telemetryWorkspacesSQL),
 		}, nil
 	}
 
@@ -258,7 +264,10 @@ func New(ctx context.Context, cfg Config) (*Sweeper, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open clickhouse for retention: %w", err)
 	}
-	s := &Sweeper{close: conn.Close, plans: plansReader(cfg.Pool, cfg.Days), pgDel: pgDeleter(cfg.Pool)}
+	s := &Sweeper{
+		close: conn.Close, plans: plansReader(cfg.Pool, cfg.Days), pgDel: pgDeleter(cfg.Pool),
+		outer: counterDeletes(""), outerWorkspaces: workspacesReader(cfg.Pool, counterWorkspacesSQL),
+	}
 	if cfg.Serverless {
 		s.wake = func(ctx context.Context) error { return wake.ClickHouse(ctx, conn, wake.Limit) }
 	} else if err := conn.Ping(ctx); err != nil {
@@ -367,8 +376,8 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		}
 	}
 
-	clickhouse, postgres := deletes, slices.Concat(pgDeletes, counterDeletes(""))
-	if s.telemetryWorkspaces != nil {
+	clickhouse, postgres := deletes, pgDeletes
+	if s.postgresTelemetry {
 		clickhouse, postgres = nil, slices.Concat(telemetryDeletes, pgDeletes)
 	}
 
@@ -422,7 +431,7 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		}
 	}
 
-	if s.telemetryWorkspaces != nil {
+	if s.outerWorkspaces != nil {
 		n, err := s.sweepOuterBound(ctx)
 		failed += n
 		if err != nil {

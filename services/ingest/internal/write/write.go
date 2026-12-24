@@ -18,7 +18,10 @@ package write
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -133,6 +136,9 @@ type Writer struct {
 	sending     chan struct{}               // holds the one INSERT that totals has under way
 	seriesCache *mapping.SeriesCache
 	baselines   pgtelemetry.Baselines
+
+	stopRefresh func()         // ends keepSeriesFresh
+	refreshing  sync.WaitGroup // until it has ended
 }
 
 // New connects and starts the per-table batchers. It pings: a DSN that cannot
@@ -186,7 +192,35 @@ func New(ctx context.Context, cfg Config) (*Writer, error) {
 		func(r mapping.MetricRow) string { return r.WorkspaceID }, w.insertMetrics)
 	w.totals = newBatcher("metric_points (totals)", maxRows, interval,
 		func(r mapping.MetricRow) string { return r.WorkspaceID }, w.insertTotals)
+	refreshCtx, stop := context.WithCancel(context.Background())
+	w.stopRefresh = stop
+	w.refreshing.Go(func() { w.keepSeriesFresh(refreshCtx) })
 	return w, nil
+}
+
+// keepSeriesFresh repeats the boot reconciliation every seriesRefresh, as metricTurns
+// does. Without it each of several receivers would fill the cap with series of its
+// own, and refuse for good the points of a series that another one had let in. A
+// read that fails leaves the count as it is.
+func (w *Writer) keepSeriesFresh(ctx context.Context) {
+	ticker := time.NewTicker(seriesRefresh)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			w.refreshSeries(ctx)
+		}
+	}
+}
+
+func (w *Writer) refreshSeries(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	if err := seedSeriesCache(ctx, w.conn, w.seriesCache); err != nil && !errors.Is(err, context.Canceled) {
+		slog.Warn("active series not read again; the cap goes by the ones this receiver knows", "error", err)
+	}
 }
 
 // seedSeriesCache runs selectActiveSeries and loads each workspace's active
@@ -247,8 +281,10 @@ func (w *Writer) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.
 }
 
 // ConsumeLogs maps and enqueues a decoded log export.
-func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) {
-	w.logs.enqueue(mapping.LogRows(workspaceID, ld))
+func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) mapping.Rejected {
+	rows, rejected := mapping.LogRows(workspaceID, ld)
+	w.logs.enqueue(rows)
+	return rejected
 }
 
 // ConsumeMetrics maps and enqueues a decoded metrics export through the shared
@@ -298,6 +334,7 @@ func split(rows []mapping.MetricRow) (totals, others []mapping.MetricRow) {
 // before it (totals.go). Rows still unwritten when ctx ends are counted dropped
 // rather than lost quietly; see batcher.send.
 func (w *Writer) Close(ctx context.Context) error {
+	w.stopRefresh()
 	w.spans.beginClose(ctx)
 	w.logs.beginClose(ctx)
 	w.metrics.beginClose(ctx)
@@ -307,6 +344,7 @@ func (w *Writer) Close(ctx context.Context) error {
 	<-w.metrics.stopped
 	<-w.totals.stopped
 	w.sending <- struct{}{}
+	w.refreshing.Wait()
 	return w.conn.Close()
 }
 

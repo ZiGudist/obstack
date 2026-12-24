@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
@@ -54,7 +55,7 @@ func newWorkspace(t *testing.T, store *telemetrytest.Store) string {
 // call does. (Direct shares Writer's INSERTs, and cmd/ingest tests it end to end.)
 type exporter interface {
 	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected
-	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs)
+	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs) mapping.Rejected
 	ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected
 	Close(ctx context.Context) error
 }
@@ -72,10 +73,12 @@ func (p postgresExporter) ConsumeTraces(ctx context.Context, workspaceID string,
 	return rejected
 }
 
-func (p postgresExporter) ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs) {
-	if err := p.StoreLogs(ctx, workspaceID, ld, metering.Usage{}); err != nil {
+func (p postgresExporter) ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs) mapping.Rejected {
+	rejected, err := p.StoreLogs(ctx, workspaceID, ld, metering.Usage{})
+	if err != nil {
 		p.t.Errorf("store logs: %v", err)
 	}
+	return rejected
 }
 
 func (p postgresExporter) ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
@@ -877,6 +880,56 @@ func TestWriterSeedsSeriesCacheFromMetricSeriesAtBoot(t *testing.T) {
 	}
 }
 
+// Several receivers share one cap. Each counts by itself, so for as long as they have
+// not read each other's series, together they let in more than the cap. After a read,
+// none lets in a new one, and each takes the points of every series that is in.
+func TestReceiversShareTheSeriesCap(t *testing.T) {
+	telemetrytest.ClickHouseOnly(t, "receivers that read the series on a timer; the others read them with an export")
+	store := telemetrytest.Open(t)
+	workspaceID := newWorkspace(t, store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	const cap = 10
+	receivers := make([]*Writer, 3)
+	for i := range receivers {
+		receivers[i] = newWriterWithCap(t, store, cap).(*Writer)
+		t.Cleanup(func() { receivers[i].Close(context.Background()) })
+	}
+	export := func(w *Writer, from, to int) (rejected int) {
+		md := pmetric.NewMetrics()
+		metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		metric.SetName("it.shared")
+		dps := metric.SetEmptyGauge().DataPoints()
+		for i := from; i < to; i++ {
+			dp := dps.AppendEmpty()
+			dp.SetTimestamp(pcommon.NewTimestampFromTime(now))
+			dp.Attributes().PutInt("i", int64(i))
+		}
+		return w.ConsumeMetrics(ctx, workspaceID, md).NewSeries.Count
+	}
+	// Each receiver gets other series, as with senders that keep their connections.
+	for i, w := range receivers {
+		if rejected := export(w, i*cap, (i+1)*cap); rejected != 0 {
+			t.Fatalf("receiver %d: %d of its first series rejected, want none", i, rejected)
+		}
+	}
+	admitted := uint64(len(receivers) * cap)
+	for deadline := time.Now().Add(10 * time.Second); store.Rows(t, "metric_series", workspaceID) < admitted; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d series stored, want %d", store.Rows(t, "metric_series", workspaceID), admitted)
+		}
+	}
+	for i, w := range receivers {
+		w.refreshSeries(ctx)
+		if rejected := export(w, 0, int(admitted)); rejected != 0 {
+			t.Errorf("receiver %d refuses %d of the %d series that are in", i, rejected, admitted)
+		}
+		if rejected := export(w, 1000+i*cap, 1000+(i+1)*cap); rejected != cap {
+			t.Errorf("receiver %d refuses %d of %d new series, want all", i, rejected, cap)
+		}
+	}
+}
+
 // Exporters with parallel senders deliver one trace in pieces, at once and in any
 // order. Every piece has to be counted, and none may be refused: in Postgres two
 // exports that take the same summary rows in different orders would deadlock.
@@ -1000,5 +1053,91 @@ func TestExtremeValuesDoNotLoseTheExport(t *testing.T) {
 		if got := store.Rows(t, table, workspaceID); got != want {
 			t.Errorf("%s holds %d rows, want %d", table, got, want)
 		}
+	}
+}
+
+// No time that one workspace sends costs another its records, although one INSERT holds
+// those of both. ClickHouse fails it as a whole for a span whose end is from before 1970,
+// as one that a Go program never set, and for more than 100 different days.
+func TestAWrongTimeCostsNoOtherRecord(t *testing.T) {
+	store := telemetrytest.Open(t)
+	ctx := context.Background()
+	mine, other := newWorkspace(t, store), newWorkspace(t, store)
+	now := time.Now().UTC()
+
+	w := newWriter(t, store)
+	send := func(workspaceID string, times ...time.Time) (spans, logs, points int) {
+		td, ld, md := ptrace.NewTraces(), plog.NewLogs(), pmetric.NewMetrics()
+		all := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
+		records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+		gauge := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		gauge.SetName("it.time")
+		dps := gauge.SetEmptyGauge().DataPoints()
+		for i, at := range times {
+			ts := pcommon.NewTimestampFromTime(at)
+			span := all.AppendEmpty()
+			span.SetTraceID(newTraceID(byte(0x80 + i)))
+			span.SetSpanID(newSpanID(byte(i)))
+			span.SetStartTimestamp(ts)
+			span.SetEndTimestamp(pcommon.NewTimestampFromTime(time.Time{})) // never set
+			records.AppendEmpty().SetTimestamp(ts)
+			dp := dps.AppendEmpty()
+			dp.SetTimestamp(ts)
+			dp.Attributes().PutInt("i", int64(i))
+		}
+		return w.ConsumeTraces(ctx, workspaceID, td).Total(), w.ConsumeLogs(ctx, workspaceID, ld).Total(), w.ConsumeMetrics(ctx, workspaceID, md).Total()
+	}
+	send(other, now)
+	times := []time.Time{now, {}, now.AddDate(0, 0, 8)}
+	for day := range 120 {
+		times = append(times, now.AddDate(0, 0, -91-day))
+	}
+	if spans, logs, points := send(mine, times...); spans != 122 || logs != 122 || points != 122 {
+		t.Errorf("rejected %d spans, %d logs and %d points, want 122 of each", spans, logs, points)
+	}
+	if err := w.Close(ctx); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+	for _, workspaceID := range []string{mine, other} {
+		for _, table := range []string{"spans", "trace_summaries", "logs", "metric_points_1m", "metric_series"} {
+			if got := store.Rows(t, table, workspaceID); got != 1 {
+				t.Errorf("%s holds %d rows of %s, want 1", table, got, workspaceID)
+			}
+		}
+		var end int64
+		store.Read(t,
+			"SELECT toUnixTimestamp64Nano(max(max_end)) FROM obstack.trace_summaries WHERE workspace_id = ?",
+			"SELECT max(max_end) FROM telemetry.trace_summaries WHERE workspace_id = $1",
+			[]any{workspaceID}, &end)
+		if end != now.UnixNano() {
+			t.Errorf("the trace of %s ends at %d, want where its span began, at %d", workspaceID, end, now.UnixNano())
+		}
+	}
+}
+
+// Every day that a record may have fits into one INSERT. All but the first: the TTL of
+// the rollup goes by whole days, and can take that one at once.
+func TestAllTheDaysOfTheWindowFitOneInsert(t *testing.T) {
+	store := telemetrytest.Open(t)
+	workspaceID := newWorkspace(t, store)
+	md := pmetric.NewMetrics()
+	gauge := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	gauge.SetName("it.window")
+	points := gauge.SetEmptyGauge().DataPoints()
+	now := time.Now().UTC()
+	last := now.AddDate(0, 0, 7)
+	for at := now.AddDate(0, 0, 1-config.MaxRetentionDays); at.Before(last); at = at.Add(12 * time.Hour) {
+		points.AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(at))
+	}
+	points.AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(last))
+	w := newWriter(t, store)
+	if rejected := w.ConsumeMetrics(context.Background(), workspaceID, md); rejected.Total() != 0 {
+		t.Errorf("rejected: %s", rejected.Message())
+	}
+	if err := w.Close(context.Background()); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+	if got, want := store.Rows(t, "metric_points_1m", workspaceID), uint64(points.Len()); got != want {
+		t.Errorf("%d rows, want %d", got, want)
 	}
 }

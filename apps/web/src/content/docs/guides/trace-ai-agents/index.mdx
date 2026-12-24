@@ -94,8 +94,9 @@ the trace. It is complete when:
 - **Prompts and answers can hold personal data.** Some libraries send them by
   default and others do not. Decide which you want before the first real user.
 - **Streamed calls are the usual gap.** The token counts arrive at the end of the
-  stream, and some instrumentations miss them. obstack's own two SDKs
-  [do not record streamed calls](/docs/what-obstack-does-not-do#the-sdks).
+  stream, and some instrumentations miss them. obstack's
+  TypeScript SDK records them with the counts the provider sends; its Python SDK
+  [does not record all of them](/docs/what-obstack-does-not-do#the-sdks).
 - **A trace says what happened, not whether the answer was good.** Scoring answers
   is evaluation, and obstack does not do it.
 

@@ -76,9 +76,9 @@ claimed.
 
 | | Auto-instrumented | Not covered |
 | --- | --- | --- |
-| `openai >=4.85 <8` | `chat.completions.create` | streaming (`stream: true`), and `openai` below 4.85 |
-| `openai` from 4.87 | `responses.create`, and `responses.parse()` through it | streaming (`stream: true`, `responses.stream()`), `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })`, and the Responses API below 4.87 |
-| `@anthropic-ai/sdk >=0.50 <2` | `messages.create` | streaming, `messages.stream()`: see [below](#streaming-and-logs) |
+| `openai >=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see [below](#streaming-and-logs) for the token counts | `openai` below 4.85 |
+| `openai` from 4.87 | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })`, and the Responses API below 4.87 |
+| `@anthropic-ai/sdk >=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`: see [below](#streaming-and-logs) |
 | `ai >=5 <8`, on 5 and 6 | `generateText`, opted in per call | `streamText` |
 | `ai >=5 <8`, on 7 | `generateText`, on by default — no per-call option | `streamText`, and `ai` 7 on node below 22 |
 | `node:http` / `node:https` | server and client spans, always | — |
@@ -154,12 +154,11 @@ documented bound, not a guard.
 ## The OpenAI Responses API
 
 Covered from `openai` 4.87, with the same span shape as the chat one.
-`responses.parse()` dispatches through `responses.create()`, so it is covered by
-the same patch and counted once. The neighbours that build a response *without*
-going through `create()` are not covered at all: `client.beta.responses`,
-`responses.compact()` and `responses.retrieve(id, { stream: true })`.
-`responses.stream()` is refused for the same reason `stream: true` is — the
-tokens are in the stream.
+`responses.parse()` and `responses.stream()` dispatch through `responses.create()`,
+so they are covered by the same patch and counted once. The neighbours that build a
+response *without* going through `create()` are not covered at all:
+`client.beta.responses`, `responses.compact()` and
+`responses.retrieve(id, { stream: true })`.
 
 One difference is worth knowing before you read a trace: **the Responses API has
 no finish_reason**, so obstack records the response `status` instead
@@ -170,21 +169,48 @@ Below 4.87 the Responses module does not exist: `client.responses` is
 
 ## Streaming, and logs
 
-**obstack does not record streamed calls**, on any library or version in the
-table — `openai`'s `stream: true`, Anthropic's `messages.stream()` and `ai`'s
-`streamText` alike, `ai` 7 included. The token counts arrive inside the stream,
-and an LLM span reporting zero of them would be priced at $0 by ingest. A missing
-span is an honest gap; a wrong cost is not.
+**Streamed calls are recorded too**, with `openai` and `@anthropic-ai/sdk`. The span
+ends when the stream does. It holds what the span of a plain call holds, as far as the
+provider sends it, and the seconds until the model said something, as
+`gen_ai.response.time_to_first_chunk`:
+
+- Anthropic and OpenAI's Responses API always send the token counts.
+- OpenAI's chat completions send them only when you ask:
+
+  ```ts
+  const stream = await openai.chat.completions.create({
+    model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  ```
+
+  They come in one more chunk at the end, whose `choices` is empty. obstack doesn't add
+  the option for you, because it changes what your app receives. Without it the span has
+  no token counts, so obstack cannot know what the call cost.
+
+**A stream your app stops reading** is recorded with what had arrived, and with the
+finish reason `interrupted`. The counts come last, so they are missing. Only Anthropic
+sends the input count first, and that one is recorded. When your app drops a stream
+without a `break` or an abort, the span ends when Node frees the stream, which can take a
+while.
+
+**A stream that fails** is recorded as an error, with the text so far.
+
+**A stream you read yourself**, through `.asResponse()`, has a span with what you asked
+and nothing of the answer.
+
+**`ai`'s `streamText` is not recorded**, on any version in the table, `ai` 7 included.
 
 **Anthropic's own spans.** From version 0.134, Anthropic's SDK creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 
-- For `messages.create`, obstack's span is the one you get. It carries the prompt
-  and the answer; Anthropic's doesn't by default.
-- For streamed calls, you get Anthropic's own span, with the tokens and without
-  the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
-  then have none.
+- For `messages.create` and `messages.stream`, obstack's span is the one you get. It
+  carries the prompt and the answer; Anthropic's doesn't by default.
+- For calls that obstack doesn't record, such as those of `client.beta.messages`, you
+  get Anthropic's own span.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off, and leaves obstack's.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 
@@ -205,7 +231,9 @@ A broken telemetry endpoint never breaks the application.
 - In CommonJS, when a client was loaded before `init()`, one line on the console
   says that its calls are not recorded unless you pass it to `wrap()`.
 - obstack reads a copy of each response, so `.asResponse()` and
-  `.withResponse()` work as they do without it.
+  `.withResponse()` work as they do without it. A stream is not copied: obstack hears
+  each event as you read it from the client's own stream, so `break`, `tee()` and
+  `controller` work as before, and nothing is held back.
 - `traceAgent` / `traceTool` call your function directly if a span cannot be
   started, and hand back its value even if the span cannot be ended.
 - Your exceptions propagate exactly as thrown. They are recorded on the span and

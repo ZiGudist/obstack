@@ -151,9 +151,9 @@ are your customers' data, and sending them somewhere is not this SDK's decision.
 
 | | Recorded | Not recorded |
 | --- | --- | --- |
-| `openai` `>=4.85 <8` | `chat.completions.create` | streaming (`stream: true`) |
-| `openai` `>=4.87 <8` | `responses.create`, and `responses.parse()` through it | streaming (`stream: true`, `responses.stream()`), `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })` |
-| `@anthropic-ai/sdk` `>=0.50 <2` | `messages.create` | streaming (`stream: true`, `messages.stream()`), see below |
+| `openai` `>=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see below for the token counts | `openai` below 4.85 |
+| `openai` `>=4.87 <8` | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })` |
+| `@anthropic-ai/sdk` `>=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`, see below |
 | `ai` (Vercel AI SDK) `>=5 <7` | `generateText`, with `experimental_telemetry: { isEnabled: true }` on the call | `streamText` |
 | `ai` (Vercel AI SDK) `>=7 <8` | `generateText`, with no option | `streamText` |
 | `node:http` / `node:https` | server and client spans, always | — |
@@ -163,19 +163,49 @@ The package declares these as optional peers: `@anthropic-ai/sdk >=0.50 <2`,
 drive the real libraries against a local server: `openai` 4.87.0 and 7.8,
 `@anthropic-ai/sdk` 0.117, 0.137.0 and 1.25.0, `ai` 6.0 and 7.0.85.
 
-**obstack does not record streamed calls.** The token counts arrive inside the
-stream, and a span that reported none would be priced at $0.
+**Streamed calls are recorded too**, with `openai` and `@anthropic-ai/sdk`. The span
+ends when the stream does. It holds what the span of a plain call holds, as far as the
+provider sends it, and the seconds until the model said something, as
+`gen_ai.response.time_to_first_chunk`:
+
+- Anthropic and OpenAI's Responses API always send the token counts.
+- OpenAI's chat completions send them only when you ask:
+
+  ```ts
+  const stream = await openai.chat.completions.create({
+    model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  ```
+
+  They come in one more chunk at the end, whose `choices` is empty. obstack doesn't add
+  the option for you, because it changes what your app receives. Without it the span has
+  no token counts, so obstack cannot know what the call cost.
+
+**A stream your app stops reading** is recorded with what had arrived, and with the
+finish reason `interrupted`. The counts come last, so they are missing. Only Anthropic
+sends the input count first, and that one is recorded. When your app drops a stream
+without a `break` or an abort, the span ends when Node frees the stream, which can take a
+while.
+
+**A stream that fails** is recorded as an error, with the text so far.
+
+**A stream you read yourself**, through `.asResponse()`, has a span with what you asked
+and nothing of the answer.
+
+**`streamText` of the Vercel AI SDK is not recorded**, on any version of `ai`.
 
 **Anthropic's own spans.** From version 0.134, `@anthropic-ai/sdk` creates
 OpenTelemetry spans itself once tracing is set up. obstack keeps one model call
 per real call:
 
-- For `messages.create`, obstack's span is the one you get. It carries the prompt
-  and the answer; Anthropic's doesn't by default.
-- For streamed calls, you get Anthropic's own span, with the tokens and without
-  the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
-  then have none.
+- For `messages.create` and `messages.stream`, obstack's span is the one you get. It
+  carries the prompt and the answer; Anthropic's doesn't by default.
+- For calls that obstack doesn't record, such as those of `client.beta.messages`, you
+  get Anthropic's own span.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off, and leaves obstack's.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 
@@ -184,7 +214,9 @@ per real call:
 leading `system` message in the recorded prompt.
 
 **Your responses are untouched.** obstack reads a copy of the response body, so
-`.asResponse()` and `.withResponse()` work as they do without it.
+`.asResponse()` and `.withResponse()` work as they do without it. A stream is not
+copied: obstack hears each event as you read it from the client's own stream, so
+`break`, `tee()` and `controller` work as before, and nothing is held back.
 
 **Vercel AI SDK 5 and 6** emit their own spans when you ask for it on each call,
 and obstack turns the provider call into its own format:
@@ -220,7 +252,8 @@ await generateText({ model, prompt, telemetry: { isEnabled: false } }); // not r
 `gen_ai.completion`. There is no switch to turn that off. If your prompts must
 not leave your systems, don't call `init()` in that process.
 
-No cost is sent. obstack works it out from the tokens and the model.
+No cost is sent. obstack works it out from the tokens and the model. A count that the
+provider didn't send is left out, and not sent as 0.
 
 For OpenAI, Anthropic and `ai` 7 calls that obstack records itself, the input
 count holds cached tokens too, which Anthropic's API counts apart. The cached

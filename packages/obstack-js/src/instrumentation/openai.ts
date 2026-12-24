@@ -5,6 +5,7 @@ import {
   isWrapped,
 } from "@opentelemetry/instrumentation";
 import { SYSTEM_OPENAI } from "../attributes";
+import { comesThrough } from "../bundled";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
 import {
@@ -123,6 +124,7 @@ export class OpenAIInstrumentation extends InstrumentationBase {
     return (original: unknown) => {
       const create = original as Create;
       return function patchedCreate(this: unknown, ...args: unknown[]): unknown {
+        comesThrough("openai");
         return traceLlmCall(instrumentation.tracer, shape, create, this, args);
       };
     };

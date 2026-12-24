@@ -4,6 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { warnAboutBundled } from "./bundled";
 import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
 import { swallowed } from "./fail-open";
 import { watched } from "./failures";
@@ -102,6 +103,7 @@ export function init(): ObstackSDK {
       warnAboutRequired(clients);
     }
     patchClasses(clients, waiting);
+    warnAboutBundled(clients);
     followVercelAiStreams();
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed

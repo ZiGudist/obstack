@@ -133,7 +133,7 @@ after(async () => {
 
 async function start(
   files: Record<string, string>,
-  { installed = CLIENTS, args = [] as string[], entry = "app.mjs" } = {},
+  { installed = CLIENTS, args = [] as string[], entry = "app.mjs", more = {} as NodeJS.ProcessEnv } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   const home = path.join(root, `app-${(applications += 1)}`);
   mkdirSync(home);
@@ -146,7 +146,7 @@ async function start(
   cpSync(path.join(__dirname, "testing", "client-calls.mjs"), path.join(home, "client-calls.mjs"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(home, name), source);
   writeFileSync(path.join(home, "exporter.cjs"), EXPORTER);
-  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env });
+  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env: { ...env, ...more } });
 }
 
 /** What an application was answered, and what obstack recorded. */
@@ -318,24 +318,22 @@ describe("one call is one model call", { concurrency: 4 }, () => {
   });
 });
 
+/** Its clients are installed for another package, as npm does when two of them need different versions. */
+const hidden = (rest: string, calls: string) => ({
+  "app.mjs": `
+    import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+    ${IMPORT_REST}
+    mkdirSync("other");
+    renameSync("node_modules", "other/node_modules");
+    writeFileSync("other/clients.mjs", 'export { default as OpenAI } from "openai"; export { default as Anthropic } from "@anthropic-ai/sdk";');
+    const { OpenAI, Anthropic } = await import("./other/clients.mjs");
+    const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
+    ${rest}
+    ${calls}`,
+});
+
 describe("a client that init() does not find", { concurrency: 4 }, () => {
-  // Installed for another package, as npm does when two of them need different versions.
-  const start = (rest: string, calls = SOME, installed = CLIENTS) =>
-    record(
-      {
-        "app.mjs": `
-          import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-          ${IMPORT_REST}
-          mkdirSync("other");
-          renameSync("node_modules", "other/node_modules");
-          writeFileSync("other/clients.mjs", 'export { default as OpenAI } from "openai"; export { default as Anthropic } from "@anthropic-ai/sdk";');
-          const { OpenAI, Anthropic } = await import("./other/clients.mjs");
-          const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
-          ${rest}
-          ${calls}`,
-      },
-      { installed },
-    );
+  const start = (rest: string, calls = SOME, installed = CLIENTS) => record(hidden(rest, calls), { installed });
 
   test("is not recorded by itself", async () => {
     assert.deepEqual(recordedCalls(await start("obstack.init();")), []);
@@ -359,6 +357,41 @@ describe("a client that init() does not find", { concurrency: 4 }, () => {
     assert.deepEqual(answers.slice(0, 9), expected.answers.slice(0, 9));
     assert.deepEqual(recordedCalls({ answers, spans }), recordedCalls(expected));
     for (const span of modelCalls(spans)) assert.match(span.instrumentationScope.name, /^obstack-js/);
+  });
+});
+
+describe("in Next.js, a client that is in the bundle", { concurrency: 4 }, () => {
+  const more = { NEXT_RUNTIME: "nodejs" };
+  // The clients are installed, and what runs is a copy that `init()` cannot find.
+  const INSTALL = `(await import("node:fs")).symlinkSync("other/node_modules", "node_modules");`;
+  const line = (client: string) =>
+    `obstack: cannot record calls to ${client}, because Next.js has bundled it. Add serverExternalPackages: ["${client}"] to your Next.js config, or pass the client to wrap().\n`;
+
+  test("is named once, and the application gets its answers", async () => {
+    const { stdout, stderr } = await start(hidden(`obstack.init(); obstack.init(); ${INSTALL}`, ALL), { more });
+    assert.equal(stderr, line("openai"));
+    assert.deepEqual((JSON.parse(stdout) as Recorded).answers, expected.answers);
+  });
+
+  test("is the one that is named", async () => {
+    const { stderr } = await start(hidden(`obstack.init(); obstack.wrap(mine[0]); ${INSTALL}`, ALL), { more });
+    assert.equal(stderr, line("@anthropic-ai/sdk"));
+  });
+
+  test("is not named with wrap(), and no other client is", async () => {
+    const wrapped = hidden(`obstack.init(); mine.forEach(obstack.wrap); ${INSTALL}`, ALL);
+    assert.deepEqual(recordedCalls(await record(wrapped, { more })), recordedCalls(expected));
+    const found = `${IMPORT_CLIENTS}${IMPORT_REST} obstack.init(); ${ALL}`;
+    assert.deepEqual(recordedCalls(await record({ "app.mjs": found }, { more })), recordedCalls(expected));
+  });
+
+  test("is not named if it is openai 4, which the setting does not help", async () => {
+    const call = `await run(obstack, [() =>
+      new OpenAI({ apiKey: "not-a-real-key", baseURL: process.env.OPENAI_URL, fetch }).chat.completions
+        .create({ model: "gpt-4o-mini", messages: [] }).then((r) => r.choices[0].message.content)]);`;
+    const app = hidden(`obstack.init(); ${INSTALL}`, call);
+    const { answers } = await record(app, { more, installed: { ...CLIENTS, openai: "openai487" } });
+    assert.deepEqual(answers, [ANSWER]);
   });
 });
 

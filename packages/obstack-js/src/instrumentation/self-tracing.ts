@@ -24,6 +24,11 @@ import { asRecord, isModelCall } from "./llm-span";
  *  with the platform after it on the clients for other clouds. */
 const SCOPE = "com.anthropic.sdk.";
 
+/** Whether the environment turns Anthropic's spans on by name. They are on by default. */
+export function anthropicsSpansAreChosen(): boolean {
+  return process.env.ANTHROPIC_OPEN_TELEMETRY?.trim().toLowerCase() === "true";
+}
+
 const patched = new WeakSet<TracerProvider>();
 
 export function yieldToObstack(provider: TracerProvider): void {

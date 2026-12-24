@@ -363,6 +363,10 @@ const (
 	attrGenAIFinishReason  = "gen_ai.response.finish_reason"
 	attrGenAIFinishReasons = "gen_ai.response.finish_reasons"
 
+	// Seconds until a streamed answer began. No column holds it: it stays in the
+	// attributes Map, where the trace page shows it.
+	attrGenAITimeToFirstChunk = "gen_ai.response.time_to_first_chunk"
+
 	// Anthropic's own name for a count that semconv has no name for.
 	attrAnthropicCacheWrite1h = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 

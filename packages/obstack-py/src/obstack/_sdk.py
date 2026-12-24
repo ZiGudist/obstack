@@ -22,6 +22,7 @@ it and a warning, never the application's `import obstack`.
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import logging
 import math
@@ -68,6 +69,8 @@ class Obstack:
         gone before they return — a test, a short-lived job, a worker being
         drained. Calling it on a handle whose init() failed does nothing.
         """
+        if self._providers:
+            _end_open_streams()
         for provider in self._providers:
             try:
                 provider.shutdown()
@@ -121,6 +124,8 @@ def _configure() -> Obstack:
         )
     )
     trace.set_tracer_provider(tracer_provider)
+    # Python runs these last in, first out: before the provider's own shutdown.
+    atexit.register(_end_open_streams)
 
     # Traces are on from here. Whatever fails below costs its own part only.
     logger_provider = _try("log export", _logger_provider)
@@ -132,6 +137,15 @@ def _configure() -> Obstack:
     _try("sending on SIGTERM", send_on_sigterm, [p.force_flush for p in providers])
 
     return Obstack(tracer_provider, logger_provider)
+
+
+def _end_open_streams() -> None:
+    try:
+        from .instrumentation._genai import end_open_streams
+
+        end_open_streams()
+    except Exception:  # noqa: BLE001 — as in shutdown()
+        _log.warning("obstack could not end the open streams", exc_info=True)
 
 
 def _try(part: str, turn_on: Callable[..., Any], *args: Any) -> Any:

@@ -69,6 +69,9 @@ var sdkAttributeDuties = map[string]bool{
 	"attrGenAICompletion":    true,
 	"attrGenAIFinishReasons": true,
 
+	// Only on a streamed call.
+	"attrGenAITimeToFirstChunk": true,
+
 	// The part of a cache write that Anthropic keeps for an hour, which costs more.
 	"attrAnthropicCacheWrite1h": true,
 

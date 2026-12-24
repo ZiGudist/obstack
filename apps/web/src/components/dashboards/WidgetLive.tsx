@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { fmtTick } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView } from "@/lib/widget-view";
 import type { DashboardWidget, WidgetLoad } from "@/lib/dashboard-types";
@@ -66,10 +67,10 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
     <div>
       {caption && <p className="mb-2 font-mono text-[10px] text-faint">{caption}</p>}
       <ResponsiveContainer width="100%" height={150}>
-        <LineChart data={data} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
           <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
-          <YAxis tick={TICK_STYLE} tickLine={false} axisLine={false} width={40} />
+          <YAxis tick={TICK_STYLE} tickLine={false} axisLine={false} width={46} tickFormatter={(v: number) => fmtTick(v)} />
           <Tooltip content={<MiniTooltip />} cursor={{ stroke: GRID_COLOR }} />
           {names.map((name, i) => (
             // dataKey as a function (not the raw name string) avoids recharts/lodash treating dots

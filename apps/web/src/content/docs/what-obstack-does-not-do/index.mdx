@@ -18,10 +18,11 @@ OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
 
 {/* D259 */}
 
-**obstack-js does not record `streamText` of the Vercel AI SDK**, on any version of
-`ai`. It records the streamed calls of `openai` and `@anthropic-ai/sdk`, but a streamed
-chat completion has no token counts unless the app asks OpenAI for them, and a stream
-that the app stops reading has only the counts that came before.
+**obstack-js does not record `generateObject` and `streamObject` on `ai` 7**, the newest
+Vercel AI SDK. It does on `ai` 5 and 6, and on 7 it records `generateText` and
+`streamText` with `Output.object()`. A streamed chat completion of `openai` has no token counts unless the app
+asks OpenAI for them, and a stream that the app stops reading has only the counts that
+came before.
 
 {/* D308 */}
 
@@ -33,7 +34,7 @@ that the app stops reading has only the counts that came before.
 
 **obstack-js does not find a model client that is inside your bundle**, and
 nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
-esbuild that is `--packages=external`.
+esbuild that is `--packages=external`, and with Next.js `serverExternalPackages`.
 
 {/* D302 */}
 
@@ -95,7 +96,8 @@ them into OTLP.
 calls native. Gauges, sums, summaries and histograms with explicit buckets
 [are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
 many data points were rejected and why, and an OpenTelemetry Collector logs that
-as the warning `Partial success response`.
+as the warning `Partial success response`. There is no PromQL, no remote write and no
+recording rule: [a collector scrapes your exporters](/docs/guides/prometheus-exporters).
 
 {/* S7.2 packet, scope fence */}
 

@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Service map — obstack" };
  * `dataMode` (the `connections/page.tsx:36` idiom), never the `data.ts` facade
  * — the live branch reads `queryTopology` directly and hands `ServiceMapLive`
  * nothing but resolved, server-fetched props. The mock branch renders
- * `ServiceMapMock` verbatim, with zero props, so the demo's DOM is unchanged.
+ * `ServiceMapMock` with zero props: the demo brings its own data.
  *
  * One read answers the page: the topology carries its own nodes, edges, the
  * pre-cap service total the banner states, and the cap itself. There is no

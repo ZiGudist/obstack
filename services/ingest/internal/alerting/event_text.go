@@ -24,6 +24,7 @@ package alerting
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -208,9 +209,21 @@ func formatObserved(value float64, unit string) string {
 	return formatNumber(value) + unitSuffix(unit)
 }
 
+// annotation is what UCUM, the unit code OpenTelemetry uses, puts in curly braces:
+// a note on what was counted, and not a unit. `{restart}` is a plain number.
+var annotation = regexp.MustCompile(`\{[^{}]*\}`)
+
+// unitSuffix is the part of a unit that belongs behind a number: nothing of
+// "{restart}", and "/s" of "{request}/s". The app writes units the same way
+// (`unitLabel`, apps/web/src/lib/format.ts), and `testdata/unit-fixtures.json`
+// holds the two together.
 func unitSuffix(unit string) string {
-	if unit == "" || unit == "1" {
+	unit = strings.TrimSuffix(annotation.ReplaceAllString(unit, ""), "/")
+	if unit == "1" {
 		return ""
+	}
+	if strings.HasPrefix(unit, "1/") {
+		return unit[1:] // or 8 of "1/s" would read as 81/s
 	}
 	return unit
 }

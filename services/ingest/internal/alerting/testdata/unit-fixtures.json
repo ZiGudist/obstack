@@ -1,0 +1,17 @@
+{
+  "about": "What is shown of a metric's unit. Go reads it in evaluator_test.go, the app in format.test.ts.",
+  "cases": [
+    { "unit": "", "shown": "" },
+    { "unit": "1", "shown": "" },
+    { "unit": "ms", "shown": "ms" },
+    { "unit": "%", "shown": "%" },
+    { "unit": "By", "shown": "By" },
+    { "unit": "By/s", "shown": "By/s" },
+    { "unit": "{restart}", "shown": "" },
+    { "unit": "{request}/s", "shown": "/s" },
+    { "unit": "1/s", "shown": "/s" },
+    { "unit": "ms/{request}", "shown": "ms" },
+    { "unit": "By{memory}", "shown": "By" },
+    { "unit": "{fault}/{request}", "shown": "" }
+  ]
+}

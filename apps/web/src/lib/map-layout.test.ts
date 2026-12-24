@@ -1,123 +1,174 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layerOrder } from "./layers";
-import { mapLayout, NODE_H, NODE_W, type MapLayout } from "./map-layout";
-import type { Layer } from "./types";
+import { LABEL_H, LABEL_W, mapLayout, NODE_H, NODE_W, type MapLayout, type MapNode, type Point } from "./map-layout";
 
 // run with: npm test --workspace apps/web -- map-layout
-//
-// D396 fixes the map's layout as `position = f(layer, name-rank)` and nothing
-// else, over the layers PRESENT in the topology (D408). These are the two
-// properties that claim buys: the same services always draw the same picture
-// (so a refresh does not reshuffle the map under a reader), and no two boxes
-// ever land on top of each other.
 
-const node = (service: string, layer: Layer) => ({ service, layer });
+interface System {
+  nodes: MapNode[];
+  calls: { from: string; to: string }[];
+}
 
-// The column geometry, read OFF the layout rather than restated from its
-// constants: `api` and `agent` are the first two entries of `layerOrder`, so
-// this pair is column 0 and column 1 whatever the column rule turns out to be.
-const probe = mapLayout([node("p0", "api"), node("p1", "agent")]);
-const X0 = probe.positions.get("p0")!.x;
-const PITCH = probe.positions.get("p1")!.x - X0;
+const system = (text: string, alone: string[] = []): System => {
+  const calls = text.split(/,\s*/).filter(Boolean).map((c) => {
+    const [from, to] = c.split(">");
+    return { from, to };
+  });
+  const names = new Set([...calls.flatMap((c) => [c.from, c.to]), ...alone]);
+  return { nodes: [...names].map((id) => ({ id })), calls };
+};
 
-/** Which COLUMN a service landed in — the assertions below are about columns, not viewBox units. */
-const columnOf = (layout: MapLayout, service: string) =>
-  (layout.positions.get(service)!.x - X0) / PITCH;
+/** A system in the shape of a real one: a few levels, hubs, calls that skip a level or come back, some services alone. */
+function madeUp(size: number, seed: number): System {
+  let state = seed;
+  const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+  const nodes = Array.from({ length: size }, (_, i) => ({ id: `s${(i * 7) % size}-${i}`, isEntry: i < 2 }));
+  const calls = new Map<string, { from: string; to: string }>();
+  const call = (a: number, b: number) => {
+    calls.set(`${a}>${b}`, { from: nodes[a].id, to: nodes[b].id });
+  };
+  const alone = Math.floor(size / 10);
+  for (let i = 1; i < size - alone; i++) {
+    call(Math.floor(Math.pow(random(), 1.6) * i), i);
+    if (random() < 0.45) call(Math.floor(random() * i), i);
+    if (random() < 0.12) call(i, Math.floor(random() * i));
+  }
+  return { nodes, calls: [...calls.values()] };
+}
 
-/** The shape the integration fixture seeds: several layers, several services in one of them. */
-const SEEDED = [
-  node("topo-gateway", "api"),
-  node("topo-agent", "agent"),
-  node("topo-worker", "agent"),
-  node("topo-cache", "infra"),
-  node("topo-model", "llm"),
+const shop = system("gateway>checkout, gateway>search, checkout>payments, checkout>inventory, checkout>emails");
+const systems: [string, System][] = [
+  ["one service", system("", ["web"])],
+  ["the shop", shop],
+  ["two that call each other", system("a>b, b>a")],
+  ["a circle", system("a>b, b>c, c>a, c>d")],
+  ["a call past two others", system("a>b, b>c, c>d, a>d, a>c")],
+  ["many callers of one, and one caller of many", system("a>hub, b>hub, c>hub, d>hub, e>hub, f>hub, hub>u, hub>v, hub>w, hub>x, hub>y, hub>z")],
+  ["two systems and three services alone", system("a>b, c>d, d>e", ["x", "y", "z"])],
+  ["40 services without a call", system("", Array.from({ length: 40 }, (_, i) => `s${i}`))],
+  ...[6, 15, 40, 60].flatMap((size) =>
+    [1, 2, 3, 4, 5].map((seed): [string, System] => [`${size} services, seed ${seed}`, madeUp(size, seed)]),
+  ),
 ];
 
-test("position is a pure function of (layer, name-rank) — input order and traffic never move a node", () => {
-  const a = mapLayout(SEEDED);
-  const b = mapLayout([...SEEDED].reverse());
-  assert.deepEqual(Object.fromEntries(b.positions), Object.fromEntries(a.positions));
-  assert.equal(b.width, a.width);
-  assert.equal(b.height, a.height);
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+const boxOf = ({ x, y }: Point): Rect => ({ left: x, top: y, right: x + NODE_W, bottom: y + NODE_H });
+const labelOf = ({ x, y }: Point): Rect => ({
+  left: x - LABEL_W / 2,
+  top: y - LABEL_H / 2,
+  right: x + LABEL_W / 2,
+  bottom: y + LABEL_H / 2,
 });
+const overlap = (a: Rect, b: Rect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-test("the columns are the layers PRESENT, so a two-layer workspace draws two ADJACENT columns (D408)", () => {
-  assert.ok(PITCH >= NODE_W, `a column pitch has to clear a node box (got ${PITCH})`);
+/** Points along the curves `callPath` draws, not only their ends. */
+function along(points: Point[]): Point[] {
+  return points.slice(1).flatMap((to, i) => {
+    const from = points[i];
+    return Array.from({ length: 41 }, (_, k) => {
+      const t = k / 40;
+      const [a, b, c, d] = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
+      const mid = (from.x + to.x) / 2;
+      return { x: a * from.x + (b + c) * mid + d * to.x, y: (a + b) * from.y + (c + d) * to.y };
+    });
+  });
+}
+const inside = (p: Point, r: Rect) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
 
-  // `infra` is the 5th entry of layerOrder but the 2nd layer here, so it draws
-  // in column 1. Indexing by layerOrder would put it at column 4 and pay four
-  // empty columns — ~970 viewBox units of dead space — for a map of two nodes.
-  const layout = mapLayout([node("topo-gateway", "api"), node("topo-cache", "infra")]);
-  assert.deepEqual(
-    [columnOf(layout, "topo-gateway"), columnOf(layout, "topo-cache")],
-    [0, 1],
-    `columns must be compact (${layerOrder.join(",")} is the ORDER, not the index)`,
-  );
-  assert.equal(
-    layout.width,
-    probe.width,
-    "two layers is two columns wide, whichever two layers they are",
-  );
-});
+const x = (layout: MapLayout, id: string) => layout.boxes.get(id)!.x;
+const plain = (layout: MapLayout) => ({ ...layout, boxes: [...layout.boxes].sort() });
 
-test("a new layer takes its layerOrder place and shifts the layers after it one column right (D408)", () => {
-  const before = mapLayout([node("topo-gateway", "api"), node("topo-cache", "infra")]);
-  const after = mapLayout([
-    node("topo-gateway", "api"),
-    node("topo-cache", "infra"),
-    node("topo-search", "tool"), // tool sits between api and infra in layerOrder
-  ]);
-  assert.deepEqual(
-    ["topo-gateway", "topo-search", "topo-cache"].map((s) => columnOf(after, s)),
-    [0, 1, 2],
-    "the new layer is inserted in layerOrder order, not appended after the ones already drawn",
-  );
-  assert.equal(columnOf(before, "topo-cache"), 1, "infra was column 1 before tool arrived");
-});
+for (const [name, { nodes, calls }] of systems) {
+  test(`${name}: nothing covers anything, and every line can be followed`, () => {
+    const layout = mapLayout(nodes, calls);
+    assert.equal(layout.boxes.size, nodes.length);
+    assert.equal(layout.calls.length, calls.length);
 
-test("columns follow layerOrder and rows follow the service name in codepoint order", () => {
-  const { positions } = mapLayout([
-    node("b-svc", "agent"),
-    node("a-svc", "agent"),
-    node("Z-svc", "agent"), // uppercase sorts BEFORE lowercase by codepoint
-    node("edge-svc", "api"),
-  ]);
-  const agentColumn = ["Z-svc", "a-svc", "b-svc"].map((s) => positions.get(s)!);
-  assert.deepEqual(
-    agentColumn.map((p) => p.y),
-    [...agentColumn].sort((p, q) => p.y - q.y).map((p) => p.y),
-    "rows must ascend in codepoint order of the service name",
-  );
-  assert.equal(new Set(agentColumn.map((p) => p.x)).size, 1, "one layer is one column");
-  assert.ok(
-    positions.get("edge-svc")!.x < agentColumn[0].x,
-    `api precedes agent in layerOrder (${layerOrder.join(",")}), so its column is to the left`,
-  );
-});
+    const boxes = [...layout.boxes].map(([id, at]) => ({ id, ...boxOf(at) }));
+    const labels = layout.calls.map((c) => ({ id: `${c.from}>${c.to}`, ...labelOf(c.label) }));
+    const solid = [...boxes, ...labels];
+    solid.forEach((a, i) => {
+      assert.ok(a.left >= 0 && a.top >= 0 && a.right <= layout.width && a.bottom <= layout.height, `${a.id} is cut off`);
+      for (const b of solid.slice(i + 1)) assert.ok(!overlap(a, b), `${a.id} covers ${b.id}`);
+    });
 
-test("no two node boxes overlap, and the viewBox covers every one of them", () => {
-  const { positions, width, height } = mapLayout(SEEDED);
-  assert.equal(positions.size, SEEDED.length);
-  const boxes = [...positions.values()];
-  for (const box of boxes) {
-    assert.ok(box.x >= 0 && box.y >= 0, "a box was placed outside the viewBox origin");
-    assert.ok(box.x + NODE_W <= width, "a box overflows the reported width");
-    assert.ok(box.y + NODE_H <= height, "a box overflows the reported height");
-  }
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const [p, q] = [boxes[i], boxes[j]];
-      const overlaps =
-        p.x < q.x + NODE_W && q.x < p.x + NODE_W && p.y < q.y + NODE_H && q.y < p.y + NODE_H;
-      assert.equal(overlaps, false, `boxes ${i} and ${j} overlap: ${JSON.stringify([p, q])}`);
+    for (const c of layout.calls) {
+      const id = `${c.from}>${c.to}`;
+      const line = along(c.points);
+      for (const p of line) {
+        assert.ok(p.y >= 0 && p.y <= layout.height, `${id} leaves the picture`);
+        const hit = solid.find((s) => s.id !== id && inside(p, s));
+        assert.equal(hit, undefined, `${id} runs behind ${hit?.id}`);
+      }
+      // It starts on the caller's side and ends on the callee's.
+      for (const [p, end] of [[c.points[0], c.from], [c.points.at(-1)!, c.to]] as const) {
+        const box = boxOf(layout.boxes.get(end)!);
+        assert.ok((p.x === box.left || p.x === box.right) && p.y > box.top && p.y < box.bottom, `${id} misses ${end}`);
+      }
+      assert.ok(line.some((p) => inside(p, labelOf(c.label))), `${id} is not on its label`);
     }
-  }
+  });
+
+  test(`${name}: the same services and calls give the same picture, in whatever order they arrive`, () => {
+    const again = mapLayout([...nodes].reverse(), [...calls].reverse());
+    assert.deepEqual(plain(again), plain(mapLayout(nodes, calls)));
+  });
+}
+
+test("callers are left and callees right, so a request reads from left to right", () => {
+  const layout = mapLayout(shop.nodes, shop.calls);
+  for (const { from, to } of shop.calls) assert.ok(x(layout, from) < x(layout, to), `${from} > ${to}`);
+  assert.equal(x(layout, "payments"), x(layout, "emails"));
 });
 
-test("an empty topology lays out nothing and reports no viewBox to draw", () => {
-  const { positions, width, height } = mapLayout([]);
-  assert.equal(positions.size, 0);
-  assert.equal(width, 0);
-  assert.equal(height, 0);
+test("a caller stands beside its first callee, not at the far left", () => {
+  const layout = mapLayout(...parts(system("a>b, b>c, c>d, cron>d")));
+  assert.equal(x(layout, "cron"), x(layout, "c"));
 });
+
+test("a circle starts where traffic enters, and only the call that closes it goes back", () => {
+  const { calls } = system("worker>api, api>queue, queue>worker");
+  const nodes = [{ id: "api", isEntry: true }, { id: "queue" }, { id: "worker" }];
+  const back = (layout: MapLayout) =>
+    layout.calls.filter((c) => c.points[0].x > c.points.at(-1)!.x).map((c) => `${c.from}>${c.to}`);
+  assert.deepEqual(back(mapLayout(nodes, calls)), ["worker>api"]);
+  const entersAtQueue = nodes.map((n) => ({ id: n.id, isEntry: n.id === "queue" }));
+  assert.deepEqual(back(mapLayout(entersAtQueue, calls)), ["api>queue"]);
+});
+
+test("a column is sorted so that lines do not cross", () => {
+  // In the order they are reached, q would stand between p and r, and its line would cross r's.
+  const layout = mapLayout(...parts(system("a>p, a>q, a>r, p>u, r>u, q>v")));
+  const [p, q, r] = ["p", "q", "r"].map((id) => layout.boxes.get(id)!.y);
+  assert.ok(q < Math.min(p, r) || q > Math.max(p, r));
+});
+
+test("services without a call wrap into rows under the rest", () => {
+  const layout = mapLayout(...parts(system("a>b", Array.from({ length: 12 }, (_, i) => `s${i}`))));
+  const alone = [...layout.boxes].filter(([id]) => id.startsWith("s")).map(([, at]) => at.y);
+  assert.ok(Math.min(...alone) >= layout.boxes.get("a")!.y + NODE_H);
+  assert.equal(new Set(alone).size, 3);
+});
+
+test("a service's calls to itself, and calls to a service that is not shown, are left out", () => {
+  const layout = mapLayout([{ id: "a" }, { id: "b" }], [
+    { from: "a", to: "a" },
+    { from: "a", to: "b" },
+    { from: "a", to: "gone" },
+  ]);
+  assert.deepEqual(layout.calls.map((c) => `${c.from}>${c.to}`), ["a>b"]);
+});
+
+test("no services: nothing to draw", () => {
+  assert.deepEqual(plain(mapLayout([], [])), { boxes: [], calls: [], width: 0, height: 0 });
+});
+
+function parts({ nodes, calls }: System): [MapNode[], System["calls"]] {
+  return [nodes, calls];
+}

@@ -14,6 +14,7 @@ import {
   type NotificationChannelKind,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
+import { unitLabel } from "@/lib/format";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
 import type { SloRow } from "@/lib/slo-types";
 import {
@@ -241,7 +242,7 @@ function MetricField({
         {arrived.map((m) => (
           <option key={pair(m)} value={pair(m)}>
             {m.name} · {m.type}
-            {m.unit ? ` · ${m.unit}` : ""}
+            {unitLabel(m.unit) && ` · ${unitLabel(m.unit)}`}
           </option>
         ))}
         <option value={TYPED}>another metric…</option>

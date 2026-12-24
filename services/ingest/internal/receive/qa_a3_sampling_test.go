@@ -18,8 +18,9 @@ import (
 
 type qaA3Consumer struct{ spans, logs int }
 
-func (c *qaA3Consumer) ConsumeTraces(_ context.Context, _ string, td ptrace.Traces) {
+func (c *qaA3Consumer) ConsumeTraces(_ context.Context, _ string, td ptrace.Traces) mapping.Rejected {
 	c.spans += td.SpanCount()
+	return mapping.Rejected{}
 }
 
 func (c *qaA3Consumer) ConsumeLogs(_ context.Context, _ string, ld plog.Logs) {

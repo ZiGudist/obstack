@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
@@ -502,6 +503,34 @@ func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
 	if rejected, _ := partialSuccess(t, e.post(t, "/v1/metrics",
 		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","summary":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
 		t.Errorf("an export of a summary alone: rejected = %d, want 1", rejected)
+	}
+}
+
+// A span that nothing could find again is not stored. The rest of its export is,
+// and the answer says what was not. It is not billed.
+func TestServerlessSaysWhichSpansAreNotStored(t *testing.T) {
+	e := startServerless(t)
+	spansBefore, _, acceptedBefore := e.usage(t)
+
+	resp := e.post(t, "/v1/traces", strings.Replace(traceJSON(time.Now()), `"spans":[`, `"spans":[
+		{"name":"no ids","startTimeUnixNano":"1794196035000000000"},
+		{"name":"no start","traceId":"0af7651916cd43dd8448eb211c80319c","spanId":"b7ad6b7169203331"},`, 1))
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := ptraceotlp.NewExportResponse()
+	if err := export.UnmarshalJSON(body); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("answer = %d %q (%v), want a 200 with an export response", resp.StatusCode, body, err)
+	}
+	if got := export.PartialSuccess(); got.RejectedSpans() != 2 || !strings.Contains(got.ErrorMessage(), `"no ids"`) {
+		t.Errorf("rejected %d, %q; want 2, and the first span's name", got.RejectedSpans(), got.ErrorMessage())
+	}
+	if got := e.rows(t, "spans"); got != 1 {
+		t.Errorf("%d rows, want the 1 whole span", got)
+	}
+	if spans, _, accepted := e.usage(t); spans-spansBefore != 1 || accepted-acceptedBefore != 1 {
+		t.Errorf("billed %d spans and accepted %d, want 1 of each", spans-spansBefore, accepted-acceptedBefore)
 	}
 }
 

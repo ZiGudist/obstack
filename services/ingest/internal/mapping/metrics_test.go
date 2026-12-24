@@ -760,7 +760,7 @@ func TestCapRejectsNewSeriesButKeepsEstablishedAdmitted(t *testing.T) {
 	if len(second) != 0 {
 		t.Fatalf("got %d rows, want 0 — the workspace is at cap", len(second))
 	}
-	if want := (mapping.RejectedPoints{Points: 1, Metric: "metric.b"}); rejected.NewSeries != want {
+	if want := (mapping.RejectedRecords{Count: 1, First: "metric.b"}); rejected.NewSeries != want {
 		t.Errorf("rejected = %+v, want %+v returned to the consumer (D376)", rejected.NewSeries, want)
 	}
 	// D376: mapping returns the count and does NOT fire the Prometheus leg —
@@ -821,7 +821,7 @@ func TestSeedMakesSeriesEstablished(t *testing.T) {
 	if len(rows) != 0 {
 		t.Fatalf("got %d rows, want 0 — the cap was already spent by the seeded series", len(rows))
 	}
-	if rejected.NewSeries.Points != 1 {
+	if rejected.NewSeries.Count != 1 {
 		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }
@@ -878,7 +878,7 @@ func TestActivityClockIsIngestWallClockNotPointTimestamp(t *testing.T) {
 	if len(rows) != 0 {
 		t.Fatalf("got %d rows, want 0 — the cap must be tripped by wall-clock admission, not point time", len(rows))
 	}
-	if rejected.NewSeries.Points != 1 {
+	if rejected.NewSeries.Count != 1 {
 		t.Errorf("rejected = %+v, want 1 point of a new series", rejected)
 	}
 }

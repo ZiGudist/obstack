@@ -58,8 +58,8 @@ func (s *Server) httpHandler() http.Handler {
 	mux.HandleFunc("POST /v1/traces", func(w http.ResponseWriter, r *http.Request) {
 		req := ptraceotlp.NewExportRequest()
 		s.export(w, r, req, func(ctx context.Context) (payload, error) {
-			err := s.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
-			return ptraceotlp.NewExportResponse(), err
+			rejected, err := s.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+			return tracesResponse(rejected), err
 		})
 	})
 	mux.HandleFunc("POST /v1/logs", func(w http.ResponseWriter, r *http.Request) {

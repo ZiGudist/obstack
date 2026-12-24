@@ -45,7 +45,7 @@ import (
 // ClickHouse write, so a consumer that later loses the batch counts a drop with
 // reason "write" instead of turning it into an exporter error.
 type Consumer interface {
-	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces)
+	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected
 	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs)
 
 	// ConsumeMetrics maps and enqueues a decoded metrics export, admitting new
@@ -64,7 +64,7 @@ type Consumer interface {
 // answer from that outcome instead of from the enqueue, and count an export only
 // once it is stored, so a sender's retry is counted once.
 type DurableConsumer interface {
-	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) error
+	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) (mapping.Rejected, error)
 	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) error
 	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
 
@@ -259,7 +259,8 @@ func addrOf(ln net.Listener) string {
 // there is nothing else on this path to attribute a record to.
 //
 // The error is always nil unless a DurableConsumer is configured.
-func (s *Server) consumeTraces(ctx context.Context, workspaceID string, req ptraceotlp.ExportRequest) error {
+// rejected is what the sender has to be told; see tracesResponse.
+func (s *Server) consumeTraces(ctx context.Context, workspaceID string, req ptraceotlp.ExportRequest) (rejected mapping.Rejected, err error) {
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
 	td := req.Traces()
 	if s.cfg.Durable != nil {
@@ -270,17 +271,29 @@ func (s *Server) consumeTraces(ctx context.Context, workspaceID string, req ptra
 		s.countDrop(identity, dropQuota, s.sampleTraces(td))
 	}
 
-	accepted := td.SpanCount()
-	if accepted == 0 {
+	spans := td.SpanCount()
+	if spans == 0 {
 		// Either an empty export or one sampled away whole. Handing an empty
 		// batch on would enqueue nothing and counting zero would put a series on
 		// /metrics saying a workspace sent something it did not.
-		return nil
+		return rejected, nil
 	}
-	s.cfg.Consumer.ConsumeTraces(ctx, workspaceID, td)
-	metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalTraces).Add(float64(accepted))
-	s.meterAccepted(identity, int64(accepted), 0)
-	return nil
+	rejected = s.cfg.Consumer.ConsumeTraces(ctx, workspaceID, td)
+	if accepted := spans - rejected.Total(); accepted > 0 {
+		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalTraces).Add(float64(accepted))
+		s.meterAccepted(identity, int64(accepted), 0)
+	}
+	return rejected, nil
+}
+
+// tracesResponse is metricsResponse for spans.
+func tracesResponse(rejected mapping.Rejected) ptraceotlp.ExportResponse {
+	resp := ptraceotlp.NewExportResponse()
+	if spans := rejected.Total(); spans > 0 {
+		resp.PartialSuccess().SetRejectedSpans(int64(spans))
+		resp.PartialSuccess().SetErrorMessage(rejected.Message())
+	}
+	return resp
 }
 
 func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogotlp.ExportRequest) error {
@@ -323,7 +336,7 @@ func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pme
 		return rejected, nil
 	}
 	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
-	s.countDrop(identity, dropCardinality, rejected.NewSeries.Points)
+	s.countDrop(identity, dropCardinality, rejected.NewSeries.Count)
 	if accepted := points - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
 		s.meterAcceptedMetrics(identity, int64(accepted))

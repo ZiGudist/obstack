@@ -2,6 +2,7 @@ package mapping_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func onlyRow(t *testing.T, td ptrace.Traces) mapping.SpanRow {
 
 func onlyRowPriced(t *testing.T, td ptrace.Traces, prices *pricing.Table) mapping.SpanRow {
 	t.Helper()
-	rows := mapping.SpanRows(workspaceID, td, prices)
+	rows, _ := mapping.SpanRows(workspaceID, td, prices)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -350,9 +351,12 @@ func TestUnmappableSpansAreDroppedAndCounted(t *testing.T) {
 	good.SetName("keeper")
 	good.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
 
-	rows := mapping.SpanRows(workspaceID, td, pricing.Default)
+	rows, rejected := mapping.SpanRows(workspaceID, td, pricing.Default)
 	if len(rows) != 1 || rows[0].Name != "keeper" {
 		t.Fatalf("got %d rows, want the one mappable span", len(rows))
+	}
+	if rejected.Total() != 3 || !strings.HasPrefix(rejected.Message(), "Spans rejected. 3 (first span:") {
+		t.Errorf("rejected %d, %q; want 3 spans", rejected.Total(), rejected.Message())
 	}
 	if delta := testutil.ToFloat64(counter) - before; delta != 3 {
 		t.Errorf("mapping drop delta = %v, want 3", delta)

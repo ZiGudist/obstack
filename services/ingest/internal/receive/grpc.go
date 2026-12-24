@@ -84,10 +84,11 @@ type traceService struct {
 }
 
 func (t *traceService) Export(ctx context.Context, req ptraceotlp.ExportRequest) (ptraceotlp.ExportResponse, error) {
-	if err := t.srv.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req); err != nil {
+	rejected, err := t.srv.consumeTraces(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+	if err != nil {
 		return ptraceotlp.NewExportResponse(), status.Error(codes.Unavailable, storeRetryMessage)
 	}
-	return ptraceotlp.NewExportResponse(), nil
+	return tracesResponse(rejected), nil
 }
 
 type logService struct {

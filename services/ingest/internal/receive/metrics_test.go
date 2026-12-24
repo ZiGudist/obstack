@@ -134,7 +134,7 @@ func TestCardinalityDropsAreCountedInPrometheusAndTheHealthRow(t *testing.T) {
 // overCap is what a consumer reports when the series cap rejected points.
 func overCap(points int) mapping.Rejected {
 	return mapping.Rejected{
-		NewSeries: mapping.RejectedPoints{Points: points, Metric: "queue.depth"},
+		NewSeries: mapping.RejectedRecords{Count: points, First: "queue.depth"},
 		SeriesCap: 25000,
 	}
 }

@@ -225,8 +225,10 @@ func pricesFor(cfg Config) func(workspaceID string) *pricing.Table {
 // The price table is resolved here, once per export: it is a cache read, and the
 // workspace's overrides must be the ones in force when the export arrived rather
 // than whatever the refresh loop holds by the time the batch flushes.
-func (w *Writer) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.Traces) {
-	w.spans.enqueue(mapping.SpanRows(workspaceID, td, w.prices(workspaceID)))
+func (w *Writer) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected {
+	rows, rejected := mapping.SpanRows(workspaceID, td, w.prices(workspaceID))
+	w.spans.enqueue(rows)
+	return rejected
 }
 
 // ConsumeLogs maps and enqueues a decoded log export.

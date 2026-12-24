@@ -279,7 +279,7 @@ func loadConvention(t *testing.T, name string) ptrace.Traces {
 func TestConventionCaptures(t *testing.T) {
 	for _, tc := range conventionCases {
 		t.Run(tc.file, func(t *testing.T) {
-			rows := mapping.SpanRows(workspaceID, loadConvention(t, tc.file), pricing.Default)
+			rows, _ := mapping.SpanRows(workspaceID, loadConvention(t, tc.file), pricing.Default)
 			slices.SortStableFunc(rows, func(a, b mapping.SpanRow) int { return a.StartTime.Compare(b.StartTime) })
 
 			calls := slices.Clone(tc.calls)
@@ -363,7 +363,8 @@ func TestConventionTracesAreNotCountedTwice(t *testing.T) {
 	for _, tc := range conventionCases {
 		var in, out uint32
 		llm := 0
-		for _, row := range mapping.SpanRows(workspaceID, loadConvention(t, tc.file), pricing.Default) {
+		rows, _ := mapping.SpanRows(workspaceID, loadConvention(t, tc.file), pricing.Default)
+		for _, row := range rows {
 			in, out = in+row.InputTokens, out+row.OutputTokens
 			if row.Layer == mapping.LayerLLM {
 				llm++
@@ -644,7 +645,7 @@ func TestConventionsSurviveAnyValueType(t *testing.T) {
 					}
 				}
 			}
-			if rows := mapping.SpanRows(workspaceID, td, pricing.Default); len(rows) != before {
+			if rows, _ := mapping.SpanRows(workspaceID, td, pricing.Default); len(rows) != before {
 				t.Errorf("%s with %s values: %d rows from %d spans", tc.file, set, len(rows), before)
 			}
 		}

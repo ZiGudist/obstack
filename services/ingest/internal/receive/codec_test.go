@@ -167,8 +167,11 @@ type countingConsumer struct {
 	traces atomic.Int64
 }
 
-func (c *countingConsumer) ConsumeTraces(context.Context, string, ptrace.Traces) { c.traces.Add(1) }
-func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs)       {}
+func (c *countingConsumer) ConsumeTraces(context.Context, string, ptrace.Traces) mapping.Rejected {
+	c.traces.Add(1)
+	return mapping.Rejected{}
+}
+func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs) {}
 
 // ConsumeMetrics only needs to exist for this codec harness — it never sends
 // metrics — so there is nothing to count and nothing to drop.

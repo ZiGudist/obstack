@@ -97,10 +97,11 @@ type logService struct {
 }
 
 func (l *logService) Export(ctx context.Context, req plogotlp.ExportRequest) (plogotlp.ExportResponse, error) {
-	if err := l.srv.consumeLogs(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req); err != nil {
+	rejected, err := l.srv.consumeLogs(ctx, auth.IdentityFromContext(ctx).WorkspaceID, req)
+	if err != nil {
 		return plogotlp.NewExportResponse(), status.Error(codes.Unavailable, storeRetryMessage)
 	}
-	return plogotlp.NewExportResponse(), nil
+	return logsResponse(rejected), nil
 }
 
 type metricService struct {

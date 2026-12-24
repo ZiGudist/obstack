@@ -215,7 +215,9 @@ type dataPoint interface {
 //     touches no baseline and takes no place under the cap;
 //   - it carries more than maxPointAttrs attributes (D363 §2) — dropped whole and
 //     counted, because a partial attribute set would corrupt the series it belongs
-//     to.
+//     to;
+//   - its time is too long ago or too far ahead (RejectedTimes); without one it is in
+//     1970.
 func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype string, dp dataPoint, rejected *Rejected) (row MetricRow, hash uint64, ok bool) {
 	if dp.Flags().NoRecordedValue() {
 		return MetricRow{}, 0, false
@@ -223,6 +225,9 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 	attrs := dp.Attributes()
 	if attrs.Len() > maxPointAttrs {
 		rejected.Attributes.add(metric.Name(), 1)
+		return MetricRow{}, 0, false
+	}
+	if rejected.PointTimes.refuses(metric.Name(), dp.Timestamp()) {
 		return MetricRow{}, 0, false
 	}
 	pointAttrs := flattenAttributes(attrs)

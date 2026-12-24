@@ -115,7 +115,7 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 	if ld.LogRecordCount() > 0 {
 		// The forwarder throws on any non-2xx, which has Lambda run it again, so
 		// the 503 is retried.
-		if err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
+		if _, err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
 			identity.WorkspaceID, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
 			httpStatus, _, message := s.refuseStore(w, identity, err)
 			writeJSONError(w, httpStatus, message)

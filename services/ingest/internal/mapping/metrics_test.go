@@ -76,8 +76,8 @@ func newCumulativeHistogramMetrics(name string, bounds []float64, counts []uint6
 }
 
 var (
-	t0 = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	t1 = time.Date(2026, 9, 1, 12, 0, 10, 0, time.UTC)
+	t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	t1 = time.Date(2026, 12, 1, 12, 0, 10, 0, time.UTC)
 )
 
 // newSummaryMetrics builds a summary point; quantiles are pairs of a quantile and its
@@ -532,7 +532,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 	all := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
 	over := all.AppendEmpty()
 	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
-	over.SetEmptyGauge().DataPoints().AppendEmpty()
+	over.SetEmptyGauge().DataPoints().AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(t0))
 	expo := all.AppendEmpty()
 	expo.SetName("c")
 	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()

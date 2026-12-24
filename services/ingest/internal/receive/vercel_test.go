@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -345,7 +346,8 @@ func TestVercelDrainKeepsTimestamplessEntries(t *testing.T) {
 		path:        vercelPath,
 		contentType: contentTypeJSON,
 		body: []byte(`{"id":"a","level":"info","message":"no time"}
-{"id":"b","timestamp":1573817187330,"level":"error","message":"has time","projectName":"p"}`),
+{"id":"b","timestamp":1573817187330,"level":"error","message":"has time","projectName":"p"}
+{"id":"c","timestamp":1573817187330000,"level":"error","message":"in microseconds","projectName":"p"}`),
 		bearer: "Bearer " + testKey,
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -357,6 +359,10 @@ func TestVercelDrainKeepsTimestamplessEntries(t *testing.T) {
 	}
 	if at, ok := bodies["no time"]; !ok || at != 0 {
 		t.Errorf("the entry with no time: consumed %v at %v, want it with no timestamp", ok, at)
+	}
+	// No OTLP time is that late. Cut to 64 bits, it would have been one in 2155.
+	if at, ok := bodies["in microseconds"]; !ok || at != math.MaxInt64 {
+		t.Errorf("the entry in microseconds: consumed %v at %v, want the last time there is", ok, at)
 	}
 	if at, ok := bodies["has time"]; !ok || at.AsTime().UnixMilli() != 1573817187330 {
 		t.Errorf("the entry with a time: consumed %v at %v, want its own timestamp", ok, at.AsTime())

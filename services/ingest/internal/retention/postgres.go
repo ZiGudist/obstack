@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
@@ -72,7 +73,7 @@ func counterDeletes(schema string) []pgDelete {
 // outerBoundDays is the TTL every ClickHouse table carries on its own (migrations
 // 0004 and 0005). It holds for rows no plan is applied to, such as those of a
 // workspace that has been deleted.
-const outerBoundDays = 90
+const outerBoundDays = config.MaxRetentionDays
 
 // telemetryWorkspacesSQL steps through each table's leading index column, one
 // probe per workspace, where a DISTINCT would read every row.

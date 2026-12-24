@@ -171,7 +171,9 @@ func (c *countingConsumer) ConsumeTraces(context.Context, string, ptrace.Traces)
 	c.traces.Add(1)
 	return mapping.Rejected{}
 }
-func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs) {}
+func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs) mapping.Rejected {
+	return mapping.Rejected{}
+}
 
 // ConsumeMetrics only needs to exist for this codec harness — it never sends
 // metrics — so there is nothing to count and nothing to drop.

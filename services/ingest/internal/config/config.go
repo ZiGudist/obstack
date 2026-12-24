@@ -83,14 +83,14 @@ func (c Config) PlansApply() bool { return c.RetentionDays == 0 }
 // run out of. The other values name payment rails, which ingest never talks to.
 //
 // EnvRetentionDays goes with it, because the plan is otherwise what says how long
-// telemetry is kept. 90 is the most the storage keeps by itself (migrations 0004
-// and 0005).
+// telemetry is kept. MaxRetentionDays is the most the storage keeps by itself
+// (migrations 0004 and 0005); a record that is older on arrival is refused.
 const (
 	EnvBillingMode       = "OBSTACK_BILLING_MODE"
 	BillingOff           = "off"
 	EnvRetentionDays     = "OBSTACK_RETENTION_DAYS"
 	defaultRetentionDays = 30
-	maxRetentionDays     = 90
+	MaxRetentionDays     = 90
 )
 
 // EnvRevokeDevKey is for every deployment that is not a developer's own. The
@@ -213,8 +213,8 @@ func loadRetentionDays() (int32, error) {
 		return defaultRetentionDays, nil
 	}
 	days, err := strconv.ParseInt(v, 10, 32)
-	if err != nil || days < 1 || days > maxRetentionDays {
-		return 0, fmt.Errorf("%s must be a whole number of days from 1 to %d, got %q", EnvRetentionDays, maxRetentionDays, v)
+	if err != nil || days < 1 || days > MaxRetentionDays {
+		return 0, fmt.Errorf("%s must be a whole number of days from 1 to %d, got %q", EnvRetentionDays, MaxRetentionDays, v)
 	}
 	return int32(days), nil
 }

@@ -15,8 +15,8 @@
        "spanId": "00000000000000d1",
        "name": "chat anthropic/claude-haiku-4.5",
        "kind": 2,
-       "startTimeUnixNano": "1767225600000000000",
-       "endTimeUnixNano": "1767225600900000000",
+       "startTimeUnixNano": "1798012600000000000",
+       "endTimeUnixNano": "1798012600900000000",
        "attributes": [
         { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
         { "key": "gen_ai.provider.name", "value": { "stringValue": "aws.bedrock" } },
@@ -53,8 +53,8 @@
        "parentSpanId": "00000000000000d1",
        "name": "vercel.ai_gateway.routing",
        "kind": 1,
-       "startTimeUnixNano": "1767225600005000000",
-       "endTimeUnixNano": "1767225600010000000",
+       "startTimeUnixNano": "1798012600005000000",
+       "endTimeUnixNano": "1798012600010000000",
        "attributes": [
         { "key": "vercel.ai_gateway.vmc.used", "value": { "boolValue": false } }
        ]
@@ -65,8 +65,8 @@
        "parentSpanId": "00000000000000d1",
        "name": "vercel.ai_gateway.model_attempt anthropic/claude-haiku-4.5",
        "kind": 1,
-       "startTimeUnixNano": "1767225600010000000",
-       "endTimeUnixNano": "1767225600890000000",
+       "startTimeUnixNano": "1798012600010000000",
+       "endTimeUnixNano": "1798012600890000000",
        "attributes": [
         { "key": "vercel.ai_gateway.model_attempt.index", "value": { "intValue": "0" } },
         { "key": "vercel.ai_gateway.model_attempt.total", "value": { "intValue": "1" } },
@@ -81,8 +81,8 @@
        "parentSpanId": "00000000000000d3",
        "name": "anthropic/claude-haiku-4.5 (anthropic)",
        "kind": 3,
-       "startTimeUnixNano": "1767225600012000000",
-       "endTimeUnixNano": "1767225600112000000",
+       "startTimeUnixNano": "1798012600012000000",
+       "endTimeUnixNano": "1798012600112000000",
        "attributes": [
         { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
         { "key": "gen_ai.request.model", "value": { "stringValue": "anthropic/claude-haiku-4.5" } },
@@ -106,8 +106,8 @@
        "parentSpanId": "00000000000000d3",
        "name": "anthropic/claude-haiku-4.5 (bedrock)",
        "kind": 3,
-       "startTimeUnixNano": "1767225600115000000",
-       "endTimeUnixNano": "1767225600885000000",
+       "startTimeUnixNano": "1798012600115000000",
+       "endTimeUnixNano": "1798012600885000000",
        "attributes": [
         { "key": "gen_ai.provider.name", "value": { "stringValue": "aws.bedrock" } },
         { "key": "gen_ai.request.model", "value": { "stringValue": "anthropic/claude-haiku-4.5" } },
@@ -126,8 +126,8 @@
        "spanId": "00000000000000e1",
        "name": "chat openai/gpt-4o-mini",
        "kind": 2,
-       "startTimeUnixNano": "1767225601000000000",
-       "endTimeUnixNano": "1767225601500000000",
+       "startTimeUnixNano": "1798012601000000000",
+       "endTimeUnixNano": "1798012601500000000",
        "attributes": [
         { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
         { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },

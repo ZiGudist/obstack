@@ -2,12 +2,14 @@ package mapping_test
 
 import (
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
@@ -20,8 +22,15 @@ const workspaceID = "ws_test"
 var (
 	traceID = pcommon.TraceID{0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36}
 	spanID  = pcommon.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7}
-	start   = time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
+	start   = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 )
+
+// TestMain stops the clock that records are judged by, because the dates in these
+// tests and their fixtures stand still too.
+func TestMain(m *testing.M) {
+	mapping.Now = func() time.Time { return time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC) }
+	os.Exit(m.Run())
+}
 
 // newSpan returns a minimally valid span in a payload of its own, so a test only
 // has to describe the attributes it cares about.
@@ -371,7 +380,7 @@ func TestLogRows(t *testing.T) {
 	record.SetSpanID(spanID)
 	record.Attributes().PutStr("code.function", "call_tool")
 
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -399,7 +408,7 @@ func TestLogTimestampFallsBackToObserved(t *testing.T) {
 	record.SetObservedTimestamp(pcommon.NewTimestampFromTime(start))
 	record.Body().SetStr("no wall clock here")
 
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -419,16 +428,13 @@ func TestLogWithoutAnyTimestampIsStoredAtArrival(t *testing.T) {
 	records.AppendEmpty().Body().SetStr("first")
 	records.AppendEmpty().Body().SetStr("second")
 
-	before := time.Now()
-	rows := mapping.LogRows(workspaceID, ld)
-	after := time.Now()
+	rows, _ := mapping.LogRows(workspaceID, ld)
 
 	if len(rows) != 2 {
 		t.Fatalf("got %d rows, want both records", len(rows))
 	}
-	if at := rows[0].Timestamp; at.Before(before) || at.After(after) || !rows[1].Timestamp.Equal(at) {
-		t.Errorf("timestamps = %s and %s, want one arrival time between %s and %s",
-			at, rows[1].Timestamp, before, after)
+	if want := mapping.Now(); !rows[0].Timestamp.Equal(want) || !rows[1].Timestamp.Equal(want) {
+		t.Errorf("timestamps = %s and %s, want the arrival time %s", rows[0].Timestamp, rows[1].Timestamp, want)
 	}
 }
 
@@ -459,7 +465,7 @@ func TestLogRecordFillsPromptCompletionFromMessages(t *testing.T) {
 	record.Attributes().PutStr("gen_ai.input.messages", inputMessagesFixture)
 	record.Attributes().PutStr("gen_ai.output.messages", outputMessagesFixture)
 
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -502,7 +508,7 @@ func TestLogRecordFillsPromptFromStructuredMessages(t *testing.T) {
 	part.PutStr("type", "text")
 	part.PutStr("content", "summarise the incident")
 
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -524,11 +530,124 @@ func TestLogRecordWithoutContentAttributesLeavesPromptCompletionEmpty(t *testing
 	record.SetTimestamp(pcommon.NewTimestampFromTime(start))
 	record.Body().SetStr("tool call timed out")
 
-	rows := mapping.LogRows(workspaceID, ld)
+	rows, _ := mapping.LogRows(workspaceID, ld)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
 	if rows[0].Prompt != "" || rows[0].Completion != "" {
 		t.Errorf("prompt/completion = %q/%q, want both empty", rows[0].Prompt, rows[0].Completion)
+	}
+}
+
+// A record from before the 90 days that anything is kept, or from more than a week
+// ahead, is refused by itself, and the sender hears of it with the time as we read it.
+func TestATimeOutsideTheWindowRefusesOneRecord(t *testing.T) {
+	good := pcommon.NewTimestampFromTime(start)
+	now := mapping.Now()
+	old := "older than 90 days, which is as long as obstack keeps anything. Its time reads as "
+	ahead := "more than 7 days ahead. Its time reads as "
+	for name, tc := range map[string]struct {
+		bad pcommon.Timestamp
+		why string
+	}{
+		"90 days and a second ago": {pcommon.NewTimestampFromTime(now.Add(-90*24*time.Hour - time.Second)), old + "2026-09-25T11:59:59Z"},
+		"seconds as nanoseconds":   {pcommon.Timestamp(now.Unix()), old + "1970-01-01T00:00:01Z"},
+		"go's zero time":           {pcommon.NewTimestampFromTime(time.Time{}), old + "1754-08-30T22:43:41Z"},
+		"7 days and a second on":   {pcommon.NewTimestampFromTime(now.Add(7*24*time.Hour + time.Second)), ahead + "2026-12-31T12:00:01Z"},
+		"the last int64":           {math.MaxInt64, ahead + "2262-04-11T23:47:16Z"},
+	} {
+		td, ld, md := ptrace.NewTraces(), plog.NewLogs(), pmetric.NewMetrics()
+		spans := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
+		rl := ld.ResourceLogs().AppendEmpty()
+		rl.Resource().Attributes().PutStr("service.name", "checkout")
+		records := rl.ScopeLogs().AppendEmpty().LogRecords()
+		all := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+		all.AppendEmpty().SetEmptyGauge()
+		all.AppendEmpty().SetEmptySum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		all.AppendEmpty().SetEmptyHistogram()
+		all.AppendEmpty().SetEmptySummary()
+		for i := range all.Len() {
+			all.At(i).SetName("m")
+		}
+		for _, at := range []pcommon.Timestamp{tc.bad, good} {
+			span := spans.AppendEmpty()
+			span.SetName("op")
+			span.SetTraceID(traceID)
+			span.SetSpanID(spanID)
+			span.SetStartTimestamp(at)
+			records.AppendEmpty().SetTimestamp(at)
+			all.At(0).Gauge().DataPoints().AppendEmpty().SetTimestamp(at)
+			all.At(1).Sum().DataPoints().AppendEmpty().SetTimestamp(at)
+			all.At(2).Histogram().DataPoints().AppendEmpty().SetTimestamp(at)
+			all.At(3).Summary().DataPoints().AppendEmpty().SetTimestamp(at)
+		}
+
+		spanRows, spansRejected := mapping.SpanRows(workspaceID, td, pricing.Default)
+		logRows, logsRejected := mapping.LogRows(workspaceID, ld)
+		pointRows, pointsRejected := mapping.MetricRows(workspaceID, md, mapping.NewSeriesCache(100))
+		for _, tc := range []struct {
+			signal          string
+			rows, wantRows  int
+			rejected        mapping.Rejected
+			wantRejected    int
+			wantMessageHead string
+		}{
+			{"spans", len(spanRows), 1, spansRejected, 1, `Spans rejected. 1 (first span: "op"): ` + tc.why},
+			{"logs", len(logRows), 1, logsRejected, 1, `Log records rejected. 1 (first service: "checkout"): ` + tc.why},
+			// A summary's point is two rows, its count and its sum.
+			{"metrics", len(pointRows), 5, pointsRejected, 4, `Data points rejected. 4 (first metric: "m"): ` + tc.why},
+		} {
+			if tc.rows != tc.wantRows || tc.rejected.Total() != tc.wantRejected || tc.rejected.Unstorable() != tc.wantRejected {
+				t.Errorf("%s, %s: %d rows, %d rejected; want %d and %d", name, tc.signal, tc.rows, tc.rejected.Total(), tc.wantRows, tc.wantRejected)
+			}
+			if got := tc.rejected.Message(); !strings.HasPrefix(got, tc.wantMessageHead) {
+				t.Errorf("%s, %s: message %q, want it to begin with %q", name, tc.signal, got, tc.wantMessageHead)
+			}
+		}
+	}
+}
+
+// A span that never ended, by its sender's words or its broken clock, is kept without a
+// duration.
+func TestASpanWithoutARealEndHasNoDuration(t *testing.T) {
+	for name, end := range map[string]pcommon.Timestamp{
+		"no end":         0,
+		"before start":   pcommon.NewTimestampFromTime(start.Add(-time.Second)),
+		"go's zero time": pcommon.NewTimestampFromTime(time.Time{}),
+		"the last one":   math.MaxUint64,
+	} {
+		td, span := newSpan(t)
+		span.SetEndTimestamp(end)
+		if got := onlyRow(t, td).DurationNS; got != 0 {
+			t.Errorf("%s: duration = %d ns, want 0", name, got)
+		}
+	}
+}
+
+// Inside the window nothing is refused, up to its last moment on both ends. Together
+// they are the most days that one INSERT can hold, and ClickHouse takes 100.
+func TestATimeInsideTheWindowIsKept(t *testing.T) {
+	first, last := mapping.Now().Add(-90*24*time.Hour), mapping.Now().Add(7*24*time.Hour)
+	ld := plog.NewLogs()
+	records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	records.AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(first))
+	records.AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(last))
+	if rows, rejected := mapping.LogRows(workspaceID, ld); len(rows) != 2 || rejected.Total() != 0 || rejected.Message() != "" {
+		t.Errorf("%d rows, %q; want both and no message", len(rows), rejected.Message())
+	}
+	if days := last.Sub(first)/(24*time.Hour) + 1; days > 100 {
+		t.Errorf("the window touches %d days, want 100 at most", days)
+	}
+}
+
+// A point without a time would be stored in 1970, where the store deletes it again.
+func TestAPointWithoutATimeIsRejected(t *testing.T) {
+	md := pmetric.NewMetrics()
+	metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("m")
+	metric.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+	rows, rejected := mapping.MetricRows(workspaceID, md, mapping.NewSeriesCache(100))
+	if len(rows) != 0 || !strings.Contains(rejected.Message(), "1970-01-01T00:00:00Z") {
+		t.Errorf("%d rows and %q, want none, and the time it reads as", len(rows), rejected.Message())
 	}
 }

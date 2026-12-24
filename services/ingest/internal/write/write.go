@@ -247,8 +247,10 @@ func (w *Writer) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.
 }
 
 // ConsumeLogs maps and enqueues a decoded log export.
-func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) {
-	w.logs.enqueue(mapping.LogRows(workspaceID, ld))
+func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) mapping.Rejected {
+	rows, rejected := mapping.LogRows(workspaceID, ld)
+	w.logs.enqueue(rows)
+	return rejected
 }
 
 // ConsumeMetrics maps and enqueues a decoded metrics export through the shared

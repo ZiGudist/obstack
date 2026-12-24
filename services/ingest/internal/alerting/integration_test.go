@@ -504,7 +504,7 @@ func TestDelivererDeliversPendingEvents(t *testing.T) {
 	ruleID := f.seedRule(ctx, t, "p95 checkout", traceP95Condition, "critical", channelID)
 	f.seedEvent(ctx, t, &ruleID, &channelID, "p95 checkout: 9214ms > 500ms")
 
-	d := NewDeliverer(f.pool, notify.New(testPolicy(t)))
+	d := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
 	if err := d.DeliverPending(ctx); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
@@ -548,7 +548,7 @@ func TestDelivererMarksFailedAtThreeAttempts(t *testing.T) {
 	ruleID := f.seedRule(ctx, t, "dead channel rule", traceP95Condition, "warning", channelID)
 	eventID := f.seedEvent(ctx, t, &ruleID, &channelID, "dead channel rule: 900ms > 500ms")
 
-	d := NewDeliverer(f.pool, notify.New(testPolicy(t)))
+	d := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if err := d.DeliverPending(ctx); err != nil {
 			t.Fatalf("deliver attempt %d: %v", attempt, err)
@@ -594,7 +594,7 @@ func TestDelivererSendsRuleLessEventsWithNullRule(t *testing.T) {
 	channelID := f.seedChannel(ctx, t, "test-notify", notify.KindWebhook, receiver.URL+"/hook/wxyz", true)
 	f.seedEvent(ctx, t, nil, &channelID, "Test notification")
 
-	d := NewDeliverer(f.pool, notify.New(testPolicy(t)))
+	d := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
 	if err := d.DeliverPending(ctx); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
@@ -633,7 +633,7 @@ func TestDelivererFailsEventsWithNoDeliverableChannel(t *testing.T) {
 	f.seedEvent(ctx, t, nil, nil, "orphaned event")
 	f.seedEvent(ctx, t, nil, &disabled, "disabled channel event")
 
-	d := NewDeliverer(f.pool, notify.New(testPolicy(t)))
+	d := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
 	if err := d.DeliverPending(ctx); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}

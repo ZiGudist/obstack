@@ -11,6 +11,7 @@ package alerting
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -44,8 +45,9 @@ func (b tickBudget) start() func() bool {
 // the second time and evaluate every other minute. A repeat of the same tick
 // finds the row already moved into the next minute and does nothing.
 var (
-	cronClaimSQL    = dueThisMinute(claimSQL)
-	cronClaimSLOSQL = dueThisMinute(claimSLOSQL)
+	cronClaimSQL     = dueThisMinute(claimSQL)
+	cronClaimLogsSQL = dueThisMinute(claimLogsSQL)
+	cronClaimSLOSQL  = dueThisMinute(claimSLOSQL)
 )
 
 func dueThisMinute(claim string) string {
@@ -53,7 +55,7 @@ func dueThisMinute(claim string) string {
 	if !strings.Contains(claim, loop) {
 		panic("alerting: the claim no longer states its due test as " + loop)
 	}
-	return strings.Replace(claim, loop, "next_eval_at < date_trunc('minute', now()) + interval '1 minute'", 1)
+	return strings.ReplaceAll(claim, loop, "next_eval_at < date_trunc('minute', now()) + interval '1 minute'")
 }
 
 // tickOptions sizes the ClickHouse connection for ticks: a dial that hangs must
@@ -67,9 +69,20 @@ func tickOptions(opts *clickhouse.Options) {
 // TickRules evaluates the rules due this minute. Unlike EvaluateDue it returns
 // an error when the telemetry store did not answer an evaluation: the outcome in Postgres
 // is the same (D480), but a scheduler's log is where this mode's operator looks.
+//
+// The rules on log lines come second, with what the others left of the budget and
+// no more than their own.
 func (e *Evaluator) TickRules(ctx context.Context) error {
+	start := time.Now()
 	unread, err := e.evaluateDue(ctx, cronClaimSQL, cronBudget)
-	return tickError("alert rules", unread, err)
+	err = tickError("alert rules", unread, err)
+
+	left := cronBudget - tickBudget(time.Since(start))
+	if left <= 0 { // zero would be no limit at all
+		return errors.Join(err, errors.New("the other alert rules left no time for those on log lines"))
+	}
+	unread, logsErr := e.evaluateDue(ctx, cronClaimLogsSQL, min(logBudget, left))
+	return errors.Join(err, tickError("alert rules on log lines", unread, logsErr))
 }
 
 // TickSLOs is TickRules for SLOs. A measured SLO is due again five minutes

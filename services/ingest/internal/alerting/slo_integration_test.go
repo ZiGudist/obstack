@@ -511,7 +511,7 @@ func TestDelivererSendsSloEventsWithSloAndNullRule(t *testing.T) {
 		t.Fatalf("seed slo event: %v", err)
 	}
 
-	d := NewDeliverer(f.pool, notify.New(testPolicy(t)))
+	d := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
 	if err := d.DeliverPending(ctx); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}

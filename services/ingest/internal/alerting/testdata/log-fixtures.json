@@ -33,7 +33,8 @@
     { "id": "a prompt and no line", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "", "prompt": "out of memory" },
     { "id": "a line with a prompt", "severity_number": 9, "severity_text": "INFO", "service": "agent", "body": "asked", "prompt": "out of memory" },
     { "id": "an empty line", "severity_number": 17, "severity_text": "ERROR", "service": "", "body": "" },
-    { "id": "last hour's error", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "upstream timed out", "minutes_ago": 40 }
+    { "id": "last hour's error", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "upstream timed out", "minutes_ago": 40 },
+    { "id": "an error from a clock that is ahead", "severity_number": 17, "severity_text": "ERROR", "service": "nginx", "body": "upstream timed out", "minutes_ago": -2 }
   ],
   "matches": [
     { "name": "one service", "service": "nginx", "minSeverity": null, "text": null, "ids": ["info by number", "error by number", "error by number, named info"] },

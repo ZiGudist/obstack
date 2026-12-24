@@ -85,7 +85,8 @@ type EventPayload struct {
 	Title string `json:"title"`
 	// Detail is the sentence under it — what the value was and what it crossed.
 	Detail string `json:"detail"`
-	// Link points back into the product, or is empty when the event has none.
+	// Link points back into the product, or is empty when the event has none or
+	// this service has not been told where the app is.
 	// The key is always present: a versioned document does not drop keys.
 	Link string `json:"link"`
 	// At is when the event was emitted, RFC 3339 in UTC.
@@ -132,7 +133,7 @@ func marshal(v any) ([]byte, error) {
 // derived from things a customer's telemetry named — a service, a metric label —
 // so an unescaped title could forge a link or bold the rest of the message in
 // somebody's incident channel. The link is the one part we wrote, so it keeps
-// Slack's `<url>` form.
+// Slack's `<url>` form; the `&` between its parameters is escaped like any other.
 func slackText(e EventPayload) string {
 	var b strings.Builder
 	b.WriteString("*")
@@ -144,7 +145,7 @@ func slackText(e EventPayload) string {
 	}
 	if e.Link != "" {
 		b.WriteString("\n<")
-		b.WriteString(e.Link)
+		b.WriteString(escapeMrkdwn(e.Link))
 		b.WriteString(">")
 	}
 	return b.String()

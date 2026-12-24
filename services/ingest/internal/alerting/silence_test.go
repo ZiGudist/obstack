@@ -478,7 +478,7 @@ func TestNoDataReachesAWebhookAndSlackInWords(t *testing.T) {
 	if err := s.evaluator(f).EvaluateDue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewDeliverer(f.pool, notify.New(testPolicy(t))).DeliverPending(ctx); err != nil {
+	if err := NewDeliverer(f.pool, notify.New(testPolicy(t)), "").DeliverPending(ctx); err != nil {
 		t.Fatal(err)
 	}
 

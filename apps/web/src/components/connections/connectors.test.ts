@@ -85,34 +85,23 @@ test("OTLP steps carry the endpoint placeholders, never literal addresses", () =
   assert.ok(composeFile.includes(`image: ${image}`), "compose no longer pins that image");
 });
 
-// D214: the chart's ingest reads api_keys from the chart's OWN Postgres, so a
-// key issued in this product would be 401'd there — the helm steps run with the
-// chart's default and the card carries no token slot at all.
-test("the kubernetes card names no key slot", () => {
+// The card used to install the Helm chart, a second obstack with keys of its own.
+// It sends a cluster to THIS workspace now, so what it creates has to be what the
+// file reads, name by name.
+test("the kubernetes card creates the secret that its file reads", () => {
   const k8s = connectors.find((c) => c.slug === "kubernetes");
-  assert.ok(k8s?.connectSteps);
-  for (const s of k8s.connectSteps) {
-    assert.equal(
-      (s.snippet ?? "").includes(API_KEY_PLACEHOLDER),
-      false,
-      `the kubernetes snippet carries a token slot the chart's ingest rejects: ${s.snippet}`,
-    );
-    assert.equal((s.snippet ?? "").includes("--set collector.apiKey"), false);
+  const [secret, apply] = k8s?.connectSteps?.map((s) => s.snippet ?? "") ?? [];
+  assert.ok(secret.includes(API_KEY_PLACEHOLDER) && secret.includes(OTLP_HTTP_PLACEHOLDER), "the card lost its key slot or its address slot");
+  const file = readFileSync(path.join(repoRoot, "deploy/collector/connectors/kubernetes.yaml"), "utf8");
+  assert.ok(apply.includes("/deploy/collector/connectors/kubernetes.yaml"));
+  const [, name, namespace] = /create secret generic (\S+) --namespace (\S+)/.exec(secret) ?? [];
+  assert.ok(secret.includes(`kubectl create namespace ${namespace}\n`));
+  assert.ok(file.includes(`namespace: ${namespace}`), `the file does not run in ${namespace}`);
+  for (const [, key] of secret.matchAll(/--from-literal=([a-z-]+)=/g)) {
+    assert.ok(file.includes(`secretKeyRef: { name: ${name}, key: ${key} }`), `the file does not read ${key} from the secret ${name}`);
   }
-  // The chart still declares the default the install relies on.
-  const values = readFileSync(path.join(repoRoot, "deploy/helm/obstack/values.yaml"), "utf8");
-  assert.match(values, /^collector:$/m);
-  assert.match(values, /^ {2}apiKey: \S+$/m);
-});
-
-// The boundary itself is the claim (D87 honest-absence class): the first step
-// says where the telemetry lands, so the card is not read as connecting a
-// cluster to this workspace.
-test("the kubernetes card states the boundary in step 1", () => {
-  const first = connectors.find((c) => c.slug === "kubernetes")?.connectSteps?.[0];
-  assert.ok(first?.body);
-  assert.match(first.body, /self-contained obstack/);
-  assert.match(first.body, /not in this workspace/);
+  // Two of these collectors on one workspace store everything twice.
+  assert.match(k8s?.connectSteps?.[0].body ?? "", /Helm chart, stop/);
 });
 
 // D210: the definition carries the placeholder, never a token — every step
@@ -121,10 +110,10 @@ test("the kubernetes card states the boundary in step 1", () => {
 test("every key slot is the exported placeholder", () => {
   assert.equal(API_KEY_PLACEHOLDER, "<OBSTACK_API_KEY>");
   const naming = connectors.filter((c) => /API_KEY|apiKey|Bearer/.test(textOf(c).join("\n")));
-  // Every available card but Kubernetes targets this deployment's ingest (D214).
+  // Every available card targets this deployment's ingest.
   assert.deepEqual(
     naming.map((c) => c.slug),
-    ["otlp", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
+    ["otlp", "kubernetes", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
   for (const c of naming) {
     const snippets = (c.connectSteps ?? []).map((s) => s.snippet ?? "").filter((s) => /API_KEY|apiKey|Bearer/.test(s));
@@ -164,7 +153,7 @@ test("the available cards are the proven ones, and a coming-soon card has no con
 
 test("every card's guide is a page in the docs manifest", () => {
   const guides = connectors.flatMap((c) => (c.guide ? [{ slug: c.slug, guide: c.guide }] : []));
-  assert.equal(guides.length, 19, "every card but the first three has a guide");
+  assert.equal(guides.length, 20, "every card but OpenTelemetry and Docker has a guide");
   for (const { slug, guide } of guides) {
     assert.ok(guide.startsWith("/docs/"), `${slug}: ${guide} is not written the way the docs write their links`);
     assert.ok(findDocsEntry(guide.slice("/docs/".length).split("/")), `${slug}: ${guide} is not in content/docs/manifest.ts`);

@@ -23,6 +23,7 @@ export const D8 = {
   outputTokens: "gen_ai.usage.output_tokens",
   cacheRead: "gen_ai.usage.cache_read.input_tokens",
   cacheCreation: "gen_ai.usage.cache_creation.input_tokens",
+  cacheCreationForAnHour: "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
   prompt: "gen_ai.prompt",
   completion: "gen_ai.completion",
   finishReasons: "gen_ai.response.finish_reasons",

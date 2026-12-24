@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import type { ConnectedSource } from "@/mock/types";
-import { categories, connectors, type Connector } from "./connectors";
+import { categories, connectors, guideHref, type Connector } from "./connectors";
 import { ConnectModal, type ModalEndpoints } from "./ConnectModal";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { fmtPerMin } from "@/lib/format";
@@ -349,12 +349,19 @@ export function ConnectionsHub({
             </h2>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
               {items.map((c) => (
-                <button
+                /* The button lies over the card instead of around it, because a
+                   link may not sit inside a button. The guide link comes later
+                   and is `relative`, so it stays on top and can be clicked. */
+                <div
                   key={c.slug}
-                  type="button"
-                  onClick={() => setOpen(c)}
-                  className="group flex items-start gap-3 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-line-strong hover:bg-raised"
+                  className="group relative flex items-start gap-3 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-line-strong hover:bg-raised"
                 >
+                  <button
+                    type="button"
+                    onClick={() => setOpen(c)}
+                    aria-label={c.name}
+                    className="absolute inset-0 rounded-lg"
+                  />
                   <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised font-mono text-[13px] font-semibold"
                     style={{ color: c.markColor }}
@@ -362,7 +369,7 @@ export function ConnectionsHub({
                     {c.mark}
                   </span>
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2">
                       <span className="truncate text-[13px] font-medium text-ink">{c.name}</span>
                       {c.status === "available" ? (
                         <span
@@ -379,12 +386,21 @@ export function ConnectionsHub({
                           SOON
                         </span>
                       )}
+                      {c.status === "coming-soon" && c.guide && (
+                        <Link
+                          href={guideHref(c.guide)}
+                          aria-label={`Read the guide: ${c.name}`}
+                          className="relative text-[11px] text-ink underline underline-offset-2"
+                        >
+                          Read the guide
+                        </Link>
+                      )}
                     </span>
                     <span className="mt-0.5 block text-[12px] leading-snug text-mid">
                       {c.blurb}
                     </span>
                   </span>
-                </button>
+                </div>
               ))}
             </div>
           </section>

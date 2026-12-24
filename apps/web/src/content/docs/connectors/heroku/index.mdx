@@ -1,0 +1,217 @@
+export const frontmatter = {
+  title: "Heroku",
+  description: "Send Heroku logs, router traces and platform errors to obstack: one command on Fir, a small forwarder app on Cedar.",
+};
+
+# Heroku
+
+Heroku can send your app's logs, and on Fir also traces and metrics, to obstack.
+Your code does not change.
+
+**Status.** Not tried with a live Heroku account yet. Both setups were tested
+with real OpenTelemetry Collectors. The Fir test used the examples in Heroku's
+documentation. The Cedar test used requests built the way Heroku's documentation
+and its published log router source describe.
+
+How to connect depends on your app's
+[generation](https://devcenter.heroku.com/articles/generations). Fir apps live in
+a Fir Private Space, and `heroku spaces` shows the generation of each space you
+have. Every other app is Cedar.
+
+| | Fir | Cedar |
+|---|---|---|
+| What you set up | one command | one small extra Heroku app |
+| App, router and platform logs | yes | yes |
+| Router traces | yes | no |
+| Dyno CPU and memory | yes | no |
+
+For traces of what happens inside your app, on either one, add an OpenTelemetry
+SDK. See [bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel).
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both. Heroku sends from the internet, so the address must be a
+public `https` one.
+
+## Fir
+
+Put your key and address in two environment variables, then add a
+[telemetry drain](https://devcenter.heroku.com/articles/working-with-heroku-telemetry-drains):
+
+```sh
+heroku telemetry:add "$OBSTACK_INGEST_ENDPOINT" --app my-app \
+  --signals traces,logs --transport http \
+  --headers "{\"Authorization\":\"Bearer $OBSTACK_API_KEY\"}"
+```
+
+Give the address with no path after it. Heroku's documentation does not say who
+adds `/v1/traces` and `/v1/logs`. Its command line tool names the standard
+OpenTelemetry exporter, which adds them itself, so we expect the same here. This
+is the first thing to check if nothing arrives.
+
+Use `--space my-space` instead of `--app` to cover every app in a space.
+
+### Add CPU and memory
+
+The command leaves metrics out on purpose. Hosted obstack needs counters that
+say what changed, and OpenTelemetry SDKs send running totals unless told
+otherwise. In our test, a running total that rose by 4,000 was stored as 7,600.
+
+Add metrics if your app sends none of its own, or if its SDK is set to
+[delta](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/).
+Even with delta, counters that can go down, such as a queue length, stay running
+totals and are stored wrong.
+
+```sh
+heroku telemetry -a my-app        # shows the drain id
+heroku telemetry:update <drain-id> --signals traces,logs,metrics
+```
+
+`container.cpu.usage`, `container.memory.usage` and
+`container.memory.available` are then right. Ignore `container.uptime`, which
+Heroku sends as a running total.
+
+### What you see from Fir
+
+Heroku [names each source](https://devcenter.heroku.com/articles/heroku-opentelemetry-signals-and-attributes-reference)
+as its own service:
+
+| service | what it is |
+|---|---|
+| your app's name | everything your app prints, with the release and dyno that printed it |
+| `heroku-router` | one span and one log line for each request |
+| `heroku-api` | releases, scaling and other changes to the app |
+| `heroku-postgresql`, `heroku-redis`, `heroku-kafka` | logs from Heroku's own data services |
+
+All your apps share the `heroku-` services. Logs carry `heroku.app.name`, so you
+can tell them apart. Spans do not keep it in obstack: use `server.address`, the
+host that was asked for.
+
+## Cedar
+
+Cedar sends logs in its [own format](https://devcenter.heroku.com/articles/log-drains#https-drains),
+which obstack does not read. A small Heroku app in between translates it. It is
+the standard OpenTelemetry Collector with a config file from the obstack
+repository. One forwarder can serve all your apps.
+
+### 1. Create the forwarder
+
+In an empty folder:
+
+```sh
+git init
+curl -fsSL -o collector.yaml https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/heroku.yaml
+
+cat > Dockerfile <<'EOF'
+FROM alpine:3.22
+COPY --from=otel/opentelemetry-collector-contrib:0.158.0 /otelcol-contrib /otelcol-contrib
+COPY collector.yaml /collector.yaml
+CMD exec /otelcol-contrib --config /collector.yaml
+EOF
+
+cat > heroku.yml <<'EOF'
+build:
+  docker:
+    web: Dockerfile
+EOF
+
+git add . && git commit -m "obstack forwarder"
+```
+
+Create the app, give it its settings and deploy. App names are unique across
+Heroku, so pick your own:
+
+```sh
+heroku create my-obstack-forwarder --stack container
+
+heroku config:set -a my-obstack-forwarder \
+  DRAIN_LOGIN="drain:$(openssl rand -hex 32)" \
+  OBSTACK_INGEST_ENDPOINT="$OBSTACK_INGEST_ENDPOINT" \
+  OBSTACK_COLLECTOR_API_KEY="$OBSTACK_API_KEY"
+
+git push heroku HEAD:main
+heroku ps:type web=basic -a my-obstack-forwarder
+```
+
+`DRAIN_LOGIN` is the user and password Heroku will sign in with. The forwarder
+does not start without it. Do not use an Eco dyno: it sleeps, and logs sent while
+it wakes can be lost.
+
+### 2. Point your app at it
+
+`heroku info -a my-obstack-forwarder` shows the forwarder's web address. Put its
+host, without `https://`, in place of `<forwarder-host>`:
+
+```sh
+DRAIN_LOGIN="$(heroku config:get DRAIN_LOGIN -a my-obstack-forwarder)"
+
+heroku drains:add -a my-app \
+  "https://$DRAIN_LOGIN@<forwarder-host>/logs?service.name=my-app&deployment.environment.name=production"
+```
+
+Heroku does not say which app a log line comes from, so the address does. What
+you write after the `?` is stored with every line. Without `service.name`, the
+service is called by the drain's token, such as `d.9173ea1f-…`.
+
+Repeat this step for each app. **Never add the drain to the forwarder itself**:
+it would send its own logs to itself without end.
+
+### What you see from Cedar
+
+Every line your app prints, one line for each request from the router, and
+Heroku's own messages, such as releases and restarts. Each has `heroku.source`,
+`heroku.process` and, where there is one, `heroku.dyno.name`.
+
+A line in which Heroku reports an
+[error code](https://devcenter.heroku.com/articles/error-codes) is marked
+`ERROR` and carries `heroku.error.code`: `H12` for a request timeout, `R14` for
+a dyno over its memory. Your app's own lines have no level, because Heroku does
+not send one. The text is stored as it came.
+
+## Check that it worked
+
+Open your app in a browser, wait a minute, then open **Logs** and search for a
+line your app printed. If nothing is there:
+
+- **Fir:** run `heroku telemetry:info <drain-id>` and check the address, with no
+  path after it, and the header.
+- **Cedar:** run `heroku logs -a my-obstack-forwarder`.
+
+| the forwarder's log says | what to fix |
+|---|---|
+| `no credential source provided` | `DRAIN_LOGIN` is not set |
+| `status=401` on `/logs` | the login in the drain address is not `DRAIN_LOGIN` |
+| `Unauthenticated` | the obstack API key |
+| nothing at all | the drain: check `heroku drains -a my-app` |
+
+## Before you turn it on
+
+- **Volume.** Every log line and every span is an event on
+  [your plan](/docs/billing-and-plans). The router writes a line for each
+  request, so a busy app can use up a small plan in days. After that obstack
+  keeps one line in ten.
+- **Personal data.** Router lines hold your visitors' IP addresses and the full
+  path they asked for. Release messages can hold a teammate's email address.
+  Postgres logs can hold queries.
+- **Who can see the secret.** On Fir, your obstack key is stored in the drain, and
+  `heroku telemetry:info` is written to print it. Heroku's documentation does not
+  say which of your teammates can run that. Use a key made only for this, so you
+  can revoke it alone. On Cedar, `heroku drains` shows the forwarder's login, and
+  the key is in the forwarder's settings.
+
+## What it does not do
+
+- **No router latency metric.** On Fir, Heroku's documentation shows
+  `http.server.request.duration` in a form obstack does not store. Use the
+  duration of the `heroku-router` spans.
+- **No metrics on Cedar.** If you turn on Heroku's
+  [runtime metrics](https://devcenter.heroku.com/articles/log-runtime-metrics),
+  they arrive as text in log lines.
+- **Not every line is certain to arrive.** Heroku calls its own log delivery
+  best effort. The forwarder holds about 50 MB in memory while obstack cannot be
+  reached. Past that, Heroku drops lines and adds an `L10` line that says how
+  many. If the forwarder restarts while it is holding lines, those are lost
+  too, and Heroku restarts dynos about once a day.
+- **Long lines come in pieces.** Heroku cuts a line at 10,000 bytes, and obstack
+  stores each piece as its own line. On Cedar, a piece that ends in digits loses
+  them.
+- **No Shield spaces with Private Space Logging.** They use another log format.

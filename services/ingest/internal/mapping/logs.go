@@ -2,7 +2,10 @@ package mapping
 
 import (
 	"fmt"
+	"maps"
+	"strings"
 
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
@@ -56,7 +59,7 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord) (LogR
 
 	attrs := record.Attributes()
 
-	return LogRow{
+	row := LogRow{
 		WorkspaceID:    workspaceID,
 		Timestamp:      ts.AsTime(),
 		TraceID:        record.TraceID().String(),
@@ -83,5 +86,133 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord) (LogR
 		// actually carried them.
 		Attributes:         flattenAttributes(attrs, attrGenAIInputMessages, attrGenAIOutputMessages),
 		ResourceAttributes: res.attributes,
-	}, nil
+	}
+	readEventName(&row, record)
+	return row, nil
+}
+
+// OTLP has an event_name beside the body, and two kinds of sender put their
+// message there. Logflare, which sends Supabase's log drains, puts the text in
+// event_name and the fields in a map body. Claude Code and others send no body at
+// all, some with the name in the older event.name attribute.
+const attrEventName = "event.name"
+
+// Bounds for the fields lifted out of one map body. Log attributes had no limit
+// to follow: 128 is OpenTelemetry's own default for a log record, and the key
+// bound keeps deep nesting from repeating long prefixes.
+const (
+	maxLiftedAttrs = 128
+	maxLiftedKey   = 256
+)
+
+// readEventName makes the event name the row's message where the body has none.
+// It changes the body and the attributes, and no other column.
+func readEventName(row *LogRow, record plog.LogRecord) {
+	name := record.EventName()
+
+	if row.Body == "" {
+		// Readers tell a row that only carries GenAI content from a log line by
+		// its empty body, so that one stays empty.
+		if row.Prompt == "" && row.Completion == "" {
+			if name == "" {
+				name = attrStr(record.Attributes(), attrEventName)
+			}
+			row.Body = name
+		}
+		return
+	}
+
+	// OpenTelemetry's GenAI events use the name as a type, not as a message.
+	if name == "" || record.Body().Type() != pcommon.ValueTypeMap || strings.HasPrefix(name, "gen_ai.") {
+		return
+	}
+	lifted, all := liftFields(record.Body().Map(), row.Attributes)
+	maps.Copy(row.Attributes, lifted)
+	if all {
+		row.Body = name
+	} else {
+		// Something in the body is not in the attributes, so its text stays.
+		row.Body = name + "\n" + row.Body
+	}
+}
+
+// liftFields renders a map body as attributes, one dotted key per field. all is
+// false when a field was left out: GenAI content, or a key that attrs already
+// holds with another value. Past a bound it lifts nothing.
+func liftFields(body pcommon.Map, attrs map[string]string) (lifted map[string]string, all bool) {
+	lifted, all = make(map[string]string, body.Len()), true
+
+	var lift func(prefix string, m pcommon.Map) bool
+	lift = func(prefix string, m pcommon.Map) bool {
+		for k, v := range m.All() {
+			key := prefix + k
+			if len(key) > maxLiftedKey {
+				return false
+			}
+			if v.Type() == pcommon.ValueTypeMap && v.Map().Len() > 0 && !isGenAIContent(key) {
+				if !lift(key+".", v.Map()) {
+					return false
+				}
+				continue
+			}
+			if holdsGenAIContent(key, v) {
+				all = false
+				continue
+			}
+			text := v.AsString()
+			taken, clash := attrs[key]
+			if !clash {
+				taken, clash = lifted[key]
+			}
+			if clash {
+				all = all && taken == text
+				continue
+			}
+			if len(attrs)+len(lifted) == maxLiftedAttrs {
+				return false
+			}
+			lifted[key] = text
+		}
+		return true
+	}
+
+	if !lift("", body) {
+		return nil, false
+	}
+	return lifted, all
+}
+
+// isGenAIContent reports a key that is, or is under, one of the names GenAI
+// content travels by, at any depth: a.gen_ai.prompt.0.content is one.
+func isGenAIContent(key string) bool {
+	key = "." + key + "."
+	for _, name := range []string{attrGenAIInputMessages, attrGenAIOutputMessages, attrGenAIPrompt, attrGenAICompletion} {
+		if strings.Contains(key, "."+name+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsGenAIContent looks inside v too, because a list is stored as one JSON
+// value. Nesting too deep to read counts as content: it is then left out.
+func holdsGenAIContent(key string, v pcommon.Value) bool {
+	if len(key) > maxLiftedKey || isGenAIContent(key) {
+		return true
+	}
+	switch v.Type() {
+	case pcommon.ValueTypeMap:
+		for k, inner := range v.Map().All() {
+			if holdsGenAIContent(key+"."+k, inner) {
+				return true
+			}
+		}
+	case pcommon.ValueTypeSlice:
+		for _, inner := range v.Slice().All() {
+			if holdsGenAIContent(key, inner) {
+				return true
+			}
+		}
+	}
+	return false
 }

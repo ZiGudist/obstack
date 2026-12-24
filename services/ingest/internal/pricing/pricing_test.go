@@ -354,6 +354,7 @@ func TestLoadRejectsBadTables(t *testing.T) {
 		{"negative price", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "input_per_mtok": -1, "output_per_mtok": 1}]}`},
 		{"negative cache price", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "input_per_mtok": 1, "output_per_mtok": 1, "cache_read_per_mtok": -1}]}`},
 		{"cache write price alone", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "input_per_mtok": 1, "output_per_mtok": 1, "cache_write_per_mtok": 1}]}`},
+		{"one-hour cache write price alone", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "input_per_mtok": 1, "output_per_mtok": 1, "cache_read_per_mtok": 1, "cache_write_1h_per_mtok": 2}]}`},
 		{"unpriced with a cache price", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "cache_read_per_mtok": 1, "unpriced": true}]}`},
 		{"unpriced with a price", `{"as_of": "2026-01-02", "prices": [{"match": "gpt-4o", "input_per_mtok": 1, "unpriced": true}]}`},
 		{"duplicate match", `{"as_of": "2026-01-02", "prices": [` + row + `,
@@ -674,6 +675,40 @@ func TestDefaultTableCachePrices(t *testing.T) {
 		if w := r.CacheWritePerMTok; w != 0 && !closeTo(w, r.InputPerMTok*1.25) {
 			t.Errorf("%s: writing to the cache costs %v, want 1.25 times input", r.Match, w)
 		}
+		if h := r.CacheWrite1hPerMTok; h != 0 && !closeTo(h, r.InputPerMTok*2) {
+			t.Errorf("%s: writing to the cache for an hour costs %v, want 2 times input", r.Match, h)
+		}
+	}
+}
+
+// The same two sources sell a write that is kept for an hour. AWS has no such price
+// for Opus 4.1, and nobody but Anthropic makes models with one.
+func TestDefaultTableOneHourCachePrices(t *testing.T) {
+	for model, want := range map[string]float64{
+		"claude-fable-5-2":  16,
+		"claude-fable-5-1":  20,
+		"claude-opus-5-6":   8,
+		"claude-opus-5":     10,
+		"claude-opus-4-1":   30,
+		"claude-sonnet-5-6": 4,
+		"claude-sonnet-4-5": 6,
+		"claude-haiku-5-5":  0.2,
+		"claude-haiku-4-5":  2,
+
+		"global.anthropic.claude-opus-5-6": 8,
+		"us.anthropic.claude-opus-5-6":     8.8,
+		"eu.anthropic.claude-haiku-5-5":    0.22,
+		"anthropic.claude-sonnet-4-6":      6.6,
+	} {
+		if got, ok := Default.Lookup(model); !ok || got.CacheWrite1hPerMTok != want {
+			t.Errorf("Lookup(%q) = %+v (found %v), want a one-hour cache write at %v", model, got, ok, want)
+		}
+	}
+	for _, r := range Default.rates {
+		sold := strings.Contains(r.Match, "claude-") && r.CacheWritePerMTok != 0 && !strings.HasSuffix(r.Match, "anthropic.claude-opus-4-1")
+		if sold != (r.CacheWrite1hPerMTok != 0) {
+			t.Errorf("%s: one-hour cache write price %v, sold: %v", r.Match, r.CacheWrite1hPerMTok, sold)
+		}
 	}
 }
 
@@ -700,6 +735,35 @@ func TestCostOfCachedInput(t *testing.T) {
 		}
 		if got := table.Cost(tc.model, "", outside); !closeTo(got, tc.outside) {
 			t.Errorf("%s, cached tokens beside the input count: %v, want %v", tc.model, got, tc.outside)
+		}
+	}
+}
+
+func TestCostOfCacheWritesKeptForAnHour(t *testing.T) {
+	table, err := Load([]byte(`{"as_of": "2026-01-02", "prices": [
+		{"match": "hour", "input_per_mtok": 1, "output_per_mtok": 5, "cache_read_per_mtok": 0.1, "cache_write_per_mtok": 1.25, "cache_write_1h_per_mtok": 2},
+		{"match": "write", "input_per_mtok": 1, "output_per_mtok": 5, "cache_read_per_mtok": 0.1, "cache_write_per_mtok": 1.25},
+		{"match": "read", "input_per_mtok": 1, "output_per_mtok": 5, "cache_read_per_mtok": 0.1},
+		{"match": "none", "input_per_mtok": 1, "output_per_mtok": 5}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		model string
+		hour  int64
+		want  float64 // of 1,000,000 written tokens and nothing else
+	}{
+		{"hour", 0, 1.25},
+		{"hour", 1_000_000, 2},
+		{"hour", 400_000, 0.6*1.25 + 0.4*2},
+		{"hour", 9_000_000, 2}, // no more than were written
+		{"hour", -400_000, 1.25},
+		{"write", 1_000_000, 1.25},
+		{"read", 1_000_000, 1},
+		{"none", 1_000_000, 1},
+	} {
+		if got := table.Cost(tc.model, "", Usage{Input: 1_000_000, CacheWrite: 1_000_000, CacheWrite1h: tc.hour}); !closeTo(got, tc.want) {
+			t.Errorf("%s, %d tokens for an hour: %v, want %v", tc.model, tc.hour, got, tc.want)
 		}
 	}
 }

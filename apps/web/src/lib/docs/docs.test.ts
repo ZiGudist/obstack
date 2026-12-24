@@ -247,6 +247,7 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "lib/community.ts": "the two addresses those links open",
   "components/shell/Wordmark.tsx": "the wordmark, on the public mount's own header",
   "components/shell/Mark.tsx": "the mark beside it: one stem, one bell per layer",
+  "lib/change-types.ts": "the GitHub Actions deploy step (D671), which that connector's card shows — `lib/change-types.test.ts` guards it",
   "lib/ingest-endpoint.ts": "the compose default OTLP addresses (D215) the snippets interpolate",
   "lib/layers.ts": "the layer palette the mark draws",
   "lib/types.ts": "the `Layer` union that palette is keyed by",

@@ -77,7 +77,7 @@ export const metadata: Metadata = {
 const componentIs: Record<StatusComponentId, string> = {
   app: "The web application — the demo today, and your workspace once it exists.",
   ingest:
-    "The OTLP endpoint your self-hosted stack runs today — and the hosted one at launch.",
+    "The OTLP endpoint your telemetry is sent to: the hosted one, or the one your self-hosted stack runs.",
   docs: "This site's documentation.",
 };
 

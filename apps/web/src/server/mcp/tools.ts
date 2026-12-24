@@ -272,7 +272,7 @@ const getSetupRecipe: ToolDefinition<{ target: string }> = {
         ? { title: step.title, body: step.body ?? null, code: resolved.code, absence: null }
         : { title: step.title, body: step.body ?? null, code: null, absence: resolved.absence };
     });
-    return ok({ target: target as McpSetupTarget, kind: "connector", label: connector.name, steps, keyPlaceholder: API_KEY_PLACEHOLDER });
+    return ok({ target: target as McpSetupTarget, kind: "connector", label: connector.name, steps, ...(connector.guide && { docs: connector.guide }), keyPlaceholder: API_KEY_PLACEHOLDER });
   },
 };
 

@@ -1,29 +1,42 @@
 export const frontmatter = {
   title: "Connectors overview",
-  description: "What connects to obstack today, and what is only listed.",
+  description: "What connects to obstack today, and what has a guide but no live test yet.",
 };
 
 # Connectors
 
-Kubernetes, Docker and any OpenTelemetry source today; the rest of the catalog
-is listed as coming soon.
+Kubernetes, Docker, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude
+Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is
+listed as coming soon.
 
-The catalog in the product holds 19 cards: **3 available** and **16 coming
-soon**. A card marked coming soon is a name and a category — there is nothing to
-click through, and nothing behind it is connected to your workspace.
+The catalog in the product holds 22 cards: **10 available** and **12 coming
+soon**.
+
+- **Available** means that we ran it with the real software and read the stored
+  data back. The card has the steps to connect.
+- **Coming soon** means that it is built and tested, but nobody has tried it with
+  a live account yet. The card has no steps, but it links to a guide you can
+  follow today.
 
 ## Available
 
 | Connector | What it does |
 |---|---|
-| OpenTelemetry (OTLP) | Any OTel SDK or collector. Point your exporter at ingest — three `OTEL_*` variables and no code change. |
+| OpenTelemetry (OTLP) | Any OTel SDK or collector. Point your exporter at ingest: three `OTEL_*` variables and no code change. |
 | Kubernetes | The chart brings up a self-contained obstack on your cluster, with a collector DaemonSet that tails every container and attaches pod, namespace and container identity. |
 | Docker | One collector container that tails other containers' Docker logs and ships them as OTLP. |
+| [Redis](/docs/connectors/redis) | One small container reads your Redis server's own statistics every 30 seconds and sends them to obstack as metrics. |
+| [PostgreSQL](/docs/connectors/postgres) | One small container reads your Postgres server's own statistics every minute and sends them to obstack as metrics. |
+| [MongoDB](/docs/connectors/mongodb) | One small container reads your MongoDB server's own statistics every minute and sends them to obstack as metrics. |
+| [Kafka](/docs/connectors/kafka) | One small container asks your Kafka cluster about its consumer groups, topics and brokers every 30 seconds, and sends the answers to obstack as metrics. |
+| [GitHub Actions](/docs/connectors/github-actions) | One step in your workflow records each deploy, so obstack can show it beside what changed after it. |
+| [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
+| [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
 
-The OTLP card is the one that matters most: ingest listens for traces and logs
-over both OTLP protocols, gRPC and HTTP, so anything that speaks OTLP is already
-a connector. The [quickstart](/docs/quickstart#send-your-first-trace) has the
-exact export.
+The OTLP card is the one that matters most: anything that speaks OTLP is already
+a connector. Your own ingest listens on both OTLP protocols, gRPC and HTTP. The
+hosted service takes HTTP only. The
+[quickstart](/docs/quickstart#send-your-first-trace) has the exact export.
 
 The Kubernetes card installs the [Helm chart](/docs/self-hosting/helm-chart),
 which brings up its **own** ingest, ClickHouse and Postgres — the telemetry it
@@ -38,29 +51,24 @@ already ships logs over OTLP should not also have its stdout tailed, or the same
 line lands twice — the script excludes the demo container for exactly that
 reason.
 
-## Coming soon
+## Guide ready, not yet tried with a live account
 
-Vercel, AWS CloudWatch Logs, GCP Cloud Logging, Azure Monitor, Railway, Fly.io,
-Render, Supabase, PostgreSQL, MongoDB, OpenRouter, Vercel AI Gateway, Kafka,
-Redis, GitHub Actions and Cloudflare Workers.
+You can follow these today, with the hosted service or your own obstack. They stay
+marked coming soon until each has been checked with a live account. Each guide says
+what was tested instead. If you try one, please
+[tell us how it went](https://github.com/ZiGudist/obstack/issues).
 
-Three of those are a special case worth stating plainly. **Vercel log drains**,
-**AWS CloudWatch Logs** and **GitHub Actions** have routes on ingest today,
-built and exercised in CI — the first two against captured payloads, the third
-by running its documented step end to end. They are still marked coming soon
-because the hosted endpoint a drain, a subscription filter or a workflow would
-be pointed at is not public yet — and a card's availability is a product claim.
-**A self-hoster can use all three today**, against their own ingest:
-
-- [Vercel log drains](/docs/connectors/vercel-log-drains)
-- [AWS CloudWatch Logs](/docs/connectors/aws-cloudwatch)
-- [GitHub Actions deploys](/docs/connectors/github-actions)
-
-**OpenRouter** and **Vercel AI Gateway** need no route of their own: they send
-standard OTLP, and obstack reads their model names and charges. Their cards stay
-coming soon until each has been checked with a live account. The guides are ready:
-
-- [OpenRouter](/docs/gateways/openrouter)
-- [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway)
-
-The other eleven are names on cards. Nothing has been built behind them.
+| Connector | What it does |
+|---|---|
+| [Vercel](/docs/connectors/vercel-log-drains) | Vercel can send the logs of your projects to an outside address, and obstack reads them. |
+| [AWS CloudWatch Logs](/docs/connectors/aws-cloudwatch) | obstack can receive any CloudWatch log group you subscribe to it: Lambda, ECS, RDS, or your own. |
+| [Google Cloud Logging](/docs/connectors/gcp-logging) | Google Cloud copies your logs to a Pub/Sub topic, and one small container reads that topic and sends each log to obstack. |
+| [Azure Monitor](/docs/connectors/azure-monitor) | Azure copies the logs and metrics of its services to an event hub, and one small container reads that hub and sends everything to obstack. |
+| [Railway](/docs/connectors/railway) | Your app sends its own traces, logs and metrics, and a short start script adds the environment, region, deployment and commit they came from. |
+| [Fly.io](/docs/connectors/flyio) | One small Fly app sends your organization's logs to obstack. |
+| [Render](/docs/connectors/render) | Render's metrics stream goes straight to obstack, and its log stream goes through a small collector you run outside Render. |
+| [Heroku](/docs/connectors/heroku) | Heroku can send your app's logs, and on Fir also traces and metrics, to obstack. |
+| [Supabase](/docs/connectors/supabase) | Supabase can send a project's logs to obstack: Postgres, Auth, the API gateway, Edge Functions and the rest. |
+| [Cloudflare Workers](/docs/connectors/cloudflare-workers) | Cloudflare can send the traces and logs of your Workers to obstack. |
+| [OpenRouter](/docs/gateways/openrouter) | OpenRouter can send a trace of every call it handles. |
+| [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway) | Vercel can send a trace of every AI Gateway request. |

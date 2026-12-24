@@ -111,6 +111,46 @@ test("acknowledges a CONTROL_MESSAGE without forwarding it", async () => {
   }
 });
 
+// The hosted service refuses a request over 4.5 MB. AWS limits a delivery only
+// while it is compressed, so a delivery well inside AWS's limit can decode to
+// several times that.
+test("splits a delivery that is too large for one request, losing no event", async () => {
+  const payload = readFixture("data-message.json");
+  payload.logEvents = Array.from({ length: 12_000 }, (_, i) => ({
+    id: String(i),
+    timestamp: 1432826855000,
+    // Quotes and accents, so a limit counted in characters instead of the
+    // bytes that go on the wire would be over.
+    message: JSON.stringify({ n: i, msg: "commande expédiée ".repeat(40) }),
+  }));
+  const event = envelope(payload);
+  assert.ok(event.awslogs.data.length < 1_000_000, "AWS would not deliver this envelope");
+  const fetchStub = stubFetch();
+
+  try {
+    const result = await withEnv(
+      {
+        OBSTACK_INGEST_URL: "https://ingest.example.com/v1/integrations/cloudwatch",
+        OBSTACK_API_KEY: "ok_test_forwarder",
+      },
+      () => handler(event),
+    );
+
+    assert.equal(result.forwarded, 12_000);
+    assert.ok(fetchStub.calls.length > 1, "one request would be over the hosted limit");
+    const sent = fetchStub.calls.map(({ init }) => {
+      assert.ok(Buffer.byteLength(init.body) <= 4_000_000);
+      return JSON.parse(init.body);
+    });
+    // Every request carries the whole envelope, and together they carry every
+    // event once, in order.
+    for (const body of sent) assert.equal(body.logGroup, payload.logGroup);
+    assert.deepEqual(sent.flatMap((body) => body.logEvents), payload.logEvents);
+  } finally {
+    fetchStub.restore();
+  }
+});
+
 test("throws on a non-2xx answer so AWS retries rather than losing the logs", async () => {
   const fetchStub = stubFetch({ ok: false, status: 401, body: "missing or unknown API key" });
 

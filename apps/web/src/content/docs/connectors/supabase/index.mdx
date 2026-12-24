@@ -1,0 +1,80 @@
+export const frontmatter = {
+  title: "Supabase",
+  description: "Send Supabase logs to obstack with a log drain: the settings, what arrives, and the limits.",
+};
+
+# Supabase
+
+Supabase can send a project's logs to obstack: Postgres, Auth, the API gateway,
+Edge Functions and the rest. The feature is called a
+[log drain](https://supabase.com/docs/guides/observability/log-drains). You set
+it up once in Supabase. There is nothing to install, and your app does not change.
+
+**Status.** Tested with [Logflare](https://github.com/Logflare/logflare) 1.57.4,
+Supabase's open source log server, with its default settings. It has not been
+tried with a live Supabase project yet.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both. Supabase calls that address from the internet, so it must be a
+  public `https` address.
+- A Supabase project on the Pro, Team or Enterprise plan. A drain costs extra: by
+  the hour, plus the events and the traffic. Supabase's spend cap does not cover
+  it. See [Supabase's prices](https://supabase.com/docs/guides/platform/manage-your-usage/log-drains).
+
+## 1. Create the drain
+
+In Supabase, open **Project Settings → Log Drains** and add a destination:
+
+| setting | value |
+|---|---|
+| Type | OpenTelemetry Protocol (OTLP) |
+| OTLP Endpoint | the HTTP address of your ingest, with `/v1/logs` at the end |
+| Protocol | HTTP/Protobuf, the only choice |
+| Custom Headers | keep `Content-Type`, and add `Authorization` with the value `Bearer <your obstack API key>` |
+
+Click **Save destination**. Supabase keeps the key in the drain's settings, so
+create a key only for this drain. You can then revoke it alone.
+
+## 2. Check that it worked
+
+In the drain's menu, click **Test connection**. A wrong key or address fails here.
+The test sends no log line, so obstack shows nothing yet.
+
+Then use your project, for example open a page that reads from the database. In
+obstack, open **Logs**. The lines arrive a few seconds later.
+
+## What arrives
+
+This is what obstack stored in the test:
+
+| field | what is in it |
+|---|---|
+| Service | the Supabase product: `postgres.logs`, `gotrue.logs.prod` (Auth), `cloudflare.logs.prod` (API gateway), `deno-relay-logs` (Edge Function requests), `deno-subhosting-events` (Edge Function output), `postgREST.logs.prod`. A live project may use other names. |
+| Time | when the line was written, not when it arrived |
+| Level | the level the product gave, or the HTTP status: 500 and up is an error, 400 and up a warning. PostgREST lines have neither, so they show as info. |
+| Message | the log line, such as `ERROR: relation "missing_table" does not exist` |
+| Attributes | the other fields, such as `metadata.response.status_code` or `metadata.parsed.error_severity` |
+| `service.namespace` | the project reference, if Supabase sends it |
+
+## What it does not do
+
+- **The Logs screen does not show the product.** It shows the time, the level and
+  the message. The product and the other fields are stored with each line.
+- **A refused batch is not sent again.** Those lines are lost to obstack.
+- **Large batches can be refused.** One request holds up to 250 lines, and in the
+  test the requests were not compressed. The hosted obstack accepts 4.5 MB per
+  request, about 18 KB per line in a full batch. Very long SQL statements can go
+  over that.
+- **No promised link to a trace.** Supabase can record a request's trace ID in its
+  API gateway and Edge Function logs. The drain passes it on as a trace ID only
+  when it is a top-level field of the log. We have not seen what a live project
+  sends.
+- **At most 128 fields as attributes.** A line with more keeps all of them as text
+  under its message. So does a line with a prompt or an answer from an AI model in
+  its fields: those never become attributes.
+- **No region, instance or deployment.** The drain does not send them.
+- **No filter.** Every product's logs are sent. They can hold email addresses, IP
+  addresses and SQL with values in it.
+- **Logs only.** CPU, memory and connection numbers are not in a log drain.

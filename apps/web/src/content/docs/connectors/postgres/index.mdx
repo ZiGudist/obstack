@@ -1,0 +1,192 @@
+export const frontmatter = {
+  title: "PostgreSQL",
+  description: "Send Postgres connections, commits, deadlocks, table sizes and replication lag to obstack with one small collector.",
+};
+
+# PostgreSQL
+
+One small container reads your Postgres server's own statistics every minute
+and sends them to obstack as metrics. Your app does not change.
+
+**Status.** Tested with real Postgres 17 servers, including a replica, a
+deadlock, a restart and TLS. Managed Postgres has not been tried yet.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/postgresqlreceiver)
+with a config file from the obstack repository. It reads Postgres's
+[statistics views](https://www.postgresql.org/docs/17/monitoring-stats.html).
+It cannot read your tables.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- Admin access to Postgres, once, to create a user.
+- A machine with Docker that can reach Postgres.
+
+## 1. Create a Postgres user
+
+Make a password and put it in your secret store. Keep it to letters and digits,
+as here: the collector gives `$` a meaning of its own.
+
+```sh
+openssl rand -hex 32
+```
+
+Then, in `psql` as an admin:
+
+```sql
+CREATE ROLE obstack_monitor LOGIN;
+GRANT pg_read_all_stats TO obstack_monitor;
+\password obstack_monitor
+```
+
+`\password` asks for the password and sends it hashed, so it does not end up in
+a server log.
+
+[`pg_read_all_stats`](https://www.postgresql.org/docs/17/predefined-roles.html)
+is the only grant you need. It gives no access to your tables, but it does let
+this user see the text of running queries. The config never sends that text. The
+wider `pg_monitor` adds no metrics. A user with no grant at all gets nearly
+everything too, but replication lag goes missing without an error.
+
+The user must be able to connect to the `postgres` database and to each database
+you watch. By default everyone can. If you have changed that, also run
+`GRANT CONNECT ON DATABASE <name> TO obstack_monitor;` for each one.
+
+## 2. Start the collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `POSTGRES_ENDPOINT` | host and port, such as `db.internal:5432` |
+| `POSTGRES_USERNAME` | `obstack_monitor` |
+| `POSTGRES_PASSWORD` | the password from step 1 |
+| `POSTGRES_DATABASES` | the databases to watch, such as `app,billing`. Empty means all of them |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what this Postgres is, such as `service.name=orders-postgres,deployment.environment.name=production` |
+
+In the last one, add `cloud.provider`, `cloud.region` or a version if you know
+them. obstack stores them with every number.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/postgres.yaml
+
+docker run -d --name obstack-postgres --restart unless-stopped \
+  -v "$PWD/postgres.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e POSTGRES_ENDPOINT -e POSTGRES_USERNAME -e POSTGRES_PASSWORD \
+  -e POSTGRES_DATABASES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0 \
+  --config=/etc/otelcol-contrib/config.yaml \
+  --feature-gates=receiver.postgresql.useOTelSemconv
+```
+
+Keep the last line. Without it, two tables with the same name in different
+schemas get their index numbers mixed.
+
+Run one container for each Postgres server, and only one. Two containers on the
+same server count everything twice.
+
+### TLS
+
+The collector connects over TLS and checks the server's certificate.
+
+- **Your own certificate authority:** mount its CA file into the container and
+  set `POSTGRES_TLS_CA_FILE` to its path there.
+- **No TLS on the server:** set `POSTGRES_TLS_INSECURE=true`. The numbers then
+  travel unencrypted, so do this only on a private network.
+
+Pass either variable to the container with `-e`.
+
+## 3. Check that it worked
+
+After a minute, open **Explore** and pick `postgresql.connection.max`. It shows
+your server's connection limit. Counters such as `postgresql.commits` follow a
+minute later. If nothing is there, read `docker logs obstack-postgres`:
+
+| the log says | what to fix |
+|---|---|
+| `password authentication failed` | the username or password |
+| `permission denied for database` | grant `CONNECT`, or leave that database out of `POSTGRES_DATABASES` |
+| `certificate signed by unknown authority` | set `POSTGRES_TLS_CA_FILE` |
+| `SSL is not enabled on the server` | set `POSTGRES_TLS_INSECURE=true` |
+| `HTTP Status Code 401` | the obstack API key |
+
+## What you see
+
+| question | metrics |
+|---|---|
+| Is it running out of connections? | `postgresql.backends` against `postgresql.connection.max` |
+| Is work failing? | `postgresql.rollbacks`, `postgresql.deadlocks` |
+| How busy is it? | `postgresql.commits`, and `postgresql.operations` for rows written in each table |
+| Is the cache big enough? | `postgresql.blks_hit` against `postgresql.blks_read` |
+| Is an index missing? | `postgresql.sequential_scans` against `postgresql.index.scans` |
+| Is memory too small for sorts? | `postgresql.temp_files`, `postgresql.temp.io` |
+| What is growing? | `postgresql.db_size`, `postgresql.table.size`, `postgresql.index.size` |
+| Is vacuum keeping up? | `postgresql.rows` with `state` = `dead` |
+| Is a replica behind? | `postgresql.wal.delay` in seconds, `postgresql.replication.data_delay` in bytes |
+
+Every metric carries `server.address` and `server.port`. Where it applies,
+`db.namespace` is the database, or the database and schema as `app|public`, and
+`db.collection.name` is the table.
+
+**Mind the number of tables.** Each table makes 9 series and each index 2. A
+workspace holds 25,000 active series. Past that, new series from any source are
+dropped, and the collector's log does not say so. If you have thousands of tables
+or partitions, name only the databases you need in `POSTGRES_DATABASES`.
+
+## Why query text is not sent
+
+The collector can also send running queries and top queries as log events. This
+config leaves them out:
+
+- **They can leak data.** Values inside a query are masked before they are sent.
+  But Postgres cuts off long queries, and a cut-off query can fail to be masked.
+  In our test its raw text, values included, then went into the collector's own
+  log. User names, application names and client addresses are never masked.
+- **They need more access.** For top queries the collector runs `EXPLAIN` in your
+  database. That needs read access to your tables.
+- **They add up.** Each open session can become a log record every minute, and log
+  records count toward your plan.
+- **They are not finished.** OpenTelemetry marks this part as in development.
+
+To see slow queries, trace your app's database calls instead.
+
+## Managed Postgres
+
+**Not tried yet.** This is what their documentation says. On
+[Neon](https://neon.com/docs/manage/roles) and
+[Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.Roles.View.html)
+your admin user can grant `pg_monitor`, so use that in place of
+`pg_read_all_stats`. Name your databases in `POSTGRES_DATABASES`, because the
+service may have some of its own that you cannot open. Neon's documentation does
+not say whether your user can open the `postgres` database, which the collector
+needs. A read every minute
+[keeps a Neon database awake](https://neon.com/guides/why-cron-job-keeps-neon-awake),
+so it never scales to zero and uses compute time all day. RDS needs
+[Amazon's CA file](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html).
+[Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
+reaches the database directly over IPv6 only, unless you buy its IPv4 add-on. The
+other way is its session pooler on port 5432, where the username is
+`obstack_monitor.<project-ref>`. It has a
+[CA file](https://supabase.com/docs/guides/platform/ssl-enforcement) too. Its
+documentation does not say whether you can grant `pg_monitor`.
+
+## What it does not do
+
+- **Numbers only.** No Postgres log lines, no query text, and no link from a
+  metric to the trace that caused it.
+- **It does not say that Postgres is down.** The metrics stop, and the reason is
+  only in the collector's log.
+- **No history.** Counting starts at the collector's first reading. Whatever
+  happens while the collector is stopped is not counted.
+- **A new table's first minute is not counted.** Its first reading is the
+  starting point.
+- **A crash loses a minute.** Postgres resets its counters after a crash, so the
+  counts around it are not complete. A normal restart keeps them.
+- **`postgresql.table.vacuum.count` counts manual vacuums only**, not
+  autovacuum.

@@ -1,0 +1,30 @@
+# obstack Fly.io connector. Deploy it with the commands in
+# apps/web/src/content/docs/connectors/flyio/index.mdx.
+#
+# It has no [http_service] and no [[services]]: nothing connects to it, so it
+# gets no public address, and Fly never stops it for being idle.
+
+kill_timeout = 30
+
+[build]
+  image = "timberio/vector:0.64.0-alpine"
+
+[env]
+  # Which logs to send: logs.<app>.<region>.<machine>.
+  SUBJECT = "logs.>"
+  # Vector reads variables in its config only when this is set. The values here
+  # are your own secrets.
+  VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION = "true"
+
+[[files]]
+  guest_path = "/etc/vector/vector.yaml"
+  local_path = "vector.yaml"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+  # Keeps lines waiting on disk when the Machine restarts.
+  persist_rootfs = "restart"

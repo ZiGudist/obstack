@@ -1,0 +1,110 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "claude-code" } },
+     { "key": "service.version", "value": { "stringValue": "2.1.352" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "com.anthropic.claude_code.tracing",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "00000000000000000000000000000001",
+       "spanId": "0000000000000001",
+       "name": "claude_code.llm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798000002000000000",
+       "endTimeUnixNano": "1798000003000000000",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "18859" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "4" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "9962" } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "8895" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "cache_ttl", "value": { "stringValue": "1h" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.00188082 } }
+       ]
+      },
+      {
+       "traceId": "00000000000000000000000000000002",
+       "spanId": "0000000000000002",
+       "name": "claude_code.llm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798000004000000000",
+       "endTimeUnixNano": "1798000005000000000",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "5999" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "220" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "1710" } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "4287" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "cache_ttl", "value": { "stringValue": "1h" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.0009847 } }
+       ]
+      },
+      {
+       "traceId": "00000000000000000000000000000002",
+       "spanId": "0000000000000003",
+       "name": "claude_code.llm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798000006000000000",
+       "endTimeUnixNano": "1798000007000000000",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "6299" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "85" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "5997" } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "300" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "cache_ttl", "value": { "stringValue": "1h" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.00016267 } }
+       ]
+      },
+      {
+       "traceId": "00000000000000000000000000000002",
+       "spanId": "0000000000000004",
+       "name": "claude_code.llm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798000008000000000",
+       "endTimeUnixNano": "1798000009000000000",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "6505" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "137" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "6297" } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "206" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-5-5" } },
+        { "key": "cache_ttl", "value": { "stringValue": "1h" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.00017287 } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

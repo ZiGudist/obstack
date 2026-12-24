@@ -5,8 +5,8 @@
 //
 // Every command below names an artifact that exists in this repo or in
 // `deploy/compose/docker-compose.yml` — asserted by `connectors.test.ts`, not
-// by review. Nothing here promises a hosted endpoint, a chart repository or a
-// published collector image: the environment is local compose (U1).
+// by review. Nothing here promises a chart repository or a published collector
+// image, because there is none.
 //
 // The ingest addresses are PLACEHOLDERS substituted at render (D281 — the
 // same mechanism API_KEY_PLACEHOLDER already established): a snippet baked at
@@ -17,6 +17,8 @@
 // substitution yields the same loopback strings every checkout has always
 // shown (D215's one definition survives — the defaults still live in
 // `@/lib/ingest-endpoint`, resolved through `@/server/ingest-endpoint`).
+
+import { GITHUB_ACTIONS_DEPLOY_STEP } from "@/lib/change-types";
 
 export type ConnectorCategory =
   | "Cloud"
@@ -37,7 +39,14 @@ export interface Connector {
   slug: string;
   name: string;
   category: ConnectorCategory;
+  /**
+   * `available`: we ran it with the real software and read the stored data back.
+   * `coming-soon`: not yet. With a `guide`, it is built and tested, but nobody
+   * has tried it with a live account, and its page says so.
+   */
   status: "available" | "coming-soon";
+  /** The connector's own docs page, as the docs write it: `/docs/…`. */
+  guide?: string;
   blurb: string;
   /** two-letter mark rendered in mono */
   mark: string;
@@ -45,14 +54,25 @@ export interface Connector {
   connectSteps?: ConnectStep[];
 }
 
+/** `guide` on the in-app docs mount, so a reader stays inside the app. */
+export function guideHref(guide: string): string {
+  return `/app${guide}`;
+}
+
+/**
+ * Where a card's config file is downloaded from. The file itself is
+ * `deploy/collector/connectors/<slug>.yaml` in this repo.
+ */
+const CONFIG = "https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors";
+
 /**
  * The token slot in every snippet. A key issued in the product is shown once
  * and is unrecoverable afterwards (D98), so the definition carries a literal
  * placeholder and the rendering surface interpolates a real token against this
  * exact string (D210 — ConnectModal never issues a key of its own).
  *
- * D214: it appears ONLY in snippets that target this deployment's ingest —
- * today OTLP and Docker. The Helm chart authenticates against its own Postgres,
+ * D214: it appears ONLY in cards that target this deployment's ingest: every
+ * available one except Kubernetes. The Helm chart authenticates against its own Postgres,
  * so a token issued here would be 401'd by the chart's ingest.
  */
 export const API_KEY_PLACEHOLDER = "<OBSTACK_API_KEY>";
@@ -107,7 +127,7 @@ export function resolveStepSnippet(
  * beside those steps would be the fiction the card exists to avoid.
  */
 export const connectors: Connector[] = [
-  /* ---------- available in v1 ---------- */
+  /* ---------- available ---------- */
   {
     slug: "otlp",
     name: "OpenTelemetry (OTLP)",
@@ -176,21 +196,293 @@ export const connectors: Connector[] = [
       },
     ],
   },
+  // The commands below are the ones in each card's guide, character for
+  // character (`connectors.test.ts`), so a reader who moves from one to the
+  // other never finds a second version.
+  {
+    slug: "redis",
+    name: "Redis",
+    category: "Databases",
+    status: "available",
+    guide: "/docs/connectors/redis",
+    blurb: "Memory, evictions, cache misses, commands and restarts, from one small collector.",
+    mark: "RS",
+    markColor: "var(--color-err)",
+    connectSteps: [
+      {
+        title: "Create a Redis user",
+        body: "Run this where redis-cli can sign in as an admin. The user can run INFO and nothing else. Then save it with ACL SAVE or CONFIG REWRITE, or it is gone when Redis restarts.",
+        snippet: String.raw`export REDIS_PASSWORD="$(openssl rand -hex 32)"
+
+redis-cli ACL SETUSER obstack_monitor on ">$REDIS_PASSWORD" \
+  resetkeys resetchannels -@all +info '+client|setinfo'`,
+      },
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker that can reach Redis. REDIS_PASSWORD is the one from step 1. OTEL_RESOURCE_ATTRIBUTES says what this Redis is.",
+        snippet: `export REDIS_ENDPOINT="redis.internal:6379"
+export REDIS_USERNAME="obstack_monitor"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=session-cache,deployment.environment.name=production"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for each Redis server, and only one: two count everything twice. After a minute, redis.uptime is in Explore.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/redis.yaml
+
+docker run -d --name obstack-redis --restart unless-stopped \
+  -v "$PWD/redis.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e REDIS_ENDPOINT -e REDIS_USERNAME -e REDIS_PASSWORD \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+    ],
+  },
+  {
+    slug: "postgres",
+    name: "PostgreSQL",
+    category: "Databases",
+    status: "available",
+    guide: "/docs/connectors/postgres",
+    blurb: "Connections, commits, deadlocks, table sizes and replication lag, from one small collector.",
+    mark: "PG",
+    markColor: "var(--color-api)",
+    connectSteps: [
+      {
+        title: "Create a Postgres user",
+        body: "Run this in psql as an admin. The last line asks for the password: use letters and digits only, and put it in your secret store. The user can read statistics, not your tables.",
+        snippet: String.raw`CREATE ROLE obstack_monitor LOGIN;
+GRANT pg_read_all_stats TO obstack_monitor;
+\password obstack_monitor`,
+      },
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker that can reach Postgres. Load POSTGRES_PASSWORD from your secret store too. POSTGRES_DATABASES names the databases to watch; empty means all of them. OTEL_RESOURCE_ATTRIBUTES says what this Postgres is.",
+        snippet: `export POSTGRES_ENDPOINT="db.internal:5432"
+export POSTGRES_USERNAME="obstack_monitor"
+export POSTGRES_DATABASES="app,billing"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=orders-postgres,deployment.environment.name=production"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for each Postgres server, and only one: two count everything twice. After a minute, postgresql.connection.max is in Explore. The collector connects over TLS; for your own certificate authority or a server without TLS, see the guide.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/postgres.yaml
+
+docker run -d --name obstack-postgres --restart unless-stopped \
+  -v "$PWD/postgres.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e POSTGRES_ENDPOINT -e POSTGRES_USERNAME -e POSTGRES_PASSWORD \
+  -e POSTGRES_DATABASES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0 \
+  --config=/etc/otelcol-contrib/config.yaml \
+  --feature-gates=receiver.postgresql.useOTelSemconv`,
+      },
+    ],
+  },
+  {
+    slug: "mongodb",
+    name: "MongoDB",
+    category: "Databases",
+    status: "available",
+    guide: "/docs/connectors/mongodb",
+    blurb: "Operations, connections, cache, sizes and restarts from your own MongoDB servers.",
+    mark: "MG",
+    markColor: "var(--color-infra)",
+    connectSteps: [
+      {
+        title: "Create a MongoDB user",
+        body: "Run this in mongosh as an admin, on the primary of a replica set. It asks for a password: put it in your secret store. The user can read counters, sizes and names, not your documents.",
+        snippet: String.raw`use admin
+
+db.createRole({
+  role: "obstackMonitor",
+  roles: [],
+  privileges: [
+    { resource: { cluster: true }, actions: ["serverStatus", "listDatabases", "top"] },
+    { resource: { db: "", collection: "" }, actions: ["dbStats", "indexStats"] },
+    { resource: { db: "config", collection: "" }, actions: ["dbStats", "indexStats"] },
+    { resource: { db: "local", collection: "" }, actions: ["dbStats", "indexStats"] }
+  ]
+})
+
+db.createUser({
+  user: "obstack_monitor",
+  pwd: passwordPrompt(),
+  roles: ["obstackMonitor"]
+})`,
+      },
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker that can reach MongoDB. Load MONGODB_PASSWORD from your secret store too. Set MONGODB_TLS_INSECURE to true only if your server does not use TLS. OTEL_RESOURCE_ATTRIBUTES says what this server is.",
+        snippet: `export MONGODB_ENDPOINT="mongo-1.internal:27017"
+export MONGODB_USERNAME="obstack_monitor"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=orders-db,deployment.environment.name=production"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for each MongoDB server, and one for each member of a replica set. Two on the same server count everything twice. After two minutes, mongodb.uptime is in Explore.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/mongodb.yaml
+
+docker run -d --name obstack-mongodb --restart unless-stopped \
+  -v "$PWD/mongodb.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e MONGODB_ENDPOINT -e MONGODB_USERNAME -e MONGODB_PASSWORD \
+  -e MONGODB_TLS_INSECURE \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+    ],
+  },
+  {
+    slug: "kafka",
+    name: "Kafka",
+    category: "Queues & Events",
+    status: "available",
+    guide: "/docs/connectors/kafka",
+    blurb: "Consumer lag, offsets, replicas and brokers, read by one small collector.",
+    mark: "KF",
+    markColor: "var(--color-tool)",
+    connectSteps: [
+      {
+        title: "Download the config file",
+        body: "If your cluster has a sign-in, first create a user that can only describe topics and groups, and switch the sign-in on in this file. That is step 2 of the full guide.",
+        snippet: `curl -fsSLO ${CONFIG}/kafka.yaml`,
+      },
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker that can reach every broker at the address it advertises. With a sign-in, also load KAFKA_USERNAME and KAFKA_PASSWORD from your secret store. If your brokers use TLS, set KAFKA_TLS_INSECURE to false. OTEL_RESOURCE_ATTRIBUTES says what this cluster is.",
+        snippet: `export KAFKA_BROKERS="kafka-1.internal:9092,kafka-2.internal:9092"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=orders-kafka,deployment.environment.name=production"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for the whole cluster, however many brokers it has. After a minute, kafka.consumer_group.lag_sum is in Explore.",
+        snippet: String.raw`docker run -d --name obstack-kafka --restart unless-stopped \
+  -v "$PWD/kafka.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e KAFKA_BROKERS -e KAFKA_USERNAME -e KAFKA_PASSWORD -e KAFKA_TLS_INSECURE \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+    ],
+  },
+  {
+    slug: "github-actions",
+    name: "GitHub Actions",
+    category: "CI/CD",
+    status: "available",
+    guide: "/docs/connectors/github-actions",
+    blurb: "Deploy markers on your changes timeline and on each service's page, from one workflow step.",
+    mark: "GH",
+    markColor: "var(--color-ink)",
+    connectSteps: [
+      {
+        title: "Add a variable and a secret",
+        body: "In your repository, open Settings → Secrets and variables → Actions. Add OBSTACK_INGEST_URL as a variable, with no slash at the end, and OBSTACK_API_KEY as a secret.",
+        snippet: `OBSTACK_INGEST_URL=${OTLP_HTTP_PLACEHOLDER}
+OBSTACK_API_KEY=${API_KEY_PLACEHOLDER}`,
+      },
+      {
+        title: "Record each deploy",
+        body: "Add this step to the job that deploys, after the deploy succeeds. Change checkout to the service name your spans report.",
+        snippet: GITHUB_ACTIONS_DEPLOY_STEP,
+      },
+    ],
+  },
+  {
+    slug: "claude-code",
+    name: "Claude Code",
+    category: "LLM & AI",
+    status: "available",
+    guide: "/docs/connectors/claude-code",
+    blurb: "Cost, tokens, tool runs and errors from every Claude Code session.",
+    mark: "CC",
+    markColor: "var(--color-llm)",
+    connectSteps: [
+      {
+        title: "Set the variables",
+        body: "In the shell you start claude from. There is nothing to install. Claude Code sends the signed-in user's email with everything, so tell your team first. The full guide says what is sent, and how to set this for a whole company.",
+        snippet: `export OBSTACK_API_KEY="${API_KEY_PLACEHOLDER}"
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1   # traces, a beta feature
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
+export OTEL_EXPORTER_OTLP_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OBSTACK_API_KEY"`,
+      },
+      {
+        title: "Check that it worked",
+        body: "Open Traces. Within a few seconds there is a trace named claude_code.interaction.",
+        snippet: `claude -p "reply with ok"`,
+      },
+    ],
+  },
+  {
+    slug: "codex",
+    name: "OpenAI Codex",
+    category: "LLM & AI",
+    status: "available",
+    guide: "/docs/connectors/codex",
+    blurb: "Cost, tokens and tool calls for every Codex turn, without commands or output.",
+    mark: "CX",
+    markColor: "var(--color-llm)",
+    connectSteps: [
+      {
+        title: "Set the variables",
+        body: "Where the Collector will run: each developer's machine, or one machine in your private network. OTEL_RESOURCE_ATTRIBUTES is optional, for your own labels.",
+        snippet: `export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="team.id=platform"`,
+      },
+      {
+        title: "Start the Collector",
+        body: "It removes commands, their output and the user's email, and gives each turn a price. It listens on its own machine only.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/codex.yaml
+
+docker run -d --name obstack-codex --restart unless-stopped -m 256m \
+  -p 127.0.0.1:4318:4318 \
+  -v "$PWD/codex.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+      {
+        title: "Point Codex at it",
+        body: "Add this to ~/.codex/config.toml. The address is the Collector's, not obstack's.",
+        snippet: `[otel]
+environment = "production"
+log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }
+metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/metrics", protocol = "binary" } }`,
+      },
+    ],
+  },
 
   /* ---------- coming soon ---------- */
-  // Vercel and CloudWatch now HAVE receivers — routes on ingest, built and
-  // exercised against real requests — and still say "coming soon", which is
-  // the honest state and not a stale card (D101/D208): the hosted endpoint a
-  // drain or a subscription filter would be pointed at is not public until S5
-  // deploys it, and card availability is a product claim in both modes. These
-  // two flip when that endpoint exists, not when their code landed. A
-  // self-hoster can already use both against their own ingest — the connector
-  // docs S4.4 writes say so.
+  // Each of these is built, tested and has a guide that a reader can follow
+  // today, against the hosted ingest or their own. They still say "coming soon"
+  // because none has been tried with a live account (D101/D208): the tests use
+  // the vendor's documented formats, or its open source parts. A card moves to
+  // `available` when somebody has done that and read the stored data back.
   {
     slug: "vercel",
     name: "Vercel",
     category: "PaaS",
     status: "coming-soon",
+    guide: "/docs/connectors/vercel-log-drains",
     blurb: "Log drains for functions and edge, correlated with their traces.",
     mark: "VC",
     markColor: "var(--color-ink)",
@@ -200,16 +492,18 @@ export const connectors: Connector[] = [
     name: "AWS CloudWatch Logs",
     category: "Cloud",
     status: "coming-soon",
+    guide: "/docs/connectors/aws-cloudwatch",
     blurb: "Subscription filter → forwarder → obstack. Lambda, ECS, anything that logs.",
     mark: "AW",
     markColor: "var(--color-tool)",
   },
   {
     slug: "gcp-logging",
-    name: "GCP Cloud Logging",
+    name: "Google Cloud Logging",
     category: "Cloud",
     status: "coming-soon",
-    blurb: "Log Router sink → obstack, for GKE, Cloud Run and friends.",
+    guide: "/docs/connectors/gcp-logging",
+    blurb: "Cloud Run, Cloud Functions and GKE logs, through a log sink and one small collector.",
     mark: "GC",
     markColor: "var(--color-api)",
   },
@@ -218,7 +512,8 @@ export const connectors: Connector[] = [
     name: "Azure Monitor",
     category: "Cloud",
     status: "coming-soon",
-    blurb: "Diagnostic settings → event hub → obstack.",
+    guide: "/docs/connectors/azure-monitor",
+    blurb: "Azure resource logs and metrics, through an event hub.",
     mark: "AZ",
     markColor: "var(--color-api)",
   },
@@ -227,7 +522,8 @@ export const connectors: Connector[] = [
     name: "Railway",
     category: "PaaS",
     status: "coming-soon",
-    blurb: "Service logs from every deploy, correlated with your traces.",
+    guide: "/docs/connectors/railway",
+    blurb: "Traces, logs and metrics from your Railway services, tagged with environment, region, deployment and commit.",
     mark: "RW",
     markColor: "var(--color-agent)",
   },
@@ -236,7 +532,8 @@ export const connectors: Connector[] = [
     name: "Fly.io",
     category: "PaaS",
     status: "coming-soon",
-    blurb: "Machine logs via NATS export — every region, one stream.",
+    guide: "/docs/connectors/flyio",
+    blurb: "Send every Fly app's logs to obstack with one small Fly app.",
     mark: "FL",
     markColor: "var(--color-agent)",
   },
@@ -245,42 +542,47 @@ export const connectors: Connector[] = [
     name: "Render",
     category: "PaaS",
     status: "coming-soon",
-    blurb: "Log streams from services and cron jobs.",
+    guide: "/docs/connectors/render",
+    blurb: "Service metrics from Render's metrics stream, and logs through a small collector.",
     mark: "RD",
+    markColor: "var(--color-agent)",
+  },
+  {
+    slug: "heroku",
+    name: "Heroku",
+    category: "PaaS",
+    status: "coming-soon",
+    guide: "/docs/connectors/heroku",
+    blurb: "Logs, router traces and platform errors from Fir apps, and logs from Cedar apps through a small forwarder.",
+    mark: "HK",
     markColor: "var(--color-agent)",
   },
   {
     slug: "supabase",
     name: "Supabase",
-    category: "Databases",
+    category: "PaaS",
     status: "coming-soon",
-    blurb: "Postgres, auth and edge-function logs from your Supabase project.",
+    guide: "/docs/connectors/supabase",
+    blurb: "Postgres, Auth, API and Edge Function logs through a Supabase log drain.",
     mark: "SB",
     markColor: "var(--color-infra)",
   },
   {
-    slug: "postgres",
-    name: "PostgreSQL",
-    category: "Databases",
+    slug: "cloudflare-workers",
+    name: "Cloudflare Workers",
+    category: "PaaS",
     status: "coming-soon",
-    blurb: "Slow-query and error logs, joined to the requests that caused them.",
-    mark: "PG",
-    markColor: "var(--color-api)",
-  },
-  {
-    slug: "mongodb",
-    name: "MongoDB",
-    category: "Databases",
-    status: "coming-soon",
-    blurb: "Atlas log forwarding with query-shape grouping.",
-    mark: "MG",
-    markColor: "var(--color-infra)",
+    guide: "/docs/connectors/cloudflare-workers",
+    blurb: "Traces and logs from your Workers, with no code change.",
+    mark: "CF",
+    markColor: "var(--color-tool)",
   },
   {
     slug: "openrouter",
     name: "OpenRouter",
     category: "LLM & AI",
     status: "coming-soon",
+    guide: "/docs/gateways/openrouter",
     blurb: "Gateway-side capture of every model call — zero code change.",
     mark: "OR",
     markColor: "var(--color-llm)",
@@ -290,45 +592,10 @@ export const connectors: Connector[] = [
     name: "Vercel AI Gateway",
     category: "LLM & AI",
     status: "coming-soon",
+    guide: "/docs/gateways/vercel-ai-gateway",
     blurb: "Provider-agnostic LLM call capture through the gateway.",
     mark: "AG",
     markColor: "var(--color-llm)",
-  },
-  {
-    slug: "kafka",
-    name: "Kafka",
-    category: "Queues & Events",
-    status: "coming-soon",
-    blurb: "Broker logs and consumer-lag events.",
-    mark: "KF",
-    markColor: "var(--color-tool)",
-  },
-  {
-    slug: "redis",
-    name: "Redis",
-    category: "Queues & Events",
-    status: "coming-soon",
-    blurb: "Slowlog and keyspace events, correlated with the calls above them.",
-    mark: "RS",
-    markColor: "var(--color-err)",
-  },
-  {
-    slug: "github-actions",
-    name: "GitHub Actions",
-    category: "CI/CD",
-    status: "coming-soon",
-    blurb: "Workflow logs and deploy markers on your trace timeline.",
-    mark: "GH",
-    markColor: "var(--color-ink)",
-  },
-  {
-    slug: "cloudflare-workers",
-    name: "Cloudflare Workers",
-    category: "PaaS",
-    status: "coming-soon",
-    blurb: "Tail workers logs from the edge.",
-    mark: "CF",
-    markColor: "var(--color-tool)",
   },
 ];
 

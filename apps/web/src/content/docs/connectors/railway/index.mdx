@@ -1,0 +1,227 @@
+export const frontmatter = {
+  title: "Railway",
+  description: "Send traces, logs and metrics from your Railway services to obstack, with the environment, region, deployment and commit they came from.",
+};
+
+# Railway
+
+Your app sends its own traces, logs and metrics to obstack. Railway cannot do it
+for you: it has
+[no log drain](https://docs.railway.com/observability/logs#log-retention) and no
+export of its own metrics. What you add here is a short start script, so that
+your data also says which environment, region, deployment and commit it came from.
+
+**Status.** Tested with real Node.js and Python apps, started with the variables
+Railway documents. It has not been tried with a live Railway account yet.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- An app that uses OpenTelemetry. If yours does not, start with the
+  [quickstart](/docs/quickstart), or the SDK for
+  [TypeScript](/docs/sdks/typescript) or [Python](/docs/sdks/python).
+- An image with a shell (`sh`). Railway's own builds have one.
+
+## 1. Add the variables
+
+In Railway, open **Project Settings → Shared Variables** and pick the
+environment. Add the variables from the in-app quickstart, under **I already have
+OTel**, without the word `export`. Then share them with each service that should
+send data.
+
+Do not share one `OTEL_SERVICE_NAME` between services. Without it, the script in the
+next step uses each service's name in Railway.
+
+## 2. Add the start script
+
+Save this as `railway-start.sh`, next to your app's code. If you use a
+Dockerfile, make sure it copies the file into the image.
+
+```sh
+#!/bin/sh
+# Tells OpenTelemetry where this container runs, then starts the app.
+a="cloud.provider=railway"
+add() {
+  [ -z "$2" ] || a="$a,$1=$(printf %s "$2" | sed 's/%/%25/g; s/,/%2C/g; s/=/%3D/g')"
+}
+add cloud.region "$RAILWAY_REPLICA_REGION"
+add deployment.environment.name "$RAILWAY_ENVIRONMENT_NAME"
+add deployment.id "$RAILWAY_DEPLOYMENT_ID"
+add service.instance.id "$RAILWAY_REPLICA_ID"
+add service.namespace "$RAILWAY_PROJECT_NAME"
+add service.version "$RAILWAY_GIT_COMMIT_SHA"
+
+# What you set yourself comes last, so it wins.
+[ -z "$OTEL_RESOURCE_ATTRIBUTES" ] || a="$a,$OTEL_RESOURCE_ATTRIBUTES"
+export OTEL_RESOURCE_ATTRIBUTES="$a"
+[ -n "$OTEL_SERVICE_NAME" ] || export OTEL_SERVICE_NAME="$RAILWAY_SERVICE_NAME"
+
+# Optional: record the deploy in obstack. Needs curl. It never stops the app.
+if [ -n "$OBSTACK_INGEST_URL" ] && [ -n "$RAILWAY_DEPLOYMENT_ID" ]; then
+  quote() { printf %s "$1" | tr -d '\n' | sed 's/[\\"]/\\&/g'; }
+  curl -fsS --max-time 5 -o /dev/null "$OBSTACK_INGEST_URL/v1/changes" \
+    -H "Authorization: Bearer $OBSTACK_API_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @- <<JSON || echo "railway-start.sh: the deploy was not recorded" >&2
+{"kind": "deploy", "source": "railway",
+ "title": "deploy to $(quote "$RAILWAY_ENVIRONMENT_NAME")",
+ "service": "$(quote "$OTEL_SERVICE_NAME")",
+ "ref": "$RAILWAY_GIT_COMMIT_SHA",
+ "who": "$(quote "$RAILWAY_GIT_AUTHOR")",
+ "detail": "Railway deployment $RAILWAY_DEPLOYMENT_ID",
+ "external_id": "railway:$RAILWAY_DEPLOYMENT_ID"}
+JSON
+fi
+
+exec "$@"
+```
+
+Then open the service's **Settings**, find **Custom Start Command**, and put
+`sh railway-start.sh` in front of the command that starts your app:
+
+```sh
+sh railway-start.sh node server.js
+```
+
+**Why a script?** Railway can also put one variable inside another, and
+[its own guide](https://railway.com/guides/third-party-observability) does so. But
+[Railway's staff say](https://station.railway.com/questions/railway-replica-id-and-railway-region-no-8a62039d)
+that values set when a container starts, such as the replica, come out empty that
+way. We could not check which is true today. The script works in both cases.
+
+**No code to put the script in?** For a service made from a ready image, add these two
+variables instead. You get the names, without the region, deployment, replica and
+commit:
+
+```sh
+OTEL_SERVICE_NAME=${{RAILWAY_SERVICE_NAME}}
+OTEL_RESOURCE_ATTRIBUTES=cloud.provider=railway,deployment.environment.name=${{RAILWAY_ENVIRONMENT_NAME}}
+```
+
+## 3. Keep the last seconds
+
+An app sends its data every few seconds. On a new deploy, Railway stops the old
+container with
+[no time to finish](https://docs.railway.com/deployments/reference#singleton-deploys),
+so its last seconds are lost. To keep them:
+
+- Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` on the service.
+- Start your app directly, `node server.js` and not `npm start`. Otherwise
+  [npm gets the stop signal](https://docs.railway.com/deployments/troubleshooting/nodejs-sigterm-handling)
+  and your app does not.
+- Call `shutdown()` on what obstack's `init()` returned, as the last thing your
+  app does. In Node.js that is a `SIGTERM` handler. In FastAPI it goes after the
+  `yield` of the app's `lifespan`. With plain OpenTelemetry, shut down its SDK in
+  the same place.
+
+## 4. Check that it worked
+
+Deploy, open your app once, and wait a minute. **Traces** should show the request
+under the service's name in Railway. If it does not:
+
+| what you see | what to fix |
+|---|---|
+| nothing arrives, and the app is quiet | set `OTEL_LOG_LEVEL=error` on a Node.js app that uses plain OpenTelemetry, so that it prints why |
+| `401` in the deploy logs | the obstack API key |
+| `railway-start.sh` cannot be opened | the file is not in the image, or not in the folder the app starts from |
+| the service has the wrong name | the start command does not go through the script |
+
+## What you see
+
+| Railway | stored as |
+|---|---|
+| Railway itself | `cloud.provider`, always `railway` |
+| service | `service.name` |
+| project | `service.namespace` |
+| environment | `deployment.environment.name` |
+| deployment | `deployment.id` |
+| replica | `service.instance.id` |
+| region | `cloud.region` |
+| git commit, if the deploy came from GitHub | `service.version` |
+
+Every metric carries all of these. In **Explore** you can group a metric by any of
+them, for example by `deployment.id` to compare a deploy with the one before it.
+
+Log lines carry them too, but the **Logs** page does not show them yet. On
+obstack's cloud, a trace keeps only the service name.
+
+## Record deploys
+
+The script can also put each deploy on the changes timeline and on the service's
+own page. Add two shared variables:
+
+| variable | value |
+|---|---|
+| `OBSTACK_INGEST_URL` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_API_KEY` | your obstack API key |
+
+It needs `curl` in the image. Railway's own builds do not include it: set
+[`RAILPACK_DEPLOY_APT_PACKAGES=curl`](https://railpack.com/config/environment-variables)
+to add it. In a Dockerfile, install it yourself.
+
+A deploy is recorded once, however many replicas or restarts it has. It is
+recorded when its first container starts, so a deploy that fails to build does not
+appear, and one that crashes right after starting does. If obstack does not
+answer, your app starts after at most 5 seconds and the deploy logs say so.
+
+**Do not point a Railway webhook at obstack.** Railway can send the key in a
+header, but obstack does not read Railway's message format and refuses every
+delivery.
+
+## Railway's own tracing
+
+Railway has [its own tracing](https://docs.railway.com/observability/tracing), a
+**Traced** switch for each service. It does not send anything to obstack, and an
+app sends its traces to one place: with the variables from step 1, that is
+obstack.
+
+Leave **Traced** off for these services. When it is on, Railway starts each trace
+at its edge and keeps that first part. In obstack the trace then has no name, and
+requests that Railway chose not to trace can be missing. If you need the switch, set
+`OTEL_TRACES_SAMPLER=always_on` to get every request. The names stay empty.
+
+## Container output, without code
+
+If you cannot change an app, its printed output can still reach obstack through
+[Locomotive](https://github.com/brody192/locomotive), an open-source service that
+you run in the same Railway environment. It reads the logs from Railway and sends
+them on. Set `LOCOMOTIVE_WEBHOOK_MODE=otel_http`, `LOCOMOTIVE_WEBHOOK_URL` to your
+ingest address with `/v1/logs` after it, and `LOCOMOTIVE_ADDITIONAL_HEADERS` to
+`Authorization=Bearer` followed by a space and your key.
+
+obstack reads the format that Locomotive 0.6.6 sends, but we have not run it
+against a Railway account. It needs a Railway token for your **whole account or
+workspace**: a token for one project does not work. Use it only for apps that do
+not send logs themselves, or each line arrives twice.
+
+## A collector, if you need one
+
+Most projects do not. Add one if an app can only send over gRPC, which obstack's
+cloud does not take, or if it cannot send its counters as deltas.
+
+1. Add a service from the image `otel/opentelemetry-collector-contrib:0.158.0`.
+   Name it `obstack-collector`. Give it one replica and no public domain.
+2. Set `OBSTACK_INGEST_ENDPOINT` to the HTTP address of your ingest and
+   `OBSTACK_COLLECTOR_API_KEY` to your key.
+3. Set `OTELCOL_CONFIG` to the whole text of
+   [railway.yaml](https://github.com/ZiGudist/obstack/blob/master/deploy/collector/connectors/railway.yaml).
+   A Railway variable can have many lines.
+4. Set the start command to `/otelcol-contrib --config=env:OTELCOL_CONFIG`.
+5. In your apps, change the address from step 1 to
+   `http://obstack-collector.railway.internal:4318`. For gRPC, use port `4317` and
+   set the protocol to `grpc`. The apps no longer need the key.
+
+Keep the start script in every app. The collector cannot tell which deployment or
+region an app runs in. Each Railway environment has its own private network, so
+each one needs its own collector.
+
+## What it does not do
+
+- **No numbers from Railway itself.** CPU, memory, network and volume use stay in
+  Railway.
+- **No build logs, and no failed builds.**
+- **No link from obstack to Railway.** You can find a deployment in Railway by its
+  `deployment.id`.
+- **Not tried with Railway Functions.** Their start command holds the code itself,
+  so the script cannot go in front of it.

@@ -110,4 +110,7 @@ def _read(response: Any) -> _genai.Completion:
         finish_reason=response.stop_reason,
         cache_read_tokens=cache_read,
         cache_creation_tokens=cache_creation,
+        cache_creation_1h_tokens=_genai.count(
+            getattr(usage, "cache_creation", None), "ephemeral_1h_input_tokens"
+        ),
     )

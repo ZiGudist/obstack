@@ -1,0 +1,99 @@
+# obstack-collector — the Render connector.
+#
+# A configuration over the unmodified upstream image
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/connectors/render/index.mdx.
+#
+# Render sends logs as syslog over TLS, which obstack's HTTP ingest cannot take.
+# This collector stands in between.
+#
+# Run it OUTSIDE Render: a log stream needs a public TCP port, and a Render web
+# service has only an HTTP one.
+#
+# Render's metrics stream does NOT come through here; it goes straight to ingest.
+# Turning its running totals into deltas with `cumulative_to_delta` counts too
+# much: Render can deliver a reading after a newer one, and the processor takes
+# that for a restart and counts the difference twice.
+#
+# Not tried with a live Render account. The syslog line is the one in Render's
+# documentation. The secret in front of it comes from a public project that
+# recorded a real stream: https://github.com/w3ft-net/weft
+# (docs/ingestion-syslog.md, at f56a7fc).
+
+receivers:
+  # Render's log stream. `tcp_log` rather than `syslog`: with a token set, Render
+  # writes `TOKEN ` in front of every syslog line, and the `syslog` receiver
+  # refuses such a line. One line, one log.
+  tcp_log:
+    listen_address: "0.0.0.0:6514"
+    tls:
+      cert_file: /tls/fullchain.pem
+      key_file: /tls/privkey.pem
+      # Reads the files again, so a renewed certificate needs no restart.
+      reload_interval: 1h
+    operators:
+      # The port is open to the internet. Drop every line that does not start
+      # with the secret; without this, anyone could write into the workspace. A
+      # missing or short secret drops everything.
+      - type: filter
+        expr: 'len(env("RENDER_STREAM_TOKEN")) < 16 or not (body startsWith env("RENDER_STREAM_TOKEN") + " <")'
+      # Remove the secret before anything else can store the line.
+      - type: regex_replace
+        field: body
+        regex: '^\S+ '
+        replace_with: ""
+
+      # <6>1 2021-03-31T16:00:00-08:00 test-service cron-12345 74440 cron-12345 - hello this is a test
+      # Sets the log's own time and severity from the line.
+      - type: syslog_parser
+        protocol: rfc5424
+      # A blank line in the app's output. It says nothing.
+      - type: filter
+        expr: 'attributes.hostname != nil and (attributes.message == nil or attributes.message == "")'
+
+      # HOSTNAME is the service's slug; APP-NAME is its type and the instance.
+      - type: move
+        if: 'attributes.hostname != nil'
+        from: attributes.hostname
+        to: resource["service.name"]
+      - type: add
+        if: 'attributes.appname != nil and attributes.appname matches "^[^-]+-[^-]+$"'
+        field: resource["render.service.type"]
+        value: 'EXPR(split(attributes.appname, "-")[0])'
+      - type: move
+        if: 'attributes.appname != nil'
+        from: attributes.appname
+        to: resource["service.instance.id"]
+      - type: add
+        field: resource["cloud.provider"]
+        value: render
+
+      # The log is the message alone. A line that is not valid syslog keeps its
+      # whole text instead.
+      - type: move
+        if: 'attributes.message != nil'
+        from: attributes.message
+        to: body
+      # What is left of the syslog header repeats what is already stored.
+      - type: retain
+        fields:
+          - attributes.structured_data
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    sending_queue:
+      # Hosted ingest refuses a request over 4.5 MB, so the limit is in bytes.
+      batch:
+        sizer: bytes
+        min_size: 1000000
+        max_size: 4000000
+        flush_timeout: 1s
+
+service:
+  pipelines:
+    logs:
+      receivers: [tcp_log]
+      exporters: [otlp_http]

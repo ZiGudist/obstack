@@ -28,6 +28,10 @@ not a topology of these two: `deploy/helm/obstack/files/collector-cluster-config
 the chart-owned cluster collector — see "Kubernetes metrics" and "Cluster
 events" below.
 
+The files in `connectors/` are something else: configs for a small collector that you
+run beside one server or service, such as Redis or Kafka. Each belongs to a connector
+guide in the docs.
+
 ## Image
 
 `otel/opentelemetry-collector-k8s:0.158.0` (D14 — pinned to the exact patch,

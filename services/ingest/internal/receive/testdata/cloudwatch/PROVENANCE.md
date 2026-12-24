@@ -15,3 +15,5 @@ real delivery before any SOON card flips.**
 The same page documents the setup commands the forwarder README states:
 `aws lambda create-function`, `aws lambda add-permission --principal
 logs.amazonaws.com`, and `aws logs put-subscription-filter --destination-arn`.
+
+Read again on 2026-12-24: the Lambda envelope and its fields are unchanged.

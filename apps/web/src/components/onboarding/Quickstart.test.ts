@@ -378,8 +378,18 @@ test("D322: the docs render the snippets, and no page carries a copy of one", ()
   );
   // Every install command and every OTLP exporter variable in the corpus comes
   // from the component. A line matching one of these is a hand-copy.
-  const copied = /pip install|npm install (?:\.\/obstack-js-|@opentelemetry\/)|OTEL_EXPORTER_OTLP_/;
+  const install = /pip install|npm install (?:\.\/obstack-js-|@opentelemetry\/)/;
+  const exporter = /OTEL_EXPORTER_OTLP_/;
+  // One page has to print the exporter variables itself: they are how Claude
+  // Code is configured, with values of its own (a plain space after `Bearer`,
+  // delta metrics) that the quickstart's snippets do not have.
+  const ownExporterLines = "docs/connectors/claude-code/index.mdx";
+  assert.ok(
+    corpus.some((p) => p.file === ownExporterLines && exporter.test(p.source)),
+    `${ownExporterLines} prints no exporter variable any more — take its exception out`,
+  );
   for (const page of corpus) {
+    const copied = page.file === ownExporterLines ? install : new RegExp(`${install.source}|${exporter.source}`);
     for (const lie of BANNED_LITERALS) {
       assert.equal(page.source.includes(lie), false, `${page.file}: ${lie}`);
     }

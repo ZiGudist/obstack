@@ -1,0 +1,170 @@
+export const frontmatter = {
+  title: "Render",
+  description: "Send traces, metrics and logs from Render to obstack: your app, Render's metrics stream, and its log stream.",
+};
+
+# Render
+
+There are three ways to send data from Render. Take them in this order, and stop
+when you have enough.
+
+| | what you get | what it takes |
+|---|---|---|
+| [1. Your app](#1-your-app) | traces, and the logs and metrics your app sends | a few lines in your app |
+| [2. Metrics stream](#2-metrics-stream) | CPU, memory, disk, HTTP requests, Postgres and Key Value | two fields in Render, on a Pro plan or higher |
+| [3. Log stream](#3-log-stream) | everything your services print, and build output | a server of your own outside Render |
+
+**Status: not tried with a live Render account yet.** The streams are tested
+against the formats in Render's documentation and a
+[public recording of a real metrics stream](https://github.com/w3ft-net/weft/blob/f56a7fc7d0c3ac839a0351b809d3f69154787188/api/testdata/render_otlp_metrics.jsonl).
+Some details below come from that project, not from Render's own documentation.
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+## 1. Your app
+
+Set your app up with the [quickstart](/docs/quickstart#send-your-first-trace). In
+Render, put the variables it shows under your service's **Environment**, not in a
+file.
+
+Then say which service, instance and commit is talking. Render already knows, so
+let the start command pass it on. Save this as `start.sh`, with your own last
+line, and set the start command to `sh start.sh`:
+
+```sh
+export OTEL_SERVICE_NAME="$RENDER_SERVICE_NAME"
+export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$RENDER_INSTANCE_ID,service.version=$RENDER_GIT_COMMIT,service.id=$RENDER_SERVICE_ID,cloud.provider=render,cloud.region=oregon,deployment.environment.name=production"
+
+exec npm start
+```
+
+Write the region and the environment name yourself. Render's
+[list of variables](https://render.com/docs/environment-variables) has neither.
+
+obstack keeps these details with logs and metrics. On hosted obstack, a trace
+keeps only the service name for now.
+
+## 2. Metrics stream
+
+Render sends its own measurements straight to obstack. A workspace admin sets it
+up once, for all services:
+
+1. In the Render Dashboard, open **Integrations → Observability**.
+2. Under **Metrics Stream**, click **Add destination** and pick **Custom**.
+3. **Endpoint:** the HTTP address of your ingest, with no path after it. Render
+   adds `/v1/metrics` itself.
+4. **API key:** your obstack API key.
+
+After a few minutes, open **Explore** and pick `render.service.memory.usage`.
+
+| question | metrics |
+|---|---|
+| Is it running out of memory? | `render.service.memory.usage` against `render.service.memory.limit` |
+| Are requests failing or slow? | `render.service.http.requests.total` by `status_code`, `render.service.http.requests.latency` by `quantile` |
+| Is a disk filling up? | `render.service.disk.usage` against `render.service.disk.capacity` |
+| Is Postgres short of connections? | `render.postgres.connections` against `render.postgres.connection.limit` |
+
+Each metric names its service, instance, project and environment. Render's
+[reference](https://render.com/docs/metrics-streams-reference) lists them all.
+
+Two things to know:
+
+- **Counters show as running totals.** Requests, CPU time and network bytes climb
+  and never fall until Render resets them. An alert on such a number cannot
+  tell a bad minute from an old one.
+- **`render.service.cpu.limit` shows 0.** Render labels it as a running total.
+
+## 3. Log stream
+
+Render sends logs as syslog, which obstack cannot receive directly. An
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/tcplogreceiver)
+in between turns them into obstack logs.
+
+**Run that collector outside Render.** It needs a public TCP port, and a Render web
+service is
+[reachable from the internet over HTTP only](https://render.com/docs/web-services#port-binding).
+Render does not say whether a log stream can reach a private service.
+
+So you need a small Linux server somewhere else, with Docker, a DNS name and a
+certificate you keep renewed. If you do not run one already, this is a lot of
+work for logs. Sending them [from your app](#1-your-app) is easier.
+
+Render sends a service's logs to
+[one place](https://render.com/docs/log-streams). If you stream them to another
+provider today, obstack would replace it.
+
+### Prepare the server
+
+Open port 6514 to the internet. Get a certificate for its DNS name from a public
+authority, such as Let's Encrypt. Copy it to where the collector can read it, and
+do the same after every renewal. The collector picks up new files within an hour.
+
+```sh
+sudo install -D -o 10001 -m 0400 /etc/letsencrypt/live/logs.example.com/fullchain.pem tls/fullchain.pem
+sudo install -D -o 10001 -m 0400 /etc/letsencrypt/live/logs.example.com/privkey.pem tls/privkey.pem
+```
+
+Make a secret with `openssl rand -hex 24`. Render sends it with every line, and
+the collector drops every line without it.
+
+### Start the collector
+
+Set these variables from your secret store:
+
+| variable | value |
+|---|---|
+| `RENDER_STREAM_TOKEN` | the secret you just made |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/render.yaml
+
+docker run -d --name obstack-render --restart unless-stopped \
+  -p 6514:6514 \
+  -v "$PWD/render.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v "$PWD/tls:/tls:ro" \
+  -e RENDER_STREAM_TOKEN -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+### Connect Render
+
+1. In **Integrations → Observability**, under **Log Streams**, click **Set
+   default**.
+2. **Log Endpoint:** your DNS name and port, such as `logs.example.com:6514`.
+3. **Token:** the secret.
+
+Print something from a service and open **Logs** in obstack. Render may also send
+a test line, which shows as a service called `render`. If nothing arrives, read
+`docker logs obstack-render`:
+
+| the log says | what to fix |
+|---|---|
+| nothing new | port 6514 is closed, or the secret is missing or differs from Render's |
+| `failed to load TLS cert and key` | the two files in `tls`, or who may read them |
+| `HTTP Status Code 401` | the obstack API key |
+
+To see what Render really sends, stop the collector for a minute and run
+`sudo openssl s_server -quiet -accept 6514 -cert tls/fullchain.pem -key tls/privkey.pem`.
+A line should start with your secret, a space and `<`. If it does not, tell us.
+
+Each log has the message, its time and its severity. Render takes the severity
+from a `level` field in JSON or logfmt logs; for anything else it guesses, or says
+info. The log also names the service, the instance, and the type of service, such
+as `web`, `cron` or `bld` for a build.
+
+## What it does not do
+
+- **No link from a log line to its trace.** Render's log lines carry no trace id.
+  Logs your app sends itself can have one.
+- **No region or commit on the streams,** and no environment name on log lines.
+  Render does not send them. Your app can, as in step 1.
+- **Names can differ between the two streams.** Logs carry the service's slug,
+  metrics its name. An instance is `web-9nk6q` in logs and `srv-abc123-9nk6q` in
+  metrics.
+- **Static sites send nothing.** Cron jobs and one-off jobs send no metrics.
+- **No deploy events.** Render's streams do not include them.
+- **No history.** Logs and metrics start when you connect, and lines printed while
+  the collector is down may be lost.

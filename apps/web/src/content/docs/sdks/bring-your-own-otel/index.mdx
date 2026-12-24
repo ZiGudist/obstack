@@ -54,6 +54,12 @@ Keep these in mind:
   what was cached, so their cost can be too high or too low:
   - Claude through AI SDK 5 or an early 6.0
   - Claude on Bedrock through AI SDK 5 or 6, or through LangChain
+- **Claude's one-hour cache costs more to write.** Anthropic charges 1.25 times
+  the input price to keep input for five minutes, and twice the input price for
+  an hour. obstack uses the one-hour price when the span says so. The spans of
+  Anthropic's SDKs, obstack's SDKs, AI SDK 6 and Claude Code do. Every other
+  write is priced as five minutes, so its cost can be too low. So can a Claude
+  Code request that wrote both kinds, because its span names only one.
 - **One call needs one instrumentation.** Two libraries watching the same client
   send two spans, and obstack counts both. Anthropic's SDKs trace themselves
   once OpenTelemetry is set up, from 1.14.0 on Python and 0.134.0 on TypeScript,

@@ -1,0 +1,176 @@
+export const frontmatter = {
+  title: "Claude Code",
+  description: "See what your team's Claude Code sessions cost, which tools they ran and what failed.",
+};
+
+# Claude Code
+
+Claude Code can send its own telemetry over OpenTelemetry. You set a few
+variables, and obstack shows the model calls, tokens, cost, tool runs and errors
+of every session. There is nothing to install.
+
+**Status.** Checked with real `claude -p` runs of Claude Code 2.1.352, signed in
+with a Claude subscription. Interactive sessions, the desktop app and API-key
+billing take the same settings and were not tried.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- To set it for a whole company, admin access to your team's Claude settings or
+  machines.
+
+## Set it up for yourself
+
+Load the key into `OBSTACK_API_KEY` from your secret store. Then set these in the
+shell you start `claude` from:
+
+```sh
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1   # traces, a beta feature
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://<your ingest address>"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OBSTACK_API_KEY"
+```
+
+- **Keep the traces lines.** The Traces, Costs, Users and Issues pages read
+  traces only.
+- **Write a normal space after `Bearer`.** Claude Code does not decode `%20`.
+- **Keep `delta`.** It is Claude Code's default, and hosted obstack cannot add up
+  cumulative counters.
+
+A project's `.claude/settings.json` cannot turn this on: Claude Code ignores
+these variables there.
+
+## Set it up for everybody
+
+Put the same settings in Claude Code's
+[managed settings](https://code.claude.com/docs/en/managed-settings), which
+developers cannot override. Leave the key out of the file and let a small script
+fetch it:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+    "OTEL_TRACES_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://<your ingest address>",
+    "OTEL_RESOURCE_ATTRIBUTES": "team.id=platform"
+  },
+  "otelHeadersHelper": "/opt/company/bin/obstack-headers"
+}
+```
+
+The script prints the header as JSON. Replace the first line with your own secret
+store's command:
+
+```sh
+#!/bin/sh
+key=$(your-secret-store read obstack-ingest-key) || exit 1
+printf '{"Authorization":"Bearer %s"}\n' "$key"
+```
+
+Deliver the file in one of these ways:
+
+- from the Claude admin console, as
+  [server-managed settings](https://code.claude.com/docs/en/server-managed-settings)
+- through your device management
+- as a file on each machine: `/Library/Application Support/ClaudeCode/managed-settings.json`
+  on macOS, `/etc/claude-code/managed-settings.json` on Linux and WSL,
+  `C:\Program Files\ClaudeCode\managed-settings.json` on Windows
+
+We tried this file and script with `claude --settings <file>`, not as an installed
+policy. Passed that way, the script did not run under `--safe-mode`, and obstack
+refused those exports.
+
+## Check that it worked
+
+```sh
+claude -p "reply with ok"
+```
+
+Open **Traces**. Within a few seconds there is a trace named
+`claude_code.interaction` from the service `claude-code`. If there is none, run
+`claude --debug-file /tmp/claude.log` and look for lines that start with
+`[3P telemetry]`.
+
+## What you see
+
+| Page | What it shows |
+|---|---|
+| Traces | One trace per prompt: each model call, each tool run, and the wait for permission |
+| Costs | Model, tokens and estimated cost of every call |
+| Issues | Failed model calls and failed tool runs |
+| Explore, Dashboards | `claude_code.token.usage`, `claude_code.cost.usage`, `claude_code.session.count`, lines of code, commits, pull requests and active time. Group by `model`, `type`, `team.id`, `user.email` or `session.id` |
+| Users | One row per installation, under Claude Code's random `user.id`, not a name |
+| Logs | One line per event, such as `claude_code.tool_result` |
+| Services | `claude-code` as one service |
+
+## What it does not do
+
+- **Infrastructure** stays empty. No host or container is measured.
+- **Logs** shows an event's name only. The tool, the error and the cost are stored
+  with the event, but no page shows an event's attributes. Look at the trace.
+- **Errors in Logs** are not marked as errors, because Claude Code sends no
+  severity. Use Issues.
+- **Sessions** have no page of their own. `session.id` is on every trace, event and
+  metric.
+
+## Two cost figures
+
+- **`claude_code.cost.usage`** is Claude Code's own estimate. In our runs its
+  stored total was the same as the cost the tool printed.
+- **The Costs page** is obstack's estimate from the tokens. The tokens matched too,
+  and so does the cost: two short runs came to $0.0032 in both. On a Claude
+  subscription Claude Code keeps its cache for an hour, which costs more to write
+  than the usual five minutes. obstack prices it that way.
+
+Both use list prices. On a subscription, neither is what you pay.
+
+## What is sent, and what is not
+
+By default Claude Code sends no prompt text, no answers, no commands, no file
+paths and no tool output. Prompts and answers arrive as `<REDACTED>` with their
+length, and a failed tool gives a short error category instead of its message.
+
+It does send, on everything, the signed-in user's **email**, account id and
+organization id. It also sends the terminal type, the OS version and the names of
+loaded plugins. `OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false` removes the account id
+from metrics and events. No variable removes the email: for that, send through an
+OpenTelemetry Collector that deletes `user.email`. Tell your team before you turn
+this on.
+
+These settings add content. Leave them out unless you need them:
+
+| Variable | Adds |
+|---|---|
+| `OTEL_LOG_USER_PROMPTS=1` | prompt text, and answers unless `OTEL_LOG_ASSISTANT_RESPONSES=0` |
+| `OTEL_LOG_TOOL_DETAILS=1` | commands, file paths, full error messages |
+| `OTEL_LOG_TOOL_CONTENT=1` | file contents and command output |
+| `OTEL_LOG_RAW_API_BODIES=1` | whole conversations |
+
+## Good to know
+
+- **Events.** Your plan counts spans and log records. One prompt with two file
+  reads made 32: 19 for the prompt, and 13 at the start of the session, most of
+  them one per loaded plugin.
+- **Metric series.** Each session made 7 metric series of its own, and more models
+  or more kinds of work make more. obstack takes 25,000 active series per workspace,
+  and drops new ones above that. With thousands of sessions a day, set
+  `OTEL_METRICS_INCLUDE_SESSION_ID=false`. Per Anthropic's guide, that takes
+  `session.id` off metrics and events. We have not tried it.
+- **`deployment.environment.name`** and other labels go in
+  `OTEL_RESOURCE_ATTRIBUTES`, as `key=value,key=value`.
+- **The desktop app** reports as `claude-code-desktop`, not `claude-code`.
+
+Every variable, event and metric is in
+[Claude Code's monitoring guide](https://code.claude.com/docs/en/monitoring-usage).

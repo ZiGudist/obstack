@@ -300,10 +300,16 @@ test("the tour promises nothing the repo does not have", () => {
   // a status change here goes red rather than silently un-truing the copy.
   const connectors = readFileSync(path.join(HERE, "../connections/connectors.ts"), "utf8");
   const available = [...connectors.matchAll(/slug:\s*"([^"]+)"[\s\S]{0,200}?status:\s*"available"/g)].map((m) => m[1]);
-  assert.deepEqual(available.sort(), ["docker", "kubernetes", "otlp"], "the available connector set changed");
+  assert.deepEqual(
+    available.sort(),
+    ["claude-code", "codex", "docker", "github-actions", "kafka", "kubernetes", "mongodb", "otlp", "postgres", "redis"],
+    "the available connector set changed",
+  );
   const step = TOUR.slice(TOUR.indexOf('path: "/app/connections"'));
   const body = step.slice(0, step.indexOf("},"));
-  for (const name of ["OTLP", "Kubernetes", "Docker"]) {
+  for (const name of [
+    "OTLP", "Kubernetes", "Docker", "Redis", "PostgreSQL", "MongoDB", "Kafka", "GitHub Actions", "Claude Code", "OpenAI Codex",
+  ]) {
     assert.ok(body.includes(name), `the connections step stopped naming ${name}, which connects today`);
   }
 });

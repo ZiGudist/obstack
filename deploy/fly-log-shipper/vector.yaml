@@ -1,0 +1,155 @@
+# obstack Fly.io connector: reads your Fly organization's log stream and sends
+# it to obstack as OpenTelemetry logs.
+#
+# A configuration over an unmodified upstream image, timberio/vector:0.64.0-alpine.
+# fly.toml beside this file deploys it. The customer guide is
+# apps/web/src/content/docs/connectors/flyio/index.mdx.
+#
+# Fly's own log shipper (github.com/superfly/fly-log-shipper) is the same idea
+# and also runs Vector, but version 0.29.1, which cannot send OpenTelemetry.
+# Vector 0.64.0 is the first version whose `otlp` codec converts ordinary log
+# events, so do not lower the version in fly.toml.
+
+sources:
+  fly:
+    type: nats
+    # Fly's log stream, at the same address in every organization's private
+    # network. The user is the organization slug, the password a read-only token.
+    url: "nats://[fdaa::3]:4223"
+    connection_name: obstack
+    # logs.<app>.<region>.<machine>. `logs.my-app.>` sends one app only.
+    subject: "${SUBJECT:-logs.>}"
+    # Machines in one queue group share the stream, so a second Machine does not
+    # store every line twice.
+    queue: "${FLY_APP_NAME:-obstack}"
+    auth:
+      strategy: user_password
+      user_password:
+        user: "${ORG:?set ORG to your Fly organization slug}"
+        password: "${ACCESS_TOKEN:?set ACCESS_TOKEN to a read-only Fly token}"
+
+transforms:
+  otel:
+    type: remap
+    inputs: [fly]
+    drop_on_abort: true
+    source: |
+      # What Fly publishes, as its own CLI decodes it (flyctl, logs/entry.go):
+      #   {"event":{"provider":"app"},"fly":{"app":{"instance":"…","name":"…"},"region":"…"},
+      #    "host":"…","log":{"level":"info"},"message":"…","timestamp":"…"}
+      # Lines from Fly's proxy add error.*, http.* and url.*.
+      received = .timestamp
+      raw = string!(.message)
+      subject = split(string!(.subject), ".")
+      fly = object(parse_json(raw) ?? null) ?? {"message": raw}
+
+      app = string(fly.fly.app.name) ?? string(subject[1]) ?? "unknown"
+      region = string(fly.fly.region) ?? string(subject[2]) ?? ""
+      machine = string(fly.fly.app.instance) ?? string(subject[3]) ?? ""
+
+      # This app's own output. Sending it would feed the shipper its own errors.
+      # Read it with `fly logs`.
+      if app == (get_env_var("FLY_APP_NAME") ?? "") { abort }
+
+      body = string(fly.message) ?? encode_json(fly.message)
+      # Fly's proxy puts the reason here and can leave the message empty.
+      if body == "" { body = string(fly.error.message) ?? "" }
+      body = strip_ansi_escape_codes(body)
+      level = upcase(string(fly.log.level) ?? "")
+      time = parse_timestamp(string(fly.timestamp) ?? "", "%+") ?? received
+      if fly.host != null { fly."fly.host" = fly.host }
+      del(fly.fly); del(fly.log); del(fly.host); del(fly.message); del(fly.timestamp)
+
+      # The numbers are the ones pino and bunyan write.
+      levels = {
+        "TRACE": 1, "10": 1, "DEBUG": 5, "20": 5, "INFO": 9, "NOTICE": 9, "30": 9,
+        "WARN": 13, "WARNING": 13, "40": 13, "ERROR": 17, "ERR": 17, "50": 17,
+        "FATAL": 21, "CRITICAL": 21, "CRIT": 21, "ALERT": 21, "EMERGENCY": 21, "PANIC": 21, "60": 21,
+      }
+
+      # An app that logs JSON: its fields become attributes, and its message,
+      # level and trace become the record's own.
+      line = {}
+      trace = ""
+      span = ""
+      if starts_with(body, "{") {
+        line = object(parse_json(body) ?? null) ?? {}
+        found = false
+        for_each(["message", "msg", "event"]) -> |_, key| {
+          text = string(get(line, [key]) ?? null) ?? ""
+          if !found && text != "" {
+            found = true
+            body = strip_ansi_escape_codes(text)
+            line = remove(line, [key]) ?? line
+          }
+        }
+        for_each(["severity_text", "severity", "levelname", "level"]) -> |_, key| {
+          own = upcase(to_string(get(line, [key]) ?? null) ?? "")
+          if (get(levels, [own]) ?? null) != null { level = own }
+        }
+        # Only an id the app wrote itself, under the names OpenTelemetry's
+        # logging integrations use, and only when it is a real one.
+        for_each(["trace_id", "traceId", "otelTraceID"]) -> |_, key| {
+          id = downcase(string(get(line, [key]) ?? null) ?? "")
+          if match(id, r'^[0-9a-f]{32}$') { trace = id; line = remove(line, [key]) ?? line }
+        }
+        for_each(["span_id", "spanId", "otelSpanID"]) -> |_, key| {
+          id = downcase(string(get(line, [key]) ?? null) ?? "")
+          if match(id, r'^[0-9a-f]{16}$') { span = id; line = remove(line, [key]) ?? line }
+        }
+      }
+
+      number = int(get(levels, [level]) ?? null) ?? 0
+      names = {"1": "TRACE", "5": "DEBUG", "9": "INFO", "13": "WARN", "17": "ERROR", "21": "FATAL"}
+
+      # What the operator states about every app. What Fly says about a line wins.
+      resources = {}
+      stated = parse_key_value(get_env_var("OTEL_RESOURCE_ATTRIBUTES") ?? "", key_value_delimiter: "=", field_delimiter: ",") ?? {}
+      for_each(stated) -> |key, value| {
+        resources = set(resources, [key], decode_percent(string(value) ?? "")) ?? resources
+      }
+      resources."service.name" = app
+      resources."cloud.provider" = "fly_io"
+      if region != "" { resources."cloud.region" = region }
+      if machine != "" { resources."service.instance.id" = machine }
+
+      . = {
+        "timestamp": time,
+        "message": body,
+        "severity_text": string(get(names, [to_string(number)]) ?? null) ?? level,
+        "severity_number": number,
+        "trace_id": trace,
+        "span_id": span,
+        # Fly's own fields win over an app field with the same name.
+        "attributes": merge(flatten(line), flatten(fly)),
+        "resources": resources,
+      }
+
+sinks:
+  obstack:
+    type: opentelemetry
+    inputs: [otel]
+    protocol: http
+    uri: "${OBSTACK_INGEST_ENDPOINT:?set OBSTACK_INGEST_ENDPOINT}/v1/logs"
+    auth:
+      strategy: bearer
+      token: "${OBSTACK_COLLECTOR_API_KEY:?set OBSTACK_COLLECTOR_API_KEY}"
+    encoding:
+      codec: otlp
+    compression: gzip
+    # The answers OTLP says to try again, for as long as it takes. Vector's default
+    # also repeats a 500, which ingest means as final: one bad request would then
+    # hold up every later one.
+    retry_strategy:
+      type: custom
+      status_codes: [408, 429, 502, 503, 504]
+    batch:
+      # obstack's hosted ingest takes 4.5 MB a request.
+      max_bytes: 1000000
+      timeout_secs: 2
+    # Lines wait here while obstack cannot be reached: about 800,000 of 200
+    # characters. When it is full, new lines are lost.
+    buffer:
+      type: disk
+      max_size: 536870912
+      when_full: block

@@ -264,7 +264,7 @@ export default function Landing() {
             <h2 className="pressure">If it speaks OTel, it plugs in today.</h2>
             <p className="ground-lead">
               {
-                "Kubernetes, Docker and any OpenTelemetry source today; the rest of the catalog is listed as coming soon."
+                "Kubernetes, Docker, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is listed as coming soon."
               }
             </p>
             <ul className="connector-list">

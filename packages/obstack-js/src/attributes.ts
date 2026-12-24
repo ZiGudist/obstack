@@ -41,6 +41,11 @@ export const GEN_AI_CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens";
 /** `gen_ai.usage.cache_creation.input_tokens` — int, the part of the input that was
  *  written to the provider's cache. Sent only when the provider reports it. */
 export const GEN_AI_CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens";
+/** `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` — int, the part of the
+ *  cache write that Anthropic keeps for an hour instead of five minutes, at a higher
+ *  price. Anthropic's own name: the conventions have none. */
+export const ANTHROPIC_CACHE_WRITE_1H_TOKENS =
+  "anthropic.usage.cache_creation.ephemeral_1h_input_tokens";
 /**
  * `gen_ai.prompt` — the request's messages array as a JSON string, verbatim
  * order (D82). Ingest moves it into a dedicated ZSTD column and strips it from

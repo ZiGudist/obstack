@@ -241,17 +241,16 @@ test("every component is named and described, and none is scored", () => {
     );
   }
   assert.ok(pageText.includes("The web application — the demo today, and your workspace once it exists."));
-  // The `ingest` sentence is hedged, and the hedge is the assertion: obstack
-  // publishes no OTLP endpoint today, so "the endpoint your telemetry is sent
-  // to" would name a hosted service that does not exist yet — the same claim
-  // `/docs/connectors/overview` refuses to make ("the hosted endpoint a drain
-  // or a subscription filter would be pointed at is not public yet").
+  // The `ingest` sentence names both endpoints. It used to say that the hosted
+  // one would come "at launch"; it is public now, and `/docs/connectors/overview`
+  // sends readers to it, so a page that still calls it a promise is wrong.
   assert.ok(
     pageText.includes(
-      "The OTLP endpoint your self-hosted stack runs today — and the hosted one at launch.",
+      "The OTLP endpoint your telemetry is sent to: the hosted one, or the one your self-hosted stack runs.",
     ),
-    "the ingest row claims a hosted endpoint in the present tense",
+    "the ingest row no longer names the hosted endpoint and the self-hosted one",
   );
+  assert.equal(pageText.includes("at launch"), false, "the page calls something that is live a promise");
   assert.ok(pageText.includes("This site's documentation."));
   // Same hedge one line up: obstack RUNS a demo and a docs site; the three
   // components are what a deployment of it consists of, whoever runs it.

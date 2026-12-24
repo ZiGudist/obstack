@@ -8,7 +8,16 @@ import type { TracerProvider } from "@opentelemetry/api";
 import { SYSTEM_ANTHROPIC } from "../attributes";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
-import { asCount, asRecord, reportedCount, traceLlmCall, type LlmRequest, type LlmResponse, type LlmShape } from "./llm-span";
+import {
+  asCount,
+  asRecord,
+  reportedCount,
+  traceLlmCall,
+  writtenForAnHour,
+  type LlmRequest,
+  type LlmResponse,
+  type LlmShape,
+} from "./llm-span";
 import { yieldToObstack } from "./self-tracing";
 
 /**
@@ -125,6 +134,7 @@ const ANTHROPIC_SHAPE: LlmShape = {
     const cached = {
       read: reportedCount(usage?.cache_read_input_tokens),
       created: reportedCount(usage?.cache_creation_input_tokens),
+      createdForAnHour: writtenForAnHour(usage),
     };
     return {
       model: typeof body.model === "string" ? body.model : request.model,

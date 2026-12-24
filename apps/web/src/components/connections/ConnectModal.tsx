@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { X, Copy, Check, Plus } from "lucide-react";
-import { API_KEY_PLACEHOLDER, type Connector } from "./connectors";
+import { API_KEY_PLACEHOLDER, guideHref, type Connector } from "./connectors";
 
 // S8.1 (D665): `ModalEndpoints` and `resolveStepSnippet` now live in
 // `./connectors` — a pure module the MCP setup tool can import on the server,
@@ -145,6 +145,14 @@ export function ConnectModal({
                 </li>
               ))}
             </ol>
+          ) : connector.guide ? (
+            <p className="mt-4 rounded-lg border border-line bg-raised p-4 text-center text-[13px] leading-relaxed text-mid">
+              We have not tried this one with a live account yet. The guide is ready, and says what
+              was tested.{" "}
+              <Link href={guideHref(connector.guide)} className="text-ink underline underline-offset-2">
+                Read the guide
+              </Link>
+            </p>
           ) : (
             <div className="mt-4 rounded-lg border border-line bg-raised p-4 text-center">
               <p className="text-[13px] text-mid">
@@ -174,6 +182,13 @@ export function ConnectModal({
                 )}
               </button>
             </div>
+          )}
+          {available && connector.guide && (
+            <p className="mt-4 text-[12.5px]">
+              <Link href={guideHref(connector.guide)} className="text-ink underline underline-offset-2">
+                Full guide
+              </Link>
+            </p>
           )}
           {/* There is no waiting row here (D210): the one that used to sit at
               this spot never updated — it said "waiting for first event…"

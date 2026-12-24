@@ -1,0 +1,191 @@
+# obstack-collector — the Azure Monitor connector.
+#
+# A configuration over an unmodified upstream image, like the two files one
+# directory up. The image is `otel/opentelemetry-collector-contrib:0.158.0`
+# rather than the `-k8s` distro those two use: the `azure_event_hub` receiver
+# and the `azure_encoding` extension ship only in full contrib. The customer
+# guide is apps/web/src/content/docs/connectors/azure-monitor/index.mdx.
+#
+# Azure Monitor cannot send OTLP. Its diagnostic settings write resource logs
+# and platform metrics to an event hub, as JSON; this file reads that hub. The
+# only Azure grant it uses is `Listen` on the one hub.
+#
+# Run ONE copy per hub. Two copies would each read every record, and obstack
+# would store every log line twice.
+
+extensions:
+  # Turns Azure's JSON into OpenTelemetry logs and metrics.
+  azure_encoding:
+    logs:
+      # Application Insights tables. The encoder keeps only their name and
+      # drops the message, so they would be stored as empty lines.
+      exclude_categories:
+        - AppAvailabilityResults
+        - AppBrowserTimings
+        - AppDependencies
+        - AppEvents
+        - AppExceptions
+        - AppMetrics
+        - AppPageViews
+        - AppPerformanceCounters
+        - AppRequests
+        - AppSystemEvents
+        - AppTraces
+    metrics:
+      # Azure sends five numbers a minute for each metric, and each one is a
+      # series in obstack. `minimum` and `count` are left out; the count is
+      # total divided by average. Add them back here if you need them.
+      aggregations: [total, average, maximum]
+
+  # How far into the hub this collector has read, and what it has read but not
+  # sent yet. Without a disk that survives a restart, the collector starts again
+  # at the newest record and skips whatever arrived while it was down.
+  file_storage:
+    directory: ${env:OBSTACK_COLLECTOR_STORAGE_DIR:-/var/lib/obstack-collector}
+    create_directory: true
+
+receivers:
+  # Two receivers on one hub, on purpose. A single one named in both pipelines
+  # would feed only one of them. Each keeps its own place in the hub.
+  azure_event_hub/logs:
+    # The hub's own connection string: it has to end in `EntityPath=<hub>`.
+    connection: "${env:AZURE_EVENT_HUB_CONNECTION_STRING}"
+    encoding: azure_encoding
+    storage: file_storage
+  azure_event_hub/metrics:
+    connection: "${env:AZURE_EVENT_HUB_CONNECTION_STRING}"
+    encoding: azure_encoding
+    storage: file_storage
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES
+  # (deployment.environment.name, ...) onto everything. Only the `env` detector:
+  # the azure one describes the machine the COLLECTOR runs on.
+  resource_detection:
+    detectors: [env]
+
+  # Logs and metrics share the hub, so the logs pipeline also sees the metric
+  # records, as raw JSON with no category. The other receiver stores those.
+  filter/metric_records:
+    error_mode: ignore
+    log_conditions:
+      - log.attributes["azure.category"] == nil and IsString(log.body) and IsMatch(log.body, "\"metricName\"\\s*:")
+
+  # Everything here is read from the resource id, which every record carries:
+  # /subscriptions/<id>/resourceGroups/<group>/providers/<namespace>/<type>/<name>
+  # Azure treats these ids as case-insensitive and sends them in upper case from
+  # some services and not from others, so they are lower-cased to match up.
+  transform/resource:
+    error_mode: ignore
+    log_statements: &resource
+      - set(resource.attributes["cloud.resource_id"], ConvertCase(resource.attributes["cloud.resource_id"], "lower")) where resource.attributes["cloud.resource_id"] != nil
+      - set(resource.attributes["cloud.account.id"], ExtractPatterns(resource.attributes["cloud.resource_id"], "^/subscriptions/(?P<v>[^/]+)")["v"]) where IsMatch(resource.attributes["cloud.resource_id"], "^/subscriptions/[^/]+")
+      - set(resource.attributes["azure.resourcegroup.name"], ExtractPatterns(resource.attributes["cloud.resource_id"], "/resourcegroups/(?P<v>[^/]+)")["v"]) where IsMatch(resource.attributes["cloud.resource_id"], "/resourcegroups/[^/]+")
+      # The service is the Azure resource: the web app, the function app, the
+      # OpenAI account.
+      - set(resource.attributes["service.name"], ExtractPatterns(resource.attributes["cloud.resource_id"], "/providers/[^/]+/[^/]+/(?P<v>[^/]+)")["v"]) where IsMatch(resource.attributes["cloud.resource_id"], "/providers/[^/]+/[^/]+/[^/]+")
+      # "West Europe" and "westeurope" are the same region.
+      - set(resource.attributes["cloud.region"], ConvertCase(resource.attributes["cloud.region"], "lower")) where resource.attributes["cloud.region"] != nil
+      - replace_pattern(resource.attributes["cloud.region"], " ", "") where resource.attributes["cloud.region"] != nil
+    metric_statements: *resource
+
+  transform/logs:
+    error_mode: ignore
+    log_statements:
+      # Some services send `properties` as a string of JSON instead of JSON. The
+      # encoder leaves that string as it is; this opens it into attributes.
+      - set(log.cache["outer"], ParseJSON(Concat(["{\"v\":", log.attributes["azure.properties"], "}"], ""))) where IsString(log.attributes["azure.properties"])
+      - set(log.cache["properties"], ParseJSON(log.cache["outer"]["v"])) where IsString(log.cache["outer"]["v"])
+      - merge_maps(log.attributes, log.cache["properties"], "insert") where IsMap(log.cache["properties"])
+      - delete_key(log.attributes, "azure.properties") where IsMap(log.cache["properties"])
+
+      # Severity, only where the record states one. `Type` is the level column
+      # of the Container Apps system log.
+      - set(log.severity_text, log.attributes["Type"]) where log.attributes["azure.category"] == "ContainerAppSystemLogs" and log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsString(log.attributes["Type"])
+      - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsMatch(log.severity_text, "(?i)^(verbose|debug|trace)$$")
+      - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsMatch(log.severity_text, "(?i)^(info|information|informational|normal)$$")
+      - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsMatch(log.severity_text, "(?i)^warn(ing)?$$")
+      - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsMatch(log.severity_text, "(?i)^err(or)?$$")
+      - set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.severity_number == SEVERITY_NUMBER_UNSPECIFIED and IsMatch(log.severity_text, "(?i)^(critical|fatal)$$")
+
+      # The message, from the first place that has one. The encoder fills it for
+      # some categories; for the rest the text is in another field.
+      - set(log.cache["body"], log.body) where IsString(log.body) and log.body != ""
+      # Web request logs (App Service, Front Door, Application Gateway): the
+      # encoder leaves only "Success" or an operation name as the message.
+      - set(log.cache["body"], Concat([log.attributes["http.request.method"], log.attributes["url.path"], log.attributes["http.response.status_code"]], " ")) where IsMatch(log.attributes["azure.category"], "(HTTPLogs|AccessLog)$$") and log.attributes["http.request.method"] != nil and log.attributes["url.path"] != nil and log.attributes["http.response.status_code"] != nil
+      # Container Apps: the container's own line. Microsoft documents the column
+      # as `Log` but publishes no event, so the lower-case spelling is read too.
+      - set(log.attributes["Log"], log.attributes["log"]) where log.attributes["Log"] == nil and IsString(log.attributes["log"])
+      - delete_key(log.attributes, "log") where log.attributes["Log"] == log.attributes["log"]
+      - set(log.cache["body"], log.attributes["Log"]) where log.cache["body"] == nil and IsString(log.attributes["Log"])
+      - delete_key(log.attributes, "Log") where log.cache["body"] == log.attributes["Log"]
+      # App Service on Linux: the container's own line.
+      - set(log.cache["body"], log.attributes["azure.result.description"]) where log.cache["body"] == nil and log.attributes["azure.result.description"] != ""
+      - delete_key(log.attributes, "azure.result.description") where log.cache["body"] == log.attributes["azure.result.description"]
+      # Request and audit records have no text at all. Say what was done.
+      - set(log.cache["body"], Concat([log.attributes["azure.operation.name"], log.attributes["azure.result.signature"]], " ")) where log.cache["body"] == nil and log.attributes["azure.operation.name"] != nil and log.attributes["azure.result.signature"] != nil
+      - set(log.cache["body"], log.attributes["azure.operation.name"]) where log.cache["body"] == nil
+      - set(log.cache["body"], log.attributes["azure.category"]) where log.cache["body"] == nil
+      - set(log.body, log.cache["body"]) where log.cache["body"] != nil
+      - replace_pattern(log.body, "\\s+$$", "") where IsString(log.body)
+
+      # Container Apps logs come from the environment, which holds many apps.
+      # These name the app, revision and replica that wrote the line.
+      - set(log.attributes["service.name"], log.attributes["ContainerAppName"]) where log.attributes["ContainerAppName"] != nil and log.attributes["ContainerAppName"] != ""
+      - set(log.attributes["service.name"], log.attributes["JobName"]) where log.attributes["service.name"] == nil and log.attributes["JobName"] != nil and log.attributes["JobName"] != ""
+      - set(log.attributes["service.version"], log.attributes["RevisionName"]) where log.attributes["RevisionName"] != nil and log.attributes["RevisionName"] != ""
+      - set(log.attributes["service.instance.id"], log.attributes["ContainerGroupName"]) where log.attributes["ContainerGroupName"] != nil and log.attributes["ContainerGroupName"] != ""
+      - set(log.attributes["service.instance.id"], log.attributes["ReplicaName"]) where log.attributes["ReplicaName"] != nil and log.attributes["ReplicaName"] != ""
+      # Only where the category leaves no doubt. A Microsoft.Web resource id is
+      # the same for a web app and a function app.
+      - set(log.attributes["cloud.platform"], "azure.container_apps") where IsMatch(log.attributes["azure.category"], "^ContainerApp")
+      - set(log.attributes["cloud.platform"], "azure.functions") where log.attributes["azure.category"] == "FunctionAppLogs"
+
+  # Moves the names set just above from the line to the resource, where obstack
+  # reads the service from.
+  groupbyattrs:
+    keys: [service.name, service.version, service.instance.id, cloud.platform]
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    retry_on_failure:
+      # Keep trying. What cannot be sent yet waits on disk, then in the hub.
+      max_elapsed_time: 0
+    sending_queue:
+      storage: file_storage
+      sizer: bytes
+      queue_size: 100000000
+      # When the queue is full, stop reading the hub instead of dropping.
+      block_on_overflow: true
+      # Hosted ingest takes 4.5 MB in one request. One event can hold 1 MB of
+      # records, so the limit is on size and not on the number of records.
+      batch:
+        flush_timeout: 5s
+        min_size: 500000
+        max_size: 4000000
+
+service:
+  extensions: [azure_encoding, file_storage]
+  telemetry:
+    logs:
+      # Each receiver complains about every record meant for the other one. This
+      # keeps two copies of a message a minute, so real errors stay readable.
+      disable_stacktrace: true
+      sampling:
+        enabled: true
+        tick: 60s
+        initial: 2
+        thereafter: 0
+  pipelines:
+    logs:
+      receivers: [azure_event_hub/logs]
+      processors: [filter/metric_records, resource_detection, transform/resource, transform/logs, groupbyattrs]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [azure_event_hub/metrics]
+      processors: [resource_detection, transform/resource]
+      exporters: [otlp_http]

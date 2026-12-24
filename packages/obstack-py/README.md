@@ -134,6 +134,7 @@ spans itself once tracing is set up. obstack keeps one model call per real call:
 | `gen_ai.completion` | the assistant's text |
 | `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
 | `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | how much of that write Anthropic keeps for an hour, which costs more, when Anthropic says |
 | `gen_ai.response.finish_reasons` | an array of one, in the provider's own words |
 
 **The whole prompt and the whole completion are sent.** There is no switch to

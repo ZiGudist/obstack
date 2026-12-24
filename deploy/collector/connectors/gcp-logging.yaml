@@ -1,0 +1,225 @@
+# obstack-collector — the Google Cloud Logging connector.
+#
+# A configuration over an unmodified upstream image, like the two files one
+# directory up. The image is `otel/opentelemetry-collector-contrib:0.158.0`
+# rather than the `-k8s` distro those two use: the `googlecloudpubsub` receiver
+# ships only in full contrib. The customer guide is
+# apps/web/src/content/docs/connectors/gcp-logging/index.mdx.
+#
+# The path is: Cloud Logging -> a log sink -> a Pub/Sub topic -> one pull
+# subscription -> this collector -> obstack. It signs in with the service
+# account it runs as, which needs `roles/pubsub.subscriber` on that one
+# subscription and nothing else. Two copies may share the subscription: Pub/Sub
+# gives each message to one of them.
+#
+# The guide runs it as a Cloud Run worker pool, which cannot mount a file from
+# Secret Manager through gcloud. So the whole file is passed in an environment
+# variable there (`--config=env:COLLECTOR_CONFIG`), which Cloud Run limits to
+# 32 KB. Keep this file under that.
+
+receivers:
+  googlecloudpubsub:
+    # projects/<project id>/subscriptions/<name>
+    subscription: "${env:PUBSUB_SUBSCRIPTION}"
+    # Each message is one LogEntry in JSON. It is taken as plain text here and
+    # read by `transform/logentry` below, on purpose. Upstream has an extension
+    # for this format, `google_cloud_logentry_encoding`, but in 0.158.0 it
+    # refuses the WHOLE entry, and so loses the log line, when
+    #   - `trace` is a bare trace id, which is the form Google now recommends;
+    #   - `spanId` is not 16 hex characters;
+    #   - the entry is over 64 KiB (Cloud Logging allows 256 KiB).
+    encoding: text_encoding
+    # Only a message with no data at all fails to decode as text. Drop it:
+    # otherwise Pub/Sub sends it again forever.
+    ignore_encoding_error: true
+    flow_control:
+      # The receiver confirms messages in batches. `max_outstanding_messages`
+      # divided by this is the most it can read per second.
+      trigger_ack_batch_duration: 1s
+      # The longest Pub/Sub allows. If obstack cannot be reached for longer than
+      # this, the messages already handed to the collector are sent again.
+      stream_ack_deadline: 600s
+      max_outstanding_messages: 5000
+      max_outstanding_bytes: 50000000
+
+extensions:
+  text_encoding:
+    encoding: utf8
+    # Empty: one message is one log entry, whatever line breaks it contains.
+    unmarshaling_separator: ""
+
+processors:
+  # LogEntry -> OpenTelemetry. The field names are from
+  # https://docs.cloud.google.com/logging/docs/reference/v2/rest/v2/LogEntry and
+  # the resource labels from
+  # https://docs.cloud.google.com/logging/docs/api/v2/resource-list
+  #
+  # `error_mode: silent` rather than `ignore`: `ignore` writes a line to the
+  # collector's own log for every statement that fails, and on Google Cloud that
+  # log can be routed back into this same pipeline. A statement that fails only
+  # leaves its own field out. An entry that is not JSON keeps its text as body.
+  transform/logentry:
+    error_mode: silent
+    log_statements:
+      - context: log
+        conditions:
+          - IsMatch(log.body, "^\\s*\\{")
+        statements:
+          - set(log.cache["entry"], ParseJSON(log.body))
+          - set(log.cache["type"], log.cache["entry"]["resource"]["type"])
+          - set(log.cache["res"], log.cache["entry"]["resource"]["labels"])
+          - set(log.cache["labels"], log.cache["entry"]["labels"])
+          - set(log.cache["json"], log.cache["entry"]["jsonPayload"])
+          - set(log.cache["http"], log.cache["entry"]["httpRequest"])
+          - set(log.cache["proto"], log.cache["entry"]["protoPayload"])
+
+          # When. Google always writes these in UTC, with 0 to 9 decimals.
+          - set(log.observed_time, Time(log.cache["entry"]["receiveTimestamp"], "%Y-%m-%dT%H:%M:%SZ", "UTC"))
+          - set(log.time, log.observed_time)
+          - set(log.time, Time(log.cache["entry"]["timestamp"], "%Y-%m-%dT%H:%M:%SZ", "UTC"))
+
+          # How bad. The same numbers as the upstream extension. DEFAULT means
+          # that nobody stated a severity, and stays 0.
+          - set(log.severity_text, "DEFAULT")
+          - set(log.severity_text, log.cache["entry"]["severity"]) where log.cache["entry"]["severity"] != nil
+          - set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.severity_text == "DEBUG"
+          - set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_text == "INFO"
+          - set(log.severity_number, SEVERITY_NUMBER_INFO2) where log.severity_text == "NOTICE"
+          - set(log.severity_number, SEVERITY_NUMBER_WARN) where log.severity_text == "WARNING"
+          - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.severity_text == "ERROR"
+          - set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.severity_text == "CRITICAL"
+          - set(log.severity_number, SEVERITY_NUMBER_FATAL2) where log.severity_text == "ALERT"
+          - set(log.severity_number, SEVERITY_NUMBER_FATAL4) where log.severity_text == "EMERGENCY"
+
+          # Which trace: `<id>` or `projects/<project>/traces/<id>`. An id that
+          # is not a real one is left out, and the log line is kept.
+          - set(log.cache["trace"], log.cache["entry"]["trace"])
+          - replace_pattern(log.cache["trace"], "^projects/[^/]+/traces/", "")
+          - set(log.trace_id.string, log.cache["trace"]) where IsMatch(log.cache["trace"], "^[0-9a-f]{32}$")
+          - set(log.span_id.string, log.cache["entry"]["spanId"]) where IsMatch(log.cache["entry"]["spanId"], "^[0-9a-f]{16}$")
+
+          # Which log it was: stdout, stderr, run.googleapis.com/requests, ...
+          - set(log.cache["log"], log.cache["entry"]["logName"])
+          - replace_pattern(log.cache["log"], "^.*/logs/", "")
+          - replace_pattern(log.cache["log"], "%2F", "/")
+          - set(log.attributes["gcp.log_name"], log.cache["log"])
+          # Google's own id for the entry. Pub/Sub may deliver one twice.
+          - set(log.attributes["log.record.uid"], log.cache["entry"]["insertId"])
+
+          # The request, on request logs and on app logs that carry one.
+          - set(log.attributes["http.request.method"], log.cache["http"]["requestMethod"])
+          - set(log.attributes["http.response.status_code"], Int(log.cache["http"]["status"]))
+          - set(log.attributes["url.full"], log.cache["http"]["requestUrl"])
+          - set(log.attributes["url.path"], URL(log.cache["http"]["requestUrl"])["url.path"])
+          - set(log.attributes["http.request.server.duration"], Double(TrimSuffix(log.cache["http"]["latency"], "s")))
+          - set(log.attributes["user_agent.original"], log.cache["http"]["userAgent"])
+          - set(log.attributes["network.peer.address"], log.cache["http"]["remoteIp"])
+
+          # The line of code, when the logging library states it.
+          - set(log.attributes["code.file.path"], log.cache["entry"]["sourceLocation"]["file"])
+          - set(log.attributes["code.line.number"], Int(log.cache["entry"]["sourceLocation"]["line"]))
+          - set(log.attributes["code.function.name"], log.cache["entry"]["sourceLocation"]["function"])
+
+          # Audit logs: who did what to which resource.
+          - set(log.attributes["gcp.audit.service.name"], log.cache["proto"]["serviceName"])
+          - set(log.attributes["gcp.audit.method.name"], log.cache["proto"]["methodName"])
+          - set(log.attributes["gcp.audit.resource.name"], log.cache["proto"]["resourceName"])
+          - set(log.attributes["gcp.audit.status.message"], log.cache["proto"]["status"]["message"])
+
+          # The message a person reads. The first of these that is there wins:
+          # the text, the JSON's own message, the audited call, the request
+          # line, the whole JSON.
+          - set(log.cache["body"], log.cache["entry"]["textPayload"])
+          - set(log.cache["body"], String(log.cache["json"]["message"])) where log.cache["body"] == nil and log.cache["json"]["message"] != nil
+          - set(log.cache["body"], String(log.cache["json"]["msg"])) where log.cache["body"] == nil and log.cache["json"]["msg"] != nil
+          - set(log.cache["body"], Concat([log.cache["proto"]["methodName"], log.cache["proto"]["resourceName"]], " ")) where log.cache["body"] == nil and log.cache["proto"]["methodName"] != nil
+          - set(log.cache["body"], Concat([log.attributes["http.request.method"], log.attributes["url.path"], log.attributes["http.response.status_code"], log.cache["http"]["latency"]], " ")) where log.cache["body"] == nil and log.cache["json"] == nil and log.attributes["http.request.method"] != nil
+          - set(log.cache["body"], String(log.cache["json"])) where log.cache["body"] == nil and log.cache["json"] != nil
+          - set(log.body, log.cache["body"]) where log.cache["body"] != nil
+
+          # What the app logged beside its message, under the app's own names.
+          - delete_key(log.cache["json"], "message")
+          - merge_maps(log.attributes, log.cache["json"], "insert")
+
+          # Which service. Never the resource type's name where the platform
+          # gives a real one.
+          - set(resource.attributes["service.name"], Coalesce([log.cache["res"]["service_name"], log.cache["res"]["job_name"], log.cache["res"]["worker_pool_name"], log.cache["res"]["workerpool_name"], log.cache["res"]["instance_name"], log.cache["res"]["function_name"], log.cache["res"]["module_id"]]))
+          - set(resource.attributes["service.name"], Coalesce([log.cache["labels"]["k8s-pod/app_kubernetes_io/name"], log.cache["labels"]["k8s-pod/app.kubernetes.io/name"], log.cache["labels"]["k8s-pod/app"], log.cache["res"]["container_name"]])) where log.cache["type"] == "k8s_container"
+          - set(resource.attributes["service.name"], log.cache["type"]) where resource.attributes["service.name"] == nil
+
+          # Where it runs.
+          - set(resource.attributes["cloud.provider"], "gcp") where log.cache["type"] != nil and not IsMatch(log.cache["type"], "^(aws_|generic_)")
+          - set(resource.attributes["cloud.platform"], "gcp_cloud_run") where IsMatch(log.cache["type"], "^cloud_run_")
+          - set(resource.attributes["cloud.platform"], "gcp_cloud_functions") where log.cache["type"] == "cloud_function"
+          - set(resource.attributes["cloud.platform"], "gcp_kubernetes_engine") where IsMatch(log.cache["type"], "^k8s_")
+          - set(resource.attributes["cloud.platform"], "gcp_compute_engine") where log.cache["type"] == "gce_instance"
+          - set(resource.attributes["cloud.platform"], "gcp_app_engine") where log.cache["type"] == "gae_app"
+          - set(resource.attributes["cloud.account.id"], log.cache["res"]["project_id"])
+          - set(resource.attributes["gcp.resource_type"], log.cache["type"])
+          # `location` is a region, or a zone on zonal GKE clusters.
+          - set(log.cache["place"], Coalesce([log.cache["res"]["location"], log.cache["res"]["region"], log.cache["res"]["zone"]]))
+          - set(resource.attributes["cloud.availability_zone"], log.cache["place"]) where IsMatch(log.cache["place"], "^[a-z]+-[a-z]+[0-9]+-[a-z0-9]+$")
+          - replace_pattern(log.cache["place"], "-[a-z0-9]+$", "") where resource.attributes["cloud.availability_zone"] != nil
+          - set(resource.attributes["cloud.region"], log.cache["place"]) where IsMatch(log.cache["place"], "^[a-z]+-[a-z]+[0-9]+$")
+
+          # Which deploy and which copy of it. On Cloud Run the revision is the
+          # deploy.
+          - set(resource.attributes["faas.name"], resource.attributes["service.name"]) where IsMatch(log.cache["type"], "^(cloud_run_|cloud_function$|gae_app$)")
+          - set(resource.attributes["faas.version"], Coalesce([log.cache["res"]["revision_name"], log.cache["res"]["version_id"]]))
+          - set(resource.attributes["faas.instance"], log.cache["labels"]["instanceId"])
+          - set(resource.attributes["gcp.cloud_run.job.execution"], Coalesce([log.cache["labels"]["run.googleapis.com/execution_name"], log.cache["labels"]["execution_name"]]))
+          - set(resource.attributes["gcp.cloud_run.job.task_index"], Int(Coalesce([log.cache["labels"]["run.googleapis.com/task_index"], log.cache["labels"]["task_index"]])))
+          - set(log.attributes["faas.invocation_id"], log.cache["labels"]["execution_id"]) where log.cache["type"] == "cloud_function"
+          - set(resource.attributes["service.version"], Coalesce([log.cache["labels"]["k8s-pod/app_kubernetes_io/version"], log.cache["labels"]["k8s-pod/app.kubernetes.io/version"]]))
+          - set(resource.attributes["k8s.cluster.name"], log.cache["res"]["cluster_name"])
+          - set(resource.attributes["k8s.namespace.name"], log.cache["res"]["namespace_name"])
+          - set(resource.attributes["k8s.pod.name"], log.cache["res"]["pod_name"])
+          - set(resource.attributes["k8s.container.name"], log.cache["res"]["container_name"])
+          - set(resource.attributes["k8s.node.name"], log.cache["labels"]["compute.googleapis.com/resource_name"]) where log.cache["type"] == "k8s_container"
+          - set(resource.attributes["host.id"], log.cache["res"]["instance_id"]) where log.cache["type"] == "gce_instance"
+          - set(resource.attributes["host.name"], log.cache["labels"]["compute.googleapis.com/resource_name"]) where log.cache["type"] == "gce_instance"
+
+          # Every other label, such as the ones you set on a service yourself.
+          - delete_matching_keys(log.cache["labels"], "^(instanceId|execution_id|(run\\.googleapis\\.com/)?(execution_name|task_index)|compute\\.googleapis\\.com/resource_name)$")
+          - flatten(log.cache["labels"], "gcp.label")
+          - merge_maps(log.attributes, log.cache["labels"], "insert")
+
+  # Adds what the operator states in OTEL_RESOURCE_ATTRIBUTES, such as
+  # deployment.environment.name, which Google Cloud does not know. Only the
+  # `env` detector, and never over what the log entry says: the cloud detectors
+  # describe the machine the COLLECTOR runs on, not the one that wrote the log.
+  resource_detection:
+    detectors: [env]
+    override: false
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # The receiver confirms a message to Pub/Sub as soon as the pipeline has
+    # taken it, before obstack has stored it, and it ignores errors after that.
+    # So nothing here may refuse a log: a full queue makes the receiver wait
+    # (`block_on_overflow`), a failed send is repeated until it works
+    # (`max_elapsed_time: 0`), and the backlog stays in Pub/Sub, which keeps it
+    # for 7 days. The queue is small, 2 MB, because it is what a crash loses.
+    retry_on_failure:
+      max_elapsed_time: 0
+    sending_queue:
+      sizer: bytes
+      queue_size: 2000000
+      block_on_overflow: true
+      # Batching is here and not in a `batch` processor, which would hold
+      # confirmed messages outside this queue. obstack takes 4.5 MB a request.
+      batch:
+        flush_timeout: 1s
+        min_size: 250000
+        max_size: 1000000
+
+service:
+  extensions: [text_encoding]
+  pipelines:
+    logs:
+      receivers: [googlecloudpubsub]
+      processors: [transform/logentry, resource_detection]
+      exporters: [otlp_http]

@@ -230,7 +230,9 @@ For OpenAI, Anthropic and `ai` 7 calls that obstack records itself, the input
 count holds cached tokens too, which Anthropic's API counts apart. The cached
 part is sent beside it as `gen_ai.usage.cache_read.input_tokens` and
 `gen_ai.usage.cache_creation.input_tokens`, when the provider reports it. The
-spans of `ai` 5 and 6 keep the counts `ai` gave them.
+part of a write that Anthropic keeps for an hour costs more, and is sent as
+`anthropic.usage.cache_creation.ephemeral_1h_input_tokens`. The spans of `ai` 5
+and 6 keep the counts `ai` gave them.
 
 ## Module systems
 

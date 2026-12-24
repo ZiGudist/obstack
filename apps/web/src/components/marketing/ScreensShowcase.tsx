@@ -33,9 +33,9 @@ const shots = [
   {
     id: "connections",
     label: "Connections",
-    // D325 class 4, the same sentence the connections wall carries: three of
-    // the nineteen connectors are available and the catalog says so on its face.
-    blurb: "Kubernetes, Docker and any OpenTelemetry source today; the rest of the catalog is listed as coming soon.",
+    // D325 class 4, the same sentence the connections wall carries: ten of
+    // the 22 connectors are available and the catalog says so on its face.
+    blurb: "Kubernetes, Docker, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is listed as coming soon.",
     src: "/shots/connections.png",
   },
 ];

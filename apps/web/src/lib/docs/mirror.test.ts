@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { connectors } from "@/components/connections/connectors";
 import { OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { integrateGuide } from "@/lib/integrate-guide";
 import { isLiveWiredRoute } from "@/lib/live-routes";
@@ -248,6 +249,9 @@ test("every OBSTACK_* variable the docs name is a variable this repo defines", (
     "apps/web/src/server/mcp-endpoint.ts",
     "apps/web/src/server/mode-stamp.ts",
     "apps/web/src/lib/status-monitor.ts",
+    // The connector guides name what each connector's own config reads.
+    ...readdirSync(path.join(REPO_ROOT, "deploy/collector/connectors")).map((f) => `deploy/collector/connectors/${f}`),
+    "deploy/fly-log-shipper/vector.yaml",
   ]
     .map(repo)
     .join("\n");
@@ -379,15 +383,27 @@ test("the connector counts and names are the catalog's", () => {
   for (const entry of entries) {
     assert.ok(flatPage.includes(entry.name), `/docs/connectors/overview never names ${entry.name}`);
   }
-  // The rest of the catalog, counted rather than restated: "the other
-  // thirteen" is a number the page states and this is where it comes from —
-  // the coming-soon cards minus the THREE that have a route on ingest today
-  // (Vercel drains, CloudWatch, and since S7.2 the GitHub Actions deploy hook)
-  // and the TWO AI gateways that have a guide (OpenRouter, Vercel AI Gateway).
-  assert.ok(
-    flatPage.includes(`The other ${numberWord(soon.length - 5)} are names on cards`),
-    "the overview's count of untouched cards no longer follows from the catalog",
-  );
+  // Each half of the page lists its own cards, and every card with a guide
+  // links to it. The page used to count the cards that were only names; every
+  // one has a guide now, so it may not say that about any.
+  const [, availablePart, soonPart] = /## Available\n([\s\S]+?)\n## Guide ready, not yet tried with a live account\n([\s\S]+)$/.exec(pages.connectors) ?? [];
+  assert.ok(availablePart && soonPart, "the overview lost one of its two parts");
+  const row = (e: { name: string; guide?: string }) => (e.guide ? `| [${e.name}](${e.guide}) |` : `| ${e.name} |`);
+  for (const [part, status] of [[availablePart, "available"], [soonPart, "coming-soon"]] as const) {
+    const cards = connectors.filter((c) => c.status === status);
+    assert.deepEqual(
+      part.split("\n").filter((l) => /^\| (?!Connector )/.test(l)).map((l) => /^\| .+? \|/.exec(l)?.[0]),
+      cards.map(row),
+      `the overview's ${status} table is not the catalog's ${status} cards, in order, each linked to its guide`,
+    );
+  }
+  assert.deepEqual(soon.map((e) => e.name), connectors.filter((c) => c.status === "coming-soon" && c.guide).map((c) => c.name), "a coming-soon card has no guide — the overview needs a part for names with nothing behind them");
+  assert.equal(/names? on (?:a )?cards?|nothing has been built/i.test(flatPage), false, "the overview says a card has nothing behind it");
+
+  // The absences page makes the same claim in one sentence.
+  const [, count, names] = /\*\*(\w+) connectors have not been tried with a live account\*\*, so their cards say coming soon: ([^:]+?)\. Each has/.exec(flat(pages.absences)) ?? [];
+  assert.equal(count?.toLowerCase(), numberWord(soon.length), "the absences page counts other coming-soon cards");
+  assert.deepEqual(names.split(/, | and /), soon.map((e) => e.name), "the absences page names other coming-soon cards");
 });
 
 /** The few number words the corpus spells out. */
@@ -798,7 +814,7 @@ test("every page is registered, and every registered page is written", () => {
   // `docs.test.ts` owns the manifest↔tree mirror. This is the other half: a
   // page that is still the placeholder T1 left behind is registered, walked,
   // built and served, and says nothing.
-  assert.equal(corpus.length, 25, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents
+  assert.equal(corpus.length, 39, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +14 under /docs/connectors
   for (const p of corpus) {
     assert.equal(
       p.source.includes("This page is written in T2"),

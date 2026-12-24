@@ -43,8 +43,8 @@ test("every demo source is connected through a connector the product actually sh
 test("the check is capable of failing: the catalog really does hold both statuses", () => {
   // Without this the assertion above would pass on a catalog where every row
   // was available — a rule that cannot be broken is not a rule. The counts are
-  // `connectors.test.ts`'s and `landing-fence.test.ts` check (d)'s: three of
-  // nineteen.
+  // `connectors.test.ts`'s and `landing-fence.test.ts` check (d)'s: ten of
+  // twenty-two.
   const comingSoon = connectors.filter((c) => c.status === "coming-soon");
   const available = connectors.filter((c) => c.status === "available");
   assert.ok(comingSoon.length > 0, "nothing in the catalog is coming-soon — this test can no longer fail");

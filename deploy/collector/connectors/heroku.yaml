@@ -1,0 +1,124 @@
+# obstack-collector: the Heroku connector, for Cedar apps.
+#
+# Cedar apps send logs through Logplex, which POSTs syslog frames
+# (application/logplex-1) and can only sign in with Basic auth. obstack's ingest
+# takes neither, so this Collector runs as a small Heroku app in between. It is a
+# configuration over an unmodified upstream binary,
+# otel/opentelemetry-collector-contrib:0.158.0. The customer guide is
+# apps/web/src/content/docs/connectors/heroku/index.mdx. Fir apps do not need it:
+# their telemetry drains send OpenTelemetry themselves.
+#
+# Formats and limits: devcenter.heroku.com/articles/log-drains and, for what that
+# page leaves out, the archived source at github.com/heroku/logplex. By that
+# source Logplex waits 5 seconds, tries 3 times, and drops a batch on any 4xx
+# except 429.
+
+receivers:
+  webhook_event:
+    # Heroku assigns the port and terminates TLS in front of it.
+    endpoint: "0.0.0.0:${env:PORT}"
+    path: /logs
+    health_path: /health
+    # 500ms each by default. 10s is the most the receiver allows.
+    read_timeout: 10s
+    write_timeout: 10s
+    # Logplex aims for about 100 KB a batch.
+    max_request_body_size: 1048576
+    # Kept, because the frames themselves do not say which app they are from.
+    header_attribute_regex: "^Logplex-Drain-Token$"
+    auth:
+      authenticator: basicauth
+
+    # The query string of the drain URL becomes resource attributes, which is how
+    # an app gets its name: ?service.name=checkout
+
+extensions:
+  basicauth:
+    htpasswd:
+      # user:password in ONE variable on purpose. If it is not set, the Collector
+      # refuses to start. With the password alone in a variable, a missing one
+      # would mean an empty password, and the endpoint would be open.
+      inline: "${env:DRAIN_LOGIN}"
+
+processors:
+  # One request holds many frames: `<length> <pri>1 <time> <host> <source>
+  # <process> - <message>`. Split at the frame headers and not at line ends: a
+  # line over 10,000 bytes comes in pieces with no line end between them, and the
+  # "Error L10 (output buffer overflow)" frame has none either.
+  #
+  # Known cost: a piece with no line end that ends in digits loses those digits,
+  # because they cannot be told from the length of the next frame.
+  transform/split:
+    error_mode: propagate
+    log_statements:
+      - replace_pattern(log.body, "\\d+ (<\\d{1,3}>1 \\d{4}-\\d\\d-\\d\\dT\\S+ \\S+ \\S+ \\S+ - )", "\u001e$$1")
+      - replace_pattern(log.body, "^\u001e", "")
+      - set(log.body, Split(log.body, "\u001e"))
+  unroll: {}
+
+  transform/parse:
+    error_mode: ignore
+    log_statements:
+      - set(resource.attributes["cloud.provider"], "heroku")
+      - set(log.attributes["heroku.logplex.drain_token"], log.attributes["header.Logplex-Drain-Token"][0])
+      - delete_key(log.attributes, "header.Logplex-Drain-Token")
+      # A drain added without a name still keeps its app apart from the others.
+      - set(resource.attributes["service.name"], log.attributes["heroku.logplex.drain_token"]) where resource.attributes["service.name"] == nil
+
+      # The syslog priority is left out. Heroku's own example sends "State changed
+      # from starting to up" as <40>, which would be an emergency.
+      - merge_maps(log.cache, ExtractPatterns(log.body, "(?s)^<\\d+>1 (?P<time>\\S+) \\S+ (?P<source>\\S+) (?P<process>\\S+) - (?P<message>.*?)\\r?\\n?$"), "upsert")
+      - set(log.time, Time(log.cache["time"], "%Y-%m-%dT%H:%M:%S%j")) where log.cache["time"] != nil
+      - set(log.attributes["heroku.source"], log.cache["source"]) where log.cache["source"] != nil
+      - set(log.attributes["heroku.process"], log.cache["process"]) where log.cache["process"] != nil
+      - set(log.body, log.cache["message"]) where log.cache["message"] != nil
+
+      # web.1, worker.2, run.4859. Not router, api or logplex.
+      - set(log.attributes["heroku.dyno.name"], log.attributes["heroku.process"]) where IsMatch(log.attributes["heroku.process"], "^[a-z0-9_-]+\\.\\d+$")
+
+      # Router lines. Each field is matched with the space in front of it, so that
+      # a query string holding `status=500` is not read as the status.
+      - merge_maps(log.cache, ExtractPatterns(log.body, " method=(?P<method>[A-Z]+)( |$)"), "upsert") where log.attributes["heroku.process"] == "router"
+      - merge_maps(log.cache, ExtractPatterns(log.body, " status=(?P<status>\\d{3})( |$)"), "upsert") where log.attributes["heroku.process"] == "router"
+      - merge_maps(log.cache, ExtractPatterns(log.body, " dyno=(?P<dyno>[a-z0-9_-]+\\.\\d+)( |$)"), "upsert") where log.attributes["heroku.process"] == "router"
+      - set(log.attributes["http.request.method"], log.cache["method"]) where log.cache["method"] != nil
+      - set(log.attributes["http.response.status_code"], Int(log.cache["status"])) where log.cache["status"] != nil
+      - set(log.attributes["heroku.dyno.name"], log.cache["dyno"]) where log.cache["dyno"] != nil
+
+      # What broke, in Heroku's words: `at=error code=H12` from the router and
+      # `Error R14 (...)` from the platform. Only lines Heroku wrote, never the
+      # app's own. devcenter.heroku.com/articles/error-codes
+      - merge_maps(log.cache, ExtractPatterns(log.body, "^(at=error code=|Error )(?P<code>[A-Z]\\d+)( |$)"), "upsert") where log.attributes["heroku.source"] == "heroku"
+      - set(log.attributes["heroku.error.code"], log.cache["code"]) where log.cache["code"] != nil
+      - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.cache["code"] != nil
+      - set(log.severity_text, "ERROR") where log.cache["code"] != nil
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # Logplex gets its answer at once and this queue does the waiting, because a
+    # receiver that takes over 5 seconds would be sent the same batch again. It is
+    # held in memory. When it is full, Logplex is told to retry.
+    #
+    # Keep trying for as long as the queue has room. The default gives up on a
+    # batch after 5 minutes, and Logplex would never hear of it.
+    retry_on_failure:
+      max_elapsed_time: 0
+    sending_queue:
+      sizer: bytes
+      queue_size: 50000000
+      # obstack's hosted ingest takes 4.5 MB a request.
+      batch:
+        flush_timeout: 1s
+        min_size: 500000
+        max_size: 2000000
+
+service:
+  extensions: [basicauth]
+  pipelines:
+    logs:
+      receivers: [webhook_event]
+      processors: [transform/split, unroll, transform/parse]
+      exporters: [otlp_http]

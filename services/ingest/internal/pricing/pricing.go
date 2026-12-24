@@ -44,19 +44,22 @@ const tokensPerMTok = 1_000_000.0
 // The cache prices are 0 where we have none, which is always so for a workspace's
 // own row. A read price without a write price is a provider that charges writing
 // to its cache as ordinary input. Where a provider sells several lifetimes, the
-// write price is the default one's.
+// write price is the default one's. CacheWrite1hPerMTok is the price of the one
+// other lifetime we tell apart, Anthropic's hour; without it, such a write costs
+// what the default one does.
 //
 // Unpriced marks a model that two prices cannot describe (an image model whose
 // text and image output cost different amounts) but whose name extends a priced
 // row. Without its own row it would silently take that row's price; with this
 // one it stays a counted gap. A 0/0 row would not: it reads as a free model.
 type Rate struct {
-	Match             string  `json:"match"`
-	InputPerMTok      float64 `json:"input_per_mtok"`
-	OutputPerMTok     float64 `json:"output_per_mtok"`
-	CacheReadPerMTok  float64 `json:"cache_read_per_mtok"`
-	CacheWritePerMTok float64 `json:"cache_write_per_mtok"`
-	Unpriced          bool    `json:"unpriced"`
+	Match               string  `json:"match"`
+	InputPerMTok        float64 `json:"input_per_mtok"`
+	OutputPerMTok       float64 `json:"output_per_mtok"`
+	CacheReadPerMTok    float64 `json:"cache_read_per_mtok"`
+	CacheWritePerMTok   float64 `json:"cache_write_per_mtok"`
+	CacheWrite1hPerMTok float64 `json:"cache_write_1h_per_mtok"`
+	Unpriced            bool    `json:"unpriced"`
 }
 
 // Usage is what one call used, in tokens.
@@ -67,6 +70,9 @@ type Usage struct {
 	// provider's cache. A caller that cannot tell whether Input holds them leaves
 	// them out.
 	CacheRead, CacheWrite int64
+	// CacheWrite1h is the part of CacheWrite that the provider keeps for an hour.
+	// What it says beyond CacheWrite is not charged.
+	CacheWrite1h int64
 	// CacheOutside says that Input does not hold the cached tokens.
 	CacheOutside bool
 }
@@ -122,11 +128,14 @@ func Load(data []byte) (*Table, error) {
 		if r.Match == "" {
 			return nil, fmt.Errorf("price list row %d has an empty match", i)
 		}
-		if min(r.InputPerMTok, r.OutputPerMTok, r.CacheReadPerMTok, r.CacheWritePerMTok) < 0 {
+		if min(r.InputPerMTok, r.OutputPerMTok, r.CacheReadPerMTok, r.CacheWritePerMTok, r.CacheWrite1hPerMTok) < 0 {
 			return nil, fmt.Errorf("price list row %q has a negative price", r.Match)
 		}
 		if r.CacheWritePerMTok != 0 && r.CacheReadPerMTok == 0 {
 			return nil, fmt.Errorf("price list row %q has a cache write price but no cache read price", r.Match)
+		}
+		if r.CacheWrite1hPerMTok != 0 && r.CacheWritePerMTok == 0 {
+			return nil, fmt.Errorf("price list row %q has a one-hour cache write price but no cache write price", r.Match)
 		}
 		if r.Unpriced && (r.InputPerMTok != 0 || r.OutputPerMTok != 0 || r.CacheReadPerMTok != 0) {
 			return nil, fmt.Errorf("price list row %q is marked unpriced but has a price", r.Match)
@@ -269,12 +278,18 @@ func (r Rate) cost(u Usage) float64 {
 		if write == 0 {
 			write = r.InputPerMTok
 		}
+		write1h := r.CacheWrite1hPerMTok
+		if write1h == 0 {
+			write1h = write
+		}
+		hour := max(0, min(u.CacheWrite1h, u.CacheWrite))
 		uncached := u.Input
 		if !u.CacheOutside {
 			uncached -= u.CacheRead + u.CacheWrite
 		}
 		input = float64(uncached)*r.InputPerMTok +
-			float64(u.CacheRead)*r.CacheReadPerMTok + float64(u.CacheWrite)*write
+			float64(u.CacheRead)*r.CacheReadPerMTok +
+			float64(u.CacheWrite-hour)*write + float64(hour)*write1h
 	}
 	return (input + float64(u.Output)*r.OutputPerMTok) / tokensPerMTok
 }

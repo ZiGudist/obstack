@@ -40,13 +40,19 @@ def ask_anthropic(provider_url: str):
 
 
 @pytest.mark.parametrize(
-    ("ask", "not_cached"),
+    ("ask", "not_cached", "for_an_hour"),
     [
-        ("ask_openai", fake_provider.OPENAI_INPUT_TOKENS),
-        ("ask_anthropic", fake_provider.ANTHROPIC_INPUT_TOKENS),
+        ("ask_openai", fake_provider.OPENAI_INPUT_TOKENS, None),
+        (
+            "ask_anthropic",
+            fake_provider.ANTHROPIC_INPUT_TOKENS,
+            fake_provider.CACHE_WRITE_1H_TOKENS,
+        ),
     ],
 )
-def test_the_input_count_holds_the_cached_tokens(ask, not_cached, request, spans):
+def test_the_input_count_holds_the_cached_tokens(
+    ask, not_cached, for_an_hour, request, spans
+):
     request.getfixturevalue(ask)(fake_provider.CACHED_MODEL)
 
     (span,) = spans.get_finished_spans()
@@ -61,6 +67,9 @@ def test_the_input_count_holds_the_cached_tokens(ask, not_cached, request, spans
         "cache_read.input_tokens": fake_provider.CACHE_READ_TOKENS,
         "cache_creation.input_tokens": fake_provider.CACHE_WRITE_TOKENS,
     }
+    # The part of the write that costs more, when the provider has such a part.
+    hour = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+    assert span.attributes.get(hour) == for_an_hour
 
 
 @pytest.mark.parametrize("ask", ["ask_openai", "ask_anthropic"])

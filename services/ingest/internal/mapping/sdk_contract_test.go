@@ -69,6 +69,9 @@ var sdkAttributeDuties = map[string]bool{
 	"attrGenAICompletion":    true,
 	"attrGenAIFinishReasons": true,
 
+	// The part of a cache write that Anthropic keeps for an hour, which costs more.
+	"attrAnthropicCacheWrite1h": true,
+
 	// The two obstack-owned attributes: what makes an ordinary INTERNAL span an
 	// agent step or a tool call, and the only names in the contract that are not
 	// borrowed from the semantic conventions.

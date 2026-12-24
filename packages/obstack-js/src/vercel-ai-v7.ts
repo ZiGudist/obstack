@@ -11,7 +11,7 @@ import {
   llmSpanName,
 } from "./attributes";
 import { endSpan, recordFailure, swallowed } from "./fail-open";
-import { asCount, asRecord, reportedCount, setCachedInput } from "./instrumentation/llm-span";
+import { asCount, asRecord, reportedCount, setCachedInput, writtenForAnHour } from "./instrumentation/llm-span";
 import { SDK_NAME, SDK_VERSION } from "./scope";
 import { bareProvider } from "./vercel-ai";
 
@@ -407,6 +407,8 @@ function finish(span: Span, requestModel: string, result: unknown): void {
     setCachedInput(span, {
       read: reportedCount(input?.["cacheRead"]),
       created: reportedCount(input?.["cacheWrite"]),
+      // `raw` is the provider's own usage, and only Anthropic's has this count.
+      createdForAnHour: writtenForAnHour(asRecord(usage?.["raw"])),
     });
 
     // Likewise the finish reason: v7 reports `{unified, raw}` where v5/6

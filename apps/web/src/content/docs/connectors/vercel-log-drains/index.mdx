@@ -1,65 +1,112 @@
 export const frontmatter = {
   title: "Vercel log drains",
-  description: "The drain receiver: route, credentials, grouping, and what it will not invent.",
+  description: "Send your Vercel build, function and request logs to obstack: the settings, what is kept, and the limits.",
 };
 
 # Vercel log drains
 
-**Status, stated plainly.** The receiver is built and CI-exercised against the
-vendor's own published payloads. It is still marked *coming soon* in the product
-because the hosted endpoint a drain would be pointed at is not public until
-launch. **A self-hoster can use it today**, against their own ingest.
+Vercel can send the logs of your projects to an outside address. This is called a
+log drain. You set it up once in Vercel, and your code does not change.
 
-## The route
+**Status, stated plainly.** obstack's side is tested with the format in Vercel's
+documentation, on the same setup the hosted service runs. It has not been checked
+with a live Vercel drain yet.
 
-Point the drain at `POST /v1/integrations/vercel` on your ingest.
+## Before you start
 
-Authentication is an ordinary obstack ingest key, sent as a custom header:
+- Drains need a **Pro or Enterprise** Vercel plan. The Hobby plan and the Pro trial
+  do not have them. Vercel charges
+  [$0.50 per GB](https://vercel.com/docs/drains#usage-and-pricing) it sends.
+- You need an obstack API key and the HTTP address of your ingest. The in-app
+  quickstart shows both. Vercel calls that address from the internet, so it must be
+  a public `https` address.
+- Every log line is one event on your obstack plan, and Vercel writes a line for
+  each static file too. Start with one project and the function logs.
 
+## Set it up
+
+With the [Vercel CLI](https://vercel.com/docs/cli/drains), your key in the
+`OBSTACK_API_KEY` variable, and the address of your ingest, with no path after it,
+in `OBSTACK_INGEST_ENDPOINT`:
+
+```sh
+vercel drains create --name obstack --type logs \
+  --url "$OBSTACK_INGEST_ENDPOINT/v1/integrations/vercel" \
+  --header "Authorization: Bearer $OBSTACK_API_KEY" \
+  --project <your-project> --source lambda --source edge
 ```
-Authorization: Bearer <your obstack ingest key>
-```
 
-That is the same key path every other export authenticates through, which is why
-no second credential concept exists here. Issue the key in the product, exactly
-as you would for an SDK.
+Leave out `--source` to send every kind of log, and `--project` to send every
+project of the team.
 
-The route is on the same mux as OTLP and hands its records to the same consume
-path, so metering, the per-key health rows, quota degradation and the drop
-counters apply to drain traffic without being re-implemented beside it.
+Or in the dashboard:
 
-## The optional signature
+1. Open **Team Settings → Drains** and click **Add Drain**.
+2. Choose **Logs**, then your projects.
+3. Choose **Custom Endpoint**. The endpoint is the HTTP address of your ingest with
+   `/v1/integrations/vercel` at the end. JSON and NDJSON both work.
+4. **Custom Headers:** one line, with your key in it.
 
-Vercel signs the delivery body and sends the digest in an `x-vercel-signature`
-header — an HMAC-SHA1 hex digest of the raw body, under the secret shown beside
-the drain in its settings. SHA-1 is the vendor's choice, documented in their
-verification example; it is a delivery-integrity check layered on top of the
-bearer key, never the authentication itself.
+   ```
+   Authorization: Bearer <your obstack API key>
+   ```
 
-Set `OBSTACK_VERCEL_DRAIN_SECRET` on ingest (or `ingest.vercelDrainSecret` in
-the chart) and every delivery is verified. Leave it unset and the bearer key is
-the route's only credential. **Either way ingest logs which posture it started
-in at boot** — an unset secret is never silent non-verification.
+5. Click **Create Drain**. Vercel tests the address first.
 
-The body is read raw and capped before anything decompresses it, because the
-signature is computed over the bytes as received: gunzipping first would verify
-a digest of something the sender never signed.
+## Check that it works
 
-## Grouping
+Open the drain in Vercel and click **Send test**, or load a page of your project.
+The lines appear in obstack's logs. If they do not, the drain's page in Vercel
+shows the status code: `401` means the key is wrong or missing.
 
-A delivery can span deployments, so records are grouped by the resource identity
-each entry carries rather than one resource for the whole batch.
+## The signature
 
-**The grouping identity is the project id.** `projectName` is per-entry optional
-and can be absent, so keying on it would split one project into two sources; it
-rides along as the `vercel.project.name` attribute instead, and the id is what
-groups.
+Vercel signs every delivery with a secret that belongs to that one drain, in the
+`x-vercel-signature` header.
 
-## Trace context
+**The hosted service does not check this signature.** The setting for it,
+`OBSTACK_VERCEL_DRAIN_SECRET`, is one secret for a whole obstack deployment, so it
+cannot hold the secret of each customer's drain. Your API key is what proves that a
+delivery is yours. Keep the key private, and revoke it if it leaks.
 
-Vercel entries carry trace context when Vercel Tracing is on, in `traceId` and
-`spanId` (with the dotted spellings read as a fallback). **Those measured fields
-are the only source of trace context.** Nothing else is inferred into it — no
-trace id is parsed out of message text, and no correlation is guessed. A log
-that arrives without trace context joins by time and service as the *nearby*
-class, which is honest; a log joined to an invented trace is not.
+**On your own obstack** you can turn the check on. Set
+`OBSTACK_VERCEL_DRAIN_SECRET` on ingest, or `ingest.vercelDrainSecret` in the chart,
+and give every drain that same secret in Vercel. Ingest then refuses a delivery
+whose signature does not match, with `401`. It logs at boot whether the check is on.
+The key is needed either way.
+
+## What is kept
+
+| From Vercel | In obstack |
+|---|---|
+| project | the service name is the project **id**, because some lines come without the name. The name is in `vercel.project.name` |
+| deployment, build | `vercel.deployment.id`, `vercel.build.id` |
+| environment | `deployment.environment.name`; a custom environment keeps its own name |
+| region | `cloud.region` |
+| request | `http.request.method`, `url.path`, `http.response.status_code`, `http.request.id` |
+| function run | `faas.invocation.id` |
+| firewall | `vercel.waf.action`, `vercel.waf.rule_id` |
+| trace | the trace and span ids, when [Vercel Tracing](https://vercel.com/docs/tracing) is on |
+
+A request line, such as a static file or a blocked request, has no message of its
+own. obstack writes one from the request: `GET /logo.png 404`.
+
+The visitor's IP address, user agent, referrer and query string are not stored from
+these fields. What your own code logs is stored as it is.
+
+## What it does not do
+
+- **It does not guess a trace.** A line without trace ids is joined by time and
+  service as *nearby*. Ids are never read out of message text.
+- **It takes logs only.** Vercel's Speed Insights and Web Analytics drains have no
+  route here.
+- **It cannot ask Vercel to send again.** Vercel retries a failed delivery, but does
+  not say how often. After that, the lines are lost.
+
+## Traces
+
+Vercel can also drain [traces](https://vercel.com/docs/drains/reference/traces).
+That is a second drain, with `/v1/traces` at the end of the address and the same
+header. Choose **Protobuf** as the format. The JSON example in Vercel's
+documentation writes one field in a way OpenTelemetry does not allow, and obstack
+refuses it. This too has not been checked with a live drain yet.

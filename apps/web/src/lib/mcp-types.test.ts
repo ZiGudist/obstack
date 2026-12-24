@@ -55,6 +55,7 @@ test("D642: the endpoint admits read and setup, never ingest, and every scope ha
 
 import { readFileSync as readSource } from "node:fs";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
+import { GITHUB_ACTIONS_DEPLOY_STEP } from "@/lib/change-types";
 import { isLiveWiredRoute } from "@/lib/live-routes";
 import { McpSetupSteps } from "@/components/docs/McpDocs";
 import { snippetsFor } from "@/components/onboarding/snippets";
@@ -122,9 +123,21 @@ test("D665: every setup target is a quickstart tab or an available connector wit
     .map((c) => c.slug);
   assert.deepEqual(
     [...MCP_SETUP_TARGETS],
-    [...tabs, ...withSteps, "github-actions"],
-    "MCP_SETUP_TARGETS is not the tabs, then the connectors that ship steps, then the lifted deploy step (D671)",
+    [...tabs, ...withSteps],
+    "MCP_SETUP_TARGETS is not the tabs, then the connectors that ship steps",
   );
+  // GitHub Actions was its own entry after the connectors until it had a card
+  // with steps. The tool still answers it with the lifted YAML (D671), and the
+  // card shows that same constant, so there is one step to follow.
+  assert.equal(new Set(MCP_SETUP_TARGETS).size, MCP_SETUP_TARGETS.length, "a target is offered twice");
+  const github = connectors.find((c) => c.slug === "github-actions");
+  assert.ok(github?.connectSteps?.some((s) => s.snippet === GITHUB_ACTIONS_DEPLOY_STEP), "the card shows another deploy step than the tool serves");
+  // Everywhere the targets are listed in prose, the list is this one.
+  const recipe = MCP_TOOLS.find((t) => t.name === "get_setup_recipe");
+  const argument = MCP_PROMPTS[0].arguments.find((a) => a.name === "target");
+  const list = `${MCP_SETUP_TARGETS.slice(0, -1).join(", ")} or ${MCP_SETUP_TARGETS.at(-1)}`;
+  assert.ok(recipe?.description.includes(list), "get_setup_recipe's description lists other targets");
+  assert.ok(argument?.description.startsWith(list), "the prompt's target argument lists other targets");
 });
 
 test("D654: the placeholders are the hub's, and the client setups are the three clients in order", () => {

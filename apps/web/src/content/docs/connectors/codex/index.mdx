@@ -1,0 +1,147 @@
+export const frontmatter = {
+  title: "OpenAI Codex",
+  description: "See what your team's Codex sessions cost, which tools they ran and what failed.",
+};
+
+# OpenAI Codex
+
+Codex can send its own telemetry over OpenTelemetry. You run one small
+OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its
+model, tokens, cost and tool calls.
+
+**Status.** Checked with real `codex exec` runs of Codex CLI 0.153.4 on
+`gpt-5.6-luna`. The interactive CLI, the editor extension and the desktop app were
+not tried.
+
+## Why a Collector
+
+Codex can also send straight to obstack. We tried that first, and it has three
+problems that the Collector solves:
+
+- **It sends commands and their output.** Every tool result carries the full
+  command and up to 2 KB of what it printed, even with `log_user_prompt = false`.
+  The Collector deletes both, and the user's email.
+- **It sends its own internals.** One prompt that ran two commands made 765 spans,
+  and your plan counts every one. The Collector keeps one span per turn.
+- **It is hard to read.** An event line is only a name, without the tool or the
+  error, and tokens arrive without a model, so they have no price. The Collector
+  fills in both.
+
+If your developers share one Collector, the obstack key also stays off their
+machines.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- Docker, either on each developer's machine or on one machine in your private
+  network.
+
+## 1. Start the Collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | optional labels, such as `team.id=platform` |
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/codex.yaml
+
+docker run -d --name obstack-codex --restart unless-stopped -m 256m \
+  -p 127.0.0.1:4318:4318 \
+  -v "$PWD/codex.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+This one listens on its own machine only. To share one, publish it on a private
+network address instead of `127.0.0.1`, and never on the internet: it does not ask
+callers for a key.
+
+## 2. Point Codex at it
+
+Add this to `~/.codex/config.toml`. Codex ignores `[otel]` in a project's own
+`.codex/config.toml`.
+
+```toml
+[otel]
+environment = "production"
+log_user_prompt = false
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/traces", protocol = "binary" } }
+metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/metrics", protocol = "binary" } }
+```
+
+Each endpoint needs its full path. `environment` is your own label. Without it
+Codex says `dev`.
+
+**For everybody.** Put the same `[otel]` table in `requirements.toml`, which users
+cannot override: `/etc/codex/requirements.toml` on macOS and Linux,
+`%ProgramData%\OpenAI\Codex\requirements.toml` on Windows, your device management,
+or **Agent security** in the ChatGPT admin console. OpenAI describes it under
+[Enforce OpenTelemetry settings](https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-opentelemetry-settings).
+We have not tried a managed file.
+
+## 3. Check that it worked
+
+```sh
+codex exec --skip-git-repo-check "reply with ok"
+```
+
+Open **Traces**. Within a few seconds there is a trace named `session_task.turn`
+from the service `codex_exec`. If there is none, read `docker logs obstack-codex`.
+`HTTP Status Code 401` there means the obstack API key is wrong. `codex exec` says
+nothing when it cannot reach the Collector.
+
+## What you see
+
+| Page | What it shows |
+|---|---|
+| Traces | One trace per turn: how long it took, the model, tokens and cost |
+| Costs | Tokens and estimated cost by model |
+| Logs | One line per event, such as `codex.tool_result exec_command`. Failures are marked as errors, with the message |
+| Explore, Dashboards | `codex.tool.call` by `tool` and `success`, `codex.turn.token_usage` by `token_type`, `codex.turn.e2e_duration_ms`, and many more |
+| Services | `codex_exec` as one service. That is the name `codex exec` uses. Other Codex apps may use another |
+
+In our runs, tokens and cached tokens were the same as the totals Codex printed.
+
+## What it does not do
+
+- **Issues** stays empty. It reads failed spans, and Codex did not mark any. A
+  model it could not use left no trace at all. Failures are in Logs.
+- **Users** stays empty. Codex puts no user on its spans. Its events carry
+  `user.account_id`, which is stored and not shown.
+- **Infrastructure** stays empty. No host or container is measured.
+- **No single tool or model call in a trace.** Those are in Logs and in metrics.
+
+## Good to know
+
+- **One turn counts as one call.** Codex makes several model calls in a turn. The
+  Costs page counts them as one, with the tokens of all of them.
+- **Cost is obstack's estimate**, from the tokens and OpenAI's list prices, with
+  cached input at its own price. Codex reports no cost. With a ChatGPT sign-in it
+  is not what you pay.
+- **A command that fails is not a failed tool.** `success` says whether Codex could
+  run the command, not how the command ended.
+- **One shell command can count as two tool calls**, `exec` and `exec_command`.
+- **Metric series.** Expect about 190 for each `environment` label, and more for each
+  Codex version and operating system. New sessions reuse them.
+- **Do not add up `codex.sse_event` tokens.** They include a warm-up request that
+  Codex leaves out of its own totals.
+
+## What is sent, and what is not
+
+With this file, obstack receives no prompts, answers, commands or command output.
+It does receive the model, the names of tools and MCP servers, the sandbox and
+approval settings, error messages, the machine's host name, the terminal type and
+an account id. To drop more, delete them in `codex.yaml`, next to the ones that are
+deleted already.
+
+`log_user_prompt = true` adds the text of each prompt.
+
+Every option is in OpenAI's
+[configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference).

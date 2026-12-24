@@ -53,25 +53,24 @@ Use `--space my-space` instead of `--app` to cover every app in a space.
 
 ### Add CPU and memory
 
-The command leaves metrics out on purpose. Hosted obstack needs counters that
-say what changed, and OpenTelemetry SDKs send running totals unless told
-otherwise. In our test, a running total that rose by 4,000 was stored as 7,600.
-
-Add metrics if your app sends none of its own, or if its SDK is set to
-[delta](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/).
-Counters that can go down, such as a queue length, are right either way: obstack
-keeps their level, as a gauge.
+The command leaves metrics out. To see the CPU and memory of your dynos, and what
+your app's own SDK measures, add them:
 
 ```sh
 heroku telemetry -a my-app        # shows the drain id
 heroku telemetry:update <drain-id> --signals traces,logs,metrics
 ```
 
-`container.cpu.usage`, `container.memory.usage` and
-`container.memory.available` are then right. Ignore `container.uptime`, which
-Heroku sends as a running total. The router's `http.server.request.duration` does
-not arrive: Heroku's example sends it as a summary, and
-[obstack does not store summaries](/docs/what-obstack-does-not-do).
+Open **Explore** and pick `container.cpu.usage`, `container.memory.usage` or
+`container.memory.available`. Ignore `container.uptime`. Heroku sends it as a
+running total, and of those obstack keeps what was added since the last export, so
+it never shows how long a dyno has run.
+
+Heroku's example also has a summary from the router, `http.server.request.duration`.
+Group that metric by `quantile` to see response times. Its other two numbers become
+`http.server.request.duration_count` and `http.server.request.duration_sum`. They
+are right if Heroku sends them as running totals, as OpenTelemetry defines them.
+Its documentation does not say, so compare them with the router's traces first.
 
 ### What you see from Fir
 

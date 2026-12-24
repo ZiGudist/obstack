@@ -1,0 +1,27 @@
+{
+  "about": "When data that was there counts as stopped: silentFor in silence.go and stoppedFor in apps/web/src/lib/silence.ts agree on every case. An arrival is a minute counted back from now. Each run starts at from, repeats every so many minutes until before to, and holds that many minutes in a row (one, unless it says otherwise).",
+  "lookbackMinutes": 1440,
+  "sloEvalMinutes": 5,
+  "sloLateMinutes": 12,
+  "cases": [
+    {"name": "never seen", "windowMinutes": 5, "arrivals": [], "stopped": false},
+    {"name": "seen in one minute only: no rhythm to miss", "windowMinutes": 5, "arrivals": [{"from": 30, "to": 31, "every": 1}], "stopped": false},
+    {"name": "every minute, just out of the window", "windowMinutes": 5, "arrivals": [{"from": 6, "to": 1440, "every": 1}], "stopped": true},
+    {"name": "every minute, a longer window decides", "windowMinutes": 15, "arrivals": [{"from": 14, "to": 1440, "every": 1}], "stopped": false},
+    {"name": "every ten minutes, one is late", "windowMinutes": 5, "arrivals": [{"from": 12, "to": 1440, "every": 10}], "stopped": false},
+    {"name": "every ten minutes, two are missing", "windowMinutes": 5, "arrivals": [{"from": 29, "to": 1440, "every": 10}], "stopped": false},
+    {"name": "every ten minutes, three are missing", "windowMinutes": 5, "arrivals": [{"from": 30, "to": 1440, "every": 10}], "stopped": true},
+    {"name": "every hour, one is late", "windowMinutes": 60, "arrivals": [{"from": 75, "to": 1440, "every": 60}], "stopped": false},
+    {"name": "every hour, three are missing", "windowMinutes": 60, "arrivals": [{"from": 180, "to": 1440, "every": 60}], "stopped": true},
+    {"name": "a two-hour outage today does not slow down the next alert", "windowMinutes": 5, "arrivals": [{"from": 6, "to": 301, "every": 1}, {"from": 420, "to": 1440, "every": 1}], "stopped": true},
+    {"name": "two outages today: the third is noticed after as long and a window", "windowMinutes": 5, "arrivals": [{"from": 125, "to": 301, "every": 1}, {"from": 421, "to": 601, "every": 1}, {"from": 721, "to": 1440, "every": 1}], "stopped": false},
+    {"name": "two outages today: and not later than that", "windowMinutes": 5, "arrivals": [{"from": 126, "to": 301, "every": 1}, {"from": 421, "to": 601, "every": 1}, {"from": 721, "to": 1440, "every": 1}], "stopped": true},
+    {"name": "half an hour of data every hour, between two of them", "windowMinutes": 5, "arrivals": [{"from": 30, "to": 1440, "every": 60, "minutes": 30}], "stopped": false},
+    {"name": "half an hour of data every hour, the next one a little late", "windowMinutes": 5, "arrivals": [{"from": 35, "to": 1440, "every": 60, "minutes": 30}], "stopped": false},
+    {"name": "half an hour of data every hour, the next one did not come", "windowMinutes": 5, "arrivals": [{"from": 36, "to": 1440, "every": 60, "minutes": 30}], "stopped": true},
+    {"name": "one hour of data a day", "windowMinutes": 5, "arrivals": [{"from": 6, "to": 66, "every": 1}], "stopped": true},
+    {"name": "a new service, silent again after its first outage", "windowMinutes": 5, "arrivals": [{"from": 6, "to": 10, "every": 1}, {"from": 18, "to": 22, "every": 1}], "stopped": true},
+    {"name": "three uneven arrivals: the longer gap is all there is to go by", "windowMinutes": 5, "arrivals": [{"from": 20, "to": 21, "every": 1}, {"from": 25, "to": 26, "every": 1}, {"from": 85, "to": 86, "every": 1}], "stopped": false},
+    {"name": "a new service that sent for two minutes", "windowMinutes": 5, "arrivals": [{"from": 6, "to": 8, "every": 1}], "stopped": true}
+  ]
+}

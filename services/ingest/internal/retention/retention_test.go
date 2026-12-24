@@ -336,6 +336,9 @@ func TestSweepDrainsThePostgresTablesPerWorkspace(t *testing.T) {
 		},
 		del: func(context.Context, string, string, string, int32) error { return nil },
 		pgDel: func(_ context.Context, table, sql, workspaceID string, days int32) (int64, error) {
+			if table == "counter_workspaces" {
+				return 0, nil // one row
+			}
 			if !strings.Contains(sql, "workspace_id = $1") || !strings.Contains(sql, "LIMIT 5000") {
 				t.Errorf("%s: statement lost its workspace scope or its batch bound: %s", table, sql)
 			}
@@ -350,8 +353,8 @@ func TestSweepDrainsThePostgresTablesPerWorkspace(t *testing.T) {
 
 	want := []call{
 		{"alert_events", "w_free", 7}, {"alert_events", "w_free", 7}, {"alert_events", "w_free", 7},
-		{"change_events", "w_free", 7},
-		{"alert_events", "w_pro", 30}, {"change_events", "w_pro", 30},
+		{"change_events", "w_free", 7}, {"counter_baselines", "w_free", 7},
+		{"alert_events", "w_pro", 30}, {"change_events", "w_pro", 30}, {"counter_baselines", "w_pro", 30},
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("got %d postgres deletes %v, want %d %v", len(calls), calls, len(want), want)
@@ -379,7 +382,9 @@ func TestSweepContinuesPastAFailedPostgresTable(t *testing.T) {
 			if workspaceID == "w_a" && table == "alert_events" {
 				return 0, errors.New("lock timeout")
 			}
-			swept = append(swept, workspaceID+"/"+table)
+			if !strings.HasPrefix(table, "counter_") {
+				swept = append(swept, workspaceID+"/"+table)
+			}
 			return 0, nil
 		},
 	}

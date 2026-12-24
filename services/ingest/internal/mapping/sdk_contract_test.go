@@ -69,6 +69,9 @@ var sdkAttributeDuties = map[string]bool{
 	"attrGenAICompletion":    true,
 	"attrGenAIFinishReasons": true,
 
+	// Only on a streamed call.
+	"attrGenAITimeToFirstChunk": true,
+
 	// The part of a cache write that Anthropic keeps for an hour, which costs more.
 	"attrAnthropicCacheWrite1h": true,
 
@@ -77,6 +80,10 @@ var sdkAttributeDuties = map[string]bool{
 	// borrowed from the semantic conventions.
 	"attrAgentStep": true,
 	"attrToolName":  true,
+
+	// Ingest writes it and drops a sender's: only the side that has the prices can
+	// say that a cost of 0 is one.
+	"attrCostFree": false,
 
 	// The scalar finish reason. D8-AMENDMENT accepts either it or the array
 	// form; D82 picks the array, so neither SDK declares this name. Checking for

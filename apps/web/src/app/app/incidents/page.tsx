@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { IncidentsLive } from "@/components/incidents/IncidentsLive";
@@ -6,6 +7,8 @@ import { dataMode, referenceNowMs } from "@/server/data";
 import { listIncidents, listPromotableAlertEvents } from "@/server/incidents";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Incidents — obstack" };
 
 /**
  * Incidents, live-wired (S7.4 T6, D519/D521/D545) in the slos page's D431

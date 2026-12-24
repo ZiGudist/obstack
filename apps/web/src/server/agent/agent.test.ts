@@ -9,8 +9,9 @@ import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
 import type { AgentModel, ModelBlock, ModelRequest } from "./model";
 import { getAgentModel } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
+import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
-import { AGENT_TOOLS, forModel } from "./tools";
+import { AGENT_TOOLS, forModel, runTool } from "./tools";
 
 const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
 const SECRET = "the customer's own words";
@@ -115,6 +116,41 @@ test("a proposal that could not be approved is refused while the model can still
   const { proposed } = await run(model);
   assert.equal(proposed.length, 0);
   assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /not in the future.*"is_error":true/);
+});
+
+test("a proposed alert rule keeps its filters and what it does when the data stops", async () => {
+  const channel = { id: "chn_1", name: "ops", kind: "webhook", target: "https://example.test/x", enabled: true, created_at: new Date(0) };
+  const withChannel = { ...ctx, query: async () => [channel] } as unknown as McpContext;
+  const shared = { window: "5m", op: ">", threshold: 100 };
+  for (const condition of [
+    { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
+    { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: {} },
+    { source: "trace", signal: "error_rate_pct", service: "checkout", ...shared, onNoData: "alert" },
+  ]) {
+    const { proposal, text } = await runTool("propose_alert_rule", { name: "Queue", severity: "warning", condition }, withChannel);
+    assert.ok(proposal?.kind === "alert_rule", text);
+    assert.deepEqual(proposal.input.condition, condition);
+  }
+});
+
+test("an objective whose traces stopped is not just healthy, for the model or on the page", async () => {
+  const objective = {
+    id: "slo_1", name: "Checkout", indicator: { kind: "availability", service: "checkout" }, target: "99", eval_window: "7d", channel_id: null,
+    channel_name: null, enabled: true, status: "healthy", current_pct: 100, budget_burned_pct: 0, good_count: "10", total_count: "10",
+    evaluated_at: new Date(ctx.nowMs), last_transition_at: null, on_schedule: true,
+  };
+  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const { text, panel } = await runTool("get_slo_status", {}, quiet);
+  const note = "No traces for more than 24 hours. The status is from before that.";
+  assert.match(text, new RegExp(`"note":"${note}"`));
+  assert.equal((panel as Extract<AgentPanel, { kind: "table" }>).rows[0].cells[1], `healthy. ${note}`);
+});
+
+test("what an alert says reaches the model without a claim that it was measured", () => {
+  const detail = "No data arrived for worker.queue.depth in the last 7m.";
+  const asked = alertQuestion({ title: "Queue: no data", detail, severity: "warning", at: "2026-12-23T10:00:00Z" });
+  assert.match(asked, /^Detail: No data arrived/m);
+  assert.doesNotMatch(asked, /measured/i);
 });
 
 test("the agent has no tool that changes anything or shows a credential", async () => {

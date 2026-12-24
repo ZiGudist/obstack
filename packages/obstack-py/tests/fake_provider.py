@@ -51,22 +51,53 @@ CACHE_WRITE_1H_TOKENS = 50
 # a real outage makes it raise.
 FAILING_MODEL = "boom"
 
-# The Responses API only. A turn that is one tool call and no text, a call that was
-# asked to run in the background, one 500 before the answer, and a stream that
-# breaks off: with an event that says why, and without a word.
+# A turn that is one tool call and no text, one 500 before the answer, and a stream
+# that breaks off: with an event that says why, and without a word.
 TOOL_MODEL = "tool"
-BACKGROUND_MODEL = "background"
 FLAKY_MODEL = "flaky"
 ERROR_EVENT_MODEL = "error-event"
 CUT_MODEL = "cut"
 STREAM_ERROR = "the model stopped answering"
 
+# Chat completions only: an answer in the JSON that was asked for, and one that ran
+# into the limit on its tokens.
+JSON_MODEL = "json"
+JSON_ANSWER = '{"cause":"the vector store"}'
+LONG_MODEL = "long"
+
+# The Responses API only: a call that was asked to run in the background.
+BACKGROUND_MODEL = "background"
+
+# Chat completions only: a provider that sends the count so far with every chunk, and
+# no chunk of its own for the last one.
+RUNNING_MODEL = "running"
+# And one that does not count, and says so with zeros.
+UNCOUNTED_MODEL = "uncounted"
+
+# Anthropic only: it searched the web while it answered and read what it found, so
+# the input has grown since the stream began. So has what went to the cache.
+SEARCH_MODEL = "search"
+FOUND_TOKENS = 400
+FOUND_CACHED_TOKENS = 300
+
 # How many requests asked for FLAKY_MODEL so far.
 _flaky_requests = itertools.count(1)
 
 
-def _openai_body() -> dict[str, Any]:
-    return {
+def _openai_body(model: str) -> dict[str, Any]:
+    message: dict[str, Any] = {"role": "assistant", "content": OPENAI_ANSWER}
+    if model == TOOL_MODEL:
+        call = {"name": "look_up", "arguments": '{"what":"p99"}'}
+        message = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "call_obstack_fake", "type": "function", "function": call}
+            ],
+        }
+    if model == JSON_MODEL:
+        message["content"] = JSON_ANSWER
+    body: dict[str, Any] = {
         "id": "chatcmpl-obstack-fake",
         "object": "chat.completion",
         "created": 1700000000,
@@ -74,8 +105,10 @@ def _openai_body() -> dict[str, Any]:
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": OPENAI_ANSWER},
-                "finish_reason": OPENAI_FINISH_REASON,
+                "message": message,
+                "finish_reason": "tool_calls"
+                if model == TOOL_MODEL
+                else OPENAI_FINISH_REASON,
             }
         ],
         "usage": {
@@ -84,46 +117,55 @@ def _openai_body() -> dict[str, Any]:
             "total_tokens": OPENAI_INPUT_TOKENS + OPENAI_OUTPUT_TOKENS,
         },
     }
-
-
-def _openai_cached_body() -> dict[str, Any]:
-    body = _openai_body()
-    body["usage"]["prompt_tokens"] += CACHE_READ_TOKENS + CACHE_WRITE_TOKENS
-    body["usage"]["prompt_tokens_details"] = {
-        "cached_tokens": CACHE_READ_TOKENS,
-        "cache_write_tokens": CACHE_WRITE_TOKENS,
-    }
+    if model == LONG_MODEL:
+        body["choices"][0]["finish_reason"] = "length"
+    if model == CACHED_MODEL:
+        body["usage"]["prompt_tokens"] += CACHE_READ_TOKENS + CACHE_WRITE_TOKENS
+        body["usage"]["prompt_tokens_details"] = {
+            "cached_tokens": CACHE_READ_TOKENS,
+            "cache_write_tokens": CACHE_WRITE_TOKENS,
+        }
     return body
 
 
-def _openai_stream() -> bytes:
-    """The same answer as server-sent events, for the streaming pass-through."""
-    chunks = [
-        {
-            "id": "chatcmpl-obstack-fake",
-            "object": "chat.completion.chunk",
-            "created": 1700000000,
-            "model": OPENAI_MODEL,
-            "choices": [
-                {
-                    "index": 0,
-                    "delta": {"role": "assistant", "content": OPENAI_ANSWER},
-                    "finish_reason": None,
-                }
-            ],
-        },
-        {
-            "id": "chatcmpl-obstack-fake",
-            "object": "chat.completion.chunk",
-            "created": 1700000000,
-            "model": OPENAI_MODEL,
-            "choices": [
-                {"index": 0, "delta": {}, "finish_reason": OPENAI_FINISH_REASON}
-            ],
-        },
+def _openai_stream(model: str, options: dict[str, Any]) -> bytes:
+    """The same answer as server-sent events, the tokens last and only on request."""
+    final = _openai_body(model)
+    (choice,) = final["choices"]
+    message = choice["message"]
+    if message["content"] is None:
+        deltas = [
+            {"tool_calls": [{"index": 0, **call} for call in message["tool_calls"]]}
+        ]
+    else:
+        deltas = [{"content": text} for text in STREAMED_TEXT]
+    deltas[0] = {"role": "assistant", **deltas[0]}
+    broken = model in (CUT_MODEL, ERROR_EVENT_MODEL)
+    choices = [
+        *([{"index": 0, "delta": delta, "finish_reason": None}] for delta in deltas),
+        [{"index": 0, "delta": {}, "finish_reason": choice["finish_reason"]}],
     ]
+    if broken:
+        del choices[-1]
+    chunk = {**final, "object": "chat.completion.chunk"}
+    del chunk["usage"]
+    chunks: list[dict[str, Any]] = [{**chunk, "choices": c} for c in choices]
+    if options.get("include_usage"):
+        chunks = [{**c, "usage": None} for c in chunks]
+        chunks.append({**chunk, "choices": [], "usage": final["usage"]})
+        if broken:
+            del chunks[-1]
+    if model == RUNNING_MODEL:
+        so_far = {**final["usage"], "completion_tokens": 1}
+        chunks = [{**c, "usage": so_far} for c in chunks if c["choices"]]
+        chunks[-1]["usage"] = final["usage"]
+    if model == UNCOUNTED_MODEL:
+        chunks[-1]["usage"] = dict.fromkeys(final["usage"], 0)
+    if model == ERROR_EVENT_MODEL:
+        chunks.append({"error": {"message": STREAM_ERROR}})
     lines = [f"data: {json.dumps(chunk)}\n\n" for chunk in chunks]
-    lines.append("data: [DONE]\n\n")
+    if not broken:
+        lines.append("data: [DONE]\n\n")
     return "".join(lines).encode()
 
 
@@ -265,57 +307,103 @@ def _events(events: list[dict[str, Any]]) -> bytes:
     ).encode()
 
 
-def _anthropic_body() -> dict[str, Any]:
-    return {
+def _anthropic_body(model: str) -> dict[str, Any]:
+    content: dict[str, Any] = {"type": "text", "text": ANTHROPIC_ANSWER}
+    if model == TOOL_MODEL:
+        content = {
+            "type": "tool_use",
+            "id": "toolu_obstack_fake",
+            "name": "look_up",
+            "input": {"what": "p99"},
+        }
+    search = {
+        "type": "server_tool_use",
+        "id": "srvtoolu_obstack_fake",
+        "name": "web_search",
+        "input": {},
+    }
+    body: dict[str, Any] = {
         "id": "msg_obstack_fake",
         "type": "message",
         "role": "assistant",
         "model": ANTHROPIC_MODEL,
-        "content": [{"type": "text", "text": ANTHROPIC_ANSWER}],
-        "stop_reason": ANTHROPIC_STOP_REASON,
+        "content": [search, content] if model == SEARCH_MODEL else [content],
+        "stop_reason": "tool_use" if model == TOOL_MODEL else ANTHROPIC_STOP_REASON,
         "stop_sequence": None,
         "usage": {
             "input_tokens": ANTHROPIC_INPUT_TOKENS,
             "output_tokens": ANTHROPIC_OUTPUT_TOKENS,
         },
     }
-
-
-def _anthropic_cached_body() -> dict[str, Any]:
-    body = _anthropic_body()
-    body["usage"]["cache_read_input_tokens"] = CACHE_READ_TOKENS
-    body["usage"]["cache_creation_input_tokens"] = CACHE_WRITE_TOKENS
-    body["usage"]["cache_creation"] = {
-        "ephemeral_5m_input_tokens": CACHE_WRITE_TOKENS - CACHE_WRITE_1H_TOKENS,
-        "ephemeral_1h_input_tokens": CACHE_WRITE_1H_TOKENS,
-    }
+    if model in (CACHED_MODEL, SEARCH_MODEL):
+        body["usage"].update(
+            cache_read_input_tokens=CACHE_READ_TOKENS,
+            cache_creation_input_tokens=CACHE_WRITE_TOKENS,
+            cache_creation={
+                "ephemeral_5m_input_tokens": CACHE_WRITE_TOKENS - CACHE_WRITE_1H_TOKENS,
+                "ephemeral_1h_input_tokens": CACHE_WRITE_1H_TOKENS,
+            },
+        )
+    if model == SEARCH_MODEL:
+        body["usage"]["input_tokens"] += FOUND_TOKENS
+        body["usage"]["cache_creation_input_tokens"] += FOUND_CACHED_TOKENS
+        kept = body["usage"]["cache_creation"]
+        kept["ephemeral_5m_input_tokens"] += FOUND_CACHED_TOKENS
     return body
 
 
-def _anthropic_stream() -> bytes:
+def _anthropic_stream(model: str) -> bytes:
     """The same message as server-sent events, tokens where Anthropic puts them."""
-    opening = {**_anthropic_body(), "content": [], "stop_reason": None}
-    opening["usage"] = {"input_tokens": ANTHROPIC_INPUT_TOKENS, "output_tokens": 1}
+    final = _anthropic_body(model)
+    *searches, content = final["content"]
+    index = len(searches)
+    opening = {**final, "content": [], "stop_reason": None}
+    before = _anthropic_body(CACHED_MODEL if model == SEARCH_MODEL else model)
+    # The output count here is no count yet.
+    opening["usage"] = {**before["usage"], "output_tokens": 1}
+    # Totals for the whole message, not what came on top of the first event. The
+    # lifetimes of what was cached are in the first event only.
+    usage = {k: v for k, v in final["usage"].items() if k != "cache_creation"}
+    if model not in (CACHED_MODEL, SEARCH_MODEL):
+        # All there is without a cache or a search.
+        usage = {"output_tokens": ANTHROPIC_OUTPUT_TOKENS}
+    if model == TOOL_MODEL:
+        empty = {**content, "input": {}}
+        deltas = [
+            {"type": "input_json_delta", "partial_json": json.dumps(content["input"])}
+        ]
+    else:
+        empty = {**content, "text": ""}
+        deltas = [
+            {"type": "text_delta", "text": text}
+            for text in (ANTHROPIC_ANSWER[:20], ANTHROPIC_ANSWER[20:])
+        ]
     events: list[dict[str, Any]] = [
         {"type": "message_start", "message": opening},
-        {
-            "type": "content_block_start",
-            "index": 0,
-            "content_block": {"type": "text", "text": ""},
-        },
-        {
-            "type": "content_block_delta",
-            "index": 0,
-            "delta": {"type": "text_delta", "text": ANTHROPIC_ANSWER},
-        },
-        {"type": "content_block_stop", "index": 0},
-        {
-            "type": "message_delta",
-            "delta": {"stop_reason": ANTHROPIC_STOP_REASON, "stop_sequence": None},
-            "usage": {"output_tokens": ANTHROPIC_OUTPUT_TOKENS},
-        },
-        {"type": "message_stop"},
+        *(
+            {"type": f"content_block_{edge}", "index": 0, "content_block": search}
+            for search in searches
+            for edge in ("start", "stop")
+        ),
+        {"type": "content_block_start", "index": index, "content_block": empty},
+        *(
+            {"type": "content_block_delta", "index": index, "delta": delta}
+            for delta in deltas
+        ),
     ]
+    if model == ERROR_EVENT_MODEL:
+        error = {"type": "overloaded_error", "message": STREAM_ERROR}
+        events.append({"type": "error", "error": error})
+    elif model != CUT_MODEL:
+        events += [
+            {"type": "content_block_stop", "index": index},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": final["stop_reason"], "stop_sequence": None},
+                "usage": usage,
+            },
+            {"type": "message_stop"},
+        ]
     return "".join(
         f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events
     ).encode()
@@ -327,32 +415,29 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler's naming
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length) or b"{}")
-        cached = request.get("model") == CACHED_MODEL
-        flaky = request.get("model") == FLAKY_MODEL and next(_flaky_requests) % 2
+        model = request.get("model")
+        flaky = model == FLAKY_MODEL and next(_flaky_requests) % 2
 
-        if request.get("model") == FAILING_MODEL or flaky:
+        if model == FAILING_MODEL or flaky:
             self._send(500, b'{"error":{"message":"the model is on fire"}}')
         elif self.path == "/v1/chat/completions" and request.get("stream"):
-            self._send(200, _openai_stream(), content_type="text/event-stream")
+            options = request.get("stream_options") or {}
+            self._stream(model, _openai_stream(model, options))
         elif self.path == "/v1/chat/completions":
-            body = _openai_cached_body() if cached else _openai_body()
-            self._send(200, json.dumps(body).encode())
+            self._send(200, json.dumps(_openai_body(model)).encode())
         elif self.path == "/v1/responses" and request.get("stream"):
-            self._send(
-                200,
-                _response_stream(request.get("model")),
-                content_type="text/event-stream",
-                cut=request.get("model") == CUT_MODEL,
-            )
+            self._stream(model, _response_stream(model))
         elif self.path == "/v1/responses":
-            self._send(200, json.dumps(_response_body(request.get("model"))).encode())
+            self._send(200, json.dumps(_response_body(model)).encode())
         elif self.path == "/v1/messages" and request.get("stream"):
-            self._send(200, _anthropic_stream(), content_type="text/event-stream")
+            self._stream(model, _anthropic_stream(model))
         elif self.path == "/v1/messages":
-            body = _anthropic_cached_body() if cached else _anthropic_body()
-            self._send(200, json.dumps(body).encode())
+            self._send(200, json.dumps(_anthropic_body(model)).encode())
         else:
             self._send(404, b'{"error":{"message":"no such route"}}')
+
+    def _stream(self, model: str, body: bytes) -> None:
+        self._send(200, body, "text/event-stream", cut=model == CUT_MODEL)
 
     def _send(
         self,

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { McpLive } from "@/components/mcp/McpLive";
@@ -8,6 +9,8 @@ import { dataMode } from "@/server/data";
 import { resolveMcpEndpoint } from "@/server/mcp-endpoint";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "MCP server — obstack" };
 
 /**
  * The MCP page, live-wired (S8.1 T5, D652) in the incidents page's D431/D519

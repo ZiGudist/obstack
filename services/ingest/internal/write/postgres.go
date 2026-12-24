@@ -34,7 +34,7 @@ type Postgres struct {
 // NewPostgres builds the writer on the process's one pool, which it does not own.
 // Config's DSN and batch bounds are not used.
 func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
-	return &Postgres{
+	p := &Postgres{
 		pool:   pool,
 		prices: pricesFor(cfg),
 		metrics: newMetricTurns(cfg.SeriesCap,
@@ -42,6 +42,7 @@ func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
 				return pgtelemetry.ActiveSeries(ctx, pool, workspaceID)
 			}),
 	}
+	return p
 }
 
 // CountsUsage says that each call below writes the usage it is handed.
@@ -75,6 +76,9 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 		usage.Points -= int64(rejected.Total())
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
 		usage.DroppedUnsupported += int64(rejected.Unstorable())
+		if mapping.HasTotals(rows) {
+			return refused(pgtelemetry.StoreTotals(ctx, p.pool, workspaceID, rows, usage.Queue))
+		}
 		return refused(pgtelemetry.StoreMetrics(ctx, p.pool, rows, usage.Queue))
 	})
 }

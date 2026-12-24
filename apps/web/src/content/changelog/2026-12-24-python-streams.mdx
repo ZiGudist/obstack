@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "The Python SDK records streams and the Responses API",
+};
+
+obstack-py now records calls to OpenAI's Responses API, and it records streamed answers: chat completions, Responses and Anthropic messages, sync and async. The span ends when the stream does. It has the prompt, the answer, the model and the token counts, as for a call without streaming, and also how long the answer took to begin. Your app gets the same stream it got before. OpenAI sends the token counts of a streamed chat completion only when you ask with stream_options, so a call that does not ask has none. A stream that your app stops reading keeps what had arrived and says that it was interrupted. The SDK also no longer loses the last logs and spans when a process is stopped with SIGTERM, which is how Docker and Kubernetes stop one: it sends what is waiting, for 3 seconds at most, and then the process ends the way it would have without obstack. Structured outputs are recorded as well: chat.completions.parse gives the same span as chat.completions.create. Which versions and calls are covered is on the Python page of the docs.

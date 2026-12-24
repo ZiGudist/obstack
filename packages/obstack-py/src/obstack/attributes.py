@@ -52,6 +52,9 @@ ANTHROPIC_CACHE_WRITE_1H_TOKENS = "anthropic.usage.cache_creation.ephemeral_1h_i
 GEN_AI_PROMPT = "gen_ai.prompt"
 GEN_AI_COMPLETION = "gen_ai.completion"
 GEN_AI_FINISH_REASONS = "gen_ai.response.finish_reasons"
+# Seconds from the call to the first event of a stream that says something. Ingest has
+# no column for it and keeps it with the span's other attributes.
+GEN_AI_TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"
 
 # The two obstack-owned attributes: the only names in this file that are not
 # borrowed from the semantic conventions, and the ones that make an ordinary

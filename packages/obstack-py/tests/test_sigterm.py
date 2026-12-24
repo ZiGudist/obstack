@@ -15,8 +15,9 @@ import sys
 import time
 from dataclasses import dataclass
 
+import fake_provider
 import pytest
-from otlp_receiver import Received, receiver
+from otlp_receiver import Received, Span, receiver
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="Windows ends a process without a signal"
@@ -57,9 +58,11 @@ def test_what_is_waiting_is_sent_and_the_signal_still_kills() -> None:
     assert ended.stderr == "disk almost full\n"
 
 
+# `os.write`, because the signal can arrive while `print("ready")` still holds stdout,
+# and Python refuses a second print inside the first one.
 HANDLER = """
 def on_stop(signum, frame):
-    print("handler ran", signum == signal.SIGTERM, frame is not None, flush=True)
+    os.write(1, f"handler ran {{signum == signal.SIGTERM}} {{frame is not None}}\\n".encode())
     {ending}
 signal.signal(signal.SIGTERM, on_stop)
 """
@@ -90,7 +93,7 @@ before = signal.getsignal(signal.SIGTERM)
 def on_stop(signum, frame):
     if callable(before):
         before(signum, frame)
-    print("finished the work", flush=True)
+    os.write(1, b"finished the work\\n")
     os._exit(0)
 signal.signal(signal.SIGTERM, on_stop)
 """
@@ -145,6 +148,97 @@ wait()
 
     assert ended.stdout == [str(KILLED)]
     assert received.logs == ["from the child"]
+
+
+STREAM = """
+import openai
+def stream():
+    client = openai.OpenAI(api_key="none", base_url="{url}/v1", max_retries=0)
+    asked = {{"model": "gpt-4o-mini", "messages": [{{"role": "user", "content": "?"}}]}}
+    return client.chat.completions.create(**asked, stream=True)
+"""
+OPEN = "events = stream(); next(iter(events))\n"
+
+
+def test_a_stream_that_is_open_is_sent_as_far_as_it_came(provider_url: str) -> None:
+    ended, received = _stop(
+        START + STREAM.format(url=provider_url) + INIT + OPEN + WAIT
+    )
+
+    (call,) = received.model_calls
+    assert call.attributes["gen_ai.completion"] == fake_provider.STREAMED_TEXT[0]
+    assert _finish_reason(call) == "interrupted"
+    assert received.logs == ["disk almost full"]
+    assert ended.code == KILLED
+    assert ended.stderr == "disk almost full\n"
+
+
+def test_a_stream_that_the_application_reads_to_its_end_is_not_cut_short(
+    provider_url: str,
+) -> None:
+    """Its own handler lets it finish what it does. That is not up to obstack."""
+    finish = HANDLER.format(ending="list(events); sys.exit(3)")
+    ended, received = _stop(
+        START + STREAM.format(url=provider_url) + finish + INIT + OPEN + WAIT
+    )
+
+    (call,) = received.model_calls
+    assert call.attributes["gen_ai.completion"] == fake_provider.OPENAI_ANSWER
+    assert _finish_reason(call) == "stop"
+    assert ended.code == 3
+
+
+def test_a_span_the_signal_caught_in_use_costs_no_other(provider_url: str) -> None:
+    """The main thread can hold the lock of a span, and does not go on to let go."""
+    locked = """
+from obstack.instrumentation import _genai
+(answer,) = _genai._open
+with answer._scope.span._lock:
+    wait()
+"""
+    ended, received = _stop(
+        START + STREAM.format(url=provider_url) + INIT + OPEN + locked
+    )
+
+    assert received.model_calls == []
+    assert [span.name for span in received.spans] == ["agent.answer"]
+    assert received.logs == ["disk almost full"]
+    assert ended.code == KILLED
+    assert ended.seconds < 5
+
+
+@pytest.mark.parametrize("ending", ["wait()", "gc.collect()", "sys.exit()"])
+def test_a_child_does_not_send_the_stream_of_its_parent(
+    provider_url: str, ending: str
+) -> None:
+    fork = f"""
+import gc
+def child():
+    events.clear()
+    {ending}
+obstack.init()
+events = [stream()]
+next(iter(events[0]))
+pid = os.fork()
+if not pid:
+    child()
+    sys.exit()
+time.sleep(1)
+if {ending!r} == "wait()":
+    os.kill(pid, signal.SIGTERM)
+os.waitpid(pid, 0)
+wait()
+"""
+    ready = 2 if ending == "wait()" else 1
+    _, received = _stop(START + STREAM.format(url=provider_url) + fork, ready=ready)
+
+    (call,) = received.model_calls
+    assert _finish_reason(call) == "interrupted"
+
+
+def _finish_reason(call: Span) -> str:
+    (reason,) = call.attributes["gen_ai.response.finish_reasons"].values
+    return reason.string_value
 
 
 def test_an_endpoint_that_never_answers_holds_the_process_for_seconds_only() -> None:

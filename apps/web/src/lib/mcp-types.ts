@@ -106,14 +106,14 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "query_traces",
     kind: "read",
     description:
-      "Search this workspace's traces by status, service, model, latency, cost, free text and window — one page of 200 plus the exact filtered total",
+      "Search this workspace's traces by status, service, model, latency, cost, free text and window — one page of 200 plus the exact filtered total. Tokens and cost add up what was reported: get_trace says which calls they miss",
     example: 'query_traces({ status: "error", service: "checkout", rangeMs: 3600000 })',
   },
   {
     name: "get_trace",
     kind: "read",
     description:
-      "One trace by id: spans across the api, agent, tool and llm layers, prompts and completions, tokens, cost, correlated logs and Kubernetes events",
+      "One trace by id: spans across the api, agent, tool and llm layers, prompts and completions, tokens, cost, correlated logs and Kubernetes events. A token count or a cost that is not there was not reported or is not known: it is not 0",
     example: 'get_trace({ id: "a3f8c1d92b6e407f" })',
   },
   {
@@ -152,7 +152,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "get_slo_status",
     kind: "read",
-    description: "Every objective's status, current percentage, budget burned, counts and last evaluation",
+    description: "Every objective's status, current percentage, budget burned, counts and last evaluation, and a note when its traces stopped",
     example: "get_slo_status({})",
   },
   {

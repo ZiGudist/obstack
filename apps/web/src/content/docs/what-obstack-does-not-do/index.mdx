@@ -18,18 +18,22 @@ OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
 
 {/* D259 */}
 
-**Streaming calls are not instrumented on any of the three libraries** — no span
-at all for `openai`'s `stream: true`, Anthropic's `messages.stream()` or `ai`'s
-`streamText`, because the token counts arrive inside the stream and a span
-reporting zero of them would be priced at $0.
+**obstack-js does not record `streamText` of the Vercel AI SDK**, on any version of
+`ai`. It records the streamed calls of `openai` and `@anthropic-ai/sdk`, but a streamed
+chat completion has no token counts unless the app asks OpenAI for them, and a stream
+that the app stops reading has only the counts that came before.
 
 {/* D308 */}
 
-**The OpenAI Responses API is covered only through `responses.create()` and the
-`responses.parse()` that dispatches into it:** `responses.stream()`,
+**The OpenAI Responses API is covered only through `responses.create()`, and the
+`responses.parse()` and `responses.stream()` that dispatch into it:**
 `client.beta.responses`, `responses.compact()` and
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
+
+**obstack-js does not find a model client that is inside your bundle**, and
+nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
+esbuild that is `--packages=external`.
 
 {/* D302 */}
 
@@ -49,8 +53,9 @@ through `diag`.
 
 **obstack-py instruments two model clients and FastAPI, and nothing else:** the
 clients are OpenAI's and Anthropic's. Any other client, and any web framework other
-than FastAPI, needs the stock OpenTelemetry instrumentation for it. Of the streamed
-calls it records those of the OpenAI Responses API and no others.
+than FastAPI, needs the stock OpenTelemetry instrumentation for it. A streamed chat
+completion has no token counts unless the app asks OpenAI for them, and a stream that
+the app stops reading has only the counts that came before.
 
 {/* D78 */}
 
@@ -86,10 +91,11 @@ them into OTLP.
 
 {/* D363 */}
 
-**Two kinds of metric are not stored: summaries and exponential histograms.**
-Gauges, sums and histograms with explicit buckets are. The answer to an export
-says how many data points were rejected and why, and an OpenTelemetry Collector
-logs that as the warning `Partial success response`.
+**One kind of metric is not stored: exponential histograms**, which Prometheus
+calls native. Gauges, sums, summaries and histograms with explicit buckets
+[are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
+many data points were rejected and why, and an OpenTelemetry Collector logs that
+as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 
@@ -142,7 +148,11 @@ issues group its own error spans (S6.2). When data stops arriving, an alert rule
 says nothing unless you set "if no data arrives" to "alert me" on it. Such a rule
 never calls data missing that did not arrive at least twice in the last 24 hours,
 or that usually comes less often than about every eight hours. It does alert on
-data that stops every night. An SLO says nothing when its traces stop.
+data that stops every night. A rule on a metric without a filter watches all its
+series together, so one queue or host that stops is not missing data while the
+others go on. An SLO keeps its status when its traces stop, because nothing fails
+without traffic: the page says how long ago the last one arrived, but only an
+alert rule tells anyone.
 
 {/* M7 */}
 

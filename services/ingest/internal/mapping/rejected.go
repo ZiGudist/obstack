@@ -1,9 +1,15 @@
 package mapping
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
+
+// ErrUnstorable marks a record whose value the column types cannot hold, such as
+// a timestamp outside DateTime64's range. A sender must not retry it: the same
+// bytes fail the same way every time.
+var ErrUnstorable = errors.New("a record holds a value that cannot be stored")
 
 // Rejected is the records of one export that have no row, by reason, for the
 // sender to be told. Two kinds of metric point have no row and are not in it,
@@ -57,8 +63,8 @@ func (r Rejected) Message() string {
 	}
 	say("metric", r.NewSeries, fmt.Sprintf("each would start a new series, and the workspace is at its limit of %d active series. "+
 		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", r.SeriesCap))
-	say("metric", r.Unsupported, "obstack does not store summaries or exponential histograms. "+
-		"Send a histogram with explicit buckets, or gauges and sums.")
+	say("metric", r.Unsupported, "obstack does not store exponential histograms. "+
+		"Send a histogram with explicit buckets.")
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
 	say("span", r.Spans, "each lacks a trace id, a span id or a start time, and could not be found again without them. "+
 		"Check what creates these spans.")

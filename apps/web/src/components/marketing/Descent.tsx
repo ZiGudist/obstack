@@ -92,7 +92,7 @@ export function Descent() {
 
       <Layer id="llm" lines={["The model was cut off", "mid-sentence."]}>
         <p>
-          The stream broke {draft.llm!.outputTokens.toLocaleString("en-US")} tokens in. The last thing it wrote
+          The stream broke {draft.llm!.outputTokens!.toLocaleString("en-US")} tokens in. The last thing it wrote
           was:
         </p>
         <blockquote className="glass">{lastWords}</blockquote>

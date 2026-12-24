@@ -32,19 +32,17 @@ RECORDED = [
     "anthropic_async",
     "anthropic_raw",
     "anthropic_async_raw",
-    "openai_sync",
-    "openai_async",
-    "openai_raw",
-]
-if importlib.util.find_spec("openai.resources.responses") is not None:
-    RECORDED += ["openai_responses", "openai_responses_stream"]
-
-STREAMED_BY_ANTHROPIC = [
     "anthropic_stream",
     "anthropic_async_stream",
     "anthropic_stream_helper",
-    "anthropic_unread",
+    "anthropic_async_stream_helper",
+    "openai_sync",
+    "openai_async",
+    "openai_raw",
+    "openai_stream_counted",
 ]
+if importlib.util.find_spec("openai.resources.responses") is not None:
+    RECORDED += ["openai_responses", "openai_responses_stream"]
 
 
 @pytest.mark.parametrize("call", RECORDED)
@@ -67,25 +65,53 @@ def test_it_holds_however_the_client_was_built(provider_url: str, option: str) -
     assert _only(received.model_calls).scope == "obstack"
 
 
-@pytest.mark.parametrize("call", STREAMED_BY_ANTHROPIC)
-def test_a_streamed_anthropic_call_is_left_to_anthropic(
-    provider_url: str, call: str
+def test_an_anthropic_call_obstack_does_not_record_is_left_to_anthropic(
+    provider_url: str,
 ) -> None:
-    """obstack records no streamed call. Anthropic does, so its span has to live."""
-    received = _run(provider_url, call)
+    """A body the application reads itself. Anthropic's span for it has to live."""
+    received = _run(provider_url, "anthropic_unread")
 
     if not TRACES_ITSELF:
         assert received.model_calls == []
         return
+    assert _only(received.model_calls).scope == "com.anthropic.sdk.python"
+
+
+@pytest.mark.parametrize(
+    ("call", "arrived"),
+    [
+        ("openai_stream", {}),
+        ("openai_stream_left", {}),
+        (
+            "anthropic_stream_left",
+            {"gen_ai.usage.input_tokens": fake_provider.ANTHROPIC_INPUT_TOKENS},
+        ),
+    ],
+)
+def test_a_stream_without_all_its_counts_is_one_model_call(
+    provider_url: str, call: str, arrived: dict[str, int]
+) -> None:
+    """Not asked for, or left before they came."""
+    received = _run(provider_url, call)
+
     span = _only(received.model_calls)
-    assert span.scope == "com.anthropic.sdk.python"
-    # The one answer Anthropic does not look into is a body the application reads.
-    if call != "anthropic_unread":
-        _has_tokens(span, call)
+    assert span.scope == "obstack"
+    assert {k: v for k, v in span.attributes.items() if ".usage." in k} == arrived
 
 
-def test_a_streamed_chat_completion_is_not_recorded(provider_url: str) -> None:
-    assert _run(provider_url, "openai_stream").model_calls == []
+@pytest.mark.parametrize("option", ["client-first", "no-shutdown"])
+@pytest.mark.parametrize("call", ["openai_stream_left", "openai_stream_kept"])
+def test_a_stream_still_open_when_the_process_ends_is_one_model_call(
+    provider_url: str, call: str, option: str
+) -> None:
+    """Kept by the application, or by the client, whose older versions have streams
+    that wait for Python's garbage collection."""
+    received = _run(provider_url, call, option)
+
+    (reason,) = _only(received.model_calls).attributes[
+        "gen_ai.response.finish_reasons"
+    ].values
+    assert reason.string_value == "interrupted"
 
 
 def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> None:
@@ -94,15 +120,18 @@ def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> No
     assert _only(received.model_calls).scope == "obstack"
 
 
+@pytest.mark.parametrize(
+    "call", ["anthropic_sync", "anthropic_stream", "anthropic_stream_helper"]
+)
 @needs_self_tracing
 def test_asking_for_anthropic_s_spans_by_name_gives_them_the_call(
-    provider_url: str,
+    provider_url: str, call: str
 ) -> None:
-    received = _run(provider_url, "anthropic_sync", ANTHROPIC_OPEN_TELEMETRY="true")
+    received = _run(provider_url, call, ANTHROPIC_OPEN_TELEMETRY="true")
 
     span = _only(received.model_calls)
     assert span.scope == "com.anthropic.sdk.python"
-    _has_tokens(span, "anthropic_sync")
+    _has_tokens(span, call)
 
 
 def test_asking_for_spans_the_client_does_not_make_still_records_the_call(

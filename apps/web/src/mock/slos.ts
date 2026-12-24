@@ -29,6 +29,7 @@ const slo = (
     totalCount: counts.total,
     evaluatedAt: EVALUATED_AT,
     lastTransitionAt: rest.since ?? null,
+    onSchedule: true,
   };
 };
 

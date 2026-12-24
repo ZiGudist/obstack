@@ -259,7 +259,7 @@ function makeAgentTrace(
   ];
 
   const totalTokens = spans.reduce(
-    (s, sp) => s + (sp.llm ? sp.llm.inputTokens + sp.llm.outputTokens : 0),
+    (s, sp) => s + (sp.llm?.inputTokens ?? 0) + (sp.llm?.outputTokens ?? 0),
     0,
   );
 

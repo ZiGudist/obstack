@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { UsersLive } from "@/components/users/UsersLive";
@@ -6,6 +7,8 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { listImpactedUsers } from "@/server/queries/users";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Users — obstack" };
 
 /**
  * Users, live-wired (D367/D392): a server component branching on `dataMode`

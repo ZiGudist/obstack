@@ -22,10 +22,12 @@ it and a warning, never the application's `import obstack`.
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import logging
 import math
 import os
+import sys
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
@@ -68,6 +70,8 @@ class Obstack:
         gone before they return — a test, a short-lived job, a worker being
         drained. Calling it on a handle whose init() failed does nothing.
         """
+        if self._providers:
+            _end_open_streams()
         for provider in self._providers:
             try:
                 provider.shutdown()
@@ -121,6 +125,8 @@ def _configure() -> Obstack:
         )
     )
     trace.set_tracer_provider(tracer_provider)
+    # Python runs these last in, first out: before the provider's own shutdown.
+    atexit.register(_end_open_streams)
 
     # Traces are on from here. Whatever fails below costs its own part only.
     logger_provider = _try("log export", _logger_provider)
@@ -129,9 +135,22 @@ def _configure() -> Obstack:
     _try("the FastAPI instrumentation", _instrument_fastapi, tracer_provider)
 
     providers = [p for p in (tracer_provider, logger_provider) if p is not None]
-    _try("sending on SIGTERM", send_on_sigterm, [p.force_flush for p in providers])
+    flushes = [p.force_flush for p in providers]
+    _try("sending on SIGTERM", send_on_sigterm, flushes, _end_open_streams)
 
     return Obstack(tracer_provider, logger_provider)
+
+
+def _end_open_streams() -> None:
+    # Without this module there is no stream. Importing it here could wait for an import
+    # that SIGTERM interrupted.
+    genai = sys.modules.get(f"{__package__}.instrumentation._genai")
+    if genai is None:
+        return
+    try:
+        genai.end_open_streams()
+    except Exception:  # noqa: BLE001 — as in shutdown()
+        _log.warning("obstack could not end the open streams", exc_info=True)
 
 
 def _try(part: str, turn_on: Callable[..., Any], *args: Any) -> Any:

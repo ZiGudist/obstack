@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "Free calls, named traces and long values",
+};
+
+The costs page now shows a call that is free as $0.00: a `:free` model, an answer from a gateway's cache, or a model whose price you set to 0. This holds for calls that arrive from now on. A call that did not report its tokens, such as a stream without usage, no longer looks like one with 0 tokens that cost nothing: a trace says "not reported", and the costs page counts it apart, with the reason. A finish reason that obstack does not know is shown as it came, and a missing one is no longer shown as "stop". A trace that begins behind a caller obstack never heard from is named by its first known span instead of "(unnamed root)". Every span of a trace is now drawn: one whose parent has not arrived used to be left out, and now stands on top, with a note. In a trace you can open a long attribute value and copy it, a long log message no longer fills the screen, and each page of the app has its own browser title.

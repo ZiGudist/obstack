@@ -11,6 +11,7 @@ import {
 } from "@/lib/services-types";
 import type { Layer } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { withRoots } from "@/server/queries/trace-roots";
 import { forStore } from "@/server/telemetry-store";
 
 /**
@@ -325,6 +326,7 @@ export async function getService(ch: ScopedClickHouse, name: string): Promise<Se
     }),
   ]);
   if (rows.length === 0) return null;
+  const namedErrorTraces = await withRoots(ch, errorTraces);
 
   return {
     ...toRow(rows[0]),
@@ -333,7 +335,7 @@ export async function getService(ch: ScopedClickHouse, name: string): Promise<Se
       return { name: row.name, count, errorPct: errorPct(Number(row.errors), count) };
     }),
     totalSpanNames: spanNames.length === 0 ? 0 : Number(spanNames[0].total_names),
-    recentErrorTraces: errorTraces.map((row) => ({
+    recentErrorTraces: namedErrorTraces.map((row) => ({
       traceId: row.trace_id,
       rootName: row.root_name,
       startedAt: row.started_iso,

@@ -223,11 +223,12 @@ export async function setWatchesAlerts(workspaceId: string, watch: boolean, quer
 /**
  * An alert worth looking into: a rule that fired or an objective that got
  * worse. A test notification has neither, and an objective's `info` event is a
- * recovery. One that keeps firing gets one investigation in six hours.
+ * recovery. A rule can be `info` itself, so its recovery is known by its title
+ * (`alerting/event_text.go`). One that keeps firing gets one investigation in six hours.
  */
 const WORTH_A_LOOK = `
        e.created_at > now() - interval '24 hours'
-   AND (e.rule_id IS NOT NULL OR (e.slo_id IS NOT NULL AND e.severity <> 'info'))
+   AND ((e.rule_id IS NOT NULL AND e.title NOT LIKE '%: resolved') OR (e.slo_id IS NOT NULL AND e.severity <> 'info'))
    AND NOT EXISTS (SELECT 1 FROM agent_threads t WHERE t.alert_event_id = e.id)
    AND NOT EXISTS (SELECT 1 FROM agent_threads t JOIN alert_events p ON p.id = t.alert_event_id
                     WHERE t.workspace_id = e.workspace_id

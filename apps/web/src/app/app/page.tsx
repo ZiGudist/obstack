@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -30,6 +31,8 @@ import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
 import { demoHomeHealth } from "@/mock/home";
 import type { Layer } from "@/lib/types";
+
+export const metadata: Metadata = { title: "Overview — obstack" };
 
 /**
  * Per-widget honesty marker (D21 extended by F6): in live mode this page mixes

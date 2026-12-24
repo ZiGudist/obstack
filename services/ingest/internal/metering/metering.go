@@ -13,6 +13,10 @@
 // order; without that, two transactions touching the same two buckets in map
 // order would deadlock each other for no reason.
 //
+// Adding has one cost: a flush whose COMMIT was sent and never answered may be in
+// the ledger, and a second one would bill it again. Its counts are discarded, an
+// undercount in the customer's favour.
+//
 // The hot path never blocks on Postgres and never fails on it. Recording is a
 // map write under a mutex held for nanoseconds; the flush swaps the maps out and
 // does its round trip on the snapshot with the lock released, so a wedged
@@ -42,6 +46,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
@@ -133,7 +138,7 @@ var (
 
 	droppedRows = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "obstack_ingest_meter_dropped_rows_total",
-		Help: "Accumulated metering rows dropped without reaching Postgres, either past the retention cap during a prolonged outage or because the workspace or key they belong to no longer exists.",
+		Help: "Accumulated metering rows dropped, past the retention cap during a prolonged outage, because the workspace or key they belong to no longer exists, or because Postgres did not say whether it had committed them.",
 	})
 )
 
@@ -147,7 +152,7 @@ const (
 	DropDecode DropReason = iota
 	// DropUnsupported — something obstack does not take: a request in a Content-Type
 	// the endpoint does not speak, which counts as one, or a single record that
-	// cannot be stored, such as a summary metric's point or a span without an id.
+	// cannot be stored, such as an exponential histogram's point or a span without an id.
 	DropUnsupported
 	// DropQuota — records shed by head sampling because the workspace is over
 	// its plan's quota (D165).
@@ -194,8 +199,11 @@ type Meter struct {
 }
 
 // flushFunc writes one snapshot. An error means none of it landed — the snapshot
-// is one transaction — so the caller can retain it whole.
+// is one transaction — so the caller can retain it whole, unless the error is
+// errMaybeCommitted.
 type flushFunc func(ctx context.Context, b batch) error
+
+var errMaybeCommitted = errors.New("postgres did not say whether it committed")
 
 type healthKey struct{ workspaceID, keyID string }
 
@@ -439,6 +447,13 @@ func (m *Meter) Flush(ctx context.Context) error {
 		return err
 	}
 
+	if errors.Is(err, errMaybeCommitted) {
+		droppedRows.Add(float64(len(b.ledger) + len(b.health)))
+		slog.Error("discarding metering counts that may be written already: writing them again could bill them twice",
+			"buckets", len(b.ledger), "keys", len(b.health), "error", err)
+		return err
+	}
+
 	m.retain(b)
 	return err
 }
@@ -523,7 +538,7 @@ func (c *healthCell) add(o healthCell) {
 }
 
 // flushPostgres writes one snapshot as one transaction: either every count in it
-// lands or none does, which is what lets a failure be retained whole.
+// lands or none does, which is what lets a failure that is known be retained whole.
 func (m *Meter) flushPostgres(ctx context.Context, b batch) error {
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
@@ -558,9 +573,21 @@ func (m *Meter) flushPostgres(ctx context.Context, b batch) error {
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		if !rolledBack(err) {
+			err = fmt.Errorf("%w: %w", errMaybeCommitted, err)
+		}
 		return fmt.Errorf("commit metering flush: %w", err)
 	}
 	return nil
+}
+
+// rolledBack reports whether a COMMIT that failed is known to have done nothing: it
+// was never sent, or Postgres answered with an error. FATAL is not such an answer.
+// It ends the connection, and a proxy also says it for a server that it lost.
+func rolledBack(err error) bool {
+	var pgErr *pgconn.PgError
+	return pgconn.SafeToRetry(err) || errors.Is(err, pgx.ErrTxCommitRollback) ||
+		errors.As(err, &pgErr) && pgErr.SeverityUnlocalized == "ERROR"
 }
 
 // upserts hands exec one statement for each row of the snapshot, in the order

@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { parseLogsUrl, toLogFilter } from "@/lib/logs-filter";
 import { dataForSession } from "@/server/data";
 import { LogsExplorer } from "@/components/logs/LogsExplorer";
+
+export const metadata: Metadata = { title: "Logs — obstack" };
 
 /**
  * Every filter lives in the URL and is applied server-side through the facade —

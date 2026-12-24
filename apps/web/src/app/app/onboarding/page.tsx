@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DemoArrival } from "@/components/onboarding/DemoArrival";
@@ -10,6 +11,8 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 import { issueQuickstartKey } from "./actions";
+
+export const metadata: Metadata = { title: "Quickstart — obstack" };
 
 /**
  * The quickstart's reads; its one write is `actions.ts`.

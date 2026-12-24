@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/migrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -36,22 +37,19 @@ import (
 // records here pass through the same consume path, the same writer and the same
 // schema every OTLP export does.
 //
-// The compose stack from deploy/compose by default, overridable for CI; without
-// a reachable server it skips, the standing convention.
-const defaultReceiveDSN = "clickhouse://obstack_ingest:obstack_ingest_dev@127.0.0.1:9000/obstack"
-
-func receiveTestDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultReceiveDSN
-}
+// OBSTACK_TEST_CLICKHOUSE_DSN names it. There is no default: a usual port can be
+// another program's database. Without it, or without a server there that answers,
+// these tests skip.
+func receiveTestDSN() string { return os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN") }
 
 // connectReceiveClickHouse probes against `default` — the database migrate.Run
 // itself boots against, since `obstack` does not exist until the migrations
 // create it — then applies the schema and returns an assertion connection.
 func connectReceiveClickHouse(t *testing.T) driver.Conn {
 	t.Helper()
+	if receiveTestDSN() == "" {
+		t.Skip("OBSTACK_TEST_CLICKHOUSE_DSN is not set; it names the ClickHouse that these tests may use")
+	}
 
 	opts, err := clickhouse.ParseDSN(receiveTestDSN())
 	if err != nil {
@@ -93,7 +91,8 @@ func startWritingServer(t *testing.T, workspace string) *receive.Server {
 	defer cancel()
 
 	writer, err := write.New(ctx, write.Config{
-		DSN: receiveTestDSN(),
+		DSN:  receiveTestDSN(),
+		Pool: accountstest.Pool(t, accountstest.DSN(t)),
 		// Short, so a test waiting for the timer does not wait a second.
 		FlushInterval: 100 * time.Millisecond,
 	})

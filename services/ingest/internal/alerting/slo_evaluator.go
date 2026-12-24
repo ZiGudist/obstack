@@ -56,6 +56,12 @@ const (
 	// is an hourly good/total rollup, not a wider timeout (packet D510).
 	sloEvalTimeout = 30 * time.Second
 
+	// sloLateAfter is the age at which the measurement before this one says that
+	// evaluation stood still: this service was down, or its store was. It is two
+	// intervals and a little, because a scheduler that fires every five minutes can
+	// just miss a row.
+	sloLateAfter = 2*SLOEvalInterval + 2*time.Minute
+
 	// sloClaimBatch caps one tick's claimed set, the claimBatch reasoning.
 	sloClaimBatch = 50
 )
@@ -101,12 +107,20 @@ const rescheduleSLOSQL = `
 // is what an UPDATE's right-hand side refers to — so a card can say "breached
 // since 10:14" without the loop remembering anything. NULL numbers are the
 // no-data state (D508).
+//
+// A measurement that comes late is looked at again after silenceSettle instead of
+// a whole interval. That changes nothing about what was measured. It is how the
+// app, which says on the objective when its traces stopped (apps/web/src/server/
+// slo-silence.ts), can tell from the row that senders are still catching up with
+// an outage of our own.
 const writeSLOSQL = `
 	UPDATE slos
 	   SET status = $2, current_pct = $3, budget_burned_pct = $4, good_count = $5, total_count = $6,
 	       evaluated_at = now(),
 	       last_transition_at = CASE WHEN status <> $2 THEN now() ELSE last_transition_at END,
-	       next_eval_at = now() + make_interval(secs => $7::double precision)
+	       next_eval_at = now() + make_interval(secs => CASE
+	           WHEN evaluated_at < now() - make_interval(secs => $8::double precision) THEN $9::double precision
+	           ELSE $7::double precision END)
 	 WHERE id = $1`
 
 // insertSLOEventSQL writes one transition as a pending event (D511/D513): the
@@ -276,7 +290,8 @@ func (e *Evaluator) rescheduleSLO(ctx context.Context, tx pgx.Tx, id string) err
 }
 
 func writeSLO(ctx context.Context, tx pgx.Tx, id, status string, current, burned *float64, good, total *int64) error {
-	if _, err := tx.Exec(ctx, writeSLOSQL, id, status, current, burned, good, total, SLOEvalInterval.Seconds()); err != nil {
+	if _, err := tx.Exec(ctx, writeSLOSQL, id, status, current, burned, good, total,
+		SLOEvalInterval.Seconds(), sloLateAfter.Seconds(), silenceSettle.Seconds()); err != nil {
 		return fmt.Errorf("write slo %s measurement: %w", id, err)
 	}
 	return nil

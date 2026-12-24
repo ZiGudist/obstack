@@ -121,9 +121,6 @@ const RECORDED: Record<string, Parameters<typeof calls>[2]> = {
     textOf((await client.messages.create(REQUEST).withResponse()).data),
   "create().asResponse()": async (client) =>
     textOf(await (await client.messages.create(REQUEST).asResponse()).json()),
-};
-
-const STREAMED: Record<string, Parameters<typeof calls>[2]> = {
   "create({ stream: true })": async (client) => {
     let text = "";
     for await (const event of await client.messages.create({ ...REQUEST, stream: true })) {
@@ -133,6 +130,9 @@ const STREAMED: Record<string, Parameters<typeof calls>[2]> = {
   },
   "stream()": (client) => client.messages.stream(REQUEST).finalText(),
 };
+
+/** A plain call and a streamed one, which reaches `create()` by a longer way. */
+const BOTH = [RECORDED["create()"]!, RECORDED["stream()"]!];
 
 for (const leg of LEGS) {
   for (const [name, call] of Object.entries(RECORDED)) {
@@ -144,14 +144,6 @@ for (const leg of LEGS) {
     });
   }
 
-  for (const [name, call] of Object.entries(STREAMED)) {
-    test(`${leg.version}: ${name} is left to Anthropic's own span`, async () => {
-      const found = await calls(leg, {}, call);
-      if (leg.tracesItself) assertOne(found, ANTHROPIC);
-      else assert.deepEqual(found, []);
-    });
-  }
-
   test(`${leg.version}: options on the client change nothing`, async () => {
     const options = { openTelemetry: { traces: { contentMode: "content" } } };
     assertOne(await calls(leg, options, RECORDED["create()"]!), OBSTACK);
@@ -160,17 +152,18 @@ for (const leg of LEGS) {
   test(`${leg.version}: ANTHROPIC_OPEN_TELEMETRY=false leaves obstack's span`, async (t) => {
     process.env.ANTHROPIC_OPEN_TELEMETRY = "false";
     t.after(() => delete process.env.ANTHROPIC_OPEN_TELEMETRY);
-    assertOne(await calls(leg, {}, RECORDED["create()"]!), OBSTACK);
-    assert.deepEqual(await calls(leg, {}, STREAMED["stream()"]!), []);
+    for (const call of BOTH) assertOne(await calls(leg, {}, call), OBSTACK);
   });
 
   test(`${leg.version}: ANTHROPIC_OPEN_TELEMETRY=true gives the call to Anthropic's span`, async (t) => {
     process.env.ANTHROPIC_OPEN_TELEMETRY = "true";
     t.after(() => delete process.env.ANTHROPIC_OPEN_TELEMETRY);
-    // A version without spans of its own cannot take it, so obstack records it.
-    assertOne(await calls(leg, {}, RECORDED["create()"]!), leg.tracesItself ? ANTHROPIC : OBSTACK);
-    // Nor can a client that was told not to.
-    assertOne(await calls(leg, { openTelemetry: false }, RECORDED["create()"]!), OBSTACK);
+    for (const call of BOTH) {
+      // A version without spans of its own cannot take it, so obstack records it.
+      assertOne(await calls(leg, {}, call), leg.tracesItself ? ANTHROPIC : OBSTACK);
+      // Nor can a client that was told not to.
+      assertOne(await calls(leg, { openTelemetry: false }, call), OBSTACK);
+    }
   });
 
   if (leg.tracesItself) {

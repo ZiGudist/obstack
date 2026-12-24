@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/migrate"
@@ -27,13 +28,19 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/telemetrymigrations"
 )
 
-// The compose stack from deploy/compose; both override for CI.
 const (
-	defaultClickHouseDSN = "clickhouse://obstack_ingest:obstack_ingest_dev@127.0.0.1:9000/obstack"
-	defaultPostgresDSN   = "postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack"
+	envStore      = "OBSTACK_TEST_TELEMETRY_STORE"
+	envClickHouse = "OBSTACK_TEST_CLICKHOUSE_DSN"
+	envPostgres   = "OBSTACK_TEST_POSTGRES_DSN"
 )
 
-const envStore = "OBSTACK_TEST_TELEMETRY_STORE"
+// What an address is when the environment names none: a port that nothing listens
+// on. The usual ports are no default, because on somebody's computer another
+// program's database can be there.
+const (
+	noClickHouse = "clickhouse://unset@127.0.0.1:1/unset"
+	noPostgres   = "postgres://unset@127.0.0.1:1/unset"
+)
 
 // Postgres reports whether this run tests the Postgres store.
 func Postgres() bool {
@@ -57,10 +64,10 @@ func ClickHouseOnly(t *testing.T, what string) {
 }
 
 // ClickHouseDSN addresses the test ClickHouse.
-func ClickHouseDSN() string { return envOr("OBSTACK_TEST_CLICKHOUSE_DSN", defaultClickHouseDSN) }
+func ClickHouseDSN() string { return envOr(envClickHouse, noClickHouse) }
 
 // PostgresDSN addresses the test Postgres.
-func PostgresDSN() string { return envOr("OBSTACK_TEST_POSTGRES_DSN", defaultPostgresDSN) }
+func PostgresDSN() string { return envOr(envPostgres, noPostgres) }
 
 func envOr(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
@@ -69,14 +76,27 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
+// NeedPostgres skips a test when the environment names no Postgres for it.
+func NeedPostgres(t *testing.T) {
+	t.Helper()
+	needEnv(t, envPostgres, "Postgres")
+}
+
+func needEnv(t *testing.T, name, store string) {
+	t.Helper()
+	if os.Getenv(name) == "" {
+		t.Skipf("%s is not set; it names the %s that these tests may use", name, store)
+	}
+}
+
 // Store is the telemetry store under test. Exactly one of the two is set.
 type Store struct {
 	CH driver.Conn
 	PG *pgxpool.Pool
 }
 
-// Open connects to the store under test and applies its schema. It skips when no
-// server answers, the standing convention of these suites.
+// Open connects to the store under test and applies its schema. It skips when the
+// environment names no store, and when no server answers there.
 func Open(t *testing.T) *Store {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -89,6 +109,7 @@ func Open(t *testing.T) *Store {
 
 func openClickHouse(ctx context.Context, t *testing.T) driver.Conn {
 	t.Helper()
+	needEnv(t, envClickHouse, "ClickHouse")
 	opts, err := clickhouse.ParseDSN(ClickHouseDSN())
 	if err != nil {
 		t.Fatalf("parse ClickHouse test DSN: %v", err)
@@ -120,6 +141,7 @@ func openClickHouse(ctx context.Context, t *testing.T) driver.Conn {
 
 func openPostgres(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	NeedPostgres(t)
 	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	lock, err := pgx.Connect(pingCtx, PostgresDSN())
@@ -134,19 +156,7 @@ func openPostgres(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	if _, err := pgmigrate.RunIn(ctx, PostgresDSN(), telemetrymigrations.Schema, telemetrymigrations.FS); err != nil {
 		t.Fatalf("apply the telemetry schema: %v", err)
 	}
-
-	// The exec mode of the service's own pool (lazyPostgres).
-	cfg, err := pgxpool.ParseConfig(PostgresDSN())
-	if err != nil {
-		t.Fatalf("parse Postgres test DSN: %v", err)
-	}
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
-	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
-	if err != nil {
-		t.Fatalf("open postgres: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return accountstest.Pool(t, PostgresDSN())
 }
 
 // Read runs the statement written for the store under test and scans its one row.
@@ -187,7 +197,7 @@ func (s *Store) Forget(t *testing.T, workspaceID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if s.PG != nil {
-			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_series"} {
+			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_series", "counter_baselines", "counter_workspaces"} {
 				if _, err := s.PG.Exec(ctx, "DELETE FROM telemetry."+table+" WHERE workspace_id = $1", workspaceID); err != nil {
 					t.Logf("cleanup of %s for %s: %v", table, workspaceID, err)
 				}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
@@ -272,11 +273,11 @@ func TestGatewayExports(t *testing.T) {
 	}
 }
 
-// costOf maps one chat span of 1000/500 gpt-4o-mini tokens, worth 0.00045 by the
+// callFrom is one chat span of 1000/500 gpt-4o-mini tokens, worth 0.00045 by the
 // price list, with extra attributes on it.
 const estimated = 0.00045
 
-func costOf(t *testing.T, service string, extra map[string]any) float64 {
+func callFrom(t *testing.T, service string, extra map[string]any) ptrace.Traces {
 	t.Helper()
 	td, span := newSpan(t)
 	td.ResourceSpans().At(0).Resource().Attributes().PutStr("service.name", service)
@@ -289,7 +290,12 @@ func costOf(t *testing.T, service string, extra map[string]any) float64 {
 			t.Fatal(err)
 		}
 	}
-	return onlyRow(t, td).CostUSD
+	return td
+}
+
+func costOf(t *testing.T, service string, extra map[string]any) float64 {
+	t.Helper()
+	return onlyRow(t, callFrom(t, service, extra)).CostUSD
 }
 
 func TestReportedCost(t *testing.T) {
@@ -364,6 +370,55 @@ func TestReportedCostIsNotAnUnpricedModel(t *testing.T) {
 	}
 	if n := metrics.UnpricedModelCounts()[model] - before; n != 0 {
 		t.Errorf("counted as unpriced %v times", n)
+	}
+}
+
+// cost_usd is 0 both for a call that is free and for one whose price nobody knows.
+// Only the first says so.
+func TestAFreeCallSaysSo(t *testing.T) {
+	type attrs = map[string]any
+	const model, answered = "gen_ai.request.model", "gen_ai.response.model"
+	own := pricing.Default.WithOverrides([]pricing.Rate{
+		{Match: "my-llama"},
+		{Match: "my-half-free", OutputPerMTok: 2},
+	})
+	for _, tc := range []struct {
+		name, service string
+		attrs         attrs
+		free          bool
+	}{
+		{"a price of 0 the workspace set", "app", attrs{model: "my-llama-3"}, true},
+		{"a price of 0 for input only", "app", attrs{model: "my-half-free"}, false},
+		{"a :free model", "app", attrs{model: "deepseek/deepseek-v9:free"}, true},
+		{"a :free model, answered without the ending", "app", attrs{model: "deepseek/deepseek-v9:free", answered: "deepseek/deepseek-v9"}, true},
+		{"a :free model, answered by one with a price", "app", attrs{model: "deepseek/deepseek-v9:free", answered: "openai/gpt-4o"}, false},
+		{"a :free model, answered by another unknown one", "app", attrs{model: "deepseek/deepseek-v9:free", answered: "mistralai/mistral-v9"}, false},
+		{"openrouter charged 0", "openrouter", attrs{model: "deepseek/deepseek-v9", "gen_ai.usage.total_cost": 0.0, "span.metadata.openrouter_generation.is_byok": false}, true},
+		{"openrouter reports 0, maybe on an own key", "openrouter", attrs{model: "deepseek/deepseek-v9", "gen_ai.usage.total_cost": 0.0}, false},
+		{"litellm's cache", "litellm", attrs{model: "deepseek/deepseek-v9", "gen_ai.cost.total_cost": 0.0, "litellm.cache_hit": true}, true},
+		{"litellm had no price", "litellm", attrs{model: "deepseek/deepseek-v9", "gen_ai.cost.total_cost": 0.0}, false},
+		{"vercel charged 0", "ai-gateway", attrs{model: "deepseek/deepseek-v9", "vercel.ai_gateway.cost.total": "0", "vercel.ai_gateway.credential.type": "system"}, true},
+
+		{"no price known", "app", attrs{model: "deepseek/deepseek-v9"}, false},
+		{"no price known, whatever the sender says", "app", attrs{model: "deepseek/deepseek-v9", "obstack.cost.free": "true"}, false},
+		{"no model named", "app", attrs{model: ""}, false},
+		{"a call with a price", "app", nil, false},
+		// Its price is 0 here only because it does not say what it used.
+		{"a call without a token count", "app", attrs{"gen_ai.usage.input_tokens": int64(0), "gen_ai.usage.output_tokens": int64(0)}, false},
+		{"an agent, not a call", "app", attrs{model: "my-llama-3", "gen_ai.operation.name": "invoke_agent"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := onlyRowPriced(t, callFrom(t, tc.service, tc.attrs), own)
+			if free := row.Attributes["obstack.cost.free"] == "true"; free != tc.free {
+				t.Errorf("free = %v, want %v (cost_usd = %v)", free, tc.free, row.CostUSD)
+			}
+			if tc.free && row.CostUSD != 0 {
+				t.Errorf("a free call costs %v", row.CostUSD)
+			}
+			if _, sent := row.Attributes["obstack.cost.free"]; sent && !tc.free {
+				t.Error("the sender's own word for it was stored")
+			}
+		})
 	}
 }
 

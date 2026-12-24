@@ -170,17 +170,26 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   counts are stored together or not at all. An OpenTelemetry Collector keeps
   retrying for minutes. An SDK that exports directly gives up after about 10
   seconds and drops that batch, and a Vercel log drain documents no retry at all.
-- **Send metrics as deltas.** Turning a cumulative counter into deltas needs the
-  previous value, which each instance keeps in memory. With several instances
-  counters are counted more than once, and a new instance drops the first point
-  of each series. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`
-  in the sender, or use the Collector's `cumulativetodelta` processor. Gauges,
-  sums that can go down, traces and logs are not affected.
+- **Counters count right, as deltas or as running totals.** A running total, the
+  default of an OpenTelemetry SDK, is compared with the one before it. That one is
+  in Postgres too, so any instance can take the next export. Exports with running
+  totals take turns within their workspace, and one that waits over 5 seconds gets
+  `503`. Deltas need no turn and save the comparison: set
+  `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` in the sender. A
+  process that sends nothing for 48 hours starts over, and what it counted in
+  between is lost. If it stays away until its metrics have left the store, its
+  whole total counts as new.
+- **A Collector that reads a server's own counters must send deltas.** Receivers
+  such as `postgresql` and `mongodb` put the Collector's start time on totals that
+  are much older. The first export after each start would then count the server's
+  whole history. The files in `deploy/collector/connectors` prevent it with
+  `cumulative_to_delta`.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.
 - A write that times out may still land, and the sender's retry then stores it
-  twice. Usage counts it twice too, because it counts what is stored.
+  twice. Usage counts it twice too, because it counts what is stored. Only running
+  totals stay right: the second one adds nothing.
 - Prometheus metrics are not served. Failures are in the project's logs.
 
 ## Security
@@ -242,5 +251,7 @@ what the old store holds stays there. Change ingest and the web app together.
 An enabled alert rule or SLO keeps ClickHouse awake, day and night. With none, only
 the daily retention job wakes it, and exports get `503` until it has woken, which
 can take longer than an SDK keeps trying. With two or more replicas, a read can
-trail a write briefly. This path was rehearsed on one machine and has not run on
-ClickHouse Cloud yet.
+trail a write briefly. Counters count right here too, because what each stood at is
+in Neon. An export whose write to ClickHouse fails halfway loses what its running
+totals grew by, instead of risking to count it twice. This path was rehearsed on one
+machine and has not run on ClickHouse Cloud yet.

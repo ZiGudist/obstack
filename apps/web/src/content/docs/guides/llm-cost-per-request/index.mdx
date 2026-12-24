@@ -42,7 +42,15 @@ If the call went through a gateway that reports its own charge, obstack uses tha
 charge: [OpenRouter](/docs/gateways/openrouter), [LiteLLM](/docs/gateways/litellm)
 and the [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway).
 
-A model that obstack has no price for is shown as **unpriced**, never as $0.
+A model that obstack has no price for is shown as **unpriced**, never as $0. A call
+that is known to cost nothing, such as one to a `:free` model at OpenRouter, is
+shown as $0.00.
+
+A call that arrives without its token counts has no known cost either. A trace shows
+them as **not reported**, and **Costs** counts such calls apart, so you can see that a
+total is not complete. Two common reasons: a stream without usage (for OpenAI chat
+completions, set `stream_options: { include_usage: true }`), and a stream that your
+application left early.
 
 ## Six ways to count it wrong
 
@@ -57,7 +65,8 @@ A model that obstack has no price for is shown as **unpriced**, never as $0.
 4. **Pricing the model you asked for.** A gateway or an alias can answer with
    another one. Use the model in the response.
 5. **Missing streamed calls.** Some instrumentations record no tokens for them.
-   obstack's own two SDKs [do not record streamed calls](/docs/what-obstack-does-not-do#the-sdks).
+   obstack's own two SDKs record streamed calls. OpenAI sends the counts of a streamed
+   chat completion only when you set `include_usage` in `stream_options`.
 6. **Reading an unknown price as free.** A new model with no price should stand out,
    not disappear into the total.
 

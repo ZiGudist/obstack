@@ -89,6 +89,10 @@ const cases = [
     body: { ...CHAT, usage: { prompt_tokens: 11, completion_tokens: 7, prompt_tokens_details: null } },
     expected: [11, undefined, undefined],
   },
+  // No count is not a count of 0.
+  { name: "openai chat, no usage", ask: chat, body: CHAT, expected: [] },
+  { name: "openai responses, no usage", ask: responses, body: { ...RESPONSE, usage: null }, expected: [] },
+  { name: "anthropic, no usage", ask: claude, body: MESSAGE, expected: [] },
 ];
 
 for (const { name, ask, body, expected } of cases) {
@@ -110,6 +114,6 @@ for (const { name, ask, body, expected } of cases) {
     const [input, read, created, createdForAnHour] = expected;
     assert.deepEqual([attributes[D8.inputTokens], attributes[D8.cacheRead], attributes[D8.cacheCreation]], [input, read, created]);
     assert.equal(attributes[D8.cacheCreationForAnHour], createdForAnHour);
-    assert.equal(attributes[D8.outputTokens], 7);
+    assert.equal(attributes[D8.outputTokens], expected.length ? 7 : undefined);
   });
 }

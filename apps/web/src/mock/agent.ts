@@ -179,7 +179,7 @@ const threads: AgentThread[] = [
     turns: [
       finished(
         scripts[0],
-        "Alert: Error rate 14.2% on POST /v1/tickets/bulk\nMeasured: 41 failed requests in 20 minutes, over the 5% limit\nSeverity: critical\nFired at: 2026-08-09T13:06:00.000Z",
+        "Alert: Error rate 14.2% on POST /v1/tickets/bulk\nDetail: 41 failed requests in 20 minutes, over the 5% limit\nSeverity: critical\nFired at: 2026-08-09T13:06:00.000Z",
         "2026-08-09T13:06:00.000Z",
       ),
     ],

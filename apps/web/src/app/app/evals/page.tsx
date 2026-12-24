@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { AlertTriangle, TrendingDown, TrendingUp } from "lucide-react";
 import { costRecs, deploys } from "@/mock/intelligence";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
+
+export const metadata: Metadata = { title: "Evals — obstack" };
 
 export default function EvalsPage() {
   return (

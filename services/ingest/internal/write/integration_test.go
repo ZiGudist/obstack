@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
@@ -26,13 +27,16 @@ import (
 // deploy/compose by default, overridable for CI. Nothing here is faked: a writer
 // is only correct if the server accepts every column's type, and the summary
 // rollup only exists in ClickHouse.
-const defaultReadonlyDSN = "clickhouse://obstack_web:obstack_web_dev@127.0.0.1:9000/obstack"
-
-func readonlyTestDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_CLICKHOUSE_READONLY_DSN"); dsn != "" {
-		return dsn
+//
+// The environment names the stores. There is no default: a usual port can be
+// another program's database.
+func readonlyTestDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv("OBSTACK_TEST_CLICKHOUSE_READONLY_DSN")
+	if dsn == "" {
+		t.Skip("OBSTACK_TEST_CLICKHOUSE_READONLY_DSN is not set; it names the ClickHouse that this test may use, as a user who cannot write")
 	}
-	return defaultReadonlyDSN
+	return dsn
 }
 
 // newWorkspace gives each test its own workspace_id, which is the leading
@@ -101,7 +105,10 @@ func newWriterWithCap(t *testing.T, store *telemetrytest.Store, cap int) exporte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	w, err := New(ctx, Config{DSN: telemetrytest.ClickHouseDSN(), FlushInterval: 100 * time.Millisecond, SeriesCap: cap})
+	w, err := New(ctx, Config{
+		DSN: telemetrytest.ClickHouseDSN(), Pool: accountstest.Pool(t, accountstest.DSN(t)),
+		FlushInterval: 100 * time.Millisecond, SeriesCap: cap,
+	})
 	if err != nil {
 		t.Fatalf("new writer with cap %d: %v", cap, err)
 	}
@@ -639,7 +646,7 @@ func TestWriteFailureIsCountedNotReturned(t *testing.T) {
 	defer cancel()
 	// The read-only web user (D11) cannot INSERT: a real server-side rejection,
 	// not a stubbed error.
-	w, err := New(ctx, Config{DSN: readonlyTestDSN(), FlushInterval: 100 * time.Millisecond})
+	w, err := New(ctx, Config{DSN: readonlyTestDSN(t), FlushInterval: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatalf("new writer against the read-only user: %v", err)
 	}

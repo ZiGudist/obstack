@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "Prometheus summaries, and right counters on ClickHouse",
+};
+
+Summaries, which many Prometheus exporters send, are no longer refused. A summary such as Go's `go_gc_duration_seconds` is stored under the names that Prometheus shows it under: the counters `go_gc_duration_seconds_count` and `go_gc_duration_seconds_sum`, and the gauge `go_gc_duration_seconds` with the attribute `quantile`. Exponential histograms are now the only kind of metric that obstack does not store. If you run obstack yourself with telemetry in ClickHouse, counters that a sender reports as running totals, the default of an OpenTelemetry SDK, are now right with any number of receivers. The Helm chart runs two, and they counted such a counter about twice. Where each counter stood is now kept in Postgres, so this adds two tables, which the upgrade creates. While the pods of an upgrade are replaced, counters can still show some growth twice, and what was stored before stays as it was. Usage is no longer counted a second time when Postgres is slow to confirm it.

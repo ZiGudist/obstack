@@ -28,7 +28,7 @@ import (
 // Postgres, and the eval legs are SQL against a real telemetry store (the retention
 // integration suite's posture, and its DSN conventions verbatim).
 //
-// Defaults are the compose stack; both DSNs override for CI. Without a
+// The environment names both servers, and there is no default. Without a
 // reachable server the tests skip, the standing convention.
 
 // migratedPGSchema is the keystore/retention isolation pattern: a throwaway
@@ -36,6 +36,7 @@ import (
 // search_path so every pooled connection lands in it.
 func migratedPGSchema(ctx context.Context, t *testing.T) string {
 	t.Helper()
+	telemetrytest.NeedPostgres(t)
 
 	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelPing()

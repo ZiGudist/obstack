@@ -30,22 +30,22 @@ unhelpful git error 128.
 ## The two lines
 
 ```ts
+// telemetry.ts
 import { init } from "obstack-js";
 init();
 ```
 
-`init()` must run **before** the libraries it instruments are imported —
-`openai`, `@anthropic-ai/sdk` and `node:http` are patched as they are required,
-and a module loaded earlier keeps its unpatched copy. In practice that means
-these two lines are the first thing your entry point does.
+Give them a file of their own, and import it before everything else. That is right
+in ES modules and in CommonJS, which differ in how much the order matters: see
+[Module systems](#module-systems).
 
 Then wrap the steps worth seeing:
 
 ```ts
-import { init, traceAgent, traceTool } from "obstack-js";
-init();
+import "./telemetry.js"; // first
+import OpenAI from "openai";
+import { traceAgent, traceTool } from "obstack-js";
 
-const OpenAI = require("openai").OpenAI;      // after init()
 const openai = new OpenAI();
 
 export async function answer(question: string) {
@@ -76,9 +76,9 @@ claimed.
 
 | | Auto-instrumented | Not covered |
 | --- | --- | --- |
-| `openai >=4.85 <8` | `chat.completions.create` | streaming (`stream: true`), and `openai` below 4.85 |
-| `openai` from 4.87 | `responses.create`, and `responses.parse()` through it | streaming (`stream: true`, `responses.stream()`), `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })`, and the Responses API below 4.87 |
-| `@anthropic-ai/sdk >=0.50 <2` | `messages.create` | streaming, `messages.stream()`: see [below](#streaming-and-logs) |
+| `openai >=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see [below](#streaming-and-logs) for the token counts | `openai` below 4.85 |
+| `openai` from 4.87 | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })`, and the Responses API below 4.87 |
+| `@anthropic-ai/sdk >=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`: see [below](#streaming-and-logs) |
 | `ai >=5 <8`, on 5 and 6 | `generateText`, opted in per call | `streamText` |
 | `ai >=5 <8`, on 7 | `generateText`, on by default — no per-call option | `streamText`, and `ai` 7 on node below 22 |
 | `node:http` / `node:https` | server and client spans, always | — |
@@ -154,12 +154,11 @@ documented bound, not a guard.
 ## The OpenAI Responses API
 
 Covered from `openai` 4.87, with the same span shape as the chat one.
-`responses.parse()` dispatches through `responses.create()`, so it is covered by
-the same patch and counted once. The neighbours that build a response *without*
-going through `create()` are not covered at all: `client.beta.responses`,
-`responses.compact()` and `responses.retrieve(id, { stream: true })`.
-`responses.stream()` is refused for the same reason `stream: true` is — the
-tokens are in the stream.
+`responses.parse()` and `responses.stream()` dispatch through `responses.create()`,
+so they are covered by the same patch and counted once. The neighbours that build a
+response *without* going through `create()` are not covered at all:
+`client.beta.responses`, `responses.compact()` and
+`responses.retrieve(id, { stream: true })`.
 
 One difference is worth knowing before you read a trace: **the Responses API has
 no finish_reason**, so obstack records the response `status` instead
@@ -170,21 +169,48 @@ Below 4.87 the Responses module does not exist: `client.responses` is
 
 ## Streaming, and logs
 
-**obstack does not record streamed calls**, on any library or version in the
-table — `openai`'s `stream: true`, Anthropic's `messages.stream()` and `ai`'s
-`streamText` alike, `ai` 7 included. The token counts arrive inside the stream,
-and an LLM span reporting zero of them would be priced at $0 by ingest. A missing
-span is an honest gap; a wrong cost is not.
+**Streamed calls are recorded too**, with `openai` and `@anthropic-ai/sdk`. The span
+ends when the stream does. It holds what the span of a plain call holds, as far as the
+provider sends it, and the seconds until the model said something, as
+`gen_ai.response.time_to_first_chunk`:
+
+- Anthropic and OpenAI's Responses API always send the token counts.
+- OpenAI's chat completions send them only when you ask:
+
+  ```ts
+  const stream = await openai.chat.completions.create({
+    model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  ```
+
+  They come in one more chunk at the end, whose `choices` is empty. obstack doesn't add
+  the option for you, because it changes what your app receives. Without it the span has
+  no token counts, so obstack cannot know what the call cost.
+
+**A stream your app stops reading** is recorded with what had arrived, and with the
+finish reason `interrupted`. The counts come last, so they are missing. Only Anthropic
+sends the input count first, and that one is recorded. When your app drops a stream
+without a `break` or an abort, the span ends when Node frees the stream, which can take a
+while.
+
+**A stream that fails** is recorded as an error, with the text so far.
+
+**A stream you read yourself**, through `.asResponse()`, has a span with what you asked
+and nothing of the answer.
+
+**`ai`'s `streamText` is not recorded**, on any version in the table, `ai` 7 included.
 
 **Anthropic's own spans.** From version 0.134, Anthropic's SDK creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 
-- For `messages.create`, obstack's span is the one you get. It carries the prompt
-  and the answer; Anthropic's doesn't by default.
-- For streamed calls, you get Anthropic's own span, with the tokens and without
-  the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
-  then have none.
+- For `messages.create` and `messages.stream`, obstack's span is the one you get. It
+  carries the prompt and the answer; Anthropic's doesn't by default.
+- For calls that obstack doesn't record, such as those of `client.beta.messages`, you
+  get Anthropic's own span.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off, and leaves obstack's.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 
@@ -202,8 +228,12 @@ A broken telemetry endpoint never breaks the application.
 - When telemetry can't be delivered, because the address doesn't answer or the
   key is refused, one line on the console says so, once for each problem and
   without the key.
+- In CommonJS, when a client was loaded before `init()`, one line on the console
+  says that its calls are not recorded unless you pass it to `wrap()`.
 - obstack reads a copy of each response, so `.asResponse()` and
-  `.withResponse()` work as they do without it.
+  `.withResponse()` work as they do without it. A stream is not copied: obstack hears
+  each event as you read it from the client's own stream, so `break`, `tee()` and
+  `controller` work as before, and nothing is held back.
 - `traceAgent` / `traceTool` call your function directly if a span cannot be
   started, and hand back its value even if the span cannot be ended.
 - Your exceptions propagate exactly as thrown. They are recorded on the span and
@@ -237,7 +267,52 @@ and 6 keep the counts `ai` gave them.
 
 ## Module systems
 
-The build is CommonJS, and CJS is what the patching is verified against.
-In a native ES module, calls to `openai` and `@anthropic-ai/sdk` get no span from
-obstack. `traceAgent`, `traceTool` and the Vercel-AI path patch nothing and work
-under ESM either way.
+ES modules and CommonJS give the same spans. They differ in when `init()` has to run:
+
+- **ES modules** (`"type": "module"`, or `.mjs`): before the first call. It may stand
+  below the imports, and a client that exists already is recorded too. To do that,
+  `init()` loads the clients you have installed. If you load the file with a flag, use
+  `--import`, not `--require`.
+- **CommonJS** (`require()`, and TypeScript's `import` when it compiles to CommonJS):
+  before `openai`, `@anthropic-ai/sdk` and `node:http` are loaded. If one of the two
+  clients was loaded earlier, one line on the console says so.
+
+`traceAgent`, `traceTool` and the Vercel AI SDK don't depend on the order in either.
+
+| ES modules on | Calls to `openai` and `@anthropic-ai/sdk` |
+| --- | --- |
+| Node 20.19, 22.12 or newer | recorded; tested on 20.19, 22, 24 and 26 |
+| `tsx`, and Node running TypeScript itself | recorded |
+| Older Node 20 and 22 | recorded, except in the first moment after `init()` |
+| A bundle with the packages outside | recorded; tested with esbuild |
+| A bundle with the client inside | recorded with `wrap()` only |
+| Bun, Deno | not tested |
+
+### When `init()` doesn't find your client
+
+Pass the client to `wrap()`, before `init()` or after it. You get the same client back,
+and each call is recorded once, also when `init()` had found it.
+
+```ts
+import { wrap } from "obstack-js";
+
+const openai = wrap(new OpenAI());
+```
+
+You need it in these cases. Only the CommonJS case above prints a warning.
+
+- **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is inside
+  the bundle. Or keep the packages outside: with esbuild that is `--packages=external`.
+  An ES module bundle that has obstack-js inside stops with
+  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+- **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on Node
+  20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack doesn't
+  load it for you.
+- **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
+  first moment after `init()`.
+- **A second copy of a client in ES modules**, nested in another package. `init()` finds
+  the one that your entry point, the working directory or obstack-js itself would import.
+
+`wrap()` is for these two clients only. In ES modules, a request you make with
+`import { get } from "node:http"` has no client span. With `import http from "node:http"`
+and `http.get` it has.

@@ -4,6 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
 import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
@@ -20,7 +21,16 @@ export interface ObstackSDK {
   shutdown(): Promise<void>;
 }
 
-let sdk: ObstackSDK | undefined;
+type Clients = readonly (OpenAIInstrumentation | AnthropicInstrumentation)[];
+
+/** On the global object, so that a second copy of this package finds what the
+ *  first one started instead of recording every call again. */
+const STARTED = Symbol.for("obstack-js.sdk");
+const shared = globalThis as { [STARTED]?: { sdk: ObstackSDK; clients: Clients } };
+
+/** What `wrap()` got before `init()`. The classes and not the clients, because an
+ *  application may make a client for each request and never call `init()`. */
+const waiting = new Map<object, string>();
 
 /**
  * The second of the two lines. Configures tracing and logging from the standard
@@ -29,18 +39,22 @@ let sdk: ObstackSDK | undefined;
  * configuration surface, and pointing this at any OTLP endpoint is a matter of
  * setting `OTEL_EXPORTER_OTLP_ENDPOINT`.
  *
- * Call it first, before importing anything it instruments — `openai`,
+ * In CommonJS, call it before anything it instruments is loaded: `openai`,
  * `@anthropic-ai/sdk` and `node:http` are patched as they are required, so a
- * module loaded earlier keeps its unpatched copy.
+ * module loaded earlier keeps its unpatched copy. In an ES module, where imports
+ * run first wherever they are written, any time before the first call will do.
  *
  * Idempotent: a second call returns the first handle without touching anything.
  * Never throws (D83); if setup fails the app runs uninstrumented and says so
  * once on stderr.
  */
 export function init(): ObstackSDK {
-  if (sdk) return sdk;
+  if (shared[STARTED]) return shared[STARTED].sdk;
 
+  let sdk: ObstackSDK;
+  let clients: Clients = [];
   try {
+    clients = [new OpenAIInstrumentation(), new AnthropicInstrumentation()];
     // No OTEL_SEMCONV_STABILITY_OPT_IN default here, deliberately (D91).
     // @opentelemetry/instrumentation-http at the pinned range contains zero
     // references to that variable and emits the stable `http.request.method`
@@ -70,12 +84,24 @@ export function init(): ObstackSDK {
         // plain node:http server span carries http.request.method, which is
         // what ingest classifies on (D77(c)).
         new HttpInstrumentation(),
-        new OpenAIInstrumentation(),
-        new AnthropicInstrumentation(),
+        ...clients,
       ],
     });
 
     node.start();
+
+    // The instrumentations above patch what is required from here on. An ES module
+    // requires nothing, and has loaded its imports before it gets here.
+    if (isImported()) {
+      patchImported(clients);
+      // The same for the HTTP instrumentation, which is told about node:http when
+      // something requires it. The module is the one that `import` gives.
+      require("node:http");
+      require("node:https");
+    } else {
+      warnAboutRequired(clients);
+    }
+    patchClasses(clients, waiting);
 
     // The `ai` 7 leg, and the only door it uses: one integration object pushed
     // onto `globalThis.AI_SDK_TELEMETRY_INTEGRATIONS`. Not an instrumentation
@@ -110,5 +136,19 @@ export function init(): ObstackSDK {
     sdk = { shutdown: async () => {} };
   }
 
+  shared[STARTED] = { sdk, clients };
   return sdk;
+}
+
+/**
+ * Records the calls of an `openai` or `@anthropic-ai/sdk` client that `init()` does
+ * not find by itself, and returns the same client. That is one inside a bundle, or a
+ * copy that belongs to another package. On any other client it changes nothing: a
+ * call is still recorded once. Before `init()` or after it, and never throws.
+ */
+export function wrap<T>(client: T): T {
+  const classes = classesOf(client);
+  if (shared[STARTED]) patchClasses(shared[STARTED].clients, classes);
+  else for (const [prototype, name] of classes) waiting.set(prototype, name);
+  return client;
 }

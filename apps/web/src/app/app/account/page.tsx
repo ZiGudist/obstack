@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -10,6 +11,8 @@ import { listAvatarEtags } from "@/server/avatars";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { accountFeedback } from "./errors";
+
+export const metadata: Metadata = { title: "Account — obstack" };
 
 /**
  * The reads of the account surface (D707); the writes are `actions.ts`.

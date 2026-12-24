@@ -139,10 +139,16 @@ npm install ./obstack-js-0.1.0.tgz
 ```
 
 ```ts
-import { init, traceAgent, traceTool } from "obstack-js";
+// telemetry.ts
+import { init } from "obstack-js";
 init();
+```
 
-const OpenAI = require("openai").OpenAI;      // after init()
+```ts
+import "./telemetry.js"; // first
+import OpenAI from "openai";
+import { traceAgent, traceTool } from "obstack-js";
+
 const openai = new OpenAI();
 
 export async function answer(question: string) {
@@ -161,11 +167,11 @@ export async function answer(question: string) {
 
 ### Before you rely on them
 
-- **`init()` comes first.** A library imported before it isn't recorded, and
-  nothing warns you.
+- **`init()` comes first.** In Python, a library imported before it isn't recorded,
+  and nothing warns you. The TypeScript page says when the order matters in Node.
 - **Prompts and answers are sent in full.** There is no switch to turn that off.
-- **Streaming LLM calls aren't recorded**, except those of OpenAI's Responses API in
-  Python. Your app works as before, but the call is missing from the trace.
+- **A streamed chat completion has no token counts** unless you ask OpenAI for them.
+  The Python and TypeScript pages of the docs say how.
 - If obstack can't be reached, your app keeps working. The SDKs never raise an
   error into it.
 

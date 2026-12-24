@@ -23,25 +23,22 @@ import (
 // the same time sum instead of clobbering — is a claim about a server's conflict
 // handling, and only a server can settle it.
 //
-// The default is the compose stack from deploy/compose. Without it, one
-// container is enough and is what CI runs too:
+// OBSTACK_TEST_POSTGRES_DSN names it. There is no default: a usual port can be
+// another program's database. The compose stack from deploy/compose will do, and
+// so will one container, which is what CI runs too:
 //
 //	docker run --rm -d --name obstack-metering-test \
 //	  -e POSTGRES_USER=obstack -e POSTGRES_PASSWORD=obstack_postgres_dev \
 //	  -e POSTGRES_DB=obstack -p 127.0.0.1:5432:5432 postgres:17.11
-const defaultDSN = "postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack"
+func testDSN() string { return os.Getenv("OBSTACK_TEST_POSTGRES_DSN") }
 
-func testDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_POSTGRES_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultDSN
-}
-
-// requirePostgres skips rather than fails when no server is reachable: a laptop
-// without the compose stack up should not report broken metering.
+// requirePostgres skips rather than fails when no server is named or reachable: a
+// laptop without the compose stack up should not report broken metering.
 func requirePostgres(t *testing.T) context.Context {
 	t.Helper()
+	if testDSN() == "" {
+		t.Skip("OBSTACK_TEST_POSTGRES_DSN is not set; it names the Postgres that these tests may use")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
@@ -536,6 +533,38 @@ func TestFlushSurvivesADeletedWorkspace(t *testing.T) {
 	}
 	if spans, _, _ := ledgerRow(ctx, t, dsn, "ws_alice"); spans != 3 {
 		t.Errorf("ws_alice ledger = %d spans, want the 3 recorded after the rejected flush", spans)
+	}
+}
+
+// A COMMIT that Postgres takes too long to answer can still go through. Its counts
+// are not sent a second time, or the customer is billed for them twice.
+func TestFlushWithoutAnAnswerIsNotCountedTwice(t *testing.T) {
+	ctx := requirePostgres(t)
+	dsn := migratedSchema(ctx, t)
+	seed(ctx, t, dsn)
+
+	// A commit that takes a second, and that a client which leaves cannot cancel.
+	if err := exec(ctx, t, dsn, `
+		CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM pg_sleep(1); RETURN NULL; EXCEPTION WHEN query_canceled THEN RETURN NULL; END $$;
+		CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON usage_ledger DEFERRABLE INITIALLY DEFERRED
+			FOR EACH ROW EXECUTE FUNCTION slow()`); err != nil {
+		t.Fatalf("slow the commit down: %v", err)
+	}
+	m := openMeter(ctx, t, dsn, testClock())
+	m.RecordAccepted("ws_alice", "key_alice", 5, 0)
+	impatient, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	if err := m.Flush(impatient); !errors.Is(err, errMaybeCommitted) {
+		t.Fatalf("Flush: %v, want it to say that the outcome is unknown", err)
+	}
+
+	m.RecordAccepted("ws_alice", "key_alice", 2, 0)
+	if err := m.Flush(ctx); err != nil {
+		t.Fatalf("the flush after it: %v", err)
+	}
+	if spans, _, _ := ledgerRow(ctx, t, dsn, "ws_alice"); spans != 7 {
+		t.Errorf("ledger = %d spans, want the 5 that went through and the 2 after them", spans)
 	}
 }
 

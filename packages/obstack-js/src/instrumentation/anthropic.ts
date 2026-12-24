@@ -9,7 +9,6 @@ import { SYSTEM_ANTHROPIC } from "../attributes";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
 import {
-  asCount,
   asRecord,
   reportedCount,
   traceLlmCall,
@@ -18,7 +17,7 @@ import {
   type LlmResponse,
   type LlmShape,
 } from "./llm-span";
-import { yieldToObstack } from "./self-tracing";
+import { withoutSpanOfHelper, yieldToObstack } from "./self-tracing";
 
 /**
  * Auto-instrumentation for `@anthropic-ai/sdk`'s messages call — the same shape
@@ -29,9 +28,11 @@ import { yieldToObstack } from "./self-tracing";
  * 0.100.1, 0.117.1, 0.137.0 and 1.25.0 (checked). 0.30.1 has no such path, which
  * is where the lower bound of the supported range comes from.
  *
+ * `messages.stream()` calls this `create` with `stream: true`, so it is covered too.
+ *
  * Anthropic's SDK traces itself from 0.134.0. `yieldToObstack` keeps it from
  * adding a second span to the calls recorded here, and leaves it the calls that
- * are not: the streamed ones.
+ * are not, such as those of `client.beta.messages`.
  */
 const ANTHROPIC_VERSIONS = [">=0.50 <2"];
 const MESSAGES_MODULE = "@anthropic-ai/sdk/resources/messages/messages.js";
@@ -59,11 +60,14 @@ export class AnthropicInstrumentation extends InstrumentationBase {
         }
         if (isWrapped(prototype.create)) this._unwrap(prototype, "create");
         this._wrap(prototype, "create", this.patchCreate());
+        if (isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
+        this._wrap(prototype, "stream", patchStream);
         return moduleExports;
       },
       (moduleExports: { Messages?: { prototype: Record<string, unknown> } } | undefined) => {
         const prototype = moduleExports?.Messages?.prototype;
         if (prototype && isWrapped(prototype.create)) this._unwrap(prototype, "create");
+        if (prototype && isWrapped(prototype.stream)) this._unwrap(prototype, "stream");
       },
     );
 
@@ -92,6 +96,14 @@ export class AnthropicInstrumentation extends InstrumentationBase {
   }
 }
 
+/** Adds no span: the helper calls `create()` for that. */
+function patchStream(original: unknown) {
+  return function patchedStream(this: unknown, ...args: unknown[]): unknown {
+    const start = (): unknown => Reflect.apply(original as (...a: unknown[]) => unknown, this, args);
+    return askedForOwnSpans(this) ? start() : withoutSpanOfHelper(start);
+  };
+}
+
 /**
  * Whether the application turned Anthropic's own spans on by name.
  *
@@ -114,7 +126,6 @@ const ANTHROPIC_SHAPE: LlmShape = {
   request(args: readonly unknown[]): LlmRequest | undefined {
     const body = asRecord(args[0]);
     if (!body) return undefined;
-    if (body.stream === true) return undefined; // as in openai.ts: not this sprint
     const model = body.model;
     if (typeof model !== "string") return undefined;
     return {
@@ -124,6 +135,7 @@ const ANTHROPIC_SHAPE: LlmShape = {
       // in a sibling field rather than as a message; folding it in would be
       // this SDK inventing a message the caller never sent.
       prompt: JSON.stringify(body.messages ?? []),
+      streamed: body.stream === true,
     };
   },
 
@@ -131,6 +143,7 @@ const ANTHROPIC_SHAPE: LlmShape = {
     const body = asRecord(value);
     if (!body) return undefined;
     const usage = asRecord(body.usage);
+    const input = reportedCount(usage?.input_tokens);
     const cached = {
       read: reportedCount(usage?.cache_read_input_tokens),
       created: reportedCount(usage?.cache_creation_input_tokens),
@@ -140,14 +153,56 @@ const ANTHROPIC_SHAPE: LlmShape = {
       model: typeof body.model === "string" ? body.model : request.model,
       completion: textOf(body.content),
       // Anthropic counts the cached tokens beside input_tokens, not in it.
-      inputTokens: asCount(usage?.input_tokens) + (cached.read ?? 0) + (cached.created ?? 0),
-      outputTokens: asCount(usage?.output_tokens),
+      inputTokens: input === undefined ? undefined : input + (cached.read ?? 0) + (cached.created ?? 0),
+      outputTokens: reportedCount(usage?.output_tokens),
       cached,
       // stop_reason passed verbatim (D82) — "end_turn", "max_tokens", …
       finishReason: typeof body.stop_reason === "string" ? body.stop_reason : "",
     };
   },
+
+  reader(request) {
+    let model: unknown;
+    let usage: Record<string, unknown> = {};
+    const answer = (stopReason?: unknown) =>
+      ANTHROPIC_SHAPE.response({ model, usage, stop_reason: stopReason }, request);
+    return (event) => {
+      switch (event.type) {
+        case "content_block_start": {
+          const block = asRecord(event.content_block);
+          // Reasoning can be unreadable, and is `data` then.
+          return { text: textOf([block]), isOutput: !!(block?.text || block?.thinking || block?.data || block?.name) };
+        }
+        case "content_block_delta": {
+          const delta = asRecord(event.delta);
+          const isOutput = !!(delta?.text || delta?.thinking || delta?.partial_json);
+          return { text: delta?.type === "text_delta" ? String(delta.text ?? "") : "", isOutput };
+        }
+        case "message_start": {
+          const message = asRecord(event.message);
+          model = message?.model;
+          // Not the output count: this early it is a placeholder.
+          usage = { ...asRecord(message?.usage), output_tokens: undefined };
+          return { answer: answer() };
+        }
+        case "message_delta": {
+          const written = usage.cache_creation_input_tokens;
+          for (const [name, total] of Object.entries(asRecord(event.usage) ?? {})) {
+            if (TOTALS.has(name) && reportedCount(total) !== undefined) usage[name] = total;
+          }
+          // More was written, and nothing says for how long.
+          if (usage.cache_creation_input_tokens !== written) usage.cache_creation = undefined;
+          return { answer: answer(asRecord(event.delta)?.stop_reason) };
+        }
+      }
+      return {};
+    };
+  },
 };
+
+/** The counts of the event that ends a message. The input has grown when a web search
+ *  found something, for example. Each is the total so far and replaces the earlier one. */
+const TOTALS = new Set(["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]);
 
 /**
  * A Message's content is a list of blocks; only the text ones are what a person

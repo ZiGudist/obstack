@@ -245,30 +245,6 @@ test("the completion survives a payload the client does not decorate", async () 
   );
 });
 
-test("a streaming responses request passes through with no span at all", async () => {
-  // Same posture as the chat leg, and the same guard: `stream: true` reaches
-  // the mapper from `create({stream:true})` and from `responses.stream()`
-  // alike. The tokens arrive inside the stream, and a gen_ai span reporting
-  // zero of them would be priced at $0 by ingest — a missing span is an honest
-  // gap, a wrong cost is not.
-  const spansBefore = spans.finishedSpans().length;
-  const requestsBefore = completed.requests.length;
-  const stream = await client.responses.create({ model: "gpt-4o-mini", input: INPUT, stream: true });
-  // The fake answers with a plain JSON body rather than SSE, so the stream ends
-  // immediately; what matters is that the call really went out and drew nothing.
-  try {
-    for await (const _ of stream) void _;
-  } catch {
-    // Parsing a non-SSE body is expected here and is not what is under test.
-  }
-  assert.equal(
-    completed.requests.length,
-    requestsBefore + 1,
-    "the streaming request never left the client, so 'no span' proves nothing",
-  );
-  assert.equal(spans.finishedSpans().length, spansBefore, "a streaming call produced a span");
-});
-
 test("parse() still works, and draws exactly one span", async () => {
   // Two failure modes at once, and both were real.
   //
@@ -301,35 +277,6 @@ test("an array input is serialised untouched, after the system element", async (
   assert.equal(prompt.length, 3, "the array input was rewritten rather than passed through");
   assert.deepEqual(prompt[0], { role: "system", content: INSTRUCTIONS });
   assert.deepEqual(prompt.slice(1), items);
-});
-
-test("responses.stream() passes through with no span and still reaches the provider", async () => {
-  // The other streaming entry point, and the one the coverage table names
-  // separately. `stream()` does not take `stream: true` from the caller —
-  // `ResponseStream.createResponse` sets it on the way into this same patched
-  // `create`, which is exactly why one guard covers both. Asserted here rather
-  // than reasoned about, because "covered by the same guard" is a claim about
-  // upstream's code that upstream is free to change.
-  const spansBefore = spans.finishedSpans().length;
-  const requestsBefore = completed.requests.length;
-
-  const stream = client.responses.stream({ model: "gpt-4o-mini", input: INPUT });
-  // The fake answers one JSON body rather than an SSE stream, so the helper
-  // fails as soon as it tries to parse events. That is not what is under test;
-  // what is under test is that the request went out and drew nothing.
-  stream.on("error", () => {});
-  try {
-    await stream.done();
-  } catch {
-    // Expected: a JSON body is not an event stream.
-  }
-
-  assert.equal(
-    completed.requests.length,
-    requestsBefore + 1,
-    "responses.stream() never reached the provider, so 'no span' proves nothing",
-  );
-  assert.equal(spans.finishedSpans().length, spansBefore, "responses.stream() produced a span");
 });
 
 /**

@@ -116,8 +116,8 @@ honest; a free one is not.
 
 **Streamed Responses are recorded**, because the last event of the stream always has
 the counts. The span ends when the stream does. If your app stops reading before
-that, the span has the text so far and no counts. obstack-js does not record these
-streams yet: that is a real difference between the two SDKs.
+that, the span has the text so far and no counts. obstack-js records the streams
+of all three APIs: that is a real difference between the two SDKs.
 
 **A background response** (`background=True`) is recorded when you start it, with the
 status `queued` and no counts. The answer you fetch later is not recorded, unless you

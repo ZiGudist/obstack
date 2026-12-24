@@ -47,3 +47,18 @@ for (const look of ["dark", "light"]) {
     }
   });
 }
+
+// Ocean is what the base stylesheets describe. A rule here that also matches it
+// changes a look that must stay as it is, and may read a colour it does not have.
+test("no rule for Dark and Light also matches Ocean", () => {
+  for (const file of ["looks.css", "descent-looks.css"]) {
+    const source = css(file).replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.doesNotMatch(source, /\[data-look\]/, `${file}: name the looks a rule is for`);
+    for (const name of ["paper", "bright", "hush", "water"]) {
+      for (const [, selector, body] of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!body.includes(`var(--${name})`)) continue;
+        assert.match(selector, /data-look="(dark|light)"/, `${file}: ${selector.trim()} reads --${name}, which Ocean does not have`);
+      }
+    }
+  }
+});

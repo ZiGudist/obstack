@@ -8,6 +8,7 @@ import {
   ALERT_OPS,
   ALERT_WINDOWS,
   METRIC_TYPES,
+  ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
   formatAlertCondition,
   validateAlertCondition,
@@ -97,6 +98,7 @@ test("D482/D390: condition.go's vocabularies are the ones this module exports", 
   assert.deepEqual(goStringSlice(source, "alertWindows"), [...ALERT_WINDOWS], "the D482 window vocabulary has drifted");
   assert.deepEqual(goStringSlice(source, "alertOps"), [...ALERT_OPS], "the operator vocabulary has drifted");
   assert.deepEqual(goStringSlice(source, "traceSignals"), [...TRACE_SIGNALS], "the D481 trace signals have drifted");
+  assert.equal(source.match(/const OnNoDataAlert = "([^"]*)"/)?.[1], ON_NO_DATA_ALERT, "the onNoData value has drifted");
 });
 
 test("D390: condition.go's agg-validity mirror still matches VALID_AGGS, the one authority", () => {
@@ -131,6 +133,19 @@ test("D366: alert-types.ts stays client-safe — its only import is metrics-type
   assert.ok(!/^import ["']server-only["'];?$/m.test(source), "alert-types.ts must never be server-only");
 });
 
+// ---- the one optional key ----------------------------------------------------
+
+test("a condition is stored with the keys it came with: onNoData is never added", () => {
+  // The accepted condition is what gets stringified into the row. An evaluator
+  // that is older than the key refuses it, so a rule that does not ask for it
+  // must not carry it, not even with a default value.
+  for (const fixture of loadFixtures()) {
+    const result = validateAlertCondition(fixture.condition);
+    if (!result.ok) continue;
+    assert.deepEqual(JSON.parse(JSON.stringify(result.condition)), fixture.condition, fixture.name);
+  }
+});
+
 // ---- the formatter -----------------------------------------------------------
 
 test("packet §0: the condition string is rendered from the structure, one formatter", () => {
@@ -156,6 +171,14 @@ test("packet §0: the condition string is rendered from the structure, one forma
   assert.equal(
     formatAlertCondition({ source: "trace", signal: "p95_ms", service: null, window: "1h", op: "<", threshold: 900 }),
     "p95_ms < 900 over 1h · all services",
+  );
+  assert.equal(
+    formatAlertCondition({ ...metric, filters: { env: "prod" }, onNoData: ON_NO_DATA_ALERT }),
+    "sum(rate) http.requests > 100 over 5m · env=prod · or no data",
+  );
+  assert.equal(
+    formatAlertCondition({ source: "trace", signal: "p95_ms", service: null, window: "1h", op: "<", threshold: 900, onNoData: ON_NO_DATA_ALERT }),
+    "p95_ms < 900 over 1h · all services · or no data",
   );
 });
 

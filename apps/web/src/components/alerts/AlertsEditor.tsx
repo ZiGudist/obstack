@@ -7,6 +7,7 @@ import {
   ALERT_OPS,
   ALERT_WINDOWS,
   METRIC_TYPES,
+  ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
   type AlertCondition,
   type AlertRuleRow,
@@ -92,6 +93,9 @@ function Notice({ text }: { text: string | null }) {
 
 // ---- the rule form (create and edit are the one form, D481) -----------------
 
+/** What the form offers for `onNoData`; the first is the key left out. */
+const NO_DATA_CHOICES = ["do nothing", "alert me"] as const;
+
 type ConditionDraft = {
   source: "metric" | "trace";
   metric: string;
@@ -102,6 +106,7 @@ type ConditionDraft = {
   window: (typeof ALERT_WINDOWS)[number];
   op: (typeof ALERT_OPS)[number];
   threshold: string;
+  onNoData: (typeof NO_DATA_CHOICES)[number];
 };
 
 const EMPTY_DRAFT: ConditionDraft = {
@@ -114,9 +119,11 @@ const EMPTY_DRAFT: ConditionDraft = {
   window: "5m",
   op: ">",
   threshold: "",
+  onNoData: "do nothing",
 };
 
 function draftFrom(condition: AlertCondition): ConditionDraft {
+  const onNoData = condition.onNoData === ON_NO_DATA_ALERT ? "alert me" : "do nothing";
   if (condition.source === "metric") {
     return {
       ...EMPTY_DRAFT,
@@ -127,6 +134,7 @@ function draftFrom(condition: AlertCondition): ConditionDraft {
       window: condition.window,
       op: condition.op,
       threshold: String(condition.threshold),
+      onNoData,
     };
   }
   return {
@@ -137,6 +145,7 @@ function draftFrom(condition: AlertCondition): ConditionDraft {
     window: condition.window,
     op: condition.op,
     threshold: String(condition.threshold),
+    onNoData,
   };
 }
 
@@ -144,6 +153,7 @@ function draftFrom(condition: AlertCondition): ConditionDraft {
  *  web half) — this builds, it never judges. */
 function conditionFrom(draft: ConditionDraft): unknown {
   const threshold = Number(draft.threshold);
+  const onNoData = draft.onNoData === "alert me" ? { onNoData: ON_NO_DATA_ALERT } : {};
   if (draft.source === "metric") {
     return {
       source: "metric",
@@ -154,6 +164,7 @@ function conditionFrom(draft: ConditionDraft): unknown {
       op: draft.op,
       threshold,
       filters: {},
+      ...onNoData,
     };
   }
   return {
@@ -163,7 +174,17 @@ function conditionFrom(draft: ConditionDraft): unknown {
     window: draft.window,
     op: draft.op,
     threshold,
+    ...onNoData,
   };
+}
+
+/** What the choice means, in the form, for the draft as it stands. */
+function noDataHint(draft: ConditionDraft): string {
+  if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
+  const rule = `Alerts when nothing arrives for ${draft.window}, or for three times the usual gap if that is longer.`;
+  return draft.source === "metric"
+    ? `${rule} It starts once the metric has arrived twice in 24 hours, so a wrong name never alerts.`
+    : `${rule} It starts once traces have arrived twice in 24 hours. If the service has no traffic at night, it alerts then too.`;
 }
 
 function RuleForm({
@@ -302,6 +323,10 @@ function RuleForm({
             required
           />
         </label>
+        {select(draft.onNoData, (v) => set("onNoData", v as ConditionDraft["onNoData"]), NO_DATA_CHOICES, "if no data arrives")}
+        <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+          {noDataHint(draft)}
+        </p>
       </div>
 
       <div className="mt-3 flex items-center gap-2">

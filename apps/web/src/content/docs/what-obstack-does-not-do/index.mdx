@@ -130,7 +130,11 @@ availability or latency, scoped by service, against a target over a 7- or
 no route-level scope and no burn-rate alerting — an SLO says healthy, at risk
 or breached, and notifies on the change. Alerts evaluate the workspace's own
 telemetry (S7.1), change tracking records what its systems post (S7.2), and
-issues group its own error spans (S6.2).
+issues group its own error spans (S6.2). When data stops arriving, an alert rule
+says nothing unless you set "if no data arrives" to "alert me" on it. Such a rule
+never calls data missing that did not arrive at least twice in the last 24 hours,
+or that usually comes less often than about every eight hours. An SLO says
+nothing when its traces stop.
 
 {/* M7 */}
 

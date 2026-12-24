@@ -63,6 +63,7 @@ const BODY_PINS: Record<string, string> = {
 const RENDER_ORDER = [
   "2026-12-24-three-looks",
   "2026-12-24-more-connectors",
+  "2026-12-24-alerts-when-data-stops",
   "2026-09-21-account-page-and-workspace-switcher",
   "2026-08-20-explain-this-trace",
   "2026-08-20-connections-hub",
@@ -178,7 +179,7 @@ test("D323: the four migrated bodies are byte-equal to the text they were migrat
   }
 });
 
-/** Every ordering of a list — 7 entries is 5040 of them, which is the point. */
+/** Every ordering of a list — 8 entries is 40320 of them, which is the point. */
 function permutations<T>(items: readonly T[]): T[][] {
   if (items.length <= 1) return [[...items]];
   return items.flatMap((item, i) =>
@@ -211,11 +212,11 @@ test("D323: the page renders newest first, and the manifest is not what orders i
   // EVERY input order, not one. Sorting the reversed input was vacuous: the
   // directory listing is slug-ascending, so its reverse IS the render order
   // already, and a comparator that returned 0 for every pair would have passed
-  // it on a stable sort. The 5040 orderings of seven entries have
+  // it on a stable sort. The 40320 orderings of eight entries have
   // no such hiding place — the same answer from all of them is what "total
   // order" means.
   const orderings = permutations(dated);
-  assert.equal(orderings.length, 5040, "seven entries have 5040 orderings — the corpus changed size");
+  assert.equal(orderings.length, 40320, "eight entries have 40320 orderings — the corpus changed size");
   for (const ordering of orderings) {
     assert.deepEqual(
       sortNewestFirst(ordering).map((e) => e.slug),

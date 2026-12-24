@@ -8,9 +8,12 @@ import type { Layer } from "@/lib/types";
 
 export interface PictureNode {
   id: string;
+  /** The name on the box, when it is not the id. */
+  label?: string;
   /** What the box says under the name, one or two lines. */
   lines: string[];
-  layer: Layer;
+  /** The colour at its side. What sends no spans has none. */
+  layer?: Layer;
   status: TopologyStatus;
   isEntry?: boolean;
   /** Something that sends no spans of its own. */
@@ -49,6 +52,7 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
     return p.x - q.x || p.y - q.y;
   });
   const index = new Map(nodes.map((n, i) => [n.id, i]));
+  const nameOf = new Map(nodes.map((n) => [n.id, n.label ?? n.id]));
   const callOf = new Map(calls.map((c) => [`${c.from}\n${c.to}`, c]));
   const near = new Map(nodes.map((n, i) => [n.id, new Set([i])]));
   for (const { from, to } of layout.calls) {
@@ -81,7 +85,7 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
         const back = end.x > beforeEnd.x ? -7 : 7;
         return (
           <g key={`${from}\n${to}`} className={by([index.get(from)!, index.get(to)!])}>
-            <title>{`${from} calls ${to}: ${rate}, ${errors}`}</title>
+            <title>{`${nameOf.get(from)} calls ${nameOf.get(to)}: ${rate}, ${errors}`}</title>
             <path
               d={callPath(points)}
               fill="none"
@@ -130,14 +134,14 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
               strokeWidth={n.status === "ok" ? 1 : 1.4}
               strokeDasharray={n.outside ? "4 3" : undefined}
             />
-            <rect y={8} width={3} height={NODE_H - 16} rx={1.5} fill={layerColor[n.layer]} />
+            {n.layer && <rect y={8} width={3} height={NODE_H - 16} rx={1.5} fill={layerColor[n.layer]} />}
             <circle cx={NODE_W - 12} cy={12} r={3} fill={statusColor[n.status]} />
             <text x={12} y={top} fill="var(--color-ink)" fontSize={11.5} fontWeight={600}>
-              {clip(n.id, 22)}
+              {clip(n.label ?? n.id, 22)}
             </text>
             {n.lines.map((line, row) => (
               <text key={row} x={12} y={top + 14 + row * 12} fill={row === n.lines.length - 1 ? color : "var(--color-faint)"}>
-                {line}
+                {clip(line, 30)}
               </text>
             ))}
           </g>
@@ -154,7 +158,7 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
             {box}
           </Link>
         ) : (
-          <g key={n.id} className={className}>
+          <g key={n.id} tabIndex={0} role="img" aria-label={n.title} className={`group outline-none! ${className}`}>
             {box}
           </g>
         );

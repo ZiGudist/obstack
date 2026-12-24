@@ -51,6 +51,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-24-who-called-whom" },
   { slug: "2026-12-25-alerts-on-log-lines" },
   { slug: "2026-12-25-anthropic-beta-in-typescript" },
+  { slug: "2026-12-25-databases-on-the-map" },
   { slug: "2026-12-25-explain-reads-errors-first" },
   { slug: "2026-12-25-kubernetes-card" },
   { slug: "2026-12-25-map-and-users-on-postgres" },

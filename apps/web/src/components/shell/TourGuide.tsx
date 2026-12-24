@@ -40,7 +40,7 @@ const steps: TourStep[] = [
     path: "/app/map",
     target: "map",
     title: "The service map",
-    body: "Topology drawn from trace data rather than from manual config: services as nodes, calls between them as edges, each edge carrying its traffic and its error rate. Click any node to drill in.",
+    body: "Topology drawn from trace data rather than from manual config: services and the databases, queues and outside systems they call as nodes, calls between them as edges, each edge carrying its traffic and its error rate. Click a service to drill in.",
   },
   {
     path: "/app/traces",

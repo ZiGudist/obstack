@@ -22,7 +22,7 @@ export const liveWiredRoutes: readonly string[] = [
   "/app/map", // service topology derived from the workspace's own spans
   "/app/services", // the trace-derived catalog
   "/app/services/", // and one service's scorecard, under the same derivation
-  "/app/users", // impacted users, keyed by enduser.id / user.id on root spans
+  "/app/users", // impacted users, keyed by enduser.id / user.id on the first span of a request
   "/app/issues", // error spans grouped by fingerprint
   "/app/infra", // the workspace's own nodes and pods, from the collector's k8s metrics
   "/app/costs", // LLM unit economics derived from this workspace's own llm spans

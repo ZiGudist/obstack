@@ -331,7 +331,8 @@ export function toK8sEvent(row: K8sEventRow): K8sEvent {
 /**
  * Summary-only trace: everything the list view renders. `spans`/`logs` are
  * empty because list surfaces read `trace_summaries` alone (D7) and touch the
- * spans table only to name a trace that has no root (`queries/trace-roots.ts`).
+ * spans table only to name a trace that has no root (`queries/trace-roots.ts`)
+ * and to count the calls its sums leave out (`queries/missing-calls.ts`).
  */
 export function toTraceSummary(row: TraceSummaryRow): Trace {
   return {

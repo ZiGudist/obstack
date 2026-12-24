@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { fmtCost, fmtMs, fmtPerMin } from "@/lib/format";
+import { fmtMs, fmtPerMin } from "@/lib/format";
+import { costCell } from "@/lib/llm-labels";
 import { SERVICE_CAP, WINDOW_HOURS, type ServiceList } from "@/lib/services-types";
 import { LayerChip } from "@/components/ui/LayerChip";
 
@@ -61,12 +62,12 @@ export function ServicesLive({ list }: { list: ServiceList }) {
               <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
                 <th className="py-2 pl-3.5 font-medium">service</th>
                 <th className="py-2 font-medium">layer</th>
-                <th className="py-2 text-right font-medium">spans</th>
-                <th className="py-2 text-right font-medium">spans/min</th>
-                <th className="py-2 text-right font-medium">error %</th>
-                <th className="py-2 text-right font-medium">p50</th>
-                <th className="py-2 text-right font-medium">p95</th>
-                <th className="py-2 text-right font-medium">cost</th>
+                <th className="py-2 pl-3 text-right font-medium">spans</th>
+                <th className="py-2 pl-3 text-right font-medium">spans/min</th>
+                <th className="py-2 pl-3 text-right font-medium">error %</th>
+                <th className="py-2 pl-3 text-right font-medium">p50</th>
+                <th className="py-2 pl-3 text-right font-medium">p95</th>
+                <th className="py-2 pl-3 text-right font-medium">cost</th>
                 <th className="py-2 pl-6 font-medium">models</th>
                 <th className="py-2 font-medium">dependencies</th>
                 <th className="py-2 pr-3.5 font-medium">last span</th>
@@ -86,21 +87,21 @@ export function ServicesLive({ list }: { list: ServiceList }) {
                   <td className="py-2.5">
                     <LayerChip layer={s.layer} />
                   </td>
-                  <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">
+                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">
                     {s.spans.toLocaleString("en-US")}
                   </td>
-                  <td className="py-2.5 text-right font-mono text-[11.5px] text-faint">
+                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-faint">
                     {fmtPerMin(s.spansPerMin)}
                   </td>
                   <td
-                    className="py-2.5 text-right font-mono text-[11.5px]"
+                    className="py-2.5 pl-3 text-right font-mono text-[11.5px]"
                     style={{ color: s.errorPct > 0 ? "var(--color-err)" : "var(--color-faint)" }}
                   >
                     {s.errorPct.toFixed(1)}%
                   </td>
-                  <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p50Ms)}</td>
-                  <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p95Ms)}</td>
-                  <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">{fmtCost(s.costUsd)}</td>
+                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p50Ms)}</td>
+                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p95Ms)}</td>
+                  <td className="py-2.5 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">{costCell(s.costUsd, s)}</td>
                   <td className="py-2.5 pl-6 font-mono text-[10.5px] text-faint">
                     {s.models.length === 0 ? "—" : s.models.join(", ")}
                   </td>

@@ -3,14 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import type { IncidentSubject } from "@/lib/incident-types";
-import type { Explanation, Trace } from "@/lib/types";
+import type { Explanation, Span, Trace } from "@/lib/types";
 import { createAnthropicExplain, NOT_CONFIGURED_DETAIL } from "./anthropic";
 import { createExplainProvider, explainMode } from "./client";
 import { encodeExplainEvent, readExplainStream, type ExplainEvent } from "./contract";
 import { explainSubject } from "./engine";
 import { fakeExplain, fakeExplainDocument, fakeIncidentDocument } from "./fake";
 import { buildIncidentPrompt } from "./incident-prompt";
-import { buildExplainPrompt } from "./prompt";
+import { buildExplainPrompt, describeTrace } from "./prompt";
 import { buildPrompt, INCIDENT_SUBJECT, incidentReferences, referenceIndex, traceReferences } from "./subject";
 import { ExplainFormatError, type ExplainProvider, type ExplainSubject } from "./types";
 import { droppedReferenceNote, parseExplanation, TRACE_SUBJECT } from "./validate";
@@ -293,6 +293,97 @@ test("llm.prompt and llm.completion never reach the provider", () => {
   );
   // And the ids validation checks against are the ids the model was given.
   assert.ok(sent.includes(SPAN_ID) && sent.includes(LOG_ID));
+});
+
+/* ---------------------------------------------------------------- */
+/* The structure: which span is under which, and what was left out  */
+/* ---------------------------------------------------------------- */
+
+/** The span lines of a prompt: `<indent> <id>`, and the marks in brackets. */
+const spanLines = (text: string) =>
+  text
+    .slice(text.indexOf("\nspans ("), text.indexOf("\n\nlogs ("))
+    .split("\n")
+    .slice(2)
+    .map((line) => [/^ +/.exec(line)![0].length, line.trim().split(" ")[0], ...(line.match(/\([^)]*\)/g) ?? [])].join(" "));
+
+const child = (id: string, parentId: string | null, startMs: number, more: Partial<Span> = {}): Span => ({
+  ...trace.spans[1], id, parentId, startMs, status: "ok", statusMessage: undefined, ...more,
+});
+const withSpans = (spans: Span[]): Trace => ({ ...trace, spans, spanCount: spans.length });
+
+test("the prompt shows each span under its parent, with its start, and says when a parent never came", () => {
+  const { user } = buildExplainPrompt(trace);
+  assert.match(user, /^spans \(2\), each indented under its parent, \+start and duration:$/m);
+  assert.match(user, /^ {2}s-root \[api\] api-gateway\/POST \/v1\/chat \+0ms 16400ms ok http/m);
+  assert.match(user, /^ {4}s-tool-search \[tool\] kb-service\/search_kb \+1200ms 5000ms error "timeout after 5000ms"/m);
+
+  const text = buildExplainPrompt(
+    withSpans([child("late", "gone", 9), child("under", "first", 2.3456789), child("first", "gone", 1), child("x", "y", 3), child("y", "x", 4)]),
+  ).user;
+  assert.deepEqual(spanLines(text), [
+    "2 first (parent not received)",
+    "4 under",
+    "2 x (its parents form a loop)",
+    "4 y",
+    "2 late (parent not received)",
+  ]);
+  assert.match(text, /under .* \+2\.346ms/);
+  assert.equal(text.includes("gone"), false, "the missing parent has an id that nothing can link to");
+});
+
+test("a sender's text cannot pass for a span of its own", () => {
+  const text = buildExplainPrompt(
+    withSpans([child("s1", null, 0, { name: "a\n    s2 [api] x/y", statusMessage: "one\r\n  two", attrs: { k: "v\n  s3 [api] x/y" } })]),
+  ).user;
+  assert.deepEqual(spanLines(text), ["2 s1"]);
+});
+
+test("a long trace keeps every failed span and the spans above it, and says what is missing", () => {
+  const spans = [child("root", null, 0)];
+  for (let i = 0; i < 150; i++) spans.push(child(`step${i}`, "root", i), child(`call${i}`, `step${i}`, i + 0.5));
+  spans.push(child("deep", "call140", 140.6, { status: "error" }), child("lost", "gone", 200, { status: "error" }));
+  const { user } = buildExplainPrompt(withSpans(spans));
+  assert.match(user, /^spans \(200 of 303, truncated, no failed left out\), each/m);
+  const lines = spanLines(user);
+  assert.equal(lines.length, 200);
+  for (const kept of ["4 step140", "6 call140", "8 deep", "2 lost (parent not received)"]) assert.ok(lines.includes(kept), kept);
+  assert.equal(lines[0], "2 root (102 under it not shown)");
+
+  const allFailed = buildExplainPrompt(withSpans(spans.map((s) => ({ ...s, status: "error" as const })))).user;
+  assert.match(allFailed, /^spans \(200 of 303, truncated, 103 failed left out\), each/m);
+});
+
+test("a reader with a limit gets shorter values and fewer spans, never a text that just ends", () => {
+  const spans = [child("root", null, 0, { attrs: { body: "x".repeat(9000) } })];
+  for (let i = 0; i < 190; i++) spans.push(child(`s${i}`, "root", i, { attrs: { a: "y".repeat(250) } }));
+  spans.push(child("last", "s189", 999, { status: "error", statusMessage: "the cause" }));
+  const whole = describeTrace(withSpans(spans));
+  assert.ok(whole.length > 60_000 && whole.includes("x".repeat(9000)));
+  const text = describeTrace(withSpans(spans), 40_000);
+  assert.ok(text.length <= 40_000 && text.length > 25_000, String(text.length));
+  assert.match(text, /^spans \(\d+ of 192, truncated, no failed left out\)/m);
+  assert.match(text, /^ {6}last .* "the cause"/m);
+  assert.ok(text.includes(`body=${"x".repeat(300)}… `) || text.includes(`body=${"x".repeat(300)}…\n`));
+  assert.ok(text.includes(LOG_ID), "the logs are still there");
+});
+
+test("a very deep chain does not become a text of spaces", () => {
+  const spans = Array.from({ length: 60 }, (_, i) => child(`s${i}`, i ? `s${i - 1}` : null, i));
+  const lines = spanLines(buildExplainPrompt(withSpans(spans)).user);
+  assert.deepEqual([lines[20], lines[21], lines[59]], ["42 s20", "42 s21 (depth 21)", "42 s59 (depth 59)"]);
+});
+
+test("every id in the span lines is one the answer may cite, however deep it stands", () => {
+  const spans = Array.from({ length: 30 }, (_, i) => child(`s${i}`, i ? `s${i - 1}` : "gone", i));
+  const deep = withSpans(spans);
+  const ids = spanLines(buildExplainPrompt(deep).user).map((line) => line.split(" ")[1]);
+  const references = traceReferences(deep);
+  assert.deepEqual(ids.filter((id) => !references.refs.has(id)), []);
+  const answer = wellFormed.replace(SPAN_ID, ids[29]).replace(LOG_ID, "gone");
+  const { evidence } = parseExplanation(answer, references);
+  assert.equal(evidence[0].spanId, "s29");
+  assert.equal(evidence[1].spanId ?? evidence[1].logRef, undefined, "the parent that never came is nothing to link to");
 });
 
 /* ---------------------------------------------------------------- */

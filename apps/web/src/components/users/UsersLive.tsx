@@ -32,8 +32,8 @@ export function UsersLive({
         <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
           <p className="max-w-prose text-[12.5px] leading-relaxed text-mid">
             no span in the last 24h carried <code className="font-mono">enduser.id</code> or{" "}
-            <code className="font-mono">user.id</code> — set one on your root span to see impacted
-            users.
+            <code className="font-mono">user.id</code> — set one on the first span of a
+            request to see impacted users.
           </p>
         </div>
       </div>

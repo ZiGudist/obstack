@@ -99,6 +99,21 @@ def test_a_stream_without_all_its_counts_is_one_model_call(
     assert {k: v for k, v in span.attributes.items() if ".usage." in k} == arrived
 
 
+@pytest.mark.parametrize("option", ["client-first", "no-shutdown"])
+@pytest.mark.parametrize("call", ["openai_stream_left", "openai_stream_kept"])
+def test_a_stream_still_open_when_the_process_ends_is_one_model_call(
+    provider_url: str, call: str, option: str
+) -> None:
+    """Kept by the application, or by the client, whose older versions have streams
+    that wait for Python's garbage collection."""
+    received = _run(provider_url, call, option)
+
+    (reason,) = _only(received.model_calls).attributes[
+        "gen_ai.response.finish_reasons"
+    ].values
+    assert reason.string_value == "interrupted"
+
+
 def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> None:
     received = _run(provider_url, "anthropic_sync", ANTHROPIC_OPEN_TELEMETRY="false")
 

@@ -330,9 +330,21 @@ class _StreamedAnswer:
             if answer is None or not answer.finish_reason:
                 self._scope.set(GEN_AI_FINISH_REASONS, [_INTERRUPTED])
         self._scope.end(self._last_heard)
+        _open.discard(self)
         self._text = []
         if self.on_end is not None:
             self.on_end()
+
+
+# Those that wait for more. A stream that the application has let go of can be one: in
+# many versions of the clients it stays until Python next collects its garbage.
+_open: set[_StreamedAnswer] = set()
+
+
+def end_open_streams() -> None:
+    """End the spans that wait for a stream, which can't be sent after a shutdown."""
+    for answer in tuple(_open):
+        answer.end(interrupted=True)
 
 
 def _follow(answer: _StreamedAnswer, response: Any) -> None:
@@ -354,6 +366,7 @@ def _follow(answer: _StreamedAnswer, response: Any) -> None:
         _end_when_closed(answer, stream.response, listening)
         # And when nobody reads it, closes it or keeps it.
         weakref.finalize(stream, answer.end, interrupted=True)
+        _open.add(answer)
     except Exception:  # noqa: BLE001 — not a stream this module knows
         _log.debug("obstack could not follow the stream", exc_info=True)
         answer.end()

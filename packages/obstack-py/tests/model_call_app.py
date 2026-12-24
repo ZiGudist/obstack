@@ -12,8 +12,11 @@ It prints the answer, so a test can tell that the application got one.
 from __future__ import annotations
 
 import asyncio
+import atexit
+import gc
 import inspect
 import sys
+import weakref
 
 import anthropic
 import fake_provider
@@ -30,6 +33,19 @@ CLAUDE = {
     "messages": MESSAGES,
 }
 GPT = {"model": fake_provider.OPENAI_MODEL, "messages": MESSAGES}
+KEPT = []
+
+
+# Some clients complain about a stream that is still there when Python takes itself
+# apart. Registered before `init()`, so that it runs after what obstack does at exit.
+@atexit.register
+def let_go() -> None:
+    KEPT.clear()
+    gc.collect()
+
+
+# As a temporary directory does. Now all finalizers run after that as well, at exit.
+weakref.finalize(let_go, str)
 
 
 def claude(cls=anthropic.Anthropic):
@@ -128,6 +144,12 @@ def openai_stream_left(client):
         return fake_provider.OPENAI_ANSWER
 
 
+def openai_stream_kept(client):
+    KEPT.append(client.chat.completions.create(**GPT, stream=True))
+    next(iter(KEPT[0]))
+    return fake_provider.OPENAI_ANSWER
+
+
 def openai_responses(client):
     asked = {"model": GPT["model"], "input": MESSAGES}
     return client.responses.create(**asked).output_text
@@ -161,7 +183,8 @@ def main() -> None:
         return asyncio.run(call(client)) if is_async else call(client)
 
     print(step())
-    handle.shutdown()
+    if "no-shutdown" not in OPTIONS:
+        handle.shutdown()
 
 
 main()

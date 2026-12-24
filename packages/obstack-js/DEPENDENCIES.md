@@ -45,6 +45,19 @@ creates its own spans from 0.134.0, so the suite runs a version before that and
 two after it: 0.137.0 (`anthropic0137`), the last 0.x, and 1.25.0
 (`anthropic125`).
 
+**In ES modules** the same classes are patched in the `.mjs` files beside those, by
+`src/es-modules.ts`. That was run on `openai` 4.85.4, 4.87.0, 4.104.0, 5.23.2,
+6.49.0 and 7.8.0, and on `@anthropic-ai/sdk` 0.50.4, 0.70.1, 0.100.1, 0.117.1,
+0.137.0 and 1.25.0, each with and without `tsx`; and with the newest of both on
+Node 20.18.3, 20.19.5, 22.11.0, 22.24.0, 24.22.3 and 26.13.1. `openai` 4 is only
+patched once the application has loaded it: `import "openai/shims/web"` throws if
+something else loaded the client first.
+
+`import-in-the-middle`, which `@opentelemetry/instrumentation` brings along, does the
+same job and is not used. It has to be registered before the application is loaded,
+so it takes a flag on every start command, and it can't help a file that has `init()`
+below its imports.
+
 **`ai >=5 <8`.** 5.0.237 and 6.0.256 emit the span `src/vercel-ai.ts` translates.
 7 emits none and has a registry for integrations instead, which
 `src/vercel-ai-v7.ts` uses. 19 of the 80 releases in 7.0.x were each run with a

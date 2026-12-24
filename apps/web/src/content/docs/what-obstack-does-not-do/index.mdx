@@ -31,6 +31,10 @@ reporting zero of them would be priced at $0.
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
 
+**obstack-js does not find a model client that is inside your bundle**, and
+nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
+esbuild that is `--packages=external`.
+
 {/* D302 */}
 
 **Register obstack-js or `@ai-sdk/otel`, not both.** Both emit an llm span for

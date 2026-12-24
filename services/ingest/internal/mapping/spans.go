@@ -7,35 +7,34 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
-	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 )
 
 // SpanRows maps a decoded trace payload to obstack.spans rows. A span that
-// cannot be mapped is dropped and counted (D6) — the rest of the payload still
-// lands, because one malformed span in a batch of ten thousand is not a reason
-// to lose the other 9,999.
+// cannot be mapped is dropped (D6) and returned in rejected, to be counted and for
+// the sender to be told — the rest of the payload still lands, because one malformed
+// span in a batch of ten thousand is not a reason to lose the other 9,999.
 //
 // prices is the workspace's table — the embedded list with its D108 overrides
 // layered on — resolved by the caller once per export, not per span. It is
 // required: the writer resolves it (nil there means the embedded list), so a
 // span priced by the wrong workspace's table is not a shape this can reach.
-func SpanRows(workspaceID string, td ptrace.Traces, prices *pricing.Table) []SpanRow {
-	rows := make([]SpanRow, 0, td.SpanCount())
+func SpanRows(workspaceID string, td ptrace.Traces, prices *pricing.Table) (rows []SpanRow, rejected Rejected) {
+	rows = make([]SpanRow, 0, td.SpanCount())
 	for _, rs := range td.ResourceSpans().All() {
 		res := mapResource(rs.Resource().Attributes())
 		for _, ss := range rs.ScopeSpans().All() {
 			for _, span := range ss.Spans().All() {
 				row, err := mapSpan(workspaceID, res, ss.Scope(), span, prices)
 				if err != nil {
-					metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
+					rejected.Spans.add(span.Name(), 1)
 					continue
 				}
 				rows = append(rows, row)
 			}
 		}
 	}
-	return rows
+	return rows, rejected
 }
 
 func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScope, span ptrace.Span, prices *pricing.Table) (SpanRow, error) {

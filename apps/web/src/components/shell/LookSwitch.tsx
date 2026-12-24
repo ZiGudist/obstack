@@ -3,6 +3,7 @@
 import { useId, useRef, useSyncExternalStore } from "react";
 import { SunMoon } from "lucide-react";
 import { DEFAULT_LOOK, lookCookie, LOOKS, type Look } from "@/lib/look";
+import { sendEvent } from "@/lib/website-events";
 
 const NAMES: Record<Look, string> = { dark: "Dark", light: "Light", ocean: "Ocean" };
 
@@ -22,6 +23,7 @@ export function useLook(): Look {
 }
 
 function wear(look: Look) {
+  sendEvent("Look chosen", { look });
   document.cookie = lookCookie(look, location.hostname, Date.now());
   const change = () => {
     document.documentElement.dataset.look = look;

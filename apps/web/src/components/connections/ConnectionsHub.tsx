@@ -89,15 +89,17 @@ export type ConnectedPanel =
     }
   | { mode: "demo"; sources: ConnectedSource[] };
 
-/** Errors: decode plus unsupported plus cardinality-cap drops, and deliberately
- *  NOT quota drops — a sampled-out record is the degradation the plan bought,
- *  and summing it in would tell an operator their exporter is broken while it
- *  is working exactly as designed (the basis `server/ingest-health.ts` states,
- *  D162). Cardinality drops join the other two rather than getting a third
- *  bucket: like a decode failure or an unsupported signal, a workspace hitting
- *  its D363 §2 series cap is a fault in what is being sent (a label-explosion
- *  bug, most often) — not a tier the customer bought, which is the line that
- *  keeps quota out. */
+/** Errors: decode plus unsupported plus cardinality-cap drops. Unsupported is
+ *  two things that ask for the same answer, a change in the sender: a request of
+ *  a type obstack does not read, and a record it cannot store, such as a point of
+ *  a summary metric. Deliberately NOT quota drops — a sampled-out record is the
+ *  degradation the plan bought, and summing it in would tell an operator their
+ *  exporter is broken while it is working exactly as designed (the basis
+ *  `server/ingest-health.ts` states, D162). Cardinality drops join the other two
+ *  rather than getting a third bucket: like a decode failure or an unsupported
+ *  signal, a workspace hitting its D363 §2 series cap is a fault in what is being
+ *  sent (a label-explosion bug, most often) — not a tier the customer bought,
+ *  which is the line that keeps quota out. */
 export function sourceErrors(source: LiveSource): number {
   return source.droppedDecode + source.droppedUnsupported + source.droppedCardinality;
 }
@@ -332,7 +334,7 @@ export function ConnectionsHub({
              counters, and both are as fresh as the last metering flush. */
           <p className="border-t border-line px-3.5 py-2 font-mono text-[10.5px] leading-relaxed text-faint">
             {data.asOf
-              ? `rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`
+              ? `rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops: requests obstack could not read, records it cannot store, and new series over the limit${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`
               : "no events on any key yet — these counts start with the first accepted record"}
           </p>
         )}

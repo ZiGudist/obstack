@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
 // The mock pod list this surface used to offer in BOTH modes (D51(d)). Imported
@@ -53,7 +53,13 @@ function logRow(overrides: {
   timestamp: string;
   body: string;
   k8s_pod: string;
+  workspace_id?: string;
+  service?: string;
+  k8s_container?: string;
+  attributes?: Record<string, string>;
+  resource_attributes?: Record<string, string>;
   trace_id?: string;
+  span_id?: string;
   severity_number?: number;
   severity_text?: string;
   prompt?: string;
@@ -109,6 +115,10 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
   const CAP_POD = `it-cappod-${suffix}`;
   const EXACT_POD = `it-exactpod-${suffix}`;
   const TRACE_ID = `it_logtrace_${suffix}`;
+  const SERVICE = "demo-agent-it"; // `logRow`'s own
+  const OTHER_SERVICE = `it-othersvc-${suffix}`;
+  const CARRIER_SERVICE = `it-carriersvc-${suffix}`;
+  const OLD_SERVICE = `it-oldsvc-${suffix}`;
 
   // Distinct timestamps, newest first in this literal order, so the baseline
   // assertion is an ORDER assertion too.
@@ -129,14 +139,14 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
     format: "JSONEachRow",
     values: [
       logRow({ timestamp: at(1_000), body: bodyA, k8s_pod: POD }),
-      logRow({ timestamp: at(2_000), body: bodyB, k8s_pod: OTHER_POD }),
+      logRow({ timestamp: at(2_000), body: bodyB, k8s_pod: OTHER_POD, service: OTHER_SERVICE }),
       logRow({ timestamp: at(3_000), body: bodyC, k8s_pod: POD, severity_number: 17, severity_text: "ERROR" }),
       logRow({ timestamp: at(4_000), body: bodyD, k8s_pod: POD, trace_id: TRACE_ID }),
       // outside the 6h default window — the time-range filter's control row
       logRow({ timestamp: at(7 * HOUR_MS), body: bodyE, k8s_pod: POD }),
       // D42 content carrier: non-empty prompt, EMPTY body. Must not render, must
       // not be counted, must not match — and its pod must not be offered.
-      logRow({ timestamp: at(5_000), body: "", k8s_pod: CARRIER_POD, prompt: `carrier ${TOKEN} ${CARRIERTOK}` }),
+      logRow({ timestamp: at(5_000), body: "", k8s_pod: CARRIER_POD, service: CARRIER_SERVICE, prompt: `carrier ${TOKEN} ${CARRIERTOK}` }),
       // severity by TEXT only: ingest never invents a number (mapping/logs.go),
       // so this is the shape the SQL's severity_text arm exists for.
       logRow({ timestamp: at(6_000), body: bodyG, k8s_pod: POD, severity_number: 0, severity_text: "ERROR" }),
@@ -145,7 +155,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
       logRow({ timestamp: at(8_000), body: bodyI, k8s_pod: PODNAME_POD }),
       // pod-less, the shape every non-k8s sender produces: renders, but an empty
       // pod is not an option
-      logRow({ timestamp: at(9_000), body: bodyJ, k8s_pod: "" }),
+      logRow({ timestamp: at(9_000), body: bodyJ, k8s_pod: "", service: OTHER_SERVICE }),
       logRow({ timestamp: at(10_000), body: bodyK, k8s_pod: POD, severity_number: 5, severity_text: "DEBUG" }),
       // NOT a carrier: a real log line that ALSO carries GenAI content. Ingest
       // fills `body` from the record and `prompt`/`completion` from the GenAI
@@ -162,7 +172,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
       }),
       // Only this pod's rows sit outside the default window, so it is the pod
       // option list's time-bound control row.
-      logRow({ timestamp: at(7 * HOUR_MS + 60_000), body: `stale ${suffix}`, k8s_pod: OLD_POD }),
+      logRow({ timestamp: at(7 * HOUR_MS + 60_000), body: `stale ${suffix}`, k8s_pod: OLD_POD, service: OLD_SERVICE }),
       // cap fixtures: one pod with exactly the cap, one with cap+1
       ...Array.from({ length: LOG_SEARCH_CAP }, (_, i) =>
         logRow({ timestamp: at(20_000 + i), body: `exact ${suffix} ${i}`, k8s_pod: EXACT_POD }),
@@ -215,6 +225,11 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
       bodyK,
       bodyL,
     ]);
+    // service — controls: every row of the other service, with and without a pod
+    assert.deepEqual(await bodies({ q: TOKEN, service: OTHER_SERVICE }), [bodyB, bodyJ]);
+    assert.deepEqual(await bodies({ q: TOKEN, service: OTHER_SERVICE, pod: OTHER_POD }), [bodyB]);
+    assert.deepEqual(await bodies({ q: TOKEN, service: SERVICE, pod: POD, minSeverity: "error" }), [bodyC, bodyG]);
+    assert.deepEqual(await bodies({ q: TOKEN, service: SERVICE.slice(0, -1) }), [], "the service filter is not exact");
     // on-trace only — control: every trace-less row above
     assert.deepEqual(await bodies({ q: TOKEN, onTraceOnly: true }), [bodyD]);
     // free text — control: every other row carrying TOKEN
@@ -325,6 +340,20 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
     );
   });
 
+  await t.test("service options follow the pods' rules, and a row says which service wrote it", async () => {
+    const { logs, services } = await queryLogSearch(ch, { q: TOKEN });
+    assert.deepEqual(services, [SERVICE, OTHER_SERVICE].sort(), "narrowed by the search, or outside the window");
+    assert.deepEqual((await queryLogSearch(ch, { service: OTHER_SERVICE })).services, services, "the filter ate its own options");
+    const wide = (await queryLogSearch(ch, { rangeMs: 8 * HOUR_MS })).services;
+    assert.ok(wide.includes(OLD_SERVICE));
+    assert.ok(!wide.includes(CARRIER_SERVICE), "a service whose only rows are carriers was offered");
+    assert.equal(logs.find((l) => l.body === bodyA)?.service, SERVICE);
+    assert.deepEqual(
+      logs.filter((l) => l.service === OTHER_SERVICE).map((l) => [l.body, l.pod]),
+      [[bodyB, OTHER_POD], [bodyJ, ""]],
+    );
+  });
+
   await t.test("the cap is a fact: cap+1 fetch, one slice, truncation only when proven", async () => {
     const capped = await queryLogSearch(ch, { pod: CAP_POD });
     assert.equal(capped.logs.length, LOG_SEARCH_CAP);
@@ -355,7 +384,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
   // D13: one rule, two implementations. Free text on this surface is the body
   // and only the body, so an equivalent mock fixture is just the same string.
   await t.test("live and mock return the same free-text verdicts over an equivalent fixture", async () => {
-    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, pod: POD });
+    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, service: SERVICE, pod: POD });
     const cases: [string, boolean, boolean][] = [
       [ONLYBODY, true, false],
       [ACCENT_QUERY, false, true],
@@ -425,5 +454,162 @@ test("cross-tenant disjointness (D96) against a seeded ClickHouse", async (t) =>
     assert.ok(podsB.includes(bPod), "workspace B is not offered its own pod — the fixture is missing");
     assert.ok(!podsA.includes(bPod), "workspace A was offered a pod that only exists in workspace B");
     assert.ok(!podsB.includes(aPod), "workspace B was offered a pod that only exists in workspace A");
+  });
+});
+
+// One line, opened (`queryLogLine`). Log rows have no key, so what is proven here
+// is that an id from the list finds exactly the rows it can mean, in this
+// workspace only, and that two rows nobody can tell apart are both answered.
+test("one line opens whole against a seeded ClickHouse", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { LINE_MATCH_CAP } = await import("./logs");
+  const { dataForSessionContext } = await import("@/server/data");
+  const { logLineResponse } = await import("@/server/log-line");
+
+  const run = randomBytes(4).toString("hex");
+  const A = `ws_line_a_${run}`;
+  const B = `ws_line_b_${run}`;
+  const as = (workspaceId: string) => dataForSessionContext({ userId: "u", orgId: "o", workspaceId });
+  const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+  // Two lines one nanosecond apart, inside one millisecond.
+  const ns = BigInt(Date.now() - 60_000) * NS_PER_MS + BigInt(123_456);
+  const at = (step: number) => chTimestamp(ns + BigInt(step));
+  const row = (over: Parameters<typeof logRow>[0]) => logRow({ workspace_id: A, service: "shop", ...over });
+  const long = `start ${"é".repeat(20_000)} end`;
+  const html = '<img src=x onerror="alert(1)">';
+
+  await seed.insert({
+    table: "logs",
+    format: "JSONEachRow",
+    values: [
+      row({
+        timestamp: at(0), body: "whole\n  CAFÉ line", k8s_pod: "shop-1", k8s_container: "web",
+        trace_id: TRACE, span_id: "00f067aa0ba902b7", severity_number: 17, severity_text: "ERROR",
+        attributes: { "zz.last": "1", "aa.first": html, "http.response.status_code": "500", long },
+        resource_attributes: { "service.name": "shop", "cloud.region": "eu-west-1" },
+      }),
+      row({ timestamp: at(1), body: "whole\n  CAFÉ line", k8s_pod: "shop-1", trace_id: TRACE, severity_number: 17, severity_text: "ERROR" }),
+      // the same instant and text, told apart by one thing the row shows each
+      row({ timestamp: at(2), body: "same instant", k8s_pod: "" }),
+      row({ timestamp: at(2), body: "same instant", k8s_pod: "", service: "cart" }),
+      row({ timestamp: at(2), body: "same instant", k8s_pod: "shop-2" }),
+      row({ timestamp: at(2), body: "same instant", k8s_pod: "", severity_number: 13, severity_text: "WARN" }),
+      // nothing the row shows tells these three apart; the store does, for one of them
+      row({ timestamp: at(3), body: "twice", k8s_pod: "", attributes: { try: "1" } }),
+      row({ timestamp: at(3), body: "twice", k8s_pod: "", attributes: { try: "1" } }),
+      row({ timestamp: at(3), body: "twice", k8s_pod: "", attributes: { try: "2" } }),
+      ...Array.from({ length: LINE_MATCH_CAP + 5 }, () => row({ timestamp: at(4), body: "many", k8s_pod: "" })),
+      // carries GenAI content and no text: not a line of this screen, whatever its id
+      row({ timestamp: at(5), body: "", k8s_pod: "", prompt: "secret prompt" }),
+      // the other tenant has the very same line at the very same time, and one of its own
+      row({ workspace_id: B, timestamp: at(2), body: "same instant", k8s_pod: "", attributes: { tenant: "b" } }),
+      row({ workspace_id: B, timestamp: at(6), body: "only b", k8s_pod: "" }),
+    ],
+  });
+
+  const a = as(A);
+  const list = (await a.searchLogs({})).logs;
+  const rows = (body: string) => list.filter((l) => l.body === body);
+  const open = async (id: string) => {
+    const found = await a.getLogLine(id);
+    assert.ok(found, `${id} does not open`);
+    return found;
+  };
+
+  await t.test("every field of the line, exact to the nanosecond, and a value as it was sent", async () => {
+    const [later, first] = rows("whole\n  CAFÉ line");
+    assert.equal(first.ts, later.ts, "the fixture no longer puts two lines in one millisecond");
+    const { lines, total } = await open(first.id);
+    assert.equal(total, 1, "a line one nanosecond away was taken for the same one");
+    assert.deepEqual(lines, [
+      {
+        atNs: String(ns),
+        severity: "error",
+        body: "whole\n  CAFÉ line",
+        service: "shop",
+        namespace: "it-ns",
+        pod: "shop-1",
+        container: "web",
+        traceId: TRACE,
+        spanId: "00f067aa0ba902b7",
+        attributes: { "aa.first": html, "http.response.status_code": "500", long, "zz.last": "1" },
+        resourceAttributes: { "cloud.region": "eu-west-1", "service.name": "shop" },
+        copies: 1,
+      },
+    ]);
+    // Each store keeps its own key order; the screen shows one.
+    assert.deepEqual(Object.keys(lines[0].attributes), ["aa.first", "http.response.status_code", "long", "zz.last"]);
+    assert.equal((await open(later.id)).lines[0].atNs, String(ns + BigInt(1)));
+  });
+
+  await t.test("lines of one instant stay apart by service, pod and severity", async () => {
+    const same = rows("same instant");
+    assert.equal(same.length, 4);
+    assert.equal(new Set(same.map((l) => l.id)).size, 4);
+    for (const line of same) {
+      const { lines, total } = await open(line.id);
+      assert.equal(total, 1);
+      assert.deepEqual([lines[0].service, lines[0].pod, lines[0].severity], [line.service, line.pod, line.severity]);
+    }
+  });
+
+  await t.test("rows that look the same answer with every line they can be", async () => {
+    const twice = rows("twice");
+    assert.equal(twice.length, 3);
+    assert.equal(new Set(twice.map((l) => l.id)).size, 3, "two rows of the list share a render key");
+    for (const line of twice) {
+      const { lines, total } = await open(line.id);
+      assert.equal(total, 3);
+      assert.deepEqual(lines.map((l) => [l.attributes.try, l.copies]), [["1", 2], ["2", 1]]);
+    }
+  });
+
+  await t.test("a flood of copies is counted in full and read to the cap", async () => {
+    const { lines, total } = await open(rows("many")[0].id);
+    assert.equal(total, LINE_MATCH_CAP + 5);
+    assert.deepEqual(lines.map((l) => l.copies), [LINE_MATCH_CAP]);
+  });
+
+  await t.test("an id stays the same when the list is read again under another filter", async () => {
+    const [line] = rows("same instant").filter((l) => l.service === "cart");
+    const again = (await a.searchLogs({ service: "cart", rangeMs: 3_600_000 })).logs;
+    assert.deepEqual(again.map((l) => l.id), [line.id]);
+  });
+
+  await t.test("another workspace's line is a line that does not exist", async () => {
+    const b = as(B);
+    const [onlyB] = (await b.searchLogs({ q: "only b" })).logs;
+    assert.equal((await b.getLogLine(onlyB.id))?.total, 1, "its own workspace cannot open it, so the refusals prove nothing");
+
+    const unknown = onlyB.id.replace(/^\d+/, (at) => String(BigInt(at) + BigInt(1)));
+    const answers = await Promise.all(
+      [onlyB.id, unknown, "nonsense", ""].map(async (id) => {
+        const response = await logLineResponse(a, id);
+        return { status: response.status, headers: [...response.headers], body: await response.text() };
+      }),
+    );
+    for (const answer of answers) assert.deepEqual(answer, answers[1]);
+    assert.equal(answers[1].status, 404);
+
+    // The same line in both: the one id opens each workspace's own.
+    const shared = rows("same instant").find((l) => l.service === "shop" && !l.pod && l.severity === "info")!;
+    assert.deepEqual((await open(shared.id)).lines[0].attributes, {});
+    assert.equal((await b.getLogLine(shared.id))?.total, 1);
+    assert.deepEqual((await b.getLogLine(shared.id))?.lines[0].attributes, { tenant: "b" });
+  });
+
+  await t.test("a content carrier does not open, and an odd id is no error", async () => {
+    // The print of an empty line of this service, as the store itself computes it.
+    const md5 = createHash("md5").update("9|INFO|shop||").digest("hex");
+    assert.equal(await a.getLogLine(`${ns + BigInt(5)}--${md5}-0`), undefined);
+    // Its falsifier: the same recipe finds a line that has a body.
+    const twice = createHash("md5").update("9|INFO|shop||twice").digest("hex");
+    assert.equal((await a.getLogLine(`${ns + BigInt(3)}--${twice}-0`))?.total, 3);
+    for (const trace of ["'; DROP TABLE x; --", "a\0b", "%00", "{workspace_id:String}"]) {
+      assert.equal(await a.getLogLine(`${ns}-${trace}-${md5}-0`), undefined);
+    }
+    assert.equal(await a.getLogLine(`9223372036854775807--${md5}-0`), undefined);
   });
 });

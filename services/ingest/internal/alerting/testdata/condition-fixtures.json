@@ -235,6 +235,31 @@
     "valid": false
   },
   {
+    "name": "valid/metric that alerts when no data arrives",
+    "condition": { "source": "metric", "metric": "kafka.consumer.lag", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1000, "filters": { "topic": "orders" }, "onNoData": "alert" },
+    "valid": true
+  },
+  {
+    "name": "valid/trace that alerts when no data arrives",
+    "condition": { "source": "trace", "signal": "error_rate_pct", "service": "checkout", "window": "15m", "op": ">", "threshold": 5, "onNoData": "alert" },
+    "valid": true
+  },
+  {
+    "name": "invalid/onNoData nothing (doing nothing is the key's absence)",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "avg", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "onNoData": "nothing" },
+    "valid": false
+  },
+  {
+    "name": "invalid/onNoData null",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "avg", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "onNoData": null },
+    "valid": false
+  },
+  {
+    "name": "invalid/onNoData as a boolean",
+    "condition": { "source": "trace", "signal": "p95_ms", "service": null, "window": "5m", "op": ">", "threshold": 100, "onNoData": true },
+    "valid": false
+  },
+  {
     "name": "invalid/condition is an array",
     "condition": [],
     "valid": false

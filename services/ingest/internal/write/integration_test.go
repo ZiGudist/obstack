@@ -49,9 +49,9 @@ func newWorkspace(t *testing.T, store *telemetrytest.Store) string {
 // rows are in by the time Close returns, and Postgres, whose rows are in when each
 // call does. (Direct shares Writer's INSERTs, and cmd/ingest tests it end to end.)
 type exporter interface {
-	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces)
+	ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected
 	ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs)
-	ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) (cardinalityDrops int)
+	ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected
 	Close(ctx context.Context) error
 }
 
@@ -60,10 +60,12 @@ type postgresExporter struct {
 	t *testing.T
 }
 
-func (p postgresExporter) ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) {
-	if err := p.StoreTraces(ctx, workspaceID, td, metering.Usage{}); err != nil {
+func (p postgresExporter) ConsumeTraces(ctx context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected {
+	rejected, err := p.StoreTraces(ctx, workspaceID, td, metering.Usage{})
+	if err != nil {
 		p.t.Errorf("store traces: %v", err)
 	}
+	return rejected
 }
 
 func (p postgresExporter) ConsumeLogs(ctx context.Context, workspaceID string, ld plog.Logs) {
@@ -72,12 +74,12 @@ func (p postgresExporter) ConsumeLogs(ctx context.Context, workspaceID string, l
 	}
 }
 
-func (p postgresExporter) ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) int {
-	drops, err := p.StoreMetrics(ctx, workspaceID, md, metering.Usage{})
+func (p postgresExporter) ConsumeMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
+	rejected, err := p.StoreMetrics(ctx, workspaceID, md, metering.Usage{})
 	if err != nil {
 		p.t.Errorf("store metrics: %v", err)
 	}
-	return drops
+	return rejected
 }
 
 func (postgresExporter) Close(context.Context) error { return nil }
@@ -788,19 +790,19 @@ func TestConsumeMetricsCardinalityCapDropsNewSeriesButKeepsEstablished(t *testin
 	w := newWriterWithCap(t, store, 2)
 
 	// Two distinct new series, both under the cap of 2: no drops.
-	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.a", 1, base)); drops != 0 {
+	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.a", 1, base)).NewSeries.Count; drops != 0 {
 		t.Fatalf("series a: cardinalityDrops = %d, want 0", drops)
 	}
-	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.b", 2, base.Add(time.Second))); drops != 0 {
+	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.b", 2, base.Add(time.Second))).NewSeries.Count; drops != 0 {
 		t.Fatalf("series b: cardinalityDrops = %d, want 0", drops)
 	}
 	// The workspace is now at cap (2/2). A further point on an ALREADY
 	// established series is still admitted — established series never drop.
-	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.a", 3, base.Add(2*time.Second))); drops != 0 {
+	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.a", 3, base.Add(2*time.Second))).NewSeries.Count; drops != 0 {
 		t.Fatalf("established series a at cap: cardinalityDrops = %d, want 0", drops)
 	}
 	// A third, brand-new series arriving at cap is dropped and counted.
-	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.c", 4, base.Add(3*time.Second))); drops != 1 {
+	if drops := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.cap.c", 4, base.Add(3*time.Second))).NewSeries.Count; drops != 1 {
 		t.Fatalf("new series c past cap: cardinalityDrops = %d, want 1", drops)
 	}
 
@@ -838,7 +840,7 @@ func TestWriterSeedsSeriesCacheFromMetricSeriesAtBoot(t *testing.T) {
 
 	first := newWriterWithCap(t, store, 2)
 	for i, name := range []string{"it.seed.a", "it.seed.b"} {
-		if drops := first.ConsumeMetrics(ctx, workspaceID, gaugeMetric(name, float64(i), now)); drops != 0 {
+		if drops := first.ConsumeMetrics(ctx, workspaceID, gaugeMetric(name, float64(i), now)).NewSeries.Count; drops != 0 {
 			t.Fatalf("first writer, %s: cardinalityDrops = %d, want 0", name, drops)
 		}
 	}
@@ -851,12 +853,12 @@ func TestWriterSeedsSeriesCacheFromMetricSeriesAtBoot(t *testing.T) {
 	second := newWriterWithCap(t, store, 2)
 	t.Cleanup(func() { second.Close(context.Background()) })
 
-	if drops := second.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.seed.c", 3, now.Add(time.Second))); drops != 1 {
+	if drops := second.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.seed.c", 3, now.Add(time.Second))).NewSeries.Count; drops != 1 {
 		t.Fatalf("restarted writer, new series c: cardinalityDrops = %d, want 1 — the cap must already be full from the seed", drops)
 	}
 	// And the seeded series themselves are established, not re-admitted as new:
 	// they still pass at a cap they exactly fill.
-	if drops := second.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.seed.a", 4, now.Add(2*time.Second))); drops != 0 {
+	if drops := second.ConsumeMetrics(ctx, workspaceID, gaugeMetric("it.seed.a", 4, now.Add(2*time.Second))).NewSeries.Count; drops != 0 {
 		t.Fatalf("restarted writer, seeded series a: cardinalityDrops = %d, want 0 (seeded, not new)", drops)
 	}
 

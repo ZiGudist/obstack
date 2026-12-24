@@ -68,8 +68,8 @@ processors:
 
   # Two kinds of number leave the receiver typed as a cumulative sum but are
   # really a current level, and ingest would store their change instead:
-  #   - sums that can go down, such as redis.clients.connected.
-  #     `cumulative_to_delta` skips these by design;
+  #   - sums that can go down, such as redis.clients.connected, in older versions
+  #     of obstack. `cumulative_to_delta` skips these by design;
   #   - redis.uptime. As a gauge it falls back to near zero when Redis restarts,
   #     which is the clearest sign of a restart there is.
   transform/levels:

@@ -26,7 +26,7 @@ var ErrUnstorable = errors.New("a record holds a value that cannot be stored")
 //
 // The caller holds one export per workspace at a time, from this call until the
 // INSERT is decided; two would record undo state over each other.
-func HeldMetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int, undo func()) {
+func HeldMetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, rejected Rejected, undo func()) {
 	before := map[uint64]seriesState{}
 	cache.mu.Lock()
 	if cache.held == nil {
@@ -35,13 +35,13 @@ func HeldMetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) 
 	cache.held[workspaceID] = before
 	cache.mu.Unlock()
 
-	rows, cardinalityDrops = MetricRows(workspaceID, md, cache)
+	rows, rejected = MetricRows(workspaceID, md, cache)
 
 	cache.mu.Lock()
 	delete(cache.held, workspaceID)
 	cache.mu.Unlock()
 
-	return rows, cardinalityDrops, func() {
+	return rows, rejected, func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		for hash, was := range before {
@@ -62,7 +62,7 @@ func HasCumulative(md pmetric.Metrics) bool {
 			for _, m := range sm.Metrics().All() {
 				switch m.Type() {
 				case pmetric.MetricTypeSum:
-					if m.Sum().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
+					if m.Sum().IsMonotonic() && m.Sum().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
 						return true
 					}
 				case pmetric.MetricTypeHistogram:

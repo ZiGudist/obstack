@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LogRecord, Span, Trace } from "@/lib/types";
 import { NOW } from "@/mock/generate";
-import { streamLogs } from "@/mock/logstream";
+import { podOptions, streamLogs } from "@/mock/logstream";
 import { allTraces } from "@/mock/traces";
-import { mockLogMatches, mockMatches, mockSearchLogs, mockSearchTraces } from "./data";
+import { dataForSession, mockLogMatches, mockMatches, mockSearchLogs, mockSearchTraces } from "./data";
 import { SEVERITY_ORDER } from "@/lib/logs-filter";
 import { pods as infraPods } from "@/mock/infra";
 import { LOG_SEARCH_CAP, type LogLine } from "./queries/logs";
@@ -274,6 +274,7 @@ const logLine = (over: Partial<LogLine> & { id: string }): LogLine => ({
   ts: NOW - 60_000,
   severity: "info",
   body: "an ordinary log line",
+  service: "svc-1",
   pod: "pod-1",
   ...over,
 });
@@ -304,33 +305,39 @@ test("each mock logs filter narrows with a control line that would otherwise pas
     logLine({ id: "keep-info", body: "keeper info line" }),
     logLine({ id: "ctl-debug", body: "control debug line", severity: "debug" }),
     logLine({ id: "ctl-pod", body: "control other pod", pod: "pod-2" }),
+    logLine({ id: "ctl-service", body: "control other service", service: "svc-2" }),
     logLine({ id: "keep-trace", body: "keeper on trace", traceId: "t1" }),
     logLine({ id: "ctl-old", body: "control out of window", ts: NOW - 7 * 3_600_000 }),
   ];
   const ids = (filter: Parameters<typeof mockSearchLogs>[1]) =>
     mockSearchLogs(all, filter).logs.map((l) => l.id);
 
-  assert.deepEqual(ids({}), ["keep-info", "ctl-debug", "ctl-pod", "keep-trace"]);
-  assert.deepEqual(ids({ minSeverity: "info" }), ["keep-info", "ctl-pod", "keep-trace"]);
-  assert.deepEqual(ids({ pod: "pod-1" }), ["keep-info", "ctl-debug", "keep-trace"]);
+  assert.deepEqual(ids({}), ["keep-info", "ctl-debug", "ctl-pod", "ctl-service", "keep-trace"]);
+  assert.deepEqual(ids({ minSeverity: "info" }), ["keep-info", "ctl-pod", "ctl-service", "keep-trace"]);
+  assert.deepEqual(ids({ pod: "pod-1" }), ["keep-info", "ctl-debug", "ctl-service", "keep-trace"]);
+  assert.deepEqual(ids({ service: "svc-1" }), ["keep-info", "ctl-debug", "ctl-pod", "keep-trace"]);
+  assert.deepEqual(ids({ service: "svc-1", pod: "pod-1", minSeverity: "info" }), ["keep-info", "keep-trace"]);
   assert.deepEqual(ids({ onTraceOnly: true }), ["keep-trace"]);
   assert.deepEqual(ids({ q: "keeper" }), ["keep-info", "keep-trace"]);
   assert.deepEqual(ids({ rangeMs: 8 * 3_600_000 }), [
     "keep-info",
     "ctl-debug",
     "ctl-pod",
+    "ctl-service",
     "keep-trace",
     "ctl-old",
   ]);
 });
 
-test("mock logs pod options describe the window, never the current narrowing", () => {
+test("mock logs service and pod options describe the window, never the current narrowing", () => {
   const all: LogLine[] = [
-    logLine({ id: "a", pod: "pod-b" }),
-    logLine({ id: "b", pod: "pod-a" }),
-    logLine({ id: "c", pod: "" }),
-    logLine({ id: "d", pod: "pod-old", ts: NOW - 7 * 3_600_000 }),
+    logLine({ id: "a", pod: "pod-b", service: "svc-b" }),
+    logLine({ id: "b", pod: "pod-a", service: "svc-a" }),
+    logLine({ id: "c", pod: "", service: "" }),
+    logLine({ id: "d", pod: "pod-old", service: "svc-old", ts: NOW - 7 * 3_600_000 }),
   ];
+  assert.deepEqual(mockSearchLogs(all, { service: "svc-a" }).services, ["svc-a", "svc-b"]);
+  assert.deepEqual(mockSearchLogs(all, { rangeMs: 8 * 3_600_000 }).services, ["svc-a", "svc-b", "svc-old"]);
   assert.deepEqual(mockSearchLogs(all, { pod: "pod-a" }).pods, ["pod-a", "pod-b"]);
   assert.deepEqual(mockSearchLogs(all, { rangeMs: 8 * 3_600_000 }).pods, [
     "pod-a",
@@ -365,15 +372,45 @@ test("the mock stream carries no bodyless rows, so the D42 carrier rule has no m
 });
 
 test("mock default /app/logs window is today's list: the first cap rows of the stream, unchanged", () => {
-  const { logs, truncated, pods, nowMs } = mockSearchLogs(streamLogs, {});
+  const { logs, truncated, services, pods, nowMs } = mockSearchLogs(streamLogs, {});
   assert.deepEqual(
     logs.map((l) => l.id),
     streamLogs.slice(0, LOG_SEARCH_CAP).map((l) => l.id),
     "the D50 default window or the severity floor changed what mock mode renders by default",
   );
   assert.equal(truncated, streamLogs.length > LOG_SEARCH_CAP);
-  assert.deepEqual(pods, [...new Set(streamLogs.map((l) => l.pod))].sort());
+  assert.deepEqual(pods, podOptions);
+  assert.deepEqual(services, [...new Set(streamLogs.map((l) => l.service))].sort());
   assert.equal(nowMs, NOW, "mock ages must derive from the mock clock, never the wall clock (F6/F7)");
+});
+
+test("every line of the demo opens, and says the same as its row", async () => {
+  const data = await dataForSession();
+  assert.equal(new Set(streamLogs.map((l) => l.id)).size, streamLogs.length, "two demo lines share an id");
+  for (const line of streamLogs) {
+    const found = await data.getLogLine(line.id);
+    assert.equal(found?.total, 1, line.id);
+    const [detail] = found.lines;
+    assert.deepEqual(
+      [detail.body, detail.service, detail.pod, detail.severity, detail.traceId],
+      [line.body, line.service, line.pod, line.severity, line.traceId],
+    );
+    assert.equal(Number(BigInt(detail.atNs) / BigInt(1_000_000)), line.ts, `${line.id} opens at another time`);
+    assert.equal(detail.resourceAttributes["service.name"], line.service);
+    if (line.traceId) {
+      const trace = allTraces.find((t) => t.id === line.traceId);
+      assert.ok(trace?.spans.some((s) => s.id === detail.spanId), `${line.id} names a span its trace does not have`);
+    }
+  }
+  assert.equal(await data.getLogLine("no-such-line"), undefined);
+});
+
+test("the demo shows a service without a pod in the first window", () => {
+  const { logs } = mockSearchLogs(streamLogs, {});
+  assert.ok(logs.some((l) => l.service && !l.pod));
+  assert.ok(logs.some((l) => l.service && l.pod));
+  // What is only read when a line is opened must not travel with the list.
+  assert.ok(logs.every((l) => !("attributes" in l) && !("resourceAttributes" in l)));
 });
 
 test("SEVERITY_ORDER is the one severity ranking both the SQL and the mock filter index into", () => {

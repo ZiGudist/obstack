@@ -4,7 +4,7 @@ import * as clickhouse from "./clickhouse";
 import type { ScopedClickHouse } from "./clickhouse";
 import { forWorkspace } from "./clickhouse";
 import { dataForSession, dataForSessionContext, dataForWorkspace, NoSessionError } from "./data";
-import { queryLogSearch } from "./queries/logs";
+import { queryLogLine, queryLogSearch } from "./queries/logs";
 import { queryOverview } from "./queries/overview";
 import { queryTrace, queryTraceSearch } from "./queries/traces";
 import { bindForPostgres, postgresTelemetry } from "./telemetry-store";
@@ -193,6 +193,7 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     ["queryTrace", 4, (ch) => queryTrace(ch, "t1")],
     ["queryTraceSearch", 2, (ch) => queryTraceSearch(ch, { q: "needle" })],
     ["queryLogSearch", 2, (ch) => queryLogSearch(ch, { q: "needle" })],
+    ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
     ["queryOverview", 2, (ch) => queryOverview(ch, "6h")],
   ];
 

@@ -21,7 +21,7 @@ export default async function LogsPage({
 }) {
   const filters = parseLogsUrl(await searchParams);
   // Scoped to the signed-in session's workspace (D113) — both this window and
-  // the pod options it offers.
+  // the service and pod options it offers.
   const data = await dataForSession();
   const result = await data.searchLogs(toLogFilter(filters));
 
@@ -29,6 +29,7 @@ export default async function LogsPage({
     <LogsExplorer
       {...filters}
       logs={result.logs}
+      services={result.services}
       pods={result.pods}
       truncated={result.truncated}
       nowMs={result.nowMs}

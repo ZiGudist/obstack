@@ -137,8 +137,9 @@ Every metric carries `server.address` and `server.port`. Where it applies,
 
 **Mind the number of tables.** Each table makes 9 series and each index 2. A
 workspace holds 25,000 active series. Past that, new series from any source are
-dropped, and the collector's log does not say so. If you have thousands of tables
-or partitions, name only the databases you need in `POSTGRES_DATABASES`.
+dropped, and the collector logs the warning `Partial success response` with the
+number of points. If you have thousands of tables or partitions, name only the
+databases you need in `POSTGRES_DATABASES`.
 
 ## Why query text is not sent
 

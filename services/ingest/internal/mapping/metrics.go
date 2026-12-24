@@ -27,9 +27,12 @@
 // # Delta normalization (D363 packet §1)
 //
 // Every row obstack stores is DELTA. Gauges pass through untouched — a gauge
-// has no "since last report" to normalize. Cumulative sums and cumulative
-// histograms convert through the per-series SeriesCache below, keyed on the
-// previous value (or bucket snapshot) plus start_time:
+// has no "since last report" to normalize. So does a cumulative sum that is not
+// monotonic (a queue's length, open connections): its value is a level, a drop
+// in it is not a reset, and the readers know a level by the type gauge — so
+// that is the type it is stored and hashed under. Cumulative monotonic sums and
+// cumulative histograms convert through the per-series SeriesCache below, keyed
+// on the previous value (or bucket snapshot) plus start_time:
 //
 //   - a series' first observation registers the series in the cache and
 //     emits NO row — there is nothing to take a delta against yet;
@@ -57,14 +60,12 @@
 // series regardless of temperament. D376: admission happens INSIDE
 // MetricRows, not downstream — a point on a series the cache does not yet
 // know, arriving while the workspace is already at cap, is dropped whole and
-// RETURNED as a cardinality-drop count. The consumer meters that count under
-// ReasonCardinality/DropCardinality through receive's countDrop, which is the
-// only place both drop surfaces (the Prometheus counter and the workspace's
-// api_key_health.dropped_cardinality column, pg 0008) fire from one call site.
+// RETURNED in Rejected, like every other point that gets no row for a reason the
+// sender can change. The consumer tells the sender, and meters the count through
+// receive's countDrop, which is the only place both drop surfaces (the Prometheus
+// counter and the workspace's api_key_health columns) fire from one call site.
 // Mapping cannot fire it itself: the health leg needs the API key identity,
-// which this package never sees. (ReasonMapping is counted here rather than
-// returned because it has no health column at all — no DropReason exists for
-// it — so the Prometheus counter is its whole surface.)
+// which this package never sees.
 // An established series is ALWAYS admitted, cap or no cap
 // (deterministic, no flapping); a rejected series allocates NO cache entry
 // (binding) — a workspace stuck at cap costs nothing beyond the cap itself.
@@ -126,8 +127,6 @@ import (
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-
-	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 )
 
 // Type values, matching the Enum8 in 0005_metrics.sql.
@@ -167,69 +166,76 @@ type MetricRow struct {
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows,
 // normalizing every sum/histogram to delta via cache (D363 packet §1) and
 // enforcing the 25k-series cap at admission (D376). A data point that cannot
-// be mapped is dropped and counted here (D6), same posture as
-// SpanRows/LogRows — one bad point does not cost the rest of the export.
+// be mapped is dropped and counted here (D6), same posture as SpanRows — one
+// bad point does not cost the rest of the export.
 //
-// cardinalityDrops is the number of points the cap rejected (D376). It is
-// RETURNED rather than counted here because a cardinality drop has two
+// rejected holds the points that have no row, for the sender to be told. The ones
+// the cap rejected (D376) are not counted here because a cardinality drop has two
 // surfaces — the Prometheus counter and the workspace's
 // api_key_health.dropped_cardinality column — and the health one needs the API
 // key identity this package never sees; the consumer fires both from receive's
 // single countDrop call site.
-func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int) {
+func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, rejected Rejected) {
 	cache.reap(workspaceID)
+	rejected.SeriesCap = cache.cap
 	rows = make([]MetricRow, 0, md.DataPointCount())
 	for _, rm := range md.ResourceMetrics().All() {
 		res := mapResource(rm.Resource().Attributes())
 		for _, sm := range rm.ScopeMetrics().All() {
 			for _, metric := range sm.Metrics().All() {
-				var (
-					mapped  []MetricRow
-					dropped int
-				)
 				switch metric.Type() {
 				case pmetric.MetricTypeGauge:
-					mapped, dropped = gaugeRows(workspaceID, res, metric, cache)
+					rows = append(rows, gaugeRows(workspaceID, res, metric, metric.Gauge().DataPoints(), cache, &rejected)...)
 				case pmetric.MetricTypeSum:
-					mapped, dropped = sumRows(workspaceID, res, metric, cache)
+					rows = append(rows, sumRows(workspaceID, res, metric, cache, &rejected)...)
 				case pmetric.MetricTypeHistogram:
-					mapped, dropped = histogramRows(workspaceID, res, metric, cache)
+					rows = append(rows, histogramRows(workspaceID, res, metric, cache, &rejected)...)
 				default:
-					dropUnsupported(workspaceID, metric)
+					rejectUnsupported(metric, &rejected)
 				}
-				rows = append(rows, mapped...)
-				cardinalityDrops += dropped
 			}
 		}
 	}
-	return rows, cardinalityDrops
+	return rows, rejected
 }
 
-// dropUnsupported counts every data point of a metric type the D363 raw table
+// rejectUnsupported counts every data point of a metric type the D363 raw table
 // has no column shape for. Gauge, sum and histogram are the whole contract
 // (packet §1) — exponential histograms and summaries are OTLP types no
 // obstack SDK emits and the table was never built for.
-func dropUnsupported(workspaceID string, metric pmetric.Metric) {
-	n := 0
+func rejectUnsupported(metric pmetric.Metric, rejected *Rejected) {
 	switch metric.Type() {
 	case pmetric.MetricTypeExponentialHistogram:
-		n = metric.ExponentialHistogram().DataPoints().Len()
+		rejected.Unsupported.add(metric.Name(), metric.ExponentialHistogram().DataPoints().Len())
 	case pmetric.MetricTypeSummary:
-		n = metric.Summary().DataPoints().Len()
+		rejected.Unsupported.add(metric.Name(), metric.Summary().DataPoints().Len())
 	}
-	for i := 0; i < n; i++ {
-		metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
-	}
+}
+
+// dataPoint is what baseRow reads of a point, whichever type it is.
+type dataPoint interface {
+	Attributes() pcommon.Map
+	Timestamp() pcommon.Timestamp
+	Flags() pmetric.DataPointFlags
 }
 
 // baseRow builds the columns common to every point regardless of temperament:
 // identity (series_hash, D375/D378), the promoted resource columns, and the
-// point's own attribute Map. ok is false when the point carries more than
-// maxPointAttrs attributes (D363 §2) — dropped whole and counted, because a
-// partial attribute set would corrupt the series it belongs to.
-func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype string, attrs pcommon.Map, ts pcommon.Timestamp) (row MetricRow, hash uint64, ok bool) {
+// point's own attribute Map. ok is false when the point gives no row:
+//
+//   - it is flagged "no recorded value": its series has stopped, and the zero in it
+//     is not a reading. Nothing is lost with it, so it is not a rejected point; it
+//     touches no baseline and takes no place under the cap;
+//   - it carries more than maxPointAttrs attributes (D363 §2) — dropped whole and
+//     counted, because a partial attribute set would corrupt the series it belongs
+//     to.
+func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype string, dp dataPoint, rejected *Rejected) (row MetricRow, hash uint64, ok bool) {
+	if dp.Flags().NoRecordedValue() {
+		return MetricRow{}, 0, false
+	}
+	attrs := dp.Attributes()
 	if attrs.Len() > maxPointAttrs {
-		metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping).Inc()
+		rejected.Attributes.add(metric.Name(), 1)
 		return MetricRow{}, 0, false
 	}
 	pointAttrs := flattenAttributes(attrs)
@@ -241,7 +247,7 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 		Unit:               metric.Unit(),
 		Service:            res.service,
 		SeriesHash:         hash,
-		Timestamp:          ts.AsTime(),
+		Timestamp:          dp.Timestamp().AsTime(),
 		Attributes:         pointAttrs,
 		ResourceAttributes: res.attributes,
 	}
@@ -250,34 +256,38 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 
 // gaugeRows passes every point through untouched (a gauge has no "since last
 // report" to normalize) — it still touches the cache so the series is
-// admitted and counts toward the workspace's active-series total.
-func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int) {
-	dps := metric.Gauge().DataPoints()
-	rows = make([]MetricRow, 0, dps.Len())
+// admitted and counts toward the workspace's active-series total. dps are the
+// metric's: a gauge's, or those of a sum that is a level (sumRows).
+func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, dps pmetric.NumberDataPointSlice, cache *SeriesCache, rejected *Rejected) []MetricRow {
+	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeGauge, dp.Attributes(), dp.Timestamp())
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeGauge, dp, rejected)
 		if !ok {
 			continue
 		}
 		if !cache.touch(workspaceID, hash) {
-			cardinalityDrops++
+			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
 		row.Value = numberValue(dp)
 		rows = append(rows, row)
 	}
-	return rows, cardinalityDrops
+	return rows
 }
 
 // sumRows normalizes a cumulative sum to delta via the cache, or passes a
-// delta sum through unchanged (packet §1).
-func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int) {
+// delta sum through unchanged (packet §1). A cumulative sum that can go down is
+// stored as the gauge it is.
+func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	sum := metric.Sum()
 	dps := sum.DataPoints()
-	rows = make([]MetricRow, 0, dps.Len())
 	cumulative := sum.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
+	if cumulative && !sum.IsMonotonic() {
+		return gaugeRows(workspaceID, res, metric, dps, cache, rejected)
+	}
+	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp.Attributes(), dp.Timestamp())
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp, rejected)
 		if !ok {
 			continue
 		}
@@ -286,7 +296,7 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 
 		if !cumulative {
 			if !cache.touch(workspaceID, hash) {
-				cardinalityDrops++
+				rejected.NewSeries.add(metric.Name(), 1)
 				continue
 			}
 			row.Value = raw
@@ -296,7 +306,7 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 
 		delta, emit, admitted := cache.deltaSum(workspaceID, hash, raw, dp.StartTimestamp().AsTime(), row.Timestamp)
 		if !admitted {
-			cardinalityDrops++
+			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
 		if !emit {
@@ -305,7 +315,7 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 		row.Value = delta
 		rows = append(rows, row)
 	}
-	return rows, cardinalityDrops
+	return rows
 }
 
 // histogramRows normalizes a cumulative histogram's bucket_counts/sum/count to
@@ -313,13 +323,13 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 // histogram through unchanged (packet §1). h_min/h_max are never delta'd —
 // they carry the raw data point's extrema, reduced by the 1m rollup's own
 // min()/max() combinators.
-func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache) (rows []MetricRow, cardinalityDrops int) {
+func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	hist := metric.Histogram()
 	dps := hist.DataPoints()
-	rows = make([]MetricRow, 0, dps.Len())
+	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeHistogram, dp.Attributes(), dp.Timestamp())
+		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeHistogram, dp, rejected)
 		if !ok {
 			continue
 		}
@@ -336,7 +346,7 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 
 		if !cumulative {
 			if !cache.touch(workspaceID, hash) {
-				cardinalityDrops++
+				rejected.NewSeries.add(metric.Name(), 1)
 				continue
 			}
 			row.BucketCounts = rawCounts
@@ -348,7 +358,7 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 
 		counts, hsum, hcount, emit, admitted := cache.deltaHistogram(workspaceID, hash, dp.StartTimestamp().AsTime(), row.Timestamp, rawCounts, rawSum, rawCount)
 		if !admitted {
-			cardinalityDrops++
+			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
 		if !emit {
@@ -359,7 +369,7 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 		row.HCount = hcount
 		rows = append(rows, row)
 	}
-	return rows, cardinalityDrops
+	return rows
 }
 
 // numberValue reads a NumberDataPoint's value regardless of which of the two

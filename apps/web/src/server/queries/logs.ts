@@ -8,6 +8,7 @@ import {
   SEVERITY_ORDER,
   logRangeMs,
 } from "@/lib/logs-filter";
+import { parseLogLineId } from "@/lib/log-line";
 import type { Severity } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
@@ -43,12 +44,16 @@ export const LOG_SEARCH_CAP = 200;
  */
 export const DEFAULT_LOG_RANGE_MS = logRangeMs(DEFAULT_LOG_RANGE);
 
+const NS_PER_MS = BigInt(1_000_000);
+
 /** The `/app/logs` filter set, applied server-side in BOTH modes (D13). */
 export interface LogFilter {
   /** free text over the log BODY only — see the reach note on `freeTextClauses` */
   q?: string;
   /** severity floor; absent = `DEFAULT_LOG_SEVERITY`, i.e. no floor */
   minSeverity?: Severity;
+  /** exact `service` match; absent or empty = every service */
+  service?: string;
   /** exact `k8s_pod` match; absent or empty = every pod */
   pod?: string;
   /** keep only rows carrying a trace id */
@@ -62,11 +67,14 @@ export interface LogFilter {
  * from a trace's start): this surface has no trace to offset against.
  */
 export interface LogLine {
+  /** finds this line again (`queryLogLine`), and stays the same when the list is read again */
   id: string;
   /** absolute epoch ms */
   ts: number;
   severity: Severity;
   body: string;
+  /** `service.name` as sent, empty when the sender named none */
+  service: string;
   /** `k8s_pod`, empty for senders that carry no k8s resource attributes */
   pod: string;
   traceId?: string;
@@ -76,7 +84,8 @@ export interface LogSearchResult {
   logs: LogLine[];
   /** true only when the cap+1 fetch PROVED more rows match (D13/D21) */
   truncated: boolean;
-  /** every pod with a renderable row in the window — the filter's option list */
+  /** every service and every pod with a renderable row in the window — the filters' option lists */
+  services: string[];
   pods: string[];
   /**
    * The reference clock this request bound its window to: the query's execution
@@ -155,106 +164,143 @@ const NOT_CONTENT_CARRIER = `NOT ((prompt != '' OR completion != '') AND body = 
 function freeTextClauses(termCount: number): string {
   let sql = "";
   for (let i = 0; i < termCount; i++) {
-    sql += `\n  AND positionCaseInsensitiveUTF8(body, {q${i}:String}) > 0`;
+    sql += `\n      AND positionCaseInsensitiveUTF8(body, {q${i}:String}) > 0`;
   }
   return sql;
 }
 
 /**
- * The window read. `severity_rank` is referenced by name in the WHERE clause —
- * ClickHouse substitutes the alias, which is what keeps the filter and the
- * label a single expression.
- *
+ * What a row shows apart from its time and its trace, as one short value. The
+ * list computes it for the rows it keeps, and `queryLogLine` for the rows at one
+ * time, with the same expression.
+ */
+const LINE_PRINT = `lower(hex(MD5(concat(toString(severity_number), '|', severity_text, '|', service, '|', k8s_pod, '|', body))))`;
+const LINE_PRINT_PG = `md5(concat(severity_number, '|', severity_text, '|', service, '|', k8s_pod, '|', body))`;
+
+/**
  * The ORDER BY is TOTAL over what the cap sees, and has to be: `obstack.logs`
  * has no unique key, so under a bare `ORDER BY timestamp DESC` two rows sharing
  * a timestamp come back in physical order — not stable across a merge — and the
  * slice below would keep a different row each time with no new data (the same
  * hazard LOGS_SQL's tiebreak chain closes in `traces.ts`).
  */
+const ROW_ORDER = "timestamp DESC, trace_id, k8s_pod, body, service, severity_number, severity_text";
+
+/**
+ * The window read. `severity_rank` is referenced by name in the WHERE clause —
+ * ClickHouse substitutes the alias, which is what keeps the filter and the
+ * label a single expression. The print is taken outside the LIMIT, so it costs
+ * the rows that are kept and not the window.
+ */
 const logRowsSql = (termCount: number): string => `
 SELECT
-    toString(toUnixTimestamp64Milli(timestamp)) AS at_ms,
+    toString(toUnixTimestamp64Nano(timestamp)) AS at_ns,
     trace_id,
-    ${SEVERITY_RANK} AS severity_rank,
+    severity_rank,
     body,
-    k8s_pod
-FROM obstack.logs
-WHERE workspace_id = {workspace_id:String}
-  AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
-  AND ${NOT_CONTENT_CARRIER}
-  AND severity_rank >= {min_rank:UInt8}
-  AND ({pod:String} = '' OR k8s_pod = {pod:String})
-  AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}
-ORDER BY timestamp DESC, trace_id, k8s_pod, body
-LIMIT {fetch_limit:UInt32}`;
+    service,
+    k8s_pod,
+    ${LINE_PRINT} AS print
+FROM (
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
+        ${SEVERITY_RANK} AS severity_rank
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
+      AND ${NOT_CONTENT_CARRIER}
+      AND severity_rank >= {min_rank:UInt8}
+      AND ({service:String} = '' OR service = {service:String})
+      AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}
+    ORDER BY ${ROW_ORDER}
+    LIMIT {fetch_limit:UInt32}
+)
+ORDER BY ${ROW_ORDER}`;
 
 const logRowsSqlPg = (termCount: number): string => `
 SELECT
-    (timestamp / 1000000)::text AS at_ms,
+    timestamp::text AS at_ns,
     trace_id,
-    ${SEVERITY_RANK_PG} AS severity_rank,
+    severity_rank,
     body,
-    k8s_pod
-FROM telemetry.logs
-WHERE workspace_id = {workspace_id:String}
-  AND timestamp >= {since_ms:Int64} * 1000000
-  AND ${NOT_CONTENT_CARRIER}
-  AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
-  AND ({pod:String} = '' OR k8s_pod = {pod:String})
-  AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
-    { length: termCount },
-    (_, i) => `\n  AND body ILIKE telemetry.containing({q${i}:String})`,
-  ).join("")}
-ORDER BY timestamp DESC, trace_id, k8s_pod, body
-LIMIT {fetch_limit:UInt32}`;
+    service,
+    k8s_pod,
+    ${LINE_PRINT_PG} AS print
+FROM (
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
+        ${SEVERITY_RANK_PG} AS severity_rank
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= {since_ms:Int64} * 1000000
+      AND ${NOT_CONTENT_CARRIER}
+      AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
+      AND ({service:String} = '' OR service = {service:String})
+      AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
+        { length: termCount },
+        (_, i) => `\n      AND body ILIKE telemetry.containing({q${i}:String})`,
+      ).join("")}
+    ORDER BY ${ROW_ORDER}
+    LIMIT {fetch_limit:UInt32}
+) kept
+ORDER BY ${ROW_ORDER}`;
 
 /**
- * The pod filter's options, drawn from the data (D13 — the mock `podOptions`
- * list was the surface's option source until this task, so in live mode it
- * offered pods that do not exist). Deliberately narrowed by the WINDOW and the
- * carrier rule only, not by the other filters: an option list that shrank to
- * the pod already selected would be a control that eats itself. A pod with no
+ * The service and pod filters' options, drawn from the data (D13 — the mock
+ * `podOptions` list was the surface's option source until this task, so in live
+ * mode it offered pods that do not exist). Deliberately narrowed by the WINDOW
+ * and the carrier rule only, not by the other filters: an option list that shrank
+ * to the pod already selected would be a control that eats itself. A name with no
  * renderable row in the window is not offered.
+ *
+ * One read for both lists, because each would go over the same window.
  */
-const POD_OPTIONS_SQL = `
-SELECT DISTINCT k8s_pod
+const OPTIONS_SQL = `
+SELECT DISTINCT service, k8s_pod
 FROM obstack.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
-  AND k8s_pod != ''
-  AND ${NOT_CONTENT_CARRIER}
-ORDER BY k8s_pod`;
+  AND ${NOT_CONTENT_CARRIER}`;
 
-const POD_OPTIONS_SQL_PG = `
-SELECT DISTINCT k8s_pod
+const OPTIONS_SQL_PG = `
+SELECT DISTINCT service, k8s_pod
 FROM telemetry.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= {since_ms:Int64} * 1000000
-  AND k8s_pod != ''
-  AND ${NOT_CONTENT_CARRIER}
-ORDER BY k8s_pod`;
+  AND ${NOT_CONTENT_CARRIER}`;
 
 interface LogSearchRow {
-  at_ms: string;
+  at_ns: string;
   trace_id: string;
   severity_rank: number;
   body: string;
+  service: string;
   k8s_pod: string;
+  print: string;
 }
 
 /**
- * `obstack.logs` has no unique key, so the render key is positional — the same
- * `${scope}-${index}` shape `toLogRecord` uses for the rail (`adapters.ts`).
+ * `obstack.logs` has no unique key, so the id is made of what finds the line
+ * again: its exact time, its trace and its print. Rows that agree on all three
+ * are told apart by a count, which is only there for the render key: the store
+ * cannot say which of them is which.
  */
-function toLogLine(row: LogSearchRow, index: number): LogLine {
-  return {
-    id: `${row.at_ms}-${index}`,
-    ts: Number(row.at_ms),
-    severity: SEVERITY_ORDER[row.severity_rank],
-    body: row.body,
-    pod: row.k8s_pod,
-    traceId: row.trace_id || undefined,
-  };
+function toLogLines(rows: LogSearchRow[]): LogLine[] {
+  const copies = new Map<string, number>();
+  return rows.map((row) => {
+    const key = `${row.at_ns}-${row.trace_id}-${row.print}`;
+    const copy = copies.get(key) ?? 0;
+    copies.set(key, copy + 1);
+    return {
+      id: `${key}-${copy}`,
+      ts: Number(BigInt(row.at_ns) / NS_PER_MS),
+      severity: SEVERITY_ORDER[row.severity_rank],
+      body: row.body,
+      service: row.service,
+      pod: row.k8s_pod,
+      traceId: row.trace_id || undefined,
+    };
+  });
 }
 
 /**
@@ -270,8 +316,13 @@ export function capLogRows(fetched: LogLine[]): { logs: LogLine[]; truncated: bo
   };
 }
 
+/** A filter's option list: each name once, in order, without the empty one. */
+export function optionNames(names: string[]): string[] {
+  return [...new Set(names)].filter((name) => name !== "").sort();
+}
+
 /**
- * One `/app/logs` request: the capped window and its pod options, over one
+ * One `/app/logs` request: the capped window and its filter options, over one
  * reference clock sampled here and bound into both reads (D50) — two `now()`
  * evaluations could disagree and offer a pod the row window no longer covers.
  *
@@ -288,6 +339,7 @@ export async function queryLogSearch(
   const params: Record<string, unknown> = {
     since_ms: sinceMs,
     min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
+    service: filter.service ?? "",
     pod: filter.pod ?? "",
     on_trace_only: filter.onTraceOnly ? 1 : 0,
     fetch_limit: LOG_SEARCH_CAP + 1,
@@ -295,13 +347,156 @@ export async function queryLogSearch(
   terms.forEach((term, i) => {
     params[`q${i}`] = term;
   });
-  const [rows, pods] = await Promise.all([
+  const [rows, options] = await Promise.all([
     ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms.length), logRowsSqlPg(terms.length)), params),
-    ch.queryRows<{ k8s_pod: string }>(forStore(POD_OPTIONS_SQL, POD_OPTIONS_SQL_PG), { since_ms: sinceMs }),
+    ch.queryRows<{ service: string; k8s_pod: string }>(forStore(OPTIONS_SQL, OPTIONS_SQL_PG), { since_ms: sinceMs }),
   ]);
   return {
-    ...capLogRows(rows.map(toLogLine)),
-    pods: pods.map((row) => row.k8s_pod),
+    ...capLogRows(toLogLines(rows)),
+    services: optionNames(options.map((row) => row.service)),
+    pods: optionNames(options.map((row) => row.k8s_pod)),
     nowMs,
   };
+}
+
+// ---- one line ---------------------------------------------------------------
+
+/** One stored line, whole. */
+export interface LogLineDetail {
+  /** nanoseconds since the epoch, as text: a number cannot hold them */
+  atNs: string;
+  severity: Severity;
+  body: string;
+  service: string;
+  namespace: string;
+  pod: string;
+  container: string;
+  traceId?: string;
+  spanId?: string;
+  attributes: Record<string, string>;
+  resourceAttributes: Record<string, string>;
+}
+
+/**
+ * What an id finds. Nearly always one line. A sender can write the same thing
+ * twice in one instant, or send a batch twice, and then every stored line that
+ * fits is here: those that differ (in their attributes, say) one by one, equal
+ * ones once with their number.
+ */
+export interface LogLineMatches {
+  lines: (LogLineDetail & { copies: number })[];
+  /** how many stored lines fit; more than the copies add up to when there are too many to read */
+  total: number;
+}
+
+/** How many of the lines that fit one id are read. */
+export const LINE_MATCH_CAP = 20;
+
+/**
+ * Time, workspace and trace are the start of ClickHouse's sorting key, and time
+ * and workspace are Postgres's index, so both go straight to the lines of one
+ * nanosecond. The content-carrier rule is the list's: what it does not render
+ * cannot be opened either.
+ */
+const LINE_SQL = `
+SELECT
+    trace_id,
+    span_id,
+    ${SEVERITY_RANK} AS severity_rank,
+    body,
+    service,
+    k8s_namespace,
+    k8s_pod,
+    k8s_container,
+    attributes,
+    resource_attributes,
+    count() OVER () AS total
+FROM obstack.logs
+WHERE workspace_id = {workspace_id:String}
+  AND timestamp = fromUnixTimestamp64Nano({at_ns:Int64})
+  AND trace_id = {trace_id:String}
+  AND ${NOT_CONTENT_CARRIER}
+  AND ${LINE_PRINT} = {print:String}
+ORDER BY span_id, k8s_namespace, k8s_container
+LIMIT {fetch_limit:UInt32}`;
+
+const LINE_SQL_PG = `
+SELECT
+    trace_id,
+    span_id,
+    ${SEVERITY_RANK_PG} AS severity_rank,
+    body,
+    service,
+    k8s_namespace,
+    k8s_pod,
+    k8s_container,
+    attributes,
+    resource_attributes,
+    count(*) OVER () AS total
+FROM telemetry.logs
+WHERE workspace_id = {workspace_id:String}
+  AND timestamp = {at_ns:Int64}
+  AND trace_id = {trace_id:String}
+  AND ${NOT_CONTENT_CARRIER}
+  AND ${LINE_PRINT_PG} = {print:String}
+ORDER BY span_id, k8s_namespace, k8s_container
+LIMIT {fetch_limit:UInt32}`;
+
+interface LogLineRow {
+  trace_id: string;
+  span_id: string;
+  severity_rank: number;
+  body: string;
+  service: string;
+  k8s_namespace: string;
+  k8s_pod: string;
+  k8s_container: string;
+  attributes: Record<string, string>;
+  resource_attributes: Record<string, string>;
+  total: number | string;
+}
+
+/** jsonb and Map each keep their own key order, so neither is shown. */
+function sorted(attributes: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(attributes).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * The details of the line an id names, or undefined when this scope holds no
+ * such line. A malformed id, a line that has expired and a line of another
+ * workspace are the same answer, because the scope is part of the WHERE.
+ */
+export async function queryLogLine(ch: ScopedClickHouse, id: string): Promise<LogLineMatches | undefined> {
+  const key = parseLogLineId(id);
+  if (!key) return undefined;
+  const rows = await ch.queryRows<LogLineRow>(forStore(LINE_SQL, LINE_SQL_PG), {
+    at_ns: key.atNs,
+    trace_id: key.traceId,
+    print: key.print,
+    fetch_limit: LINE_MATCH_CAP,
+  });
+  if (rows.length === 0) return undefined;
+  const lines = new Map<string, LogLineMatches["lines"][number]>();
+  for (const row of rows) {
+    const line: LogLineDetail = {
+      atNs: key.atNs,
+      severity: SEVERITY_ORDER[row.severity_rank],
+      body: row.body,
+      service: row.service,
+      namespace: row.k8s_namespace,
+      pod: row.k8s_pod,
+      container: row.k8s_container,
+      traceId: row.trace_id || undefined,
+      spanId: row.span_id || undefined,
+      attributes: sorted(row.attributes),
+      resourceAttributes: sorted(row.resource_attributes),
+    };
+    const same = JSON.stringify(line);
+    const seen = lines.get(same);
+    if (seen) seen.copies++;
+    else lines.set(same, { ...line, copies: 1 });
+  }
+  // The store orders by what it can compare; the attributes decide the rest.
+  const distinct = [...lines].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, line]) => line);
+  return { lines: distinct, total: Number(rows[0].total) };
 }

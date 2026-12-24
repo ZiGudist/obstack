@@ -60,6 +60,11 @@ function SpendBars({ series }: { series: CostsReport["series"] }) {
   );
 }
 
+/** $0.00 is a claim: free calls are behind it, and none whose price is unknown. */
+function cost(of: { costUsd: number; unpricedCalls: number; freeCalls: number }): string {
+  return of.costUsd === 0 && of.freeCalls > 0 && of.unpricedCalls === 0 ? "$0.00" : fmtCost(of.costUsd);
+}
+
 /**
  * Costs, live (D367): trace-derived LLM unit economics, fed exclusively by
  * `server/queries/costs.ts` through `costs/page.tsx`. No `@/mock/` import
@@ -69,9 +74,9 @@ function SpendBars({ series }: { series: CostsReport["series"] }) {
  * has a field on `CostsReport` at all, so none of it can be rendered.
  *
  * D461: pricing happens at ingest, so a model with no price row lands in
- * `cost_usd` as 0 — indistinguishable from a call that was genuinely free.
- * Every figure below that could be that silent zero is named "unpriced"
- * instead of shown as `$0.00`: `fmtCost` itself renders an exact 0 as "—",
+ * `cost_usd` as 0. Every figure below that could be that silent zero is named
+ * "unpriced" instead of shown as `$0.00`, which is kept for calls ingest marked
+ * as free (`cost` above): `fmtCost` itself renders an exact 0 as "—",
  * which is the wanted output for a fully-unpriced cost cell; the stat card,
  * the by-model cost cell and the closing sentence all read
  * `unpricedCalls`/`unpricedModels` so the honesty is never silent.
@@ -110,7 +115,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
         <>
           {/* stat row */}
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Stat label={`LLM cost · last ${rangeLabel}`} value={fmtCost(totals.costUsd)} />
+            <Stat label={`LLM cost · last ${rangeLabel}`} value={cost(totals)} />
             <Stat label="calls" value={totals.calls.toLocaleString("en-US")} />
             <Stat label="tokens in" value={fmtTokens(totals.inputTokens)} />
             <Stat label="tokens out" value={fmtTokens(totals.outputTokens)} />
@@ -155,7 +160,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
                         ? "—"
                         : m.unpricedCalls > 0
                           ? `${fmtCost(m.costUsd)} (${m.unpricedCalls} unpriced)`
-                          : fmtCost(m.costUsd);
+                          : cost(m);
                     return (
                       <tr key={m.model} className="border-b border-line/50 last:border-0">
                         <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
@@ -204,7 +209,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
                       <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
                         {s.service === "" ? "(no service)" : s.service}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{fmtCost(s.costUsd)}</td>
+                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{cost(s)}</td>
                       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
                         {s.calls.toLocaleString("en-US")}
                       </td>

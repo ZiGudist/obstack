@@ -13,8 +13,9 @@ export const DEFAULT_COSTS_RANGE: CostsRange = "24h";
 export const COSTS_GROUP_CAP = 10;
 
 /**
- * "Unpriced" = input_tokens + output_tokens > 0 AND cost_usd = 0 — ingest's
- * no-price-row sentinel (pricing.go Cost). Rendered as "—" and named, never $0.
+ * "Unpriced" = tokens moved, cost_usd = 0, and ingest did not say that 0 is the
+ * price: its no-price-row sentinel (pricing.go Cost). Rendered as "—" and named,
+ * never $0. "Free" = it did say so.
  */
 export interface CostsTotals {
   costUsd: number;
@@ -22,6 +23,7 @@ export interface CostsTotals {
   outputTokens: number;
   calls: number;
   unpricedCalls: number;
+  freeCalls: number;
 }
 
 export interface ModelCost {
@@ -33,6 +35,7 @@ export interface ModelCost {
   outputTokens: number;
   calls: number;
   unpricedCalls: number;
+  freeCalls: number;
 }
 
 export interface ServiceCost {
@@ -40,6 +43,7 @@ export interface ServiceCost {
   costUsd: number;
   calls: number;
   unpricedCalls: number;
+  freeCalls: number;
   modelCount: number;
 }
 

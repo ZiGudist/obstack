@@ -33,6 +33,8 @@ const WORKSPACE_B = `ws_itb_${randomBytes(4).toString("hex")}`;
 const WORKSPACE_CAP = `ws_itc_${randomBytes(4).toString("hex")}`;
 /** D472: one call 10 minutes inside each range's far edge, one 30 minutes old. */
 const WORKSPACE_EDGE = `ws_ite_${randomBytes(4).toString("hex")}`;
+/** Calls that cost 0, with and without a price that says so. */
+const WORKSPACE_FREE = `ws_itf_${randomBytes(4).toString("hex")}`;
 
 const NS_PER_SECOND = BigInt(1_000_000_000);
 const NS_PER_MS = BigInt(1_000_000);
@@ -62,6 +64,7 @@ function spanRow(overrides: {
   input_tokens?: number;
   output_tokens?: number;
   cost_usd?: number;
+  attributes?: Record<string, string>;
 }) {
   return {
     workspace_id: WORKSPACE_ID,
@@ -223,6 +226,24 @@ const EDGE_SPANS = [
   }),
 );
 
+/** Ingest marks a call whose price is known to be 0 (`obstack.cost.free`), and nothing else does. */
+const FREE = { "obstack.cost.free": "true" };
+const FREE_SPANS = [
+  { span_id: "f1", service: "local", gen_ai_request_model: "my-llama", attributes: FREE },
+  { span_id: "f2", service: "local", gen_ai_request_model: "my-llama", attributes: FREE },
+  // One model, free through one gateway and without a price through another.
+  { span_id: "f3", service: "mixed", gen_ai_request_model: "deepseek-v9", attributes: FREE },
+  { span_id: "f4", service: "mixed", gen_ai_request_model: "deepseek-v9", attributes: { "obstack.cost": "0" } },
+].map((call) =>
+  spanRow({
+    workspace_id: WORKSPACE_FREE,
+    start_time: chTimestamp(hoursAgo(1)),
+    input_tokens: 10,
+    output_tokens: 5,
+    ...call,
+  }),
+);
+
 /** What each range's window reaches, and what the chart's head must therefore draw. */
 const EDGE_WINDOWS = [
   { range: "24h" as const, costUsd: 0.5625, calls: 2, head: 0.5 },
@@ -242,7 +263,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
   await seed.insert({
     table: "spans",
     format: "JSONEachRow",
-    values: [...WORKSPACE_A_SPANS, ...WORKSPACE_B_SPANS, ...CAP_SPANS, ...EDGE_SPANS],
+    values: [...WORKSPACE_A_SPANS, ...WORKSPACE_B_SPANS, ...CAP_SPANS, ...EDGE_SPANS, ...FREE_SPANS],
   });
 
   const ch = forWorkspace(WORKSPACE_ID);
@@ -258,6 +279,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
       // this workspace's window and four of them are LLM calls.
       calls: 4,
       unpricedCalls: 1,
+      freeCalls: 0,
     });
   });
 
@@ -292,6 +314,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         outputTokens: 30,
         calls: 2,
         unpricedCalls: 0,
+        freeCalls: 0,
       },
       {
         model: "claude-haiku",
@@ -301,6 +324,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         outputTokens: 4,
         calls: 1,
         unpricedCalls: 0,
+        freeCalls: 0,
       },
       // Last by spend BECAUSE it has none to show — which is exactly why it also
       // gets a list of its own below.
@@ -312,6 +336,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
         outputTokens: 3,
         calls: 1,
         unpricedCalls: 1,
+        freeCalls: 0,
       },
     ]);
     assert.equal(report.totalModels, 3, "`toolformer` and `ancient-model` are not in this window's LLM calls");
@@ -320,8 +345,8 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
   await t.test("by service: spend and its distinct model count, ranked by spend", async () => {
     const report = await queryCosts(ch, "24h");
     assert.deepEqual(report.byService, [
-      { service: "agent", costUsd: 0.75, calls: 2, unpricedCalls: 0, modelCount: 1 },
-      { service: "worker", costUsd: 0.125, calls: 2, unpricedCalls: 1, modelCount: 2 },
+      { service: "agent", costUsd: 0.75, calls: 2, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
+      { service: "worker", costUsd: 0.125, calls: 2, unpricedCalls: 1, freeCalls: 0, modelCount: 2 },
     ]);
     assert.equal(report.totalServices, 2);
   });
@@ -336,6 +361,22 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
     assert.equal(report.byModel.find((m) => m.model === "acme-ft")?.unpricedCalls, 1);
     // A priced model never appears here, however cheap it is.
     assert.equal(report.unpricedModels.some((m) => m.model === "claude-haiku"), false);
+  });
+
+  await t.test("a call whose price is 0 is free; one without a price stays unpriced beside it", async () => {
+    const report = await queryCosts(forWorkspace(WORKSPACE_FREE), "24h");
+    const counts = (row: { calls: number; unpricedCalls: number; freeCalls: number }) => [row.calls, row.unpricedCalls, row.freeCalls];
+    assert.deepEqual(counts(report.totals), [4, 1, 3]);
+    assert.equal(report.totals.costUsd, 0);
+    assert.deepEqual(
+      Object.fromEntries(report.byModel.map((m) => [m.model, counts(m)])),
+      { "my-llama": [2, 0, 2], "deepseek-v9": [2, 1, 1] },
+    );
+    assert.deepEqual(
+      Object.fromEntries(report.byService.map((s) => [s.service, counts(s)])),
+      { local: [2, 0, 2], mixed: [2, 1, 1] },
+    );
+    assert.deepEqual(report.unpricedModels, [{ model: "deepseek-v9", calls: 1 }]);
   });
 
   await t.test("the hourly grid draws the window's spend, and every empty hour as 0", async () => {
@@ -409,7 +450,7 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
     assert.deepEqual(report.byModel.map((m) => m.model), ["acme-ft"]);
     assert.equal(report.byModel[0].costUsd, 9.5);
     assert.deepEqual(report.byService, [
-      { service: "agent", costUsd: 9.5, calls: 1, unpricedCalls: 0, modelCount: 1 },
+      { service: "agent", costUsd: 9.5, calls: 1, unpricedCalls: 0, freeCalls: 0, modelCount: 1 },
     ]);
     assert.equal(report.totalServices, 1, "A's `worker` is the other tenant's");
     // `acme-ft` is unpriced in A and priced here: the unpriced list is scoped

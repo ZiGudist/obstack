@@ -366,8 +366,12 @@ const (
 	// Anthropic's own name for a count that semconv has no name for.
 	attrAnthropicCacheWrite1h = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 
-	attrAgentStep  = "obstack.agent.step"
-	attrToolName   = "obstack.tool.name"
+	attrAgentStep = "obstack.agent.step"
+	attrToolName  = "obstack.tool.name"
+	// attrCostFree is ours to write, never the sender's: "true" on a call whose
+	// price is known and is 0. The cost page reads it (costs.ts), since cost_usd is
+	// also 0 where the price is not known.
+	attrCostFree   = "obstack.cost.free"
 	attrHTTPMethod = "http.request.method"
 	attrHTTPRoute  = "http.route"
 )

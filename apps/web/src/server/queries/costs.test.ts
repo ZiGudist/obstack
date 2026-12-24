@@ -71,7 +71,8 @@ function assertEveryCallScopedToLlm(label: string, calls: Call[]): void {
 }
 
 const MODEL_IDENTITY = "if(gen_ai_response_model != '', gen_ai_response_model, gen_ai_request_model)";
-const UNPRICED = "input_tokens + output_tokens > 0 AND cost_usd = 0";
+const FREE = "mapContains(attributes, 'obstack.cost.free')";
+const UNPRICED = `input_tokens + output_tokens > 0 AND cost_usd = 0 AND NOT ${FREE}`;
 
 const byModel = (sql: string): boolean => sql.includes("total_models");
 const byService = (sql: string): boolean => sql.includes("total_services");
@@ -86,6 +87,7 @@ const ALL_TOTALS = {
   all_output_tokens: "203",
   all_calls: "12",
   all_unpriced_calls: "2",
+  all_free_calls: "1",
 };
 
 const MODEL_ROWS = [
@@ -97,6 +99,7 @@ const MODEL_ROWS = [
     output_tokens: "200",
     calls: "10",
     unpriced_calls: "0",
+    free_calls: "1",
     ...ALL_TOTALS,
   },
   {
@@ -108,6 +111,7 @@ const MODEL_ROWS = [
     output_tokens: "3",
     calls: "2",
     unpriced_calls: "2",
+    free_calls: "0",
     ...ALL_TOTALS,
   },
 ];
@@ -118,6 +122,7 @@ const SERVICE_ROWS = [
     cost_usd: 1.5,
     calls: "10",
     unpriced_calls: "0",
+    free_calls: "1",
     model_count: "3",
     total_services: "4",
   },
@@ -193,6 +198,8 @@ test("queryCosts: the unpriced predicate is ONE text — counted per group, and 
   assert.ok(model?.sql.includes(`countIf(${UNPRICED})`), "byModel does not count unpriced calls");
   assert.ok(service?.sql.includes(`countIf(${UNPRICED})`), "byService does not count unpriced calls");
   assert.ok(list?.sql.includes(`AND ${UNPRICED}`), "the unpriced list is not filtered by the predicate");
+  // The other way to a cost of 0: ingest knew the price.
+  for (const call of [model, service]) assert.ok(call?.sql.includes(`countIf(${FREE})`), "free calls are not counted");
   // The series is spend over time only — an unpriced call has no spend to plot,
   // and its honesty lives in the totals and the list above.
   const series = calls.find((c) => isSeries(c.sql));
@@ -246,6 +253,7 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
       outputTokens: 200,
       calls: 10,
       unpricedCalls: 0,
+      freeCalls: 1,
     },
     {
       model: "acme-ft",
@@ -255,10 +263,11 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
       outputTokens: 3,
       calls: 2,
       unpricedCalls: 2,
+      freeCalls: 0,
     },
   ]);
   assert.deepEqual(report.byService, [
-    { service: "agent", costUsd: 1.5, calls: 10, unpricedCalls: 0, modelCount: 3 },
+    { service: "agent", costUsd: 1.5, calls: 10, unpricedCalls: 0, freeCalls: 1, modelCount: 3 },
   ]);
   assert.deepEqual(report.unpricedModels, [{ model: "acme-ft", calls: 2 }]);
   assert.deepEqual(report.totals, {
@@ -269,6 +278,7 @@ test("queryCosts: every row is mapped exactly, and the totals come off the same 
     // rather than adding $0.00 to the bill.
     calls: 12,
     unpricedCalls: 2,
+    freeCalls: 1,
   });
 });
 
@@ -282,6 +292,7 @@ test("queryCosts: no rows is no calls — zeroed totals, empty lists, and a char
     outputTokens: 0,
     calls: 0,
     unpricedCalls: 0,
+    freeCalls: 0,
   });
   assert.deepEqual(report.byModel, []);
   assert.deepEqual(report.byService, []);

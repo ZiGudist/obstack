@@ -148,10 +148,15 @@ const FLAT = LIVE.replace(/\s+/g, " ");
 test("D461: unpriced is read from the counts, not inferred from a zero cost", () => {
   assert.ok(
     FLAT.includes(
-      'm.unpricedCalls === m.calls ? "—" : m.unpricedCalls > 0 ? `${fmtCost(m.costUsd)} (${m.unpricedCalls} unpriced)` : fmtCost(m.costUsd)',
+      'm.unpricedCalls === m.calls ? "—" : m.unpricedCalls > 0 ? `${fmtCost(m.costUsd)} (${m.unpricedCalls} unpriced)` : cost(m)',
     ),
     "an all-unpriced model row must render — from unpricedCalls === calls, and a mixed row its priced sum plus (N unpriced)",
   );
+  assert.ok(
+    FLAT.includes('of.costUsd === 0 && of.freeCalls > 0 && of.unpricedCalls === 0 ? "$0.00" : fmtCost(of.costUsd)'),
+    "$0.00 may be printed for calls ingest marked as free, and never beside one whose price is unknown",
+  );
+  assert.equal(FLAT.split('"$0.00"').length, 2, "$0.00 is printed in one place, behind that condition");
   const statAt = FLAT.indexOf('<Stat label="unpriced calls" value={totals.unpricedCalls');
   assert.ok(statAt > 0, "the 'unpriced calls' stat card is missing");
   assert.ok(

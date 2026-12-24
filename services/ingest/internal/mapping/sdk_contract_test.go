@@ -78,6 +78,10 @@ var sdkAttributeDuties = map[string]bool{
 	"attrAgentStep": true,
 	"attrToolName":  true,
 
+	// Ingest writes it and drops a sender's: only the side that has the prices can
+	// say that a cost of 0 is one.
+	"attrCostFree": false,
+
 	// The scalar finish reason. D8-AMENDMENT accepts either it or the array
 	// form; D82 picks the array, so neither SDK declares this name. Checking for
 	// it would also prove nothing — it is a prefix of the array name, so a

@@ -32,9 +32,11 @@ came before.
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
 
-**obstack-js does not find a model client that is inside your bundle**, and
-nothing warns you. Pass the client to `wrap()`, or keep the packages outside: with
-esbuild that is `--packages=external`, and with Next.js `serverExternalPackages`.
+**obstack-js does not find a model client that is inside your bundle.** In
+`next dev` one line on the console says so, except for `openai` 4. Elsewhere, do not
+count on a warning. Pass the client to `wrap()`, or keep the packages outside: with
+esbuild that is `--packages=external`, and with Next.js
+[`serverExternalPackages`](/docs/sdks/typescript#nextjs).
 
 {/* D302 */}
 

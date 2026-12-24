@@ -25,7 +25,8 @@ of project. You can read it too.
 2. It shows you a plan and waits. Nothing changes before you agree.
 3. It asks whether obstack may store the text of prompts and answers. That text
    can hold personal data, so it stays out unless you say yes.
-4. It makes the changes with standard OpenTelemetry packages.
+4. It makes the changes with standard OpenTelemetry packages. If a Next.js app calls
+   `openai` itself, one of them is a line in your Next.js config.
 5. It asks you to issue a key in **Settings → API keys** and to put it in your env
    file yourself.
 6. It runs your app, makes one request, and checks that the trace was accepted.

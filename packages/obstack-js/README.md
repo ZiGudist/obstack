@@ -79,6 +79,25 @@ GET                          api    from instrumentation-http (http.request.meth
 Tested on Node 20.19, 22, 24 and 26, with `tsx`, and with Node running TypeScript
 itself. Bun and Deno are not tested.
 
+### Next.js
+
+Call `init()` in the `register` function of `instrumentation.ts`, if
+`process.env.NEXT_RUNTIME` is `"nodejs"`. If you call `openai` or
+`@anthropic-ai/sdk` yourself, one more line is needed, because Next.js puts them
+into its bundle, where obstack can't reach them. Name the ones you use in your
+Next.js config, in the list that is there already if you have one:
+
+```ts
+// next.config.ts
+export default { serverExternalPackages: ["openai", "@anthropic-ai/sdk"] };
+```
+
+Or pass each client to `wrap()`, below, which is the only way for `openai` 4.
+Without either, the first call prints one line on the console that names the
+client. Look for it in `next dev`: where the package itself is not installed, as in
+a build with `output: "standalone"`, nothing is printed, and nothing for `openai` 4.
+The Vercel AI SDK needs neither.
+
 ### When `init()` doesn't find your client
 
 Pass the client to `wrap()`, before `init()` or after it. You get the same client
@@ -90,13 +109,14 @@ import { wrap } from "obstack-js";
 const openai = wrap(new OpenAI());
 ```
 
-You need it in these cases. Only the CommonJS case above prints a warning.
+You need it in these cases. Only the CommonJS case above and Next.js can
+print a warning.
 
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is
-  inside the bundle. Or keep the packages outside: with esbuild that is
-  `--packages=external`, and with Next.js
-  `serverExternalPackages: ["openai", "@anthropic-ai/sdk"]`. An ES module bundle that has obstack-js inside stops with
-  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+  inside the bundle, as in [Next.js](#nextjs). Or keep the packages outside: with
+  esbuild that is `--packages=external`. An ES module bundle that has obstack-js
+  inside stops with `Dynamic require of "util" is not supported`, so keep obstack-js
+  outside there.
 - **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on
   Node 20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack
   doesn't load it for you.

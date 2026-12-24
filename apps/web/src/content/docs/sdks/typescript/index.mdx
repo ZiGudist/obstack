@@ -321,12 +321,24 @@ Next.js makes, or pass the client to [`wrap()`](#when-init-doesnt-find-your-clie
 export default { serverExternalPackages: ["openai", "@anthropic-ai/sdk"] };
 ```
 
-Otherwise obstack doesn't record these calls, and nothing warns you. Calls to `openai` have
-no span then. Those to newer versions of `@anthropic-ai/sdk` have Anthropic's own, without
-the prompt and the answer.
+Name only the ones you use, and if your config has that list already, add them to it.
+`openai` 4 is the exception: the setting doesn't help there, so pass the client to `wrap()`.
 
-Tested on Next.js 16.5, with `next build` and with `next dev`. The Edge runtime is not
-tested.
+Otherwise obstack doesn't record these calls. The first one prints a line on the console:
+
+```
+obstack: cannot record calls to openai, because Next.js has bundled it. Add serverExternalPackages: ["openai"] to your Next.js config, or pass the client to wrap().
+```
+
+It is printed once, for the first client obstack misses, so look for it again after you have
+added that one. Look for it in `next dev`: where the package itself is not installed, as in
+a build with `output: "standalone"`, nothing is printed. `openai` 4 prints nothing either.
+
+Without the setting, calls to `openai` have no span. Those to newer versions of
+`@anthropic-ai/sdk` have Anthropic's own, without the prompt and the answer.
+
+Tested on Next.js 16.5, with `next build` and with `next dev`. Calls that a route makes in
+the Edge runtime are not recorded, and nothing is printed for them.
 
 ## Module systems
 
@@ -362,7 +374,8 @@ import { wrap } from "obstack-js";
 const openai = wrap(new OpenAI());
 ```
 
-You need it in these cases. Only the CommonJS case above prints a warning.
+You need it in these cases. Only the CommonJS case above and Next.js can
+print a warning.
 
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is inside
   the bundle, as in [Next.js](#nextjs). Or keep the packages outside: with esbuild that is

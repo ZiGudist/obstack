@@ -49,7 +49,8 @@ const (
 //
 // Usual is the 95th percentile of the gaps and not the longest one: an outage
 // earlier today is one long gap among many, and must not make the next outage
-// take as long to notice.
+// take as long to notice. With few gaps the percentile is the longest one, so that
+// one is left out as soon as there are two others.
 //
 // Data that comes in bursts has long gaps that are few among many short ones, and
 // the percentile does not see them. So a gap that was there twice is part of the
@@ -64,7 +65,11 @@ func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, s
 		gaps[i] = minutesAgo[i+1] - minutesAgo[i]
 	}
 	slices.Sort(gaps)
-	needed := max(window, missedArrivals*time.Duration(gaps[(len(gaps)*95+99)/100-1])*time.Minute)
+	usual := (len(gaps)*95+99)/100 - 1
+	if len(gaps) > 2 {
+		usual = min(usual, len(gaps)-2)
+	}
+	needed := max(window, missedArrivals*time.Duration(gaps[usual])*time.Minute)
 	if len(gaps) > 1 {
 		needed = max(needed, time.Duration(gaps[len(gaps)-2])*time.Minute+window)
 	}

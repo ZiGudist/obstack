@@ -66,6 +66,8 @@ func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
 		{"in bursts, the next one a little late", bursts(35), 5 * time.Minute, false},
 		{"in bursts, the next one did not come", bursts(36), 5 * time.Minute, true},
 		{"one hour of data a day", every(1, 6)[:60], 5 * time.Minute, true},
+		{"a new service, silent again after its first outage", []int64{6, 7, 8, 9, 18, 19, 20, 21}, 5 * time.Minute, true},
+		{"three uneven arrivals: the longer gap is all there is to go by", []int64{20, 25, 85}, 5 * time.Minute, false},
 		{"a new service that sent for two minutes", []int64{6, 7}, 5 * time.Minute, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

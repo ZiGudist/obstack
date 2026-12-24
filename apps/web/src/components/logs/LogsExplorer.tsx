@@ -320,7 +320,8 @@ function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPod
           </span>
         </td>
         <td className="py-[5px] pr-3 align-baseline font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
-          {line.body}
+          {/* A body can be a whole stack trace. The row shows its start, its details show all of it. */}
+          <div className="line-clamp-4">{line.body}</div>
         </td>
         {hasPods && (
           <td className="w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">

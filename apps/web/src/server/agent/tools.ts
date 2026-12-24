@@ -7,6 +7,8 @@ import type { ChangeEventRow } from "@/lib/change-types";
 import { fmtMs } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
 import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/lib/incident-types";
+import type { InfraSnapshot } from "@/lib/infra-types";
+import { count, minuteUtc } from "@/lib/infra-words";
 import type { IssuesResult } from "@/lib/issues-types";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
 import type { MetricSeriesQuery, MetricSeriesResult } from "@/lib/metrics-types";
@@ -138,7 +140,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
   search_logs: {
     label: "Searched logs",
     layer: "infra",
-    detail: (a) => words(a.minSeverity && `${a.minSeverity} and above`, a.pod && `on ${a.pod}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
+    detail: (a) => words(a.minSeverity && `${a.minSeverity} and above`, a.pod && `on ${a.pod}`, a.host && `from ${a.host}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
     panel: (result, a) => {
       const { logs } = result as LogSearchResult;
       return {
@@ -158,6 +160,36 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     panel: (result) => {
       const { nodes, totalServices } = result as Topology;
       return table("map", "Services", "/app/map", ["Service", "Spans a minute", "Errors", "95% finish within"], nodes.map((n) => ({ cells: [n.service, String(Number(n.spansPerMin.toFixed(1))), pct(n.errorPct), fmtMs(n.p95Ms)], href: `/app/services/${encodeURIComponent(n.service)}`, bad: n.errorPct >= 5 })), totalServices);
+    },
+  },
+  get_infrastructure: {
+    label: "Read servers and the cluster",
+    layer: "infra",
+    detail: () => "",
+    panel: (result) => {
+      const s = result as InfraSnapshot;
+      const share = (part: number | null, whole: number | null = 1) => (part === null || !whole ? "not measured" : `${Math.round((part / whole) * 100)}%`);
+      return table(
+        "infra",
+        "Servers and cluster",
+        "/app/infra",
+        ["Name", "State", "Processor", "Memory", "Fullest disk"],
+        [
+          ...s.servers.map((h) => ({
+            cells: [h.name, h.quiet ? `server, quiet since ${minuteUtc(h.lastSeen)}` : "server, reporting", share(h.cpuUsed), share(h.memoryUsed), h.fullestDisk ? `${share(h.fullestDisk.used)} of ${h.fullestDisk.mountpoint}` : "not measured"],
+            bad: h.quiet,
+          })),
+          ...s.nodes.map((n) => ({
+            cells: [n.name, `node, ${n.ready === null ? "readiness not measured" : n.ready ? "ready" : "not ready"}`, share(n.cpuUsageCores, n.cpuAllocatableCores), share(n.memWorkingSetBytes, n.memAllocatableBytes), ""],
+            bad: n.ready === false,
+          })),
+          ...s.pods.map((p) => ({
+            cells: [`${p.namespace}/${p.name}`, words(`pod, ${p.phase ?? "phase not measured"}${p.restarts ? "," : ""}`, p.restarts ? count(p.restarts, "restart") : ""), p.cpuLimitCores ? `${share(p.cpuUsageCores, p.cpuLimitCores)} of its limit` : "no limit known", p.memLimitBytes ? `${share(p.memWorkingSetBytes, p.memLimitBytes)} of its limit` : "no limit known", ""],
+            bad: p.phase === "failed",
+          })),
+        ],
+        s.totalServers + s.totalNodes + s.totalPods,
+      );
     },
   },
   list_issues: {

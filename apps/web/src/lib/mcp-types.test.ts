@@ -99,7 +99,7 @@ test("D647/D648: the names clients were first shown keep their spelling; get_met
   assert.equal(new Set(MCP_TOOL_NAMES.map(norm)).size, MCP_TOOL_NAMES.length, "two tools are one name spelled two ways");
   assert.equal((MCP_TOOL_NAMES as readonly string[]).includes("get_metrics"), false, "get_metrics is a contract this product never froze (D648)");
   assert.ok(MCP_TOOL_NAMES.includes("list_metrics") && MCP_TOOL_NAMES.includes("get_metric_series"));
-  assert.equal(MCP_TOOL_NAMES.length, 15, "twelve reads plus three setup tools (D648, D665–D667)");
+  assert.equal(MCP_TOOL_NAMES.length, 16, "thirteen reads plus three setup tools (D648, D665–D667)");
   assert.equal(new Set(MCP_TOOL_NAMES).size, MCP_TOOL_NAMES.length, "a tool name is registered twice");
 });
 

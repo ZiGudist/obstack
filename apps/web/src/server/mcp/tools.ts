@@ -27,6 +27,7 @@ import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { getIngestHealth } from "@/server/ingest-health";
 import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/context";
 import { getOnboardingStatus } from "@/server/onboarding";
+import { queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { queryTopology } from "@/server/queries/topology";
@@ -118,6 +119,7 @@ const searchLogs: ToolDefinition<{
   q?: string;
   minSeverity?: (typeof SEVERITY_ORDER)[number];
   pod?: string;
+  host?: string;
   onTraceOnly?: boolean;
   rangeMs?: number;
 }> = {
@@ -126,6 +128,7 @@ const searchLogs: ToolDefinition<{
     q: z.string().max(200).optional().describe("free text over the log body"),
     minSeverity: z.enum(SEVERITY_ORDER as unknown as [string, ...string[]]).optional().describe("severity floor"),
     pod: z.string().max(253).optional().describe("exact pod name"),
+    host: z.string().max(253).optional().describe("exact server name, the host.name its lines carry"),
     onTraceOnly: z.boolean().optional().describe("only lines carrying a trace id"),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional(),
   }),
@@ -136,6 +139,25 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
   name: "get_service_map",
   inputSchema: z.object({}),
   handler: (_args, ctx) => guard("get_service_map", "the trace store", async () => ok(asObject(await queryTopology(ctx.ch)))),
+};
+
+const getInfrastructure: ToolDefinition<Record<string, never>> = {
+  name: "get_infrastructure",
+  inputSchema: z.object({}),
+  // The page shows more pods than a list here holds, so the rest is counted.
+  handler: (_args, ctx) =>
+    guard("get_infrastructure", "the metrics store", async () => {
+      const snapshot = await queryInfraSnapshot(ctx.ch);
+      const { servers, nodes, recs } = snapshot;
+      const pods = snapshot.pods.slice(0, LIST_MAX);
+      const notListed = {
+        servers: snapshot.totalServers - servers.length,
+        nodes: snapshot.totalNodes - nodes.length,
+        pods: snapshot.totalPods - pods.length,
+        recs: snapshot.totalRecs - recs.length,
+      };
+      return ok({ ...snapshot, pods, notListed });
+    }),
 };
 
 const listIssuesTool: ToolDefinition<Record<string, never>> = {
@@ -350,6 +372,7 @@ export const TOOL_DEFINITIONS: Readonly<Record<McpToolName, AnyDefinition>> = {
   get_trace: getTrace,
   search_logs: searchLogs,
   get_service_map: getServiceMap,
+  get_infrastructure: getInfrastructure,
   list_issues: listIssuesTool,
   list_metrics: listMetrics,
   get_metric_series: getMetricSeries,

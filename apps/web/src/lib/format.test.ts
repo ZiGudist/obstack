@@ -112,9 +112,12 @@ test("fmtBytes steps the unit, so a container limit reads as the manifest wrote 
 
 test("a unit is shown the way the receiver writes it behind an alert's number", () => {
   const file = path.resolve(import.meta.dirname, "../../../../services/ingest/internal/alerting/testdata/unit-fixtures.json");
-  const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: { unit: string; shown: string }[] };
+  const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: { unit: string; shown: string; rate: string }[] };
   assert.ok(cases.length > 0, "the shared fixture has no cases");
-  for (const { unit, shown } of cases) assert.equal(unitLabel(unit), shown, unit);
+  for (const { unit, shown, rate } of cases) {
+    assert.equal(unitLabel(unit), shown, unit);
+    assert.equal(seriesUnit(unit, "rate"), rate, unit);
+  }
 });
 
 test("a rate is per second, whatever it counts, and the other readings keep the metric's unit", () => {

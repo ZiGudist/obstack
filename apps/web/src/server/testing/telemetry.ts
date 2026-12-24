@@ -11,9 +11,11 @@ import { bindForPostgres, postgresTelemetry } from "@/server/telemetry-store";
  * answers.
  *
  * A suite imports this before it queries anything, because the import also points
- * the app at that store. The dev credentials are deploy/compose's.
+ * the app at that store. The environment has to say where the store is: a usual
+ * port can be another program's database. The dev credentials are deploy/compose's.
  */
 const DSN = process.env.OBSTACK_TEST_POSTGRES_DSN;
+const CLICKHOUSE_NAMED = Boolean(process.env.CLICKHOUSE_URL);
 if (process.env.OBSTACK_TEST_TELEMETRY_STORE) {
   process.env.OBSTACK_TELEMETRY_STORE = process.env.OBSTACK_TEST_TELEMETRY_STORE;
 }
@@ -23,7 +25,8 @@ if (postgresTelemetry()) {
   // Nothing may reach for ClickHouse in this run, so nothing is told where one is.
   delete process.env.CLICKHOUSE_URL;
 } else {
-  process.env.CLICKHOUSE_URL ??= "http://127.0.0.1:8123";
+  // Live mode does not start without an address, so an unnamed store gets one that leads nowhere.
+  if (!CLICKHOUSE_NAMED) process.env.CLICKHOUSE_URL = "http://clickhouse.invalid:8123";
   process.env.CLICKHOUSE_USER ??= "obstack_web";
   process.env.CLICKHOUSE_PASSWORD ??= "obstack_web_dev";
 }
@@ -37,8 +40,8 @@ export interface TelemetrySeed {
   /** A read past the scoped client, for a test that has to see what is really stored. */
   query<R>(sql: string, params: Record<string, unknown>): Promise<R[]>;
   /**
-   * Why the suite has to skip, or null. Only a ClickHouse that does not answer is a
-   * reason: a run that asked for Postgres fails without it.
+   * Why the suite has to skip, or null. Only a ClickHouse that is not named or does
+   * not answer is a reason: a run that asked for Postgres fails without it.
    */
   skipReason(): Promise<string | null>;
   close(): Promise<void>;
@@ -62,6 +65,7 @@ function clickhouseSeed(): TelemetrySeed {
       return (await client.query({ query: sql, query_params: params, format: "JSONEachRow" })).json<R>();
     },
     async skipReason() {
+      if (!CLICKHOUSE_NAMED) return "CLICKHOUSE_URL is unset — no ClickHouse to dial (CONTRIBUTING.md)";
       const up = await client.ping().then((r) => r.success, () => false);
       return up ? null : `no ClickHouse at ${url}; start deploy/compose (down -v first) to run this test`;
     },

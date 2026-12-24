@@ -22,15 +22,16 @@ import (
 // three D7 tables — with the summaries populated through the real MV, because
 // the retained semantic (summaries cut on max_seen_date) only exists there.
 //
-// The defaults are the compose stack from deploy/compose; both DSNs override
-// for CI (OBSTACK_TEST_CLICKHOUSE_DSN, OBSTACK_TEST_POSTGRES_DSN). Without a
-// reachable server the tests skip, the standing convention.
+// The environment names both servers (OBSTACK_TEST_CLICKHOUSE_DSN,
+// OBSTACK_TEST_POSTGRES_DSN), and there is no default. Without a reachable server
+// the tests skip, the standing convention.
 
 // migratedPGSchema is the keystore suite's isolation pattern: a throwaway
 // schema with the whole embedded set applied, its name travelling as
 // search_path so every pooled connection lands in it.
 func migratedPGSchema(ctx context.Context, t *testing.T) string {
 	t.Helper()
+	telemetrytest.NeedPostgres(t)
 
 	pingCtx, cancelPing := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelPing()

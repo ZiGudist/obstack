@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { rotations, escalationPolicies, seedChannels, alertRouting } from "@/mock/oncall";
 import { ChannelToggles } from "@/components/oncall/ChannelToggles";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
+
+export const metadata: Metadata = { title: "On-call — obstack" };
 
 // Mock world's "today" is fixed at Sun Aug 9, 2026 — never derived from the real clock.
 const TODAY = "Sun";

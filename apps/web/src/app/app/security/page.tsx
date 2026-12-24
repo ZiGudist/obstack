@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, ShieldCheck, ShieldAlert, Syringe, Drama, Wrench, Globe, KeyRound } from "lucide-react";
 import { redactionRules, redactionStats, securityEvents, type SecurityEvent } from "@/mock/security";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
+
+export const metadata: Metadata = { title: "Security — obstack" };
 
 const sevStyle = {
   high: { color: "var(--color-err)", label: "HIGH" },

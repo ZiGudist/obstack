@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AgentConsole } from "@/components/agent/AgentConsole";
@@ -10,6 +11,8 @@ import { dataMode, referenceNowMs } from "@/server/data";
 import { getExplainQuota, runsLeftOf } from "@/server/explain/quota";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Agent — obstack" };
 
 /**
  * The agent. The demo plays written answers over the demo company's traces and

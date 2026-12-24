@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, CalendarClock, Play, Zap } from "lucide-react";
 import { pipelines, type RunStatus } from "@/mock/pipelines";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
+
+export const metadata: Metadata = { title: "Pipelines — obstack" };
 
 const statusColor: Record<RunStatus, string> = {
   success: "var(--color-ok)",

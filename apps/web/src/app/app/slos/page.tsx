@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { SlosLive } from "@/components/slos/SlosLive";
@@ -8,6 +9,8 @@ import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 import { listSlos } from "@/server/slos";
 import { getUsage } from "@/server/usage";
+
+export const metadata: Metadata = { title: "SLOs — obstack" };
 
 /**
  * SLOs, live-wired (S7.3 T5, D514) in the alerts page's D431 shape: the mock

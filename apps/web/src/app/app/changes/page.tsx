@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ChangesLive } from "@/components/changes/ChangesLive";
@@ -6,6 +7,8 @@ import { listChangeEvents } from "@/server/changes";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+
+export const metadata: Metadata = { title: "Changes — obstack" };
 
 /**
  * Changes, live-wired (S7.2 T5, D502) in the alerts page's D431 shape: the

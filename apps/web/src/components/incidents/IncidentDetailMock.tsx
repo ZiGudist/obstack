@@ -38,3 +38,6 @@ export async function IncidentDetailMock({
   const { id } = await params;
   return id === incidents[0].id ? <IncidentsMock /> : <IncidentNotFound />;
 }
+
+/** What the browser's tab calls the same page. The page itself may not read the fixture. */
+export const demoIncidentTitle = (id: string) => incidents.find((incident) => incident.id === id)?.title;

@@ -1,15 +1,18 @@
+import { cache } from "react";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { IncidentDetailLive } from "@/components/incidents/IncidentDetailLive";
-import { IncidentDetailMock } from "@/components/incidents/IncidentDetailMock";
+import { demoIncidentTitle, IncidentDetailMock } from "@/components/incidents/IncidentDetailMock";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode, referenceNowMs } from "@/server/data";
 import { getExplainQuota } from "@/server/explain/quota";
 import { readIncidentTimeline, type StitchedIncidentTimeline } from "@/server/incident-timeline";
-import { getIncident } from "@/server/incidents";
+import { getIncident as readIncident } from "@/server/incidents";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
+import { titleOf } from "@/lib/page-title";
 
 /**
  * One incident, live-wired (S7.4 T6, D539/D540/D546), in the dashboards
@@ -59,6 +62,9 @@ import { getUsage } from "@/server/usage";
  * well-formed unknown one issues exactly that one.⟩
  */
 const INCIDENT_ID = /^inc_[0-9a-f]{16}$/;
+
+/** One statement for the page and its title: `cache` lasts as long as the request. */
+const getIncident = cache(readIncident);
 
 /**
  * What the miss hands the component in place of a stitch that never ran:
@@ -137,4 +143,13 @@ export default async function IncidentDetailPage({
   ]);
 
   return <IncidentDetailLive incident={incident} timeline={timeline} explain={explain} nowMs={nowMs} />;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  if (dataMode !== "live") return { title: titleOf(demoIncidentTitle(id) ?? "Incident") };
+  await connection();
+  const session = await getSessionContext();
+  const incident = session && INCIDENT_ID.test(id) ? await getIncident(session.workspaceId, id, queryRows) : null;
+  return { title: titleOf(incident?.title ?? "Incident") };
 }

@@ -126,7 +126,8 @@ function budgetPreview(target: string): string | null {
   const t = Number(target);
   if (!Number.isFinite(t) || t <= 0 || t >= 100) return null;
   const total = 10_000;
-  const allowed = Math.floor((total * (100 - t)) / 100);
+  // In whole thousandths of a percent, as `sloBudget` counts: 100 - 99.9 is not quite 0.1.
+  const allowed = Math.floor((total * (100_000 - Math.round(t * 1000))) / 100_000);
   const one = sloBudget(total - 1, total, t);
   return `at ${t}% over ${total.toLocaleString("en-US")} traces, ${allowed.toLocaleString("en-US")} bad is the whole budget — one bad trace is ${one.budgetBurnedPct === null ? "—" : `${Number(one.budgetBurnedPct.toFixed(1))}%`} of it`;
 }

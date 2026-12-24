@@ -3,9 +3,13 @@ package retention
 import (
 	"context"
 	"log/slog"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
 // Retention of telemetry kept in Postgres (OBSTACK_TELEMETRY_STORE=postgres). The
@@ -18,9 +22,13 @@ import (
 // range. Summaries are cut on the day of their latest span start, which has no
 // index; min_start never exceeds it and narrows the search.
 //
-// The order matters for the last two. A series row stays for as long as it has
+// The order matters for the two metric tables. A series row stays for as long as it has
 // points, because a point without one could be neither read nor found here again.
 // So the points of a series that has left the window go first, all of them.
+//
+// Counter baselines are no telemetry and know no plan ($2 is there for the shape
+// of the others): each outlives its stream by mapping.CounterLife, which is what
+// the receiver goes by when it finds none.
 var telemetryDeletes = []pgDelete{
 	{"spans", `DELETE FROM telemetry.spans WHERE ctid = ANY (ARRAY(
 		SELECT ctid FROM telemetry.spans
@@ -46,7 +54,15 @@ var telemetryDeletes = []pgDelete{
 		 WHERE s.workspace_id = $1 AND s.last_seen < telemetry.seconds_ago($2::bigint * 86400)
 		   AND NOT EXISTS (SELECT 1 FROM telemetry.metric_points_1m p WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash)
 		 LIMIT 5000))`},
+	{"counter_baselines", `DELETE FROM telemetry.counter_baselines WHERE ctid = ANY (ARRAY(
+		SELECT ctid FROM telemetry.counter_baselines
+		 WHERE workspace_id = $1 AND $2::int > 0 AND at < telemetry.seconds_ago(` + counterLifeSeconds + `) LIMIT 5000))`},
+	{"counter_workspaces", `DELETE FROM telemetry.counter_workspaces w
+		 WHERE workspace_id = $1 AND $2::int > 0
+		   AND NOT EXISTS (SELECT 1 FROM telemetry.counter_baselines b WHERE b.workspace_id = w.workspace_id)`},
 }
+
+var counterLifeSeconds = strconv.Itoa(int(mapping.CounterLife / time.Second))
 
 // outerBoundDays is the TTL every ClickHouse table carries on its own (migrations
 // 0004 and 0005). It holds for rows no plan is applied to, such as those of a
@@ -65,7 +81,8 @@ WITH RECURSIVE
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.trace_summaries WHERE workspace_id > t.id) FROM t WHERE t.id IS NOT NULL),
   m AS (SELECT min(workspace_id) AS id FROM telemetry.metric_series
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.metric_series WHERE workspace_id > m.id) FROM m WHERE m.id IS NOT NULL)
-SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t UNION SELECT id FROM m) AS every WHERE id IS NOT NULL`
+SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t UNION SELECT id FROM m
+                UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL`
 
 func telemetryWorkspacesReader(pool *pgxpool.Pool) func(ctx context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {

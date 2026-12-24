@@ -61,12 +61,13 @@ export function Turns({ chat, mode, compact = false }: { chat: AgentConversation
 function Question({ turn, fromAlert }: { turn: AgentTurn; fromAlert: boolean }) {
   // The words sent for an alert are instructions to the agent; the reader gets the alert.
   if (fromAlert) {
+    // Conversations stored before the label changed say "Measured".
     const read = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(turn.question)?.[1] ?? "";
     return (
       <header className="border-l-2 border-warn pl-3.5">
         <p className="text-[12.5px] text-mid">An alert fired {read("Fired at").slice(0, 16).replace("T", " ")} UTC, and the agent looked into it</p>
         <h2 className="mt-0.5 text-[17px] font-semibold text-ink">{read("Alert")}</h2>
-        <p className="mt-0.5 text-[13px] text-mid">{read("Measured")}</p>
+        <p className="mt-0.5 text-[13px] text-mid">{read("Detail") || read("Measured")}</p>
       </header>
     );
   }

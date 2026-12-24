@@ -39,8 +39,8 @@ processors:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false and metric.aggregation_temporality == AGGREGATION_TEMPORALITY_CUMULATIVE
 
-  # obstack's hosted ingest runs as several short-lived copies and cannot take
-  # the difference of a running total itself, so it is taken here.
+  # obstack can take the difference of a running total itself. Taken here, it does
+  # not have to compare every export with the one before.
   #
   # Not `0` (never forget) as for a single server: every deploy brings new series
   # and the old ones would stay in memory for good. The default of one hour is too

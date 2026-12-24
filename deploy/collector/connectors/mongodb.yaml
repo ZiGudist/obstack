@@ -18,9 +18,10 @@
 # Run ONE copy per mongod. `cumulative_to_delta` keeps the last value of each
 # counter in memory, so two copies would store every count twice.
 #
-# WHY SO MUCH TRANSFORM. The hosted ingest runs as several short-lived copies,
-# so only deltas and gauges may leave here. At the pinned version the receiver
-# sends every number as a cumulative sum and labels many of them wrongly, so
+# WHY SO MUCH TRANSFORM. The receiver puts its own start time on totals that are
+# much older, and obstack would take a server's whole history for new activity at
+# every start. So only deltas and gauges may leave here. At the pinned version the
+# receiver sends every number as a cumulative sum and labels many of them wrongly, so
 # `cumulative_to_delta` alone would skip real counters, and turn a size into a
 # difference. `transform/mongodb` corrects the labels first. Each correction was
 # compared with the server's own `serverStatus` and `top` answers.

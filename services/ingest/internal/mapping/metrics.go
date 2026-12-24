@@ -114,6 +114,9 @@
 // ingest replica, or workspace-sticky routing once there is more than one; a
 // second replica seeing half of a series' points would each think they were
 // seeing that series for the first time.
+//
+// The delta math has a second home that does not assume it: counters.go, for a
+// telemetry store that keeps the baselines itself. Postgres does.
 package mapping
 
 import (
@@ -161,6 +164,12 @@ type MetricRow struct {
 
 	Attributes         map[string]string
 	ResourceAttributes map[string]string
+
+	// Cumulative marks a sum or histogram that still holds the total since
+	// StartTime, for Counters.Deltas to take the difference of. Only a cache that
+	// keeps totals lets one through.
+	Cumulative bool
+	StartTime  time.Time
 }
 
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows,
@@ -294,11 +303,12 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 		row.IsMonotonic = sum.IsMonotonic()
 		raw := numberValue(dp)
 
-		if !cumulative {
+		if !cumulative || cache.KeepTotals {
 			if !cache.touch(workspaceID, hash) {
 				rejected.NewSeries.add(metric.Name(), 1)
 				continue
 			}
+			row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
 			row.Value = raw
 			rows = append(rows, row)
 			continue
@@ -344,11 +354,12 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 		rawSum := dp.Sum()
 		rawCount := dp.Count()
 
-		if !cumulative {
+		if !cumulative || cache.KeepTotals {
 			if !cache.touch(workspaceID, hash) {
 				rejected.NewSeries.add(metric.Name(), 1)
 				continue
 			}
+			row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
 			row.BucketCounts = rawCounts
 			row.HSum = rawSum
 			row.HCount = rawCount
@@ -397,6 +408,10 @@ type SeriesCache struct {
 	// held is the undo record of the workspaces with a HeldMetricRows export in
 	// progress; nil for every process that acknowledges on enqueue. See held.go.
 	held map[string]map[uint64]seriesState
+
+	// KeepTotals leaves cumulative points as they came, for a store that keeps
+	// their baselines (Counters). This cache then only counts series.
+	KeepTotals bool
 
 	// Now returns the current time. A field, not a direct time.Now() call, so
 	// the D377 24h idle-eviction and current-UTC-day active window are

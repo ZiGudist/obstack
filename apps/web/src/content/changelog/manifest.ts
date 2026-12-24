@@ -39,4 +39,5 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-08-20-explain-this-trace" },
   { slug: "2026-09-21-account-page-and-workspace-switcher" },
   { slug: "2026-12-24-more-connectors" },
+  { slug: "2026-12-24-three-looks" },
 ];

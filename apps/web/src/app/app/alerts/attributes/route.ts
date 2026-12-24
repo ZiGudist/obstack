@@ -7,10 +7,10 @@ import { getSessionContext } from "@/server/session";
 import { attributeValues } from "./attribute-values";
 
 /**
- * What the rule form offers as filters: the metrics and their attributes, or, with
- * `metric`, `type` and `key`, the values of one attribute. The form asks when it
- * needs them. The page itself reads Postgres only, and must open when the store
- * with the telemetry does not answer.
+ * What the rule form offers: the metrics and their attributes, or, with `metric`,
+ * `type` and `key`, the values of one attribute, in the series that match the
+ * `filters` set above it. The form asks when it needs them. The page itself reads
+ * Postgres only, and must open when the store with the telemetry does not answer.
  *
  * A GET because a read is a read (D189). The workspace is the session's, never the
  * URL's (D113).
@@ -31,7 +31,9 @@ export async function GET(request: Request): Promise<Response> {
   const metric = params.get("metric");
   const type = params.get("type") as MetricCatalogEntry["type"];
   if (!metric || !METRIC_TYPES.includes(type)) return new Response(null, { status: 400 });
-  return answer(await attributeValues(ch, metric, type, key));
+  // Key and value pairs, in a query string of their own.
+  const filters = Object.fromEntries(new URLSearchParams(params.get("filters") ?? ""));
+  return answer(await attributeValues(ch, metric, type, key, filters));
 }
 
 const answer = (body: unknown) => Response.json(body, { headers: { "cache-control": "no-store" } });

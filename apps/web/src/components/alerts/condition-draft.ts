@@ -69,6 +69,17 @@ export function draftFrom(condition: AlertCondition): ConditionDraft {
   };
 }
 
+/** The draft with another metric. An aggregation that its type does not have gives way to the type's first (D390). */
+export function withMetric(draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft {
+  const aggs: readonly string[] = VALID_AGGS[metricType];
+  return { ...draft, metric, metricType, agg: aggs.includes(draft.agg) ? draft.agg : aggs[0] };
+}
+
+/** The filters that are complete, as a condition holds them. */
+export function chosenFilters(filters: FilterDraft[]): Record<string, string> {
+  return Object.fromEntries(filters.flatMap((f) => (f.key === "" || f.value === null ? [] : [[f.key, f.value]])));
+}
+
 /** The structured condition the draft states. The store re-validates (D483's
  *  web half) — this builds, it never judges. */
 export function conditionFrom(draft: ConditionDraft): unknown {
@@ -83,7 +94,7 @@ export function conditionFrom(draft: ConditionDraft): unknown {
       window: draft.window,
       op: draft.op,
       threshold,
-      filters: Object.fromEntries(draft.filters.filter((f) => f.value !== null).map((f) => [f.key, f.value])),
+      filters: chosenFilters(draft.filters),
       ...onNoData,
     };
   }
@@ -105,7 +116,7 @@ export function conditionFrom(draft: ConditionDraft): unknown {
 export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null, failed: boolean): string {
   const metric = draft.metric.trim();
   if (failed) return "The attributes could not be read. Filters that are set stay as they are.";
-  if (metric === "") return "Name the metric first, then pick what to watch in it.";
+  if (metric === "") return "Choose the metric first, then what to watch in it.";
   if (catalog === null) return "Reading the attributes of this metric.";
 
   const arrived = catalog.filter((m) => m.name === metric);

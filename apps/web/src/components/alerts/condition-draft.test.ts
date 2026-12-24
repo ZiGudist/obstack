@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import type { AlertCondition } from "@/lib/alert-types";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
-import { conditionFrom, draftFrom, filterHint, noDataHint } from "./condition-draft";
+import { chosenFilters, conditionFrom, draftFrom, filterHint, noDataHint, withMetric } from "./condition-draft";
 
 // run with: npm test --workspace apps/web
 //
@@ -46,6 +46,15 @@ test("a filter whose value is not chosen yet is not a filter, and an empty value
   assert.deepEqual((conditionFrom({ ...draft, filters }) as typeof metric).filters, { queue: "tickets", zone: "" });
 });
 
+test("choosing a metric sets its type, and an aggregation that this type has", () => {
+  const draft = draftFrom({ ...metric, filters: { queue: "tickets" } });
+  const other = withMetric(draft, "worker.memory", "gauge");
+  assert.deepEqual([other.metric, other.metricType, other.agg], ["worker.memory", "gauge", "max"], "same type: the choice stays");
+  const sum = withMetric(draft, "worker.jobs", "sum");
+  assert.deepEqual([sum.metricType, sum.agg], ["sum", "sum"], "a sum has no max");
+  assert.deepEqual(chosenFilters(sum.filters), { queue: "tickets" }, "the filters are the author's to remove");
+});
+
 test("the form says what the filters do, or why there is nothing to pick", () => {
   const entry = (name: string, type: MetricCatalogEntry["type"], attrKeys: string[]) => ({ name, type, unit: "", lastSeen: "", attrKeys });
   const catalog = [
@@ -65,6 +74,6 @@ test("the form says what the filters do, or why there is nothing to pick", () =>
   assert.equal(hint({ metric: "worker.uptime" }), "This metric has no attributes to filter by.");
   // Another metric under a filter that is set: it stays, and the form says what that means.
   assert.equal(hint({ metric: "worker.uptime", filters: queue }), "worker.uptime has no attribute queue, so this rule matches nothing.");
-  assert.match(hint({ metric: " " }), /^Name the metric first/);
+  assert.match(hint({ metric: " " }), /^Choose the metric first/);
   assert.match(filterHint(draftFrom(metric), null, true), /could not be read. Filters that are set stay as they are\.$/);
 });

@@ -28,7 +28,8 @@ test("the values on offer are the ones that arrived, in one's own workspace, and
       point(theirs, 13, { queue: "not ours" }),
     ],
   });
-  const read = (key: string) => attributeValues(forWorkspace(ours), metric, "gauge", key);
+  const read = (key: string, filters?: Record<string, string>) =>
+    attributeValues(forWorkspace(ours), metric, "gauge", key, filters);
 
   assert.deepEqual(await read("region"), { values: ["eu", "us"], more: false }, "a series without the attribute offers no value");
   const queues = await read("queue");
@@ -36,4 +37,8 @@ test("the values on offer are the ones that arrived, in one's own workspace, and
   assert.equal(queues.more, true);
   assert.ok(!queues.values.includes("not ours"));
   assert.deepEqual(await read("host"), { values: [], more: false });
+
+  // q3 and "us" both arrived, and never in one series.
+  assert.deepEqual(await read("region", { queue: "q3" }), { values: ["eu"], more: false });
+  assert.deepEqual(await read("queue", { region: "eu" }), { values: ["q1", "q11", "q3", "q5", "q7", "q9"], more: false });
 });

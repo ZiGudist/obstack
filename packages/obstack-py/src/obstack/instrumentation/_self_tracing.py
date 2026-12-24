@@ -4,8 +4,9 @@ That SDK creates OpenTelemetry spans of its own (since 1.14.0) as soon as the
 application has a tracer provider. Beside obstack's span for the same call they
 are a second model call, with the same tokens and the same cost.
 
-Turning them off altogether would fix that and lose others: the streamed calls,
-which obstack does not record and Anthropic does. So only the duplicate goes.
+Turning them off altogether would fix that and lose others: the calls that obstack
+does not record and Anthropic does, such as those of the beta API and an answer the
+application reads itself. So only the duplicate goes.
 While obstack's span for a call is open, Anthropic's tracer is handed that same
 span instead of a new one. Trace headers still go out and anything started inside
 the call still nests, both under the one span there is.

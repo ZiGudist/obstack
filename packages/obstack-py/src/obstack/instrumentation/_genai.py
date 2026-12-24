@@ -19,7 +19,7 @@ import json
 import logging
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, AsyncIterator, Callable, Iterator
 
 from opentelemetry.trace import SpanKind, Tracer
@@ -78,13 +78,15 @@ class Event:
     """What one event of a stream adds to the answer, provider-independently."""
 
     text: str = ""
-    # The whole answer, on the event that ends the stream with one.
-    response: Any = None
+    # What the answer is as far as the provider has said, its counts above all. The
+    # last one stands. An empty text in it stands for what the events added up to.
+    answer: Completion | None = None
     # Why there will be no answer, when the provider says so in an event.
     error: str | None = None
 
 
-# Turns one event of a provider's stream into an Event.
+# Turns one event of a provider's stream into an Event. It is asked for each event of
+# one stream in turn, so it may remember what the earlier ones said.
 EventReader = Callable[[Any], Event]
 
 # What both clients send with `with_raw_response` and `with_streaming_response`,
@@ -93,24 +95,27 @@ _RAW_RESPONSE_HEADER = "x-stainless-raw-response"
 _UNREAD_BODY = "stream"
 
 
-def count(usage: Any, name: str) -> int | None:
-    """A token count the provider may or may not report, or None.
+def field(of: Any, name: str) -> Any:
+    """What the provider says under `name`, or None.
 
-    An older client hands a field it does not know over as plain JSON, so `usage`
-    can be a dictionary as well as an object.
+    An older client hands a field it does not know over as plain JSON, so `of` can be
+    a dictionary as well as an object.
     """
-    value = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
+    return of.get(name) if isinstance(of, dict) else getattr(of, name, None)
+
+
+def count(usage: Any, name: str) -> int | None:
+    """A token count the provider may or may not report, or None."""
+    value = field(usage, name)
     return value if type(value) is int else None
 
 
-def is_streamed(kwargs: dict[str, Any]) -> bool:
-    """Whether the call returns before its answer has been read.
+def is_unread(kwargs: dict[str, Any]) -> bool:
+    """Whether the application reads the body of the answer itself.
 
     Such a call passes through: a span closed when it returns would carry no token
     counts, and ingest would price it at zero. A gap is better than a wrong number.
     """
-    if kwargs.get("stream"):
-        return True
     try:
         headers = kwargs.get("extra_headers") or {}
         return any(
@@ -153,14 +158,18 @@ def call(
 def call_streamed(
     tracer: Tracer,
     system: str,
-    read: Reader,
     read_event: EventReader,
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     messages: Messages = _messages,
+    only_counted: bool = True,
 ) -> Any:
-    """Run a synchronous call whose LLM span ends when its stream does."""
+    """Run a synchronous call whose LLM span ends when its stream does.
+
+    With `only_counted`, there is no span for a stream that did not fail and never said
+    how many tokens it took, because the application left it for example.
+    """
     # Same guard, same reason as `call` above.
     try:
         scope = _span(tracer, system, kwargs, messages, outlives_block=True)
@@ -171,7 +180,8 @@ def call_streamed(
         return wrapped(*args, **kwargs)
     with scope:
         response = wrapped(*args, **kwargs)
-    _follow(_StreamedAnswer(scope, kwargs.get("model"), read, read_event), response)
+    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, only_counted)
+    _follow(answer, response)
     return response
 
 
@@ -209,12 +219,12 @@ async def acall(
 async def acall_streamed(
     tracer: Tracer,
     system: str,
-    read: Reader,
     read_event: EventReader,
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     messages: Messages = _messages,
+    only_counted: bool = True,
 ) -> Any:
     """Run an asynchronous call whose LLM span ends when its stream does."""
     # Same guard, same reason as `call` above.
@@ -227,7 +237,7 @@ async def acall_streamed(
         return await wrapped(*args, **kwargs)
     with scope:
         response = await wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read, read_event)
+    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, only_counted)
     _follow(answer, await _aparsed(response))
     return response
 
@@ -236,14 +246,16 @@ class _StreamedAnswer:
     """What a stream has said so far, and the span that waits for the rest."""
 
     def __init__(
-        self, scope: Scope, model: Any, read: Reader, read_event: EventReader
+        self, scope: Scope, model: Any, read_event: EventReader, only_counted: bool
     ) -> None:
         self._scope = scope
         self._model = model
-        self._read = read
         self._read_event = read_event
+        self._only_counted = only_counted
+        # All that is kept of the events: the text, whole, as for a plain call.
         self._text: list[str] = []
-        self._response: Any = None
+        self._answer: Completion | None = None
+        self._failed = False
         # The call is over when its last event arrives. The application can take
         # its time with an event, or keep a stream it has stopped reading.
         self._last_heard = time.time_ns()
@@ -261,15 +273,17 @@ class _StreamedAnswer:
             return
         if said.text:
             self._text.append(said.text)
-        if said.response is not None:
-            self._response = said.response
+        if said.answer is not None:
+            self._answer = said.answer
         if said.error is not None:
+            self._failed = True
             self._scope.fail(said.error)
 
     def fail(self, error: Exception) -> None:
         if self._ended:
             return
         self._last_heard = time.time_ns()
+        self._failed = True
         self._scope.fail(f"{type(error).__name__}: {error}", error)
 
     def end(self) -> None:
@@ -277,13 +291,24 @@ class _StreamedAnswer:
         if self._ended:
             return
         self._ended = True
-        if self._response is not None:
-            _record(self._scope, self._model, self._read, self._response)
-        elif self._text:
+        text, answer = "".join(self._text), self._answer
+        if answer is not None:
+            answer = replace(answer, text=answer.text or text)
+            _describe(self._scope, self._model, answer)
+        elif text:
             # Cut short. The counts never came, and the span does not make them up.
-            self._scope.set(GEN_AI_COMPLETION, "".join(self._text))
-        self._scope.end(self._last_heard)
-        self._response = None
+            self._scope.set(GEN_AI_COMPLETION, text)
+        # The output is what a provider counts last, and a call without any tokens is
+        # one that was not counted.
+        counted = (
+            answer is not None
+            and answer.output_tokens is not None
+            and (answer.input_tokens or answer.output_tokens)
+        )
+        if counted or self._failed or not self._only_counted:
+            self._scope.end(self._last_heard)
+        # Otherwise the span stays open for good, and is never sent: obstack stores a
+        # count it does not get as 0, and the call would look free, or too cheap.
         self._text = []
         if self.on_end is not None:
             self.on_end()
@@ -298,6 +323,8 @@ def _follow(answer: _StreamedAnswer, response: Any) -> None:
     """
     try:
         stream = response.parse() if _is_raw(response) else response
+        # Anthropic's helper reads the client's stream, which is in here.
+        stream = getattr(stream, "_raw_stream", stream)
         events = stream._iterator
         listening = (_alisten if hasattr(events, "__anext__") else _listen)(
             events, answer
@@ -437,7 +464,10 @@ def _record(scope: Scope, model: Any, read: Reader, response: Any) -> None:
         # the attributes. It does not cost the caller their answer.
         _log.warning("obstack could not read the provider response", exc_info=True)
         return
+    _describe(scope, model, completion)
 
+
+def _describe(scope: Scope, model: Any, completion: Completion) -> None:
     scope.set(GEN_AI_RESPONSE_MODEL, completion.model or model)
     scope.set(GEN_AI_COMPLETION, completion.text)
     scope.set(GEN_AI_INPUT_TOKENS, completion.input_tokens)

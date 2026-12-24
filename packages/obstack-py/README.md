@@ -99,9 +99,9 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async | streaming (`stream=True`) |
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, if you ask for the token counts, see below | a stream without the counts |
 | OpenAI's Responses API, `openai` 1.66 and newer | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
-| Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async | streaming (`stream=True`, `messages.stream()`), see below |
+| Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async; streaming too, with `stream=True` or `messages.stream()` | every other way to get a message, such as `client.beta.messages` |
 | API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |
 | Logs | what reaches the root logger, tied to the active span | loggers with `propagate = False` |
 
@@ -109,13 +109,31 @@ The tests drive the real client libraries against a local server, at both ends:
 `openai` 1.0.0 and 3.76.1, `anthropic` 0.30.0 and 2.25.0. For the Responses API the
 lower end is `openai` 1.66.0.
 
-**obstack does not record streamed chat completions and Anthropic messages.** A
-streamed answer is read after the call returns, so a span closed around the call
-would have no token counts and would be priced at zero.
+**Streamed calls are recorded when the stream has the token counts.** The span ends
+when the stream does, and holds what the span of a plain call holds.
 
-**Streamed Responses are recorded**, because the last event of the stream always has
-the counts. The span ends when the stream does. If your app stops reading before
-that, the span has the text so far and no counts.
+- Anthropic and OpenAI's Responses API always send the counts.
+- For a chat completion, OpenAI sends them only if you ask:
+
+  ```python
+  stream = client.chat.completions.create(
+      model="gpt-4o-mini",
+      messages=messages,
+      stream=True,
+      stream_options={"include_usage": True},
+  )
+  ```
+
+  They come in one more chunk at the end, whose `choices` list is empty, so code that
+  reads `chunk.choices[0]` has to skip it. obstack does not add the option for you,
+  because it changes what your app receives. Without it there is no span: obstack
+  would show a call with zero tokens, as if it had been free.
+
+**A stream your app leaves early** has not sent all its counts. A chat completion or an
+Anthropic message then has no span. A Responses call has one, with the text so far and
+no counts.
+
+A stream that fails is recorded as an error, with the text so far.
 
 **A background response** (`background=True`) is recorded when you start it, with the
 status `queued` and no counts. The answer you fetch later is not recorded, unless you
@@ -129,9 +147,9 @@ spans itself once tracing is set up. obstack keeps one model call per real call:
 
 - For the calls in the table, obstack's span is the one you get. It carries the
   prompt and the answer; Anthropic's doesn't by default.
-- For streamed calls, you get Anthropic's own span, with the tokens and without
-  the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
+- For the others, such as those of `client.beta.messages`, you get Anthropic's own
+  span, with the tokens and without the prompt and the answer.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Those other calls
   then have none.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.

@@ -76,6 +76,17 @@ def anthropic_stream_helper(client):
         return "".join(stream.text_stream)
 
 
+def anthropic_stream_left(client):
+    with client.messages.stream(**CLAUDE) as stream:
+        for _ in stream.text_stream:
+            return fake_provider.ANTHROPIC_ANSWER
+
+
+async def anthropic_async_stream_helper(client):
+    async with client.messages.stream(**CLAUDE) as stream:
+        return "".join([text async for text in stream.text_stream])
+
+
 async def anthropic_async(client):
     return text(await client.messages.create(**CLAUDE))
 
@@ -102,6 +113,19 @@ def openai_raw(client):
 def openai_stream(client):
     chunks = client.chat.completions.create(**GPT, stream=True)
     return "".join(c.choices[0].delta.content or "" for c in chunks)
+
+
+def openai_stream_counted(client):
+    # In extra_body, where every version of the client takes it.
+    options = {"stream_options": {"include_usage": True}}
+    chunks = client.chat.completions.create(**GPT, stream=True, extra_body=options)
+    return "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
+
+
+def openai_stream_left(client):
+    options = {"stream_options": {"include_usage": True}}
+    for _ in client.chat.completions.create(**GPT, stream=True, extra_body=options):
+        return fake_provider.OPENAI_ANSWER
 
 
 def openai_responses(client):

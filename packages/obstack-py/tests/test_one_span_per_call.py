@@ -44,10 +44,20 @@ RECORDED = [
 if importlib.util.find_spec("openai.resources.responses") is not None:
     RECORDED += ["openai_responses", "openai_responses_stream"]
 
+ANTHROPIC = anthropic.Anthropic(api_key=fake_provider.API_KEY)
+BETA = getattr(getattr(ANTHROPIC, "beta", None), "messages", None)
+if hasattr(ANTHROPIC.messages, "parse"):
+    RECORDED += ["anthropic_parse"]
+if hasattr(BETA, "create"):
+    in_beta = [call for call in RECORDED if call.startswith("anthropic")]
+    if not hasattr(BETA, "stream"):
+        in_beta = [call for call in in_beta if "helper" not in call]
+    RECORDED += [f"{call} beta" for call in in_beta]
+
 
 @pytest.mark.parametrize("call", RECORDED)
 def test_a_call_is_one_model_call(provider_url: str, call: str) -> None:
-    received = _run(provider_url, call)
+    received = _run(provider_url, *call.split())
 
     span = _only(received.model_calls)
     assert span.scope == "obstack"
@@ -65,16 +75,32 @@ def test_it_holds_however_the_client_was_built(provider_url: str, option: str) -
     assert _only(received.model_calls).scope == "obstack"
 
 
+@pytest.mark.parametrize("option", ["", "beta"] if hasattr(BETA, "create") else [""])
 def test_an_anthropic_call_obstack_does_not_record_is_left_to_anthropic(
-    provider_url: str,
+    provider_url: str, option: str
 ) -> None:
     """A body the application reads itself. Anthropic's span for it has to live."""
-    received = _run(provider_url, "anthropic_unread")
+    received = _run(provider_url, "anthropic_unread", option)
 
     if not TRACES_ITSELF:
         assert received.model_calls == []
         return
     assert _only(received.model_calls).scope == "com.anthropic.sdk.python"
+
+
+@pytest.mark.skipif(not hasattr(BETA, "tool_runner"), reason="no tool runner yet")
+def test_a_tool_runner_is_one_model_call_for_each_request(provider_url: str) -> None:
+    """Anthropic's spans for the run and for its tools are no model calls."""
+    received = _run(provider_url, "anthropic_tool_runner", "beta")
+
+    assert [span.scope for span in received.model_calls] == ["obstack", "obstack"]
+    for span in received.model_calls:
+        _has_tokens(span, "anthropic")
+    if TRACES_ITSELF:
+        others = {s.name: s.span_id for s in received.spans if s.scope != "obstack"}
+        run = others.pop("anthropic.messages.tool_runner")
+        assert list(others) == ["anthropic.custom_tool_use look_up"]
+        assert {span.parent_id for span in received.model_calls} == {run}
 
 
 @pytest.mark.parametrize(
@@ -120,14 +146,15 @@ def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> No
     assert _only(received.model_calls).scope == "obstack"
 
 
+@pytest.mark.parametrize("option", ["", "beta"])
 @pytest.mark.parametrize(
     "call", ["anthropic_sync", "anthropic_stream", "anthropic_stream_helper"]
 )
 @needs_self_tracing
 def test_asking_for_anthropic_s_spans_by_name_gives_them_the_call(
-    provider_url: str, call: str
+    provider_url: str, call: str, option: str
 ) -> None:
-    received = _run(provider_url, call, ANTHROPIC_OPEN_TELEMETRY="true")
+    received = _run(provider_url, call, option, ANTHROPIC_OPEN_TELEMETRY="true")
 
     span = _only(received.model_calls)
     assert span.scope == "com.anthropic.sdk.python"

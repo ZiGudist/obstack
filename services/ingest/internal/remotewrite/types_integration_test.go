@@ -72,6 +72,7 @@ func TestKinds(t *testing.T) {
 		"pg_stat_database_xact_commit": "counter",
 		"pg_stat_activity_count":       "gauge",
 		"node_vmstat_pgfault":          "unknown",
+		"untyped_total":                "unknown",
 		"http_seconds":                 "histogram",
 		"rpc_seconds":                  "summary",
 		"jobs_total":                   "gauge",
@@ -82,6 +83,7 @@ func TestKinds(t *testing.T) {
 		"pg_stat_database_xact_commit": remotewrite.Counter,
 		"pg_stat_activity_count":       remotewrite.Gauge,
 		"node_vmstat_pgfault":          remotewrite.Gauge,
+		"untyped_total":                remotewrite.Counter, // as before it had this type
 		"http_seconds_count":           remotewrite.Counter,
 		"http_seconds_sum":             remotewrite.Counter,
 		"rpc_seconds":                  remotewrite.Gauge, // its quantiles
@@ -92,8 +94,8 @@ func TestKinds(t *testing.T) {
 		"never_heard_of":               remotewrite.Waiting,
 		"queue_count":                  remotewrite.Waiting,
 	})
-	if n := rowCount(t, pool); n != 10 {
-		t.Errorf("%d rows, want the 8 types and the 2 that wait", n)
+	if n := rowCount(t, pool); n != 11 {
+		t.Errorf("%d rows, want the 9 types and the 2 that wait", n)
 	}
 	if err := remotewrite.NewTypes(pool, 100).Learn(context.Background(), "ws_other", map[string]string{"never_heard_of": "counter"}); err != nil {
 		t.Fatal(err)

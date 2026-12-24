@@ -184,10 +184,12 @@ func (t *Types) kind(ws *workspaceTypes, name string) Kind {
 	switch {
 	case own.is == typeCounter:
 		return Counter
-	case own.is != "":
+	case own.is != "" && own.is != typeUnknown:
 		return Gauge
 	case strings.HasSuffix(name, "_total"):
 		return Counter
+	case own.is == typeUnknown:
+		return Gauge
 	}
 	for _, suffix := range []string{"_count", "_sum"} {
 		if family, ok := strings.CutSuffix(name, suffix); ok {

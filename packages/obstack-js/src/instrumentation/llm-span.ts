@@ -262,8 +262,3 @@ export function writtenForAnHour(usage: Record<string, unknown> | undefined): nu
 export function reportedCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
-
-/** A count that has to be there: 0 when it is not. */
-export function asCount(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}

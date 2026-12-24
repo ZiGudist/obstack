@@ -11,7 +11,7 @@ import {
   llmSpanName,
 } from "./attributes";
 import { endSpan, recordFailure, swallowed } from "./fail-open";
-import { asCount, asRecord, reportedCount, setCachedInput, writtenForAnHour } from "./instrumentation/llm-span";
+import { asRecord, reportedCount, setCachedInput, writtenForAnHour } from "./instrumentation/llm-span";
 import { SDK_NAME, SDK_VERSION } from "./scope";
 import { bareProvider } from "./vercel-ai";
 
@@ -402,8 +402,11 @@ function finish(span: Span, requestModel: string, result: unknown): void {
     // and is not given one here (D81).
     const usage = asRecord(body?.["usage"]);
     const input = asRecord(usage?.["inputTokens"]);
-    span.setAttribute(GEN_AI_INPUT_TOKENS, tokenTotal(input));
-    span.setAttribute(GEN_AI_OUTPUT_TOKENS, tokenTotal(usage?.["outputTokens"]));
+    // A count that the provider did not send stays absent: a 0 would be a price.
+    const inputTokens = reportedCount(input?.["total"]);
+    const outputTokens = reportedCount(asRecord(usage?.["outputTokens"])?.["total"]);
+    if (inputTokens !== undefined) span.setAttribute(GEN_AI_INPUT_TOKENS, inputTokens);
+    if (outputTokens !== undefined) span.setAttribute(GEN_AI_OUTPUT_TOKENS, outputTokens);
     setCachedInput(span, {
       read: reportedCount(input?.["cacheRead"]),
       created: reportedCount(input?.["cacheWrite"]),
@@ -436,10 +439,4 @@ function completionText(content: unknown): string {
     if (part?.["type"] === "text" && typeof part["text"] === "string") texts.push(part["text"]);
   }
   return texts.join("");
-}
-
-/** `usage.inputTokens.total` / `usage.outputTokens.total`, or 0 — the same
- *  posture the `openai` and `@anthropic-ai/sdk` paths take on a missing count. */
-function tokenTotal(bucket: unknown): number {
-  return asCount(asRecord(bucket)?.["total"]);
 }

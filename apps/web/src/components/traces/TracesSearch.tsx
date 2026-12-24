@@ -226,8 +226,8 @@ export function TracesSearch({
                         background: t.status === "ok" ? "var(--color-ok)" : "var(--color-err)",
                       }}
                     />
-                    <span className="min-w-0">
-                      <span className="block truncate font-mono text-[12px] text-ink">
+                    <span className="max-w-[32rem] min-w-0">
+                      <span title={t.rootName} className="block truncate font-mono text-[12px] text-ink">
                         {t.rootName}
                       </span>
                       <span className="block font-mono text-[10px] text-faint">{t.id}</span>

@@ -1,0 +1,107 @@
+import type { Span } from "./types";
+
+/**
+ * One rule for a trace drawn as a tree. Nothing in the store promises a tree: a
+ * parent may be untraced, sampled out or still on its way, a sender may name a
+ * parent in a circle, and a batch sent twice is stored twice. So every span is
+ * exactly one row, and one that hangs from nothing we have is a top row.
+ */
+export interface SpanRow {
+  span: Span;
+  depth: number;
+  /** Why a span that names a parent is a top row. Absent on a real root and below. */
+  top?: TopReason;
+}
+
+export type TopReason = "orphan" | "loop";
+
+export function spanTree(spans: readonly Span[]): SpanRow[] {
+  const inOrder = [...spans].sort((a, b) => a.startMs - b.startMs);
+  const byId = new Map<string, Span>();
+  for (const span of inOrder) if (!byId.has(span.id)) byId.set(span.id, span);
+  const parentOf = (span: Span) => (span.parentId === null ? undefined : byId.get(span.parentId));
+
+  const loops = loopTops(inOrder, parentOf);
+  const tops: SpanRow[] = [];
+  const children = new Map<string, Span[]>();
+  for (const span of inOrder) {
+    const parent = parentOf(span);
+    if (loops.has(span)) tops.push({ span, depth: 0, top: "loop" });
+    else if (!parent) tops.push({ span, depth: 0, ...(span.parentId === null ? {} : { top: "orphan" }) });
+    else if (children.has(parent.id)) children.get(parent.id)!.push(span);
+    else children.set(parent.id, [span]);
+  }
+
+  // A list and not recursion: a trace can be deeper than the call stack.
+  const rows: SpanRow[] = [];
+  const next = tops.reverse();
+  for (let row = next.pop(); row; row = next.pop()) {
+    rows.push(row);
+    const below = children.get(row.span.id) ?? [];
+    children.delete(row.span.id);
+    for (const span of below.reverse()) next.push({ span, depth: row.depth + 1 });
+  }
+  return rows;
+}
+
+/** The earliest span of each circle of parents. The rest of the circle hangs from it. */
+function loopTops(spans: readonly Span[], parentOf: (span: Span) => Span | undefined): Set<Span> {
+  const tops = new Set<Span>();
+  const seen = new Set<Span>();
+  for (const start of spans) {
+    const path: Span[] = [];
+    let at: Span | undefined = start;
+    while (at && !seen.has(at)) {
+      seen.add(at);
+      path.push(at);
+      at = parentOf(at);
+    }
+    const from = at ? path.indexOf(at) : -1;
+    if (from >= 0) tops.add(path.slice(from).reduce((first, span) => (span.startMs < first.startMs ? span : first)));
+  }
+  return tops;
+}
+
+const NOTES: Record<TopReason, string> = {
+  orphan:
+    "The parent of this span has not arrived. That is normal when the caller is not traced, when traces are sampled, or while spans are still coming in.",
+  loop: "These spans name themselves or each other as parent. The earliest is shown first.",
+};
+
+/** What to say below the rows, once for each reason that is among them. */
+export function parentNotes(rows: readonly { top?: TopReason }[]): { top: TopReason; text: string }[] {
+  return (["orphan", "loop"] as const).filter((top) => rows.some((row) => row.top === top)).map((top) => ({ top, text: NOTES[top] }));
+}
+
+/** The time a picture of a trace covers. */
+export interface TimeSpan {
+  startMs: number;
+  lengthMs: number;
+}
+
+/** The trace's own time, made longer when a span lies outside it. Never empty. */
+export function timeSpan(durationMs: number, spans: readonly { startMs: number; durationMs: number }[]): TimeSpan {
+  const startMs = spans.reduce((min, s) => Math.min(min, s.startMs), 0);
+  const endMs = spans.reduce((max, s) => Math.max(max, s.startMs + s.durationMs), durationMs);
+  return { startMs, lengthMs: endMs - startMs || 1 };
+}
+
+/** The narrowest bar the eye finds, in percent. */
+const MIN_BAR = 0.6;
+
+/** Where a bar lies, in percent of the picture. */
+export function barIn({ startMs, lengthMs }: TimeSpan, fromMs: number, toMs: number): { left: number; width: number } {
+  const left = Math.min(Math.max(((fromMs - startMs) / lengthMs) * 100, 0), 100 - MIN_BAR);
+  return { left, width: Math.min(Math.max(((toMs - fromMs) / lengthMs) * 100, MIN_BAR), 100 - left) };
+}
+
+/**
+ * What the agents of a trace did, in time order: each agent span and what it
+ * called itself. Every agent span counts, because an SDK sends one for each step
+ * and their common parent may not be here. Without an agent it is the whole trace.
+ */
+export function agentSteps(spans: readonly Span[]): Span[] {
+  const agents = new Set(spans.filter((s) => s.layer === "agent").map((s) => s.id));
+  const isStep = (s: Span) => agents.size === 0 || agents.has(s.id) || (s.parentId !== null && agents.has(s.parentId));
+  return spans.filter(isStep).sort((a, b) => a.startMs - b.startMs);
+}

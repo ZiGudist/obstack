@@ -59,6 +59,12 @@ ERROR_EVENT_MODEL = "error-event"
 CUT_MODEL = "cut"
 STREAM_ERROR = "the model stopped answering"
 
+# Chat completions only: an answer in the JSON that was asked for, and one that ran
+# into the limit on its tokens.
+JSON_MODEL = "json"
+JSON_ANSWER = '{"cause":"the vector store"}'
+LONG_MODEL = "long"
+
 # The Responses API only: a call that was asked to run in the background.
 BACKGROUND_MODEL = "background"
 
@@ -89,6 +95,8 @@ def _openai_body(model: str) -> dict[str, Any]:
                 {"id": "call_obstack_fake", "type": "function", "function": call}
             ],
         }
+    if model == JSON_MODEL:
+        message["content"] = JSON_ANSWER
     body: dict[str, Any] = {
         "id": "chatcmpl-obstack-fake",
         "object": "chat.completion",
@@ -109,6 +117,8 @@ def _openai_body(model: str) -> dict[str, Any]:
             "total_tokens": OPENAI_INPUT_TOKENS + OPENAI_OUTPUT_TOKENS,
         },
     }
+    if model == LONG_MODEL:
+        body["choices"][0]["finish_reason"] = "length"
     if model == CACHED_MODEL:
         body["usage"]["prompt_tokens"] += CACHE_READ_TOKENS + CACHE_WRITE_TOKENS
         body["usage"]["prompt_tokens_details"] = {

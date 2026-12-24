@@ -158,7 +158,11 @@ def call(
         )
         return wrapped(*args, **kwargs)
     with scope:
-        response = wrapped(*args, **kwargs)
+        try:
+            response = wrapped(*args, **kwargs)
+        except Exception as error:
+            _record_refused(scope, kwargs.get("model"), read, error)
+            raise
         _record(scope, kwargs.get("model"), read, response)
         return response
 
@@ -217,7 +221,11 @@ async def acall(
         )
         return await wrapped(*args, **kwargs)
     with scope:
-        response = await wrapped(*args, **kwargs)
+        try:
+            response = await wrapped(*args, **kwargs)
+        except Exception as error:
+            _record_refused(scope, kwargs.get("model"), read, error)
+            raise
         _record(scope, kwargs.get("model"), read, await _aparsed(response))
         return response
 
@@ -493,14 +501,31 @@ def _prompt(messages: Any) -> str | None:
 
 
 def _record(scope: Scope, model: Any, read: Reader, response: Any) -> None:
+    if _is_raw(response):
+        try:
+            response = response.parse()
+        except Exception as error:  # noqa: BLE001 — the application's own will raise it
+            scope.fail(f"{type(error).__name__}: {error}", error)
+            _record_refused(scope, model, read, error)
+            return
     try:
-        completion = read(response.parse() if _is_raw(response) else response)
+        completion = read(response)
     except Exception:  # noqa: BLE001
         # A provider that changed its response shape costs the response half of
         # the attributes. It does not cost the caller their answer.
         _log.warning("obstack could not read the provider response", exc_info=True)
         return
     _describe(scope, model, completion)
+
+
+def _record_refused(scope: Scope, model: Any, read: Reader, error: Exception) -> None:
+    """The answer in an error, which OpenAI's `parse` raises when it was cut short.
+
+    The provider counted it like any other.
+    """
+    answer = getattr(error, "completion", None)
+    if answer is not None:
+        _record(scope, model, read, answer)
 
 
 def _describe(scope: Scope, model: Any, completion: Completion) -> None:

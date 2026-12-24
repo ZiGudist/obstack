@@ -99,7 +99,7 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.parse` and `chat.completions.retrieve` |
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create` and `chat.completions.parse` (`beta.chat.completions.parse` before 1.92), sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.retrieve` |
 | OpenAI's Responses API, `openai` 1.66 and newer | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
 | Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async; streaming too, with `stream=True` or `messages.stream()` | every other way to get a message, such as `client.beta.messages` |
 | API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |

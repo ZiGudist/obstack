@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtCost, fmtMs, fmtTokens } from "@/lib/format";
+import { cutText } from "@/lib/log-line";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Span } from "@/lib/types";
@@ -32,6 +33,66 @@ export function KVBox({ label, children }: { label: string; children: ReactNode 
       <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
       <div className="rounded-md border border-line bg-raised px-2.5 py-1">{children}</div>
     </div>
+  );
+}
+
+/** Another system wrote these: they are text here, whatever they look like. */
+export function Attributes({ label, values }: { label: string; values: Record<string, string | number> }) {
+  const entries = Object.entries(values).map(([k, v]) => [k, String(v)]);
+  if (entries.length === 0) return null;
+  return (
+    <KVBox label={label}>
+      {entries.map(([k, v]) => (
+        <KV key={k} k={k} v={<LongText text={v} />} fit={k.length + v.length > 44 || v.includes("\n") ? "below" : "wrap"} />
+      ))}
+    </KVBox>
+  );
+}
+
+/** A value whole, or its start with a way to read and to copy the rest. */
+export function LongText({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false);
+  const [copy, setCopy] = useState<"idle" | "copied" | "selected">("idle");
+  const shown = useRef<HTMLSpanElement>(null);
+
+  // Selected once all of it is on the page.
+  useEffect(() => {
+    if (copy === "selected" && shown.current) window.getSelection()?.selectAllChildren(shown.current);
+  }, [copy]);
+
+  const cut = cutText(text);
+  if (cut === text) return text;
+
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopy("copied");
+    } catch {
+      // A browser gives no clipboard to a page on plain http, which is how many
+      // self-hosted installs are opened. The keyboard still copies a selection.
+      setWhole(true);
+      setCopy("selected");
+    }
+    setTimeout(() => setCopy("idle"), 3000);
+  };
+
+  const button = "underline decoration-dotted underline-offset-2 hover:text-ink";
+  return (
+    <>
+      <span ref={shown}>{whole ? text : `${cut}…`}</span>
+      <span className="mt-1 flex flex-wrap gap-x-4 text-faint">
+        <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className={button}>
+          {whole ? "show less" : `show all ${text.length.toLocaleString("en-US")} characters`}
+        </button>
+        <button type="button" onClick={copyAll} className={button}>
+          copy all
+        </button>
+        <span role="status">
+          {copy === "copied" && "Copied."}
+          {copy === "selected" && "Selected. Copy it with your keyboard."}
+        </span>
+      </span>
+    </>
   );
 }
 
@@ -116,13 +177,8 @@ export function SpanDetail({ span }: { span: Span }) {
         </div>
       )}
 
-      {Object.keys(span.attrs).length > 0 && (
-        <KVBox label="attributes">
-          {Object.entries(span.attrs).map(([k, v]) => (
-            <KV key={k} k={k} v={v} />
-          ))}
-        </KVBox>
-      )}
+      {/* Keyed, so a value opened on one span is not open on the next. */}
+      <Attributes key={span.id} label="attributes" values={span.attrs} />
     </div>
   );
 }

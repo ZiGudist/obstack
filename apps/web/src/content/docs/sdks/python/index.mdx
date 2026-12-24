@@ -165,6 +165,10 @@ without running anything that runs at exit. So `init()` sets a handler that send
 what is waiting, for 3 seconds at most. Then the process ends the way it would have:
 the handler you had set runs, or the signal kills it with its usual exit status.
 
+When the signal kills it, a streamed call that is still open is sent too, with what had
+arrived and the finish reason `interrupted`. A handler of yours may still read the
+stream to its end, so then the span waits for that, or for the process to exit.
+
 - A handler you set after `init()` replaces this one. Let yours end with
   `sys.exit()`, or call `shutdown()` in it.
 - Nothing is set when `init()` runs outside the main thread, or when the process

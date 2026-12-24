@@ -17,6 +17,7 @@ import functools
 import inspect
 import json
 import logging
+import os
 import time
 import weakref
 from dataclasses import dataclass, replace
@@ -278,6 +279,8 @@ class _StreamedAnswer:
         self._text: list[str] = []
         self._answer: Completion | None = None
         self._failed = False
+        # A child process has a copy of this, and the span is not its own.
+        self._process = os.getpid()
         # When the call began, on a clock that nobody sets.
         self._asked = asked
         self._first_heard = False
@@ -320,7 +323,7 @@ class _StreamedAnswer:
 
         `interrupted` is for a stream the application stopped reading, or never read.
         """
-        if self._ended:
+        if self._ended or self._process != os.getpid():
             return
         self._ended = True
         text, answer = "".join(self._text), self._answer

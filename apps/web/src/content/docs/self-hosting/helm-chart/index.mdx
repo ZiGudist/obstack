@@ -56,7 +56,8 @@ ClickHouse pull; a warm node is done in about 18 seconds.
 cookie-signing secret in a distributable chart is a shipped vulnerability — and
 it is not optional: a live-stamped web image booted without it refuses to serve,
 so `--wait` would sit on a crash-looping pod until the timeout. Set
-`web.betterAuthUrl` to the origin a browser reaches the deployment on.
+`web.betterAuthUrl` to the origin a browser reaches the deployment on. An alert's
+message links there too.
 
 Real deployments replace the local images with the published ones, pinned by
 digest, and bring their own Secrets, origins and certificates — "A real

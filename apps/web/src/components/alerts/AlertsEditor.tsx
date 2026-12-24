@@ -6,6 +6,7 @@ import { Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import {
   ALERT_OPS,
   ALERT_WINDOWS,
+  MAX_LOG_TEXT,
   METRIC_TYPES,
   TRACE_SIGNALS,
   type AlertRuleRow,
@@ -33,11 +34,15 @@ import {
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
+  LOG_SEVERITY_CHOICES,
+  logLinesHint,
+  logLinesQuery,
   NO_DATA_CHOICES,
   noDataHint,
   withMetric,
   type ConditionDraft,
   type FilterDraft,
+  type LogLinesNow,
 } from "./condition-draft";
 
 /**
@@ -124,6 +129,16 @@ function useRead<T>(url: string | null): { data: T | null; failed: boolean } {
   }, [url]);
   const current = answer?.url === url ? answer : null;
   return { data: current?.data ?? null, failed: current !== null && current.data === null };
+}
+
+/** `value`, once it has stood still for half a second: a count per typed letter helps nobody. */
+function useSettled<T>(value: T): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), 500);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
 }
 
 /** The option of a list that turns it into a text field. */
@@ -394,6 +409,72 @@ function FilterValue({
   );
 }
 
+const LOG_LINES_PATH = "/app/alerts/log-lines";
+
+/** Which log lines a rule counts. The services on offer are those that wrote one in the last hour. */
+function LogFields({ draft, onChange }: { draft: ConditionDraft; onChange: (part: Partial<ConditionDraft>) => void }) {
+  const { data: services } = useRead<string[]>(LOG_LINES_PATH);
+  return (
+    <>
+      <label className={LABEL}>
+        service (blank = all)
+        <input
+          className={FIELD}
+          value={draft.service}
+          onChange={(e) => onChange({ service: e.target.value })}
+          placeholder="nginx"
+          list="log-services"
+        />
+        <datalist id="log-services">
+          {services?.map((service) => (
+            <option key={service} value={service} />
+          ))}
+        </datalist>
+      </label>
+      <label className={LABEL}>
+        lowest severity
+        <select
+          className={FIELD}
+          value={draft.minSeverity}
+          onChange={(e) => onChange({ minSeverity: e.target.value as ConditionDraft["minSeverity"] })}
+        >
+          {LOG_SEVERITY_CHOICES.map((severity) => (
+            <option key={severity} value={severity}>
+              {severity === "any" || severity === "fatal" ? severity : `${severity} or above`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={`${LABEL} sm:col-span-2`}>
+        text in the line (optional)
+        <input
+          className={FIELD}
+          value={draft.text}
+          onChange={(e) => onChange({ text: e.target.value })}
+          placeholder="out of memory"
+          maxLength={MAX_LOG_TEXT}
+        />
+      </label>
+      <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid">
+        Every word has to be in the line, in any order. It can be part of a longer word.
+      </p>
+    </>
+  );
+}
+
+/** How many lines the rule would count now, beside the threshold they are held against. */
+function LogCount({ draft }: { draft: ConditionDraft }) {
+  const query = logLinesQuery(draft);
+  const settled = useSettled(query);
+  const { data, failed } = useRead<LogLinesNow>(settled === null ? null : `${LOG_LINES_PATH}?${settled}`);
+  const current = settled === query;
+  return (
+    <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid" aria-live="polite">
+      {logLinesHint(draft, current ? data : null, current && failed)}
+    </p>
+  );
+}
+
 function RuleForm({
   rule,
   slo,
@@ -485,8 +566,21 @@ function RuleForm({
       </div>
 
       <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
-        {select(draft.source, (v) => set("source", v as "metric" | "trace"), ["metric", "trace"], "source")}
-        {draft.source === "metric" ? (
+        <label className={LABEL}>
+          source
+          <select
+            className={FIELD}
+            value={draft.source}
+            onChange={(e) => set("source", e.target.value as ConditionDraft["source"])}
+          >
+            <option value="metric">metric</option>
+            <option value="trace">trace</option>
+            <option value="log">log lines</option>
+          </select>
+        </label>
+        {draft.source === "log" ? (
+          <LogFields draft={draft} onChange={(part) => setDraft((d) => ({ ...d, ...part }))} />
+        ) : draft.source === "metric" ? (
           <>
             <MetricField
               draft={draft}
@@ -511,22 +605,28 @@ function RuleForm({
           </>
         )}
         {select(draft.window, (v) => set("window", v as ConditionDraft["window"]), ALERT_WINDOWS, "window")}
-        {select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "op")}
+        {draft.source !== "log" && select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "op")}
         <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-          threshold
+          {draft.source === "log" ? "alert at more than" : "threshold"}
           <input
             className={FIELD}
             value={draft.threshold}
             onChange={(e) => set("threshold", e.target.value)}
-            placeholder="8000"
-            inputMode="decimal"
+            placeholder={draft.source === "log" ? "5" : "8000"}
+            inputMode={draft.source === "log" ? "numeric" : "decimal"}
             required
           />
         </label>
-        {select(draft.onNoData, (v) => set("onNoData", v as ConditionDraft["onNoData"]), NO_DATA_CHOICES, "if no data arrives")}
-        <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
-          {noDataHint(draft)}
-        </p>
+        {draft.source === "log" ? (
+          <LogCount draft={draft} />
+        ) : (
+          <>
+            {select(draft.onNoData, (v) => set("onNoData", v as ConditionDraft["onNoData"]), NO_DATA_CHOICES, "if no data arrives")}
+            <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+              {noDataHint(draft)}
+            </p>
+          </>
+        )}
       </div>
       {draft.source === "metric" && (
         <FiltersField
@@ -555,20 +655,21 @@ function RuleForm({
   );
 }
 
+/** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
 export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
   const [open, setOpen] = useState(slo !== undefined);
   return (
-    <div className="text-right">
+    <>
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
         {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
         {open ? "close" : "New rule"}
       </button>
       {open && (
-        <div className="text-left">
+        <div className="basis-full">
           <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 

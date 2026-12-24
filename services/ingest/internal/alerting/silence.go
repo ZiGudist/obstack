@@ -109,7 +109,7 @@ func (e *Evaluator) evaluateSilence(ctx context.Context, tx pgx.Tx, r claimedRul
 	}
 
 	title, detail := noDataText(r.name, cond, quiet)
-	if err := insertEvent(ctx, tx, r, r.severity, title, detail); err != nil {
+	if err := insertEvent(ctx, tx, r, r.severity, title, detail, nil); err != nil {
 		return true, err
 	}
 	return true, exec(ctx, tx, fireSQL, r.id, EvalInterval)

@@ -61,7 +61,7 @@ export function AlertsLive({
 
   return (
     <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between gap-3 max-sm:flex-wrap">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Alerts</h1>
         {readOnlyAction ?? <NewRuleButton channels={channels} slo={newRuleFor} />}
       </div>
@@ -138,7 +138,7 @@ export function AlertsLive({
             {rules.length === 0 ? (
               <div className="rounded-lg border border-line bg-surface p-5 text-center">
                 <p className="font-mono text-[12.5px] text-mid">
-                  no rules yet — a rule is a threshold over your own metrics or traces
+                  no rules yet — a rule is a threshold over your own metrics, traces or log lines
                 </p>
               </div>
             ) : (

@@ -245,8 +245,8 @@ func (s *Store) SeedLog(t *testing.T, r mapping.LogRow) {
 	if s.PG != nil {
 		err = pgtelemetry.StoreLogs(ctx, s.PG, []mapping.LogRow{r})
 	} else {
-		err = s.CH.Exec(ctx, `INSERT INTO obstack.logs (workspace_id, timestamp, severity_number, body, service)
-			VALUES (?, ?, ?, ?, ?)`, r.WorkspaceID, r.Timestamp, r.SeverityNumber, r.Body, r.Service)
+		err = s.CH.Exec(ctx, `INSERT INTO obstack.logs (workspace_id, timestamp, severity_number, severity_text, body, service, prompt)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, r.WorkspaceID, r.Timestamp, r.SeverityNumber, r.SeverityText, r.Body, r.Service, r.Prompt)
 	}
 	if err != nil {
 		t.Fatalf("seed log %s: %v", r.WorkspaceID, err)

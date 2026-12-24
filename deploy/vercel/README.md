@@ -90,6 +90,7 @@ Step 7 checks it. Add these to **Production** only, then deploy:
 | `PORT` | `8080`. Vercel's default is 80, and this image does not run as root |
 | `OBSTACK_POSTGRES_DSN` | Neon's **pooled** string |
 | `CRON_SECRET` | new and random, 16 characters or more. Vercel sends it to the scheduled routes |
+| `OBSTACK_APP_URL` | `https://app.obstack.dev`, for the link in an alert's message. Without it the message has none |
 | `OBSTACK_VERCEL_DRAIN_SECRET` | optional: the signature secret of a Vercel log drain |
 
 Check that the function's maximum duration is 300 seconds, the default. The

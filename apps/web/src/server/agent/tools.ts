@@ -2,7 +2,16 @@ import "server-only";
 import { z } from "zod";
 import { clip, MAX_STRING, tracePanel } from "@/lib/agent-panels";
 import type { AgentPanel, AgentProposalInput, AgentStep } from "@/lib/agent-types";
-import { ALERT_OPS, ALERT_WINDOWS, ON_NO_DATA_ALERT, TRACE_SIGNALS, validateAlertCondition, type AlertEventRow } from "@/lib/alert-types";
+import {
+  ALERT_OPS,
+  ALERT_WINDOWS,
+  LOG_SEVERITIES,
+  MAX_LOG_TEXT,
+  ON_NO_DATA_ALERT,
+  TRACE_SIGNALS,
+  validateAlertCondition,
+  type AlertEventRow,
+} from "@/lib/alert-types";
 import type { ChangeEventRow } from "@/lib/change-types";
 import { fmtMs } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
@@ -275,6 +284,17 @@ const proposeAlertRule = z.object({
       filters: z.record(z.string(), z.string()).describe("attribute equals value; {} for the whole metric"),
       onNoData,
     }),
+    z
+      .object({
+        source: z.literal("log"),
+        service: z.string().nullable().describe("one service, or null for all of them"),
+        minSeverity: z.enum(LOG_SEVERITIES).nullable().describe("this severity or worse, or null for every line"),
+        text: z.string().max(MAX_LOG_TEXT).nullable().describe("words that all have to be in the line, in any order, or null"),
+        window,
+        op: z.literal(">"),
+        threshold: z.number().describe("a number of lines"),
+      })
+      .describe("how many log lines match; set at least one of service, minSeverity and text"),
   ]),
   channelId: z.string().optional().describe("where it notifies; leave out unless you were told which channel to use"),
 });
@@ -342,7 +362,7 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
   },
   {
     name: "propose_alert_rule",
-    description: "Suggest an alert rule over a trace signal or a metric. The engineer sees a card and decides; this creates nothing by itself.",
+    description: "Suggest an alert rule over a trace signal, a metric or a count of log lines. The engineer sees a card and decides; this creates nothing by itself.",
     input_schema: schema(proposeAlertRule),
   },
 ];

@@ -102,12 +102,14 @@ spec:
               port: health
             initialDelaySeconds: 5
             periodSeconds: 5
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /
               port: health
             initialDelaySeconds: 15
             periodSeconds: 15
+            timeoutSeconds: 5
       volumes:
         - name: config
           configMap:

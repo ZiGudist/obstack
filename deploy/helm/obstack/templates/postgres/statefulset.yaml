@@ -106,11 +106,13 @@ spec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", "obstack", "-d", "obstack"]
             initialDelaySeconds: 5
             periodSeconds: 3
+            timeoutSeconds: 5
           livenessProbe:
             exec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", "obstack", "-d", "obstack"]
             initialDelaySeconds: 20
             periodSeconds: 10
+            timeoutSeconds: 5
   # The kubelet creates a fresh PVC's mount root:root; the image's entrypoint
   # runs as root, chowns PGDATA and drops privileges to the postgres user —
   # no securityContext needed, the same as ClickHouse's.

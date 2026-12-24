@@ -104,6 +104,7 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 3
+            timeoutSeconds: 5
         # D37.2: a second, uninstrumented container — no OTel SDK at all, so its
         # stdout is the genuine NEARBY log source (a trace-less line the
         # collector's filelog receiver tails from /var/log/pods, D37's fallback

@@ -1,5 +1,6 @@
 /**
- * Kubernetes inventory: nodes and pods with health, joined to logs and traces.
+ * Kubernetes inventory: nodes and pods with health, joined to logs and traces,
+ * and the few servers beside it (`mock/servers.ts`).
  *
  * In the shape the live page is fed (`lib/infra-types.ts`), and drawn by the
  * live page's own component, so the demo cannot show a field the product does
@@ -8,6 +9,7 @@
  */
 import type { InfraNode, InfraPod, InfraSnapshot, RightsizingRec } from "@/lib/infra-types";
 import { NOW } from "./generate";
+import { servers } from "./servers";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -105,5 +107,10 @@ export const infraSnapshot: InfraSnapshot = {
   totalRecs: recs.length,
   hasKubeletMetrics: true,
   hasClusterMetrics: true,
+  clusterQuietSince: null,
+  servers,
+  totalServers: servers.length,
+  quietServers: servers.filter((s) => s.quiet).length,
+  hasUnnamedServers: false,
   asOf: AS_OF,
 };

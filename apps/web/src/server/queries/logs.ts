@@ -364,6 +364,51 @@ export async function queryLogSearch(
   };
 }
 
+// ---- which servers have lines -----------------------------------------------
+
+/**
+ * How many of the newest lines are looked at. A host's name is an attribute
+ * without an index, so without a bound a busy workspace would have every line of
+ * the window read to draw one link.
+ */
+const HOST_LOG_SCAN = 20_000;
+
+const HOSTS_WITH_LOGS_SQL = `
+SELECT DISTINCT host
+FROM (
+    SELECT resource_attributes['host.name'] AS host
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
+      AND ${NOT_CONTENT_CARRIER}
+    ORDER BY timestamp DESC
+    LIMIT {scan:UInt32}
+)
+WHERE host IN {hosts:Array(String)}`;
+
+const HOSTS_WITH_LOGS_SQL_PG = `
+SELECT DISTINCT host
+FROM (
+    SELECT resource_attributes ->> 'host.name' AS host
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String}
+      AND timestamp >= {since_ms:Int64} * 1000000
+      AND ${NOT_CONTENT_CARRIER}
+    ORDER BY timestamp DESC
+    LIMIT {scan:UInt32}
+) AS newest
+WHERE host = ANY ({hosts:Array(String)})`;
+
+/** Those of these hosts whose lines the logs page would show, in its usual window. */
+export async function queryHostsWithLogs(ch: ScopedClickHouse, hosts: string[]): Promise<Set<string>> {
+  const rows = await ch.queryRows<{ host: string }>(forStore(HOSTS_WITH_LOGS_SQL, HOSTS_WITH_LOGS_SQL_PG), {
+    since_ms: Date.now() - DEFAULT_LOG_RANGE_MS,
+    scan: HOST_LOG_SCAN,
+    hosts,
+  });
+  return new Set(rows.map((row) => row.host));
+}
+
 // ---- one line ---------------------------------------------------------------
 
 /** One stored line, whole. */

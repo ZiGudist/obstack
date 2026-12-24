@@ -73,6 +73,14 @@ export function fmtClock(iso: string): string {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`;
 }
 
+/** How long a machine has been up, in its two largest units: "12d 4h", "3h 20m", "5m". */
+export function fmtUptime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)];
+  if (days > 0) return `${days}d ${hours}h`;
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+}
+
 /**
  * Bytes in the unit a reader of a container limit thinks in (D468): the same
  * binary units Kubernetes accepts on the manifest, so a "128 MiB memory limit"

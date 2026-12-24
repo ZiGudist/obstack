@@ -259,6 +259,8 @@ const LEGS: Leg[] = [
   CHAT,
   RESPONSES,
   ...openai("openai487", () => loadAlias<typeof import("openai")>("openai487", "openai").exports),
+  // From 7.46 and 7.80, two ways to a stream go around the one that all of them took.
+  ...openai("openai782", () => loadAlias<typeof import("openai")>("openai782", "openai").exports),
   MESSAGES,
   BETA_MESSAGES,
   ...SELF_TRACING,

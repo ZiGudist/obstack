@@ -44,7 +44,7 @@ const COMPLETIONS_MODULE = "openai/resources/chat/completions/completions.js";
  * with its own floor: `openai/resources/responses/responses.js` does not exist
  * on 4.85.4, 4.86.0 or 4.86.2 (measured — `client.responses` is `undefined`
  * there), and appears with class `Responses` and prototype `create` from 4.87.0
- * through 7.8.0. Below 4.87 the file matcher simply never fires, which is the
+ * through 7.82.1. Below 4.87 the file matcher simply never fires, which is the
  * same honest absence the chat floor has below 4.85: the call goes out, no span
  * is drawn, nothing throws. The package range stays `>=4.85 <8` because chat
  * coverage on 4.85–4.86 is real.

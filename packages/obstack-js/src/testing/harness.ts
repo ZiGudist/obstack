@@ -49,7 +49,7 @@ export function captureSpans(...extraProcessors: SpanProcessor[]): {
  * No API key is involved anywhere — `baseURL` simply points here.
  *
  * `events` is the answer to a request that asks for a stream: server-sent
- * events, one per element, named after their `type`. Either of the two can be a
+ * events, one per element, named after their `type` if they have one. Either of the two can be a
  * function that is given the request.
  */
 export async function fakeProvider(
@@ -77,7 +77,7 @@ export async function fakeProvider(
       if (events && asked?.stream === true) {
         response.writeHead(200, { "content-type": "text/event-stream" });
         const answer = typeof events === "function" ? events(asked) : events;
-        response.end(answer.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+        response.end(answer.map((event) => `${event.type ? `event: ${event.type}\n` : ""}data: ${JSON.stringify(event)}\n\n`).join(""));
         return;
       }
       response.writeHead(200, { "content-type": "application/json" });
@@ -103,7 +103,7 @@ export async function fakeProvider(
   };
 }
 
-type Events = ReadonlyArray<{ type: string }>;
+type Events = ReadonlyArray<{ type?: string; [more: string]: unknown }>;
 
 /**
  * The spans ingest counts as model calls, whichever library made them: anything

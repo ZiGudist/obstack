@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -17,9 +17,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { exploreHref } from "@/lib/explore-query";
 import {
+  HOST_ATTR,
   VALID_AGGS,
-  type MetricAgg,
   type MetricCatalogEntry,
   type MetricRange,
   type MetricSeriesQuery,
@@ -145,8 +146,11 @@ export function ExploreLive({
   seriesCap: number;
   /** Packet §2: this workspace's active-series count has reached the cap — computed from `metric_series`, never estimated. */
   capReached: boolean;
-  /** This workspace's dashboards (D433), read by `explore/page.tsx`'s live branch and handed to `SaveToDashboardLive`. */
-  dashboards: Dashboard[];
+  /**
+   * This workspace's dashboards (D433), read by `explore/page.tsx`'s live branch and handed to `SaveToDashboardLive`.
+   * `null` in the demo, which has no store to save to.
+   */
+  dashboards: Dashboard[] | null;
 }) {
   const router = useRouter();
   const [chartType, setChartType] = useState<"line" | "area" | "bar">("line");
@@ -167,17 +171,7 @@ export function ExploreLive({
     ? (catalog.find((m) => m.name === query.metric && m.type === query.type) ?? null)
     : null;
 
-  const navigate = (
-    metric: string,
-    type: MetricCatalogEntry["type"],
-    range: MetricRange,
-    agg: MetricAgg,
-    groupBy: string | null,
-  ) => {
-    const params = new URLSearchParams({ metric, type, range, agg });
-    if (groupBy) params.set("group", groupBy);
-    router.replace(`/app/explore?${params.toString()}`, { scroll: false });
-  };
+  const navigate = (next: MetricSeriesQuery) => router.replace(exploreHref(next), { scroll: false });
 
   const data = useMemo(
     () =>
@@ -226,6 +220,8 @@ export function ExploreLive({
     );
   }
 
+  const host = query.filters[HOST_ATTR];
+
   // Type-level only: `explore/page.tsx` resolves `query.metric` off the very
   // `catalog` array it passes here, so the lookup above always hits — this is
   // `find`'s `undefined` arm, not a state the page can produce.
@@ -240,7 +236,7 @@ export function ExploreLive({
             <button
               key={`${m.name}:${m.type}`}
               type="button"
-              onClick={() => navigate(m.name, m.type, query.range, VALID_AGGS[m.type][0], null)}
+              onClick={() => navigate({ ...query, metric: m.name, type: m.type, agg: VALID_AGGS[m.type][0], groupBy: null })}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] ${
                 m.name === query.metric && m.type === query.type
                   ? "bg-raised text-ink"
@@ -264,22 +260,38 @@ export function ExploreLive({
               {unitLabel(selected.unit) || selected.type} · last seen {selected.lastSeen}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowSave(true)}
-            className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Save to dashboard
-          </button>
+          {dashboards && (
+            <button
+              type="button"
+              onClick={() => setShowSave(true)}
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Save to dashboard
+            </button>
+          )}
         </div>
 
         <div className="mb-4 flex flex-wrap gap-5 rounded-lg border border-line bg-surface p-3.5">
+          {host && (
+            <div>
+              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">server</p>
+              <button
+                type="button"
+                onClick={() => navigate({ ...query, filters: {} })}
+                aria-label={`Only ${host}. Show every server`}
+                className="flex max-w-[260px] items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 font-mono text-[10.5px] text-ink hover:bg-overlay"
+              >
+                <span className="truncate">{host}</span>
+                <X className="h-3 w-3 shrink-0 text-faint" />
+              </button>
+            </div>
+          )}
           <ChipGroup
             label="aggregation"
             options={VALID_AGGS[selected.type].map((a) => ({ value: a, label: a }))}
             value={query.agg}
-            onChange={(agg) => navigate(query.metric, query.type, query.range, agg, query.groupBy)}
+            onChange={(agg) => navigate({ ...query, agg })}
           />
           <ChipGroup
             label="group by"
@@ -288,9 +300,9 @@ export function ExploreLive({
               ...selected.attrKeys.map((k) => ({ value: k, label: k })),
             ]}
             value={query.groupBy ?? ""}
-            onChange={(k) => navigate(query.metric, query.type, query.range, query.agg, k || null)}
+            onChange={(k) => navigate({ ...query, groupBy: k || null })}
           />
-          <ChipGroup label="range" options={RANGE_OPTIONS} value={query.range} onChange={(r) => navigate(query.metric, query.type, r, query.agg, query.groupBy)} />
+          <ChipGroup label="range" options={RANGE_OPTIONS} value={query.range} onChange={(range) => navigate({ ...query, range })} />
           <ChipGroup label="chart" options={CHART_OPTIONS} value={chartType} onChange={setChartType} />
         </div>
 
@@ -305,7 +317,15 @@ export function ExploreLive({
           <ResponsiveContainer width="100%" height={320}>
             <ChartComp data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-              <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
+              {/* As many times as there is room for, evenly spaced: a phone has room for four. */}
+              <XAxis
+                dataKey="t"
+                tick={TICK_STYLE}
+                tickLine={false}
+                axisLine={false}
+                interval="equidistantPreserveStart"
+                minTickGap={50}
+              />
               <YAxis
                 tick={TICK_STYLE}
                 tickLine={false}
@@ -376,7 +396,7 @@ export function ExploreLive({
         </div>
       </main>
 
-      {showSave && (
+      {dashboards && showSave && (
         <SaveToDashboardLive
           dashboards={dashboards}
           query={query}

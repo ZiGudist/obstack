@@ -64,7 +64,7 @@ test("Postgres has no join to run as a loop in these reads", async () => {
       assert.doesNotMatch(plan, /Nested Loop/, `${sql}\n${plan}`);
       joins += (plan.match(/(Hash|Merge) Full Join/g) ?? []).length;
     }
-    assert.equal(joins, 7, "the map has three, Users two, the overview and a page of traces one each");
+    assert.equal(joins, 8, "the map has four, Users two, the overview and a page of traces one each");
   } finally {
     await client.end();
   }

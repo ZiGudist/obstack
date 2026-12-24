@@ -45,6 +45,7 @@ EXPECTED_ATTRIBUTES = {
     # The Responses API has no finish reason. Its status is what says how it ended.
     "gen_ai.response.finish_reasons": ("completed",),
 }
+FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"
 TOKENS = {name for name in EXPECTED_ATTRIBUTES if name.startswith("gen_ai.usage.")}
 
 
@@ -198,7 +199,9 @@ def test_a_streamed_call_is_the_same_span(call, ask, spans, caplog) -> None:
     span = _one_span(spans)
     assert span.name == f"chat {fake_provider.OPENAI_MODEL}"
     assert span.kind is SpanKind.CLIENT
-    assert dict(span.attributes) == EXPECTED_ATTRIBUTES
+    attributes = dict(span.attributes)
+    assert attributes.pop(FIRST_CHUNK) > 0
+    assert attributes == EXPECTED_ATTRIBUTES
     assert span.events == ()
     assert caplog.records == []
 
@@ -254,6 +257,8 @@ def test_a_turn_that_is_only_a_tool_call_has_no_text(call, ask, spans) -> None:
     attributes = _one_span(spans).attributes
     assert attributes["gen_ai.completion"] == ""
     assert TOKENS <= set(attributes)
+    # Its name and arguments are an answer all the same.
+    assert (FIRST_CHUNK in attributes) is (call is stream)
 
 
 def test_the_prompt_holds_what_the_application_sent(client, spans) -> None:
@@ -430,6 +435,7 @@ def test_a_stream_nobody_finished_is_one_span_without_counts(call, ask, spans) -
     assert span.status.status_code is StatusCode.UNSET
     assert span.attributes["gen_ai.completion"] == text
     assert span.attributes["gen_ai.response.finish_reasons"] == ("interrupted",)
+    assert span.attributes["gen_ai.response.model"] == fake_provider.OPENAI_MODEL
     assert not TOKENS & set(span.attributes)
     del held
     gc.collect()
@@ -449,7 +455,10 @@ def test_reading_a_closed_stream_is_the_application_s_error_only(
     except Exception:  # what it raises, if anything, is up to the client's version
         pass
 
-    assert _one_span(spans).status.status_code is StatusCode.UNSET
+    span = _one_span(spans)
+    assert span.status.status_code is StatusCode.UNSET
+    # The first event only says that the response was created.
+    assert FIRST_CHUNK not in span.attributes
     assert caplog.records == []
 
 

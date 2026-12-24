@@ -1,8 +1,10 @@
 """A streamed chat completion or Anthropic message gives the span the plain call gives.
 
-As far as the stream goes. A provider can leave the token counts out, OpenAI unless the
-application asks for them, and an application can stop reading before they come. Then
-the span has what did arrive, and no count that did not.
+And the time until the answer began, which a plain call cannot tell.
+
+That is as far as the stream goes. A provider can leave the token counts out, OpenAI
+unless the application asks for them, and an application can stop reading before they
+come. Then the span has what did arrive, and no count that did not.
 
 As for the Responses API, the application gets what it would have got without obstack.
 """
@@ -17,12 +19,14 @@ from typing import Any, Callable
 
 import anthropic
 import fake_provider
+import httpx
 import openai
 import pytest
 from openai.resources.chat.completions import Completions
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 
+from obstack._span import Scope
 from obstack.instrumentation import AnthropicInstrumentor, OpenAIInstrumentor
 
 MESSAGES = [{"role": "user", "content": "Why did checkout p99 latency jump?"}]
@@ -33,6 +37,7 @@ if "stream_options" not in inspect.signature(Completions.create).parameters:
     WITH_COUNTS = {"extra_body": WITH_COUNTS}
 
 FINISH = "gen_ai.response.finish_reasons"
+FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"
 HOUR = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 
 
@@ -215,9 +220,10 @@ def test_a_streamed_call_is_the_span_of_the_plain_call(
     assert span.events == ()
     assert caplog.records == []
     spans.clear()
-    assert dict(span.attributes) == _attributes_of_the_plain_call(
-        ask, spans, call, model=model
-    )
+    attributes = dict(span.attributes)
+    took = (span.end_time - span.start_time) / 1e9
+    assert 0 < attributes.pop(FIRST_CHUNK) < took + 0.1
+    assert attributes == _attributes_of_the_plain_call(ask, spans, call, model=model)
 
 
 def test_the_count_so_far_is_not_the_count(ask, spans) -> None:
@@ -229,7 +235,7 @@ def test_the_count_so_far_is_not_the_count(ask, spans) -> None:
 
     ask(chat, **running)
 
-    attributes = dict(_one_span(spans).attributes)
+    attributes = _attributes(spans)
     spans.clear()
     assert attributes == _attributes_of_the_plain_call(ask, spans, chat, **running)
 
@@ -251,7 +257,7 @@ def test_the_last_counts_are_the_totals(call, ask, spans) -> None:
     _instrument()
     ask(call, model=fake_provider.SEARCH_MODEL)
 
-    attributes = dict(_one_span(spans).attributes)
+    attributes = _attributes(spans)
     spans.clear()
     assert attributes["gen_ai.usage.input_tokens"] == (
         fake_provider.ANTHROPIC_INPUT_TOKENS
@@ -280,7 +286,7 @@ def test_a_chat_stream_that_was_not_asked_for_counts_has_none(
 
     # Nor did the application get anything it had not asked for.
     assert not any(event.get("usage") for event in expected)
-    attributes = dict(_one_span(spans).attributes)
+    attributes = _attributes(spans)
     assert caplog.records == []
     spans.clear()
     of_the_plain_call = _attributes_of_the_plain_call(ask, spans, call)
@@ -461,8 +467,72 @@ def test_a_stream_nobody_read_is_one_span(call, ask, spans, monkeypatch) -> None
     span = _one_span(spans)
     assert span.status.status_code is StatusCode.UNSET
     assert span.attributes[FINISH] == ("interrupted",)
-    assert "gen_ai.completion" not in span.attributes
+    assert not {"gen_ai.completion", FIRST_CHUNK} & set(span.attributes)
     assert _counts(span) == {}
+    # It took as long as the provider needed to begin.
+    assert span.end_time > span.start_time
+
+
+@pytest.mark.parametrize("model", ["plain", "tool"])
+def test_the_first_chunk_is_the_first_that_says_something(model, ask, spans) -> None:
+    """Not the event that opens the message, nor the one that opens an empty block."""
+    _instrument()
+    seen = []
+
+    def one_by_one(client, **asked):
+        for event in client.messages.create(**asked, stream=True):
+            (span,) = opened
+            seen.append((event.type, FIRST_CHUNK in span.attributes))
+
+    opened: list[Any] = []
+    started = Scope.__enter__
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            Scope,
+            "__enter__",
+            lambda scope: (started(scope), opened.append(scope.span))[0],
+        )
+        ask(one_by_one, of="message", model=model)
+
+    # A tool call begins with its name.
+    first = "content_block_start" if model == "tool" else "content_block_delta"
+    assert next(event for event, there in seen if there) == first
+    assert seen[0] == ("message_start", False)
+
+
+@pytest.mark.parametrize(
+    ("delta", "is_output"),
+    [
+        ({"role": "assistant", "content": ""}, False),
+        ({"content": "p99"}, True),
+        ({"refusal": "No."}, True),
+        ({"reasoning_content": "Hm."}, True),
+        ({"tool_calls": [{"index": 0, "id": "call_1"}]}, False),
+        ({"tool_calls": [{"index": 0, "function": {"name": "look_up"}}]}, True),
+    ],
+)
+def test_what_says_something_in_a_chat_chunk(delta, is_output, spans) -> None:
+    chunk = {"id": "1", "model": "m", "choices": [{"index": 0, "delta": delta}]}
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+            )
+        )
+    ) as http_client:
+        _instrument()
+        list(
+            openai.OpenAI(
+                api_key=fake_provider.API_KEY, http_client=http_client
+            ).chat.completions.create(model="m", messages=MESSAGES, stream=True)
+        )
+
+    attributes = _one_span(spans).attributes
+    assert (FIRST_CHUNK in attributes) is is_output
+    # Read to its end, so it was not interrupted, whatever the provider left out.
+    assert FINISH not in attributes
 
 
 def test_a_finish_reason_that_came_stays(ask, spans) -> None:
@@ -499,7 +569,7 @@ def test_a_body_the_application_reads_itself_is_one_span(of, ask, spans) -> None
         return call
 
     assert ask(unread(lambda response: response.parse()), of=of)
-    attributes = dict(_one_span(spans).attributes)
+    attributes = _attributes(spans)
     spans.clear()
     call = chat if of == "chat" else message
     assert attributes == _attributes_of_the_plain_call(ask, spans, call)
@@ -508,7 +578,7 @@ def test_a_body_the_application_reads_itself_is_one_span(of, ask, spans) -> None
     assert ask(unread(lambda response: response.iter_lines()), of=of)
     span = _one_span(spans)
     assert span.status.status_code is StatusCode.UNSET
-    assert not {FINISH, "gen_ai.completion"} & set(span.attributes)
+    assert not {FINISH, FIRST_CHUNK, "gen_ai.completion"} & set(span.attributes)
     assert _counts(span) == {}
 
 
@@ -548,6 +618,13 @@ def _says_what_was_heard(span, call, text: str) -> None:
         assert _counts(span) == {
             "gen_ai.usage.input_tokens": fake_provider.ANTHROPIC_INPUT_TOKENS
         }
+
+
+def _attributes(spans) -> dict[str, Any]:
+    """Of the one span there is, without the attribute only a stream has."""
+    attributes = dict(_one_span(spans).attributes)
+    assert attributes.pop(FIRST_CHUNK) > 0
+    return attributes
 
 
 def _counts(span) -> dict[str, Any]:

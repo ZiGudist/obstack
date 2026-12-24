@@ -168,6 +168,7 @@ spans itself once tracing is set up. obstack keeps one model call per real call:
 | `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | how much of that write Anthropic keeps for an hour, which costs more, when Anthropic says |
 | `gen_ai.response.finish_reasons` | an array of one, in the provider's own words; the Responses API has no finish reason, so it is the response's `status`; `interrupted` when your app stopped reading a stream before there was one |
+| `gen_ai.response.time_to_first_chunk` | for a streamed call, the seconds until the answer began: the first text, refusal, reasoning or tool call. It is with the span's attributes on the trace page |
 
 **The whole prompt and the whole completion are sent.** There is no switch to
 turn that off. If your prompts must not leave your systems, don't call `init()`

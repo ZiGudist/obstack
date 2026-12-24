@@ -144,8 +144,9 @@ class _Chunks:
         self._answer = _genai.Completion(None, "", None, None, None)
 
     def __call__(self, chunk: Any) -> _genai.Event:
-        text, finish_reason = "", self._answer.finish_reason
+        text, output, finish_reason = "", False, self._answer.finish_reason
         for choice in chunk.choices:
+            output = output or _is_output(choice.delta)
             if choice.index == 0:
                 text += getattr(choice.delta, "content", None) or ""
                 finish_reason = choice.finish_reason or finish_reason
@@ -166,7 +167,28 @@ class _Chunks:
                 cache_read_tokens=_genai.count(details, "cached_tokens"),
                 cache_creation_tokens=_genai.count(details, "cache_write_tokens"),
             )
-        return _genai.Event(text=text, answer=self._answer)
+        return _genai.Event(text=text, output=output, answer=self._answer)
+
+
+def _is_output(delta: Any) -> bool:
+    """Whether the model says something in this delta, and not only its role.
+
+    `reasoning` and `reasoning_content` are what other providers behind this client
+    send.
+    """
+    if any(
+        getattr(delta, name, None)
+        for name in ("content", "refusal", "reasoning", "reasoning_content")
+    ):
+        return True
+    calls = [getattr(delta, "function_call", None)]
+    for call in getattr(delta, "tool_calls", None) or ():
+        calls += [_genai.field(call, "function"), _genai.field(call, "custom")]
+    return any(
+        _genai.field(call, part)
+        for call in calls
+        for part in ("name", "arguments", "input")
+    )
 
 
 def _responses_wrapper(tracer: Tracer) -> Callable[..., Any]:
@@ -245,4 +267,14 @@ def _read_event(event: Any) -> _genai.Event:
         return _genai.Event(answer=_read_response(event.response))
     if event.type == "error":
         return _genai.Event(error=event.message or "the stream ended with an error")
-    return _genai.Event()
+    if event.type == "response.created":
+        # Its status is "in_progress", which is not how the answer ended.
+        return _genai.Event(
+            answer=_genai.Completion(event.response.model, "", None, None, None)
+        )
+    # A refusal, reasoning and the arguments of a tool call come in deltas too. The
+    # name of the tool is in the event that opens the call.
+    said = getattr(event, "delta", None) or getattr(
+        getattr(event, "item", None), "name", None
+    )
+    return _genai.Event(output=bool(said))

@@ -37,6 +37,7 @@ from ..attributes import (
     GEN_AI_REQUEST_MODEL,
     GEN_AI_RESPONSE_MODEL,
     GEN_AI_SYSTEM,
+    GEN_AI_TIME_TO_FIRST_CHUNK,
 )
 
 _log = logging.getLogger(__name__)
@@ -78,6 +79,9 @@ class Event:
     """What one event of a stream adds to the answer, provider-independently."""
 
     text: str = ""
+    # Whether it has something else that the model said: a refusal, its reasoning, the
+    # name or the arguments of a tool call.
+    output: bool = False
     # What the answer is as far as the provider has said. The last one stands. An empty
     # text in it stands for what the events added up to.
     answer: Completion | None = None
@@ -177,9 +181,12 @@ def call_streamed(
             "obstack could not describe the call; it runs untraced", exc_info=True
         )
         return wrapped(*args, **kwargs)
+    asked = time.perf_counter()
     with scope:
         response = wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, is_unread(kwargs))
+    answer = _StreamedAnswer(
+        scope, kwargs.get("model"), read_event, is_unread(kwargs), asked
+    )
     _follow(answer, response)
     return response
 
@@ -233,9 +240,12 @@ async def acall_streamed(
             "obstack could not describe the call; it runs untraced", exc_info=True
         )
         return await wrapped(*args, **kwargs)
+    asked = time.perf_counter()
     with scope:
         response = await wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read_event, is_unread(kwargs))
+    answer = _StreamedAnswer(
+        scope, kwargs.get("model"), read_event, is_unread(kwargs), asked
+    )
     _follow(answer, await _aparsed(response))
     return response
 
@@ -244,7 +254,12 @@ class _StreamedAnswer:
     """What a stream has said so far, and the span that waits for the rest."""
 
     def __init__(
-        self, scope: Scope, model: Any, read_event: EventReader, unread: bool
+        self,
+        scope: Scope,
+        model: Any,
+        read_event: EventReader,
+        unread: bool,
+        asked: float,
     ) -> None:
         self._scope = scope
         self._model = model
@@ -255,6 +270,9 @@ class _StreamedAnswer:
         self._text: list[str] = []
         self._answer: Completion | None = None
         self._failed = False
+        # When the call began, on a clock that nobody sets.
+        self._asked = asked
+        self._first_heard = False
         # The call is over when its last event arrives. The application can take
         # its time with an event, or keep a stream it has stopped reading.
         self._last_heard = time.time_ns()
@@ -270,6 +288,10 @@ class _StreamedAnswer:
         except Exception:  # noqa: BLE001 — the event is the application's all the same
             _log.debug("obstack could not read a stream event", exc_info=True)
             return
+        if (said.text or said.output) and not self._first_heard:
+            self._first_heard = True
+            took = time.perf_counter() - self._asked
+            self._scope.set(GEN_AI_TIME_TO_FIRST_CHUNK, took)
         if said.text:
             self._text.append(said.text)
         if said.answer is not None:

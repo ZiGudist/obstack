@@ -198,6 +198,9 @@ _INPUT_COUNTS = (
     "cache_creation_input_tokens",
 )
 
+# Where a block or a delta has what the model said, when that is not text.
+_OUTPUT = ("name", "partial_json", "thinking", "data")
+
 
 class _Events:
     """Reads one streamed message: puts together what `_read` reads in a whole one.
@@ -214,10 +217,15 @@ class _Events:
     def __call__(self, event: Any) -> _genai.Event:
         if event.type == "content_block_start":
             block = event.content_block
-            return _genai.Event(text=block.text if block.type == "text" else "")
+            # The name of a tool, or reasoning, which can be unreadable `data`.
+            output = any(getattr(block, name, None) for name in _OUTPUT)
+            text = block.text if block.type == "text" else ""
+            return _genai.Event(text=text, output=output)
         if event.type == "content_block_delta":
             delta = event.delta
-            return _genai.Event(text=delta.text if delta.type == "text_delta" else "")
+            output = any(getattr(delta, name, None) for name in _OUTPUT)
+            text = delta.text if delta.type == "text_delta" else ""
+            return _genai.Event(text=text, output=output)
         if event.type == "message_start":
             self._model = event.message.model
             usage = event.message.usage

@@ -188,6 +188,22 @@ test("a v7 span names the cached part of the input", async () => {
   );
 });
 
+test("a v7 span leaves out a count that the provider did not send", async () => {
+  const silentModel = {
+    ...model,
+    async doGenerate() {
+      const usage = { inputTokens: { total: undefined }, outputTokens: { total: 0 } };
+      return { ...(await model.doGenerate()), usage };
+    },
+  };
+  await ai7.generateText({ model: silentModel, prompt: QUESTION });
+
+  const [span] = llmSpans(since());
+  assert.ok(span);
+  assert.equal(D8.inputTokens in span.attributes, false);
+  assert.equal(span.attributes[D8.outputTokens], 0);
+});
+
 test("the system prompt survives v7's relocation as the leading gen_ai.prompt element", async () => {
   // v7 hands the system text over as `instructions`, a SIBLING of `messages`
   // rather than `messages[0]`. A verbatim JSON.stringify of `messages` would

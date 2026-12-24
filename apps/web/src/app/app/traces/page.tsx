@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { TRACE_PAGE_SIZE, dataForSession, referenceNowMs } from "@/server/data";
 import { TracesSearch } from "@/components/traces/TracesSearch";
 import { parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
+
+export const metadata: Metadata = { title: "Traces — obstack" };
 
 /**
  * Filters live in the URL and are applied server-side through the facade — over

@@ -60,6 +60,9 @@ export const GEN_AI_PROMPT = "gen_ai.prompt";
 export const GEN_AI_COMPLETION = "gen_ai.completion";
 /** `gen_ai.response.finish_reasons` — single-element array (D82). */
 export const GEN_AI_FINISH_REASONS = "gen_ai.response.finish_reasons";
+/** `gen_ai.response.time_to_first_chunk` — double, the seconds from the start of a
+ *  streamed call to the first event in which the model said something. */
+export const GEN_AI_TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk";
 
 /** `obstack.agent.step` — what makes ingest classify a span as the agent layer. */
 export const OBSTACK_AGENT_STEP = "obstack.agent.step";

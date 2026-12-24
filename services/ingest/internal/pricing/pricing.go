@@ -315,6 +315,14 @@ func (t *Table) Cost(requestModel, responseModel string, used Usage) float64 {
 	return rate.cost(used)
 }
 
+// Priced reports whether the price of a call to these models is known. Cost's 0
+// is then what the call cost, and otherwise a price that is missing.
+func (t *Table) Priced(requestModel, responseModel string) bool {
+	request, response := readName(requestModel), readName(responseModel)
+	_, ok := t.rate(request, response)
+	return ok || isFree(request, response)
+}
+
 // rate picks the row a call is priced by. The request model goes first and the
 // response model is the fallback (D9), except where the request names a model at
 // a gateway: there the model that answered is the one billed, so it decides
@@ -351,10 +359,12 @@ func (t *Table) find(n modelName) (Rate, bool) {
 }
 
 // isFree reports a call to a `:free` model that nothing else on the span says
-// was answered by a model with a price.
+// was answered by another model, which may have a price.
 func isFree(request, response modelName) bool {
 	return request.ending == freeEnding &&
-		(response.sent == "" || response.ending == freeEnding || response.listed == request.listed)
+		(response.sent == "" || response.ending == freeEnding ||
+			response.sent == strings.TrimSuffix(request.sent, freeEnding) ||
+			(response.listed != "" && response.listed == request.listed))
 }
 
 // firstModel returns the first model name that is actually there, normalised the

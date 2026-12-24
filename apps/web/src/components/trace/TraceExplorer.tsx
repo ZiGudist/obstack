@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Link2, Sparkles, Check, GitCompareArrows } from "lucide-react";
-import { fmtCost, fmtMs, fmtTokens, timeAgo } from "@/lib/format";
+import { fmtMs, timeAgo } from "@/lib/format";
+import { traceCost, traceTokens } from "@/lib/llm-labels";
 import { layerColor } from "@/lib/layers";
 import { NEARBY_LOG_CAP, NEARBY_LOG_WINDOW_S } from "@/lib/nearby-logs";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -120,7 +121,7 @@ export function TraceExplorer({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className="truncate font-mono text-[17px] font-medium text-ink">
+          <h1 className="font-mono text-[17px] font-medium text-ink [overflow-wrap:anywhere]">
             {trace.rootName}
           </h1>
           <StatusPill status={trace.status} />
@@ -179,8 +180,8 @@ export function TraceExplorer({
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-line pb-3">
         <Stat label="duration" value={fmtMs(trace.durationMs)} />
         <Stat label="spans" value={String(trace.spanCount)} />
-        <Stat label="tokens" value={fmtTokens(trace.totalTokens)} />
-        <Stat label="llm cost" value={fmtCost(trace.costUsd)} />
+        <Stat label="tokens" value={traceTokens(trace)} />
+        <Stat label="llm cost" value={traceCost(trace)} />
         <Stat label="services" value={trace.services.join(" · ")} />
         <Stat
           label="pods"

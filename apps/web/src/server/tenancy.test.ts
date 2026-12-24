@@ -6,6 +6,7 @@ import { forWorkspace } from "./clickhouse";
 import { dataForSession, dataForSessionContext, dataForWorkspace, NoSessionError } from "./data";
 import { queryLogLine, queryLogSearch } from "./queries/logs";
 import { queryOverview } from "./queries/overview";
+import { withRoots } from "./queries/trace-roots";
 import { queryTrace, queryTraceSearch } from "./queries/traces";
 import { bindForPostgres, postgresTelemetry } from "./telemetry-store";
 
@@ -154,6 +155,8 @@ const SUMMARY_ROW = {
   root_service: "svc",
 };
 
+const ROOTLESS = { ...SUMMARY_ROW, trace_id: "t2", root_name: "" };
+
 const STATS_ROW = {
   requests: "0",
   error_traces: "0",
@@ -192,6 +195,8 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     // trace detail reads four statements: summary, spans, solid logs, nearby logs
     ["queryTrace", 4, (ch) => queryTrace(ch, "t1")],
     ["queryTraceSearch", 2, (ch) => queryTraceSearch(ch, { q: "needle" })],
+    // sent for a page that has a trace without a root, and only for that trace
+    ["withRoots", 1, (ch) => withRoots(ch, [ROOTLESS, SUMMARY_ROW])],
     ["queryLogSearch", 2, (ch) => queryLogSearch(ch, { q: "needle" })],
     ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
     ["queryOverview", 2, (ch) => queryOverview(ch, "6h")],

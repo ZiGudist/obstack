@@ -363,11 +363,19 @@ const (
 	attrGenAIFinishReason  = "gen_ai.response.finish_reason"
 	attrGenAIFinishReasons = "gen_ai.response.finish_reasons"
 
+	// Seconds until a streamed answer began. No column holds it: it stays in the
+	// attributes Map, where the trace page shows it.
+	attrGenAITimeToFirstChunk = "gen_ai.response.time_to_first_chunk"
+
 	// Anthropic's own name for a count that semconv has no name for.
 	attrAnthropicCacheWrite1h = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
 
-	attrAgentStep  = "obstack.agent.step"
-	attrToolName   = "obstack.tool.name"
+	attrAgentStep = "obstack.agent.step"
+	attrToolName  = "obstack.tool.name"
+	// attrCostFree is ours to write, never the sender's: "true" on a call whose
+	// price is known and is 0. The cost page reads it (costs.ts), since cost_usd is
+	// also 0 where the price is not known.
+	attrCostFree   = "obstack.cost.free"
 	attrHTTPMethod = "http.request.method"
 	attrHTTPRoute  = "http.route"
 )

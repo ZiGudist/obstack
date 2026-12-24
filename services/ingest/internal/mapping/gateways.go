@@ -67,10 +67,11 @@ func bedrockModel(scope, model string) string {
 	return model
 }
 
-// callCost is the cost_usd of an llm span.
-func callCost(service string, scope pcommon.InstrumentationScope, attrs pcommon.Map, call modelCall, prices *pricing.Table) float64 {
+// callCost is the cost_usd of an llm span. known is false when that is 0 because
+// nothing says what the call cost.
+func callCost(service string, scope pcommon.InstrumentationScope, attrs pcommon.Map, call modelCall, prices *pricing.Table) (usd float64, known bool) {
 	if usd, ok := reportedCost(service, attrs, call); ok {
-		return usd
+		return usd, true
 	}
 	request := call.requestModel
 	switch {
@@ -81,7 +82,8 @@ func callCost(service string, scope pcommon.InstrumentationScope, attrs pcommon.
 	case providedBy(attrs, "aws", "bedrock"):
 		request = bedrockModel(scope.Name(), request)
 	}
-	return prices.Cost(request, call.responseModel, tokensUsed(scope, attrs, call))
+	usd = prices.Cost(request, call.responseModel, tokensUsed(scope, attrs, call))
+	return usd, usd > 0 || prices.Priced(request, call.responseModel)
 }
 
 // reportedCost is what the gateway says the call cost. ok is false when it says

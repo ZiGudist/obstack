@@ -1,5 +1,6 @@
 import type { AlertCondition, AlertSeverity } from "./alert-types";
 import type { IncidentSeverity } from "./incident-types";
+import type { TopReason } from "./span-tree";
 import type { Layer, SpanStatus } from "./types";
 
 /**
@@ -27,6 +28,8 @@ export interface PanelSpan {
   durationMs: number;
   status: SpanStatus;
   statusMessage?: string;
+  /** `SpanRow.top`. */
+  top?: TopReason;
 }
 
 /** Something the agent pulled up. Built from what a tool returned, never from what the model wrote. */

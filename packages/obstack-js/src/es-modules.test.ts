@@ -87,8 +87,17 @@ before(async () => {
   symlinkSync(api.slice(0, api.lastIndexOf(scope) + scope.length - 1), path.join(root, "node_modules", "@opentelemetry"), "junction");
 
   providers.push(
-    await fakeProvider(chat, events({ type: "chunk", choices: [{ index: 0, delta: { content: ANSWER } }] })),
-    await fakeProvider(response, events({ type: "response.output_text.delta", delta: ANSWER })),
+    await fakeProvider(
+      chat,
+      events(
+        { type: "chunk", model: chat.model, choices: [{ index: 0, delta: { content: ANSWER }, finish_reason: "stop" }] },
+        { type: "chunk", model: chat.model, choices: [], usage: chat.usage },
+      ),
+    ),
+    await fakeProvider(
+      response,
+      events({ type: "response.output_text.delta", delta: ANSWER }, { type: "response.completed", response }),
+    ),
     await fakeProvider(
       message,
       events(
@@ -143,7 +152,10 @@ async function start(
 async function record(...application: Parameters<typeof start>): Promise<Recorded> {
   const { stdout, stderr } = await start(...application);
   assert.equal(stderr, "", "obstack, or Node because of obstack, had something to say");
-  return JSON.parse(stdout) as Recorded;
+  const recorded = JSON.parse(stdout) as Recorded;
+  // The one attribute that is not the same each time.
+  for (const { attributes } of recorded.spans) if (attributes[D8.timeToFirstChunk]) attributes[D8.timeToFirstChunk] = "measured";
+  return recorded;
 }
 
 /** Goes before the application with `--require`, and takes what `init()`'s exporter is given. */
@@ -195,13 +207,14 @@ test("the CommonJS application is a baseline worth comparing with", () => {
   assert.deepEqual(new Set(answers.slice(0, 9)), new Set([ANSWER]));
   for (const failed of answers.slice(9)) assert.match(failed, /Connection error/);
 
-  // The streamed calls have no span; the failed ones have one that says so.
+  // Three plain calls, the same streamed, the helpers, and three that failed.
   const calls = modelCalls(spans) as Recorded["spans"];
-  assert.deepEqual(recordedCalls(expected), [...PLAIN, ...PLAIN.slice(0, 2), ...PLAIN]);
-  assert.deepEqual(calls.map((span) => span.status.code), [0, 0, 0, 0, 0, 2, 2, 2]);
-  for (const span of calls.slice(0, 5)) {
+  assert.deepEqual(recordedCalls(expected), [...PLAIN, ...PLAIN, PLAIN[2], ...PLAIN.slice(0, 2), ...PLAIN]);
+  assert.deepEqual(calls.map((span) => span.status.code), [0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2]);
+  for (const [i, span] of calls.slice(0, 9).entries()) {
     assert.equal(span.attributes[D8.completion], ANSWER);
-    assert.ok(span.attributes[D8.inputTokens]);
+    assert.ok(span.attributes[D8.inputTokens] && span.attributes[D8.outputTokens]);
+    assert.equal(span.attributes[D8.timeToFirstChunk], i >= 3 && i <= 6 ? "measured" : undefined);
     assert.equal(span.parent, "agent.answer");
   }
   assert.deepEqual(loaded, [], "obstack loaded the ES modules of a client in an application that has none");
@@ -287,14 +300,14 @@ describe("one call is one model call", { concurrency: 4 }, () => {
     assert.deepEqual(
       anthropic.map((span) => span.instrumentationScope.name),
       // create(), create({ stream: true }), stream(), and the create() that fails.
-      ["obstack-js/anthropic", "com.anthropic.sdk.typescript", "com.anthropic.sdk.typescript", "obstack-js/anthropic"],
+      Array(4).fill("obstack-js/anthropic"),
     );
   });
 });
 
 describe("a client that init() does not find", { concurrency: 4 }, () => {
   // Installed for another package, as npm does when two of them need different versions.
-  const start = (rest: string) =>
+  const start = (rest: string, calls = SOME, installed = CLIENTS) =>
     record(
       {
         "app.mjs": `
@@ -306,8 +319,9 @@ describe("a client that init() does not find", { concurrency: 4 }, () => {
           const { OpenAI, Anthropic } = await import("./other/clients.mjs");
           const mine = [new OpenAI({ apiKey: "not-a-real-key" }), new Anthropic({ apiKey: "not-a-real-key" })];
           ${rest}
-          ${SOME}`,
+          ${calls}`,
       },
+      { installed },
     );
 
   test("is not recorded by itself", async () => {
@@ -318,6 +332,14 @@ describe("a client that init() does not find", { concurrency: 4 }, () => {
     const wrap = `for (const client of mine) if (obstack.wrap(client) !== client) throw new Error("another client");`;
     assert.deepEqual(recordedCalls(await start(`obstack.init(); ${wrap} ${wrap}`)), PLAIN);
     assert.deepEqual(recordedCalls(await start(`${wrap} obstack.init(); ${wrap}`)), PLAIN);
+  });
+
+  test("is recorded once with wrap(), streamed too, when it traces itself", async () => {
+    const wrap = `obstack.init(); mine.forEach(obstack.wrap);`;
+    const { answers, spans } = await start(wrap, ALL, { ...CLIENTS, "@anthropic-ai/sdk": "anthropic125" });
+    assert.deepEqual(answers.slice(0, 9), expected.answers.slice(0, 9));
+    assert.deepEqual(recordedCalls({ answers, spans }), recordedCalls(expected));
+    for (const span of modelCalls(spans)) assert.match(span.instrumentationScope.name, /^obstack-js/);
   });
 });
 

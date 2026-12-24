@@ -28,7 +28,10 @@ this file and a fork between them is the parity bug T1 exists to close (D13):
 - **Row source vs reach** (PRD §7:94 / §8:115 as amended by D45): list rows,
   totals and every structured filter come from `trace_summaries` alone. The
   span/log legs are trace-id **semi-joins** that return ids, never rows —
-  "never scans spans" means "never builds list rows from spans".
+  "never scans spans" means "never builds list rows from spans". One read of
+  the page's own ids fills in a name: a trace whose caller sent nothing has no
+  root in its summary, so `queries/trace-roots.ts` reads its top span. That name
+  is a span `name`, which the reach already holds.
 - **Mock mapping of the reach**: `Trace.rootName`/`id`/`models`/`services` ∪
   `spans[].name` ∪ `spans[].llm.prompt`/`.completion` ∪ trace-carrying
   `logs[].body`. The mock data model has no separate carrier rows — event-form

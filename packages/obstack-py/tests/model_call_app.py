@@ -12,8 +12,11 @@ It prints the answer, so a test can tell that the application got one.
 from __future__ import annotations
 
 import asyncio
+import atexit
+import gc
 import inspect
 import sys
+import weakref
 
 import anthropic
 import fake_provider
@@ -30,6 +33,19 @@ CLAUDE = {
     "messages": MESSAGES,
 }
 GPT = {"model": fake_provider.OPENAI_MODEL, "messages": MESSAGES}
+KEPT = []
+
+
+# Some clients complain about a stream that is still there when Python takes itself
+# apart. Registered before `init()`, so that it runs after what obstack does at exit.
+@atexit.register
+def let_go() -> None:
+    KEPT.clear()
+    gc.collect()
+
+
+# As a temporary directory does. Now all finalizers run after that as well, at exit.
+weakref.finalize(let_go, str)
 
 
 def claude(cls=anthropic.Anthropic):
@@ -76,6 +92,17 @@ def anthropic_stream_helper(client):
         return "".join(stream.text_stream)
 
 
+def anthropic_stream_left(client):
+    with client.messages.stream(**CLAUDE) as stream:
+        for _ in stream.text_stream:
+            return fake_provider.ANTHROPIC_ANSWER
+
+
+async def anthropic_async_stream_helper(client):
+    async with client.messages.stream(**CLAUDE) as stream:
+        return "".join([text async for text in stream.text_stream])
+
+
 async def anthropic_async(client):
     return text(await client.messages.create(**CLAUDE))
 
@@ -102,6 +129,25 @@ def openai_raw(client):
 def openai_stream(client):
     chunks = client.chat.completions.create(**GPT, stream=True)
     return "".join(c.choices[0].delta.content or "" for c in chunks)
+
+
+def openai_stream_counted(client):
+    # In extra_body, where every version of the client takes it.
+    options = {"stream_options": {"include_usage": True}}
+    chunks = client.chat.completions.create(**GPT, stream=True, extra_body=options)
+    return "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
+
+
+def openai_stream_left(client):
+    options = {"stream_options": {"include_usage": True}}
+    for _ in client.chat.completions.create(**GPT, stream=True, extra_body=options):
+        return fake_provider.OPENAI_ANSWER
+
+
+def openai_stream_kept(client):
+    KEPT.append(client.chat.completions.create(**GPT, stream=True))
+    next(iter(KEPT[0]))
+    return fake_provider.OPENAI_ANSWER
 
 
 def openai_responses(client):
@@ -137,7 +183,8 @@ def main() -> None:
         return asyncio.run(call(client)) if is_async else call(client)
 
     print(step())
-    handle.shutdown()
+    if "no-shutdown" not in OPTIONS:
+        handle.shutdown()
 
 
 main()

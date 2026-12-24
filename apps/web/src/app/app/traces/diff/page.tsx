@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DIFF_PICKER_SIZE, TraceDiffLive } from "@/components/trace/TraceDiffLive";
 import { TraceDiffMock } from "@/components/trace/TraceDiffMock";
 import { dataForSession, dataMode } from "@/server/data";
+
+export const metadata: Metadata = { title: "Trace diff — obstack" };
 
 /**
  * The diff, live-wired (D367/D400): a server component branching on `dataMode`.

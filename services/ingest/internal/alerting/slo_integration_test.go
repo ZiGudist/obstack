@@ -106,6 +106,44 @@ func (f *fixture) sloEvents(ctx context.Context, t *testing.T) []sloEventRow {
 
 // ---- D511/D518: the transition machine, with the read stubbed ----------------
 
+// The app does not call a service silent while its senders may still be catching
+// up with an outage of our own, and it is the row that says so.
+func TestALateMeasurementIsLookedAtAgainAfterTheSettleTime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	f := newFixture(ctx, t)
+	id := f.seedSLO(ctx, t, "API availability", availAll, 99, "30d", &f.channelID)
+	ev := &Evaluator{pool: f.pool, evalSLO: stubSLO(1000, 1000)}
+
+	for _, tc := range []struct {
+		name string
+		last string
+		next time.Duration
+	}{
+		{"never measured", "NULL", SLOEvalInterval},
+		{"on time", "now() - interval '5 minutes'", SLOEvalInterval},
+		{"a scheduler just missed it", "now() - interval '11 minutes'", SLOEvalInterval},
+		{"after an outage", "now() - interval '15 minutes'", silenceSettle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := f.pool.Exec(ctx, "UPDATE slos SET next_eval_at = now(), evaluated_at = "+tc.last+" WHERE id = $1", id); err != nil {
+				t.Fatal(err)
+			}
+			if err := ev.EvaluateDueSLOs(ctx); err != nil {
+				t.Fatalf("tick: %v", err)
+			}
+			r := f.slo(ctx, t, id)
+			if r.status != statusHealthy || *r.total != 1000 || time.Since(*r.evaluatedAt) > time.Minute {
+				t.Errorf("the measurement was not written: %+v", r)
+			}
+			if got := r.nextEvalAt.Sub(*r.evaluatedAt); got != tc.next {
+				t.Errorf("looked at again after %s, want %s", got, tc.next)
+			}
+		})
+	}
+}
+
 func TestSloTransitionsEmitExactlyTheRuledEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

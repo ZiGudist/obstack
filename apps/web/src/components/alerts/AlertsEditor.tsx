@@ -14,6 +14,7 @@ import {
   type NotificationChannelRow,
 } from "@/lib/alert-types";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
+import type { SloRow } from "@/lib/slo-types";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -25,12 +26,15 @@ import {
   updateAlertRule,
 } from "./actions";
 import {
+  chosenFilters,
   conditionFrom,
+  draftForSlo,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
   NO_DATA_CHOICES,
   noDataHint,
+  withMetric,
   type ConditionDraft,
   type FilterDraft,
 } from "./condition-draft";
@@ -58,6 +62,7 @@ const QUIET =
   "rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink disabled:opacity-40";
 const ICON_BUTTON =
   "rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink disabled:opacity-40";
+const LABEL = "flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint";
 
 const SEVERITIES: readonly AlertSeverity[] = ["critical", "warning", "info"];
 const CHANNEL_KINDS: readonly NotificationChannelKind[] = ["webhook", "slack_webhook"];
@@ -120,9 +125,128 @@ function useRead<T>(url: string | null): { data: T | null; failed: boolean } {
   return { data: current?.data ?? null, failed: current !== null && current.data === null };
 }
 
+/** The option of a list that turns it into a text field. */
+const TYPED = "typed";
+
+/** The way back from there. */
+function BackToList({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="self-start font-mono text-[11px] text-mid underline hover:text-ink" onClick={onClick}>
+      pick from the list
+    </button>
+  );
+}
+
+/**
+ * The metric: picked from those that arrive, which sets its type as well, or typed
+ * with one, for a rule that is written before its data is there.
+ */
+function MetricField({
+  draft,
+  catalog,
+  failed,
+  onChange,
+}: {
+  draft: ConditionDraft;
+  catalog: MetricCatalogEntry[] | null;
+  failed: boolean;
+  onChange: (metric: string, type: MetricCatalogEntry["type"]) => void;
+}) {
+  // Undefined until the person chose, so that only the way back takes the focus.
+  const [typing, setTyping] = useState<boolean>();
+  const { metric, metricType } = draft;
+  // The one the rule came with stays on offer, also when it no longer arrives.
+  const [stored] = useState({ name: metric, type: metricType });
+  const nothingToPick = failed || catalog?.length === 0;
+
+  if (typing || nothingToPick) {
+    return (
+      <>
+        <div className="flex flex-col gap-1 sm:col-span-2">
+          <label className={LABEL}>
+            metric name
+            <input
+              className={FIELD}
+              value={metric}
+              onChange={(e) => onChange(e.target.value, metricType)}
+              placeholder="http.server.duration"
+              autoFocus={typing}
+              required
+            />
+          </label>
+          {!nothingToPick && <BackToList onClick={() => setTyping(false)} />}
+        </div>
+        <label className={LABEL}>
+          type
+          <select
+            className={FIELD}
+            value={metricType}
+            onChange={(e) => onChange(metric, e.target.value as MetricCatalogEntry["type"])}
+          >
+            {METRIC_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
+      </>
+    );
+  }
+
+  const arrived = catalog ?? [];
+  const extra = [stored, { name: metric.trim(), type: metricType }].filter(
+    (m, i, all) =>
+      m.name !== "" &&
+      !arrived.some((a) => a.name === m.name && a.type === m.type) &&
+      all.findIndex((o) => o.name === m.name && o.type === m.type) === i,
+  );
+  const pair = (m: { name: string; type: string }) => JSON.stringify([m.name, m.type]);
+  return (
+    <label className={`${LABEL} sm:col-span-2`}>
+      metric
+      <select
+        className={`${FIELD} w-full`}
+        value={metric.trim() === "" ? "" : pair({ name: metric.trim(), type: metricType })}
+        onChange={(e) => {
+          if (e.target.value === TYPED) return setTyping(true);
+          const [name, type] = JSON.parse(e.target.value);
+          onChange(name, type);
+        }}
+        autoFocus={typing === false}
+        required
+      >
+        {metric.trim() === "" && <option value="">{catalog ? "choose a metric" : "reading the metrics"}</option>}
+        {extra.map((m) => (
+          <option key={pair(m)} value={pair(m)}>
+            {m.name} · {m.type}
+            {catalog ? " (has not arrived)" : ""}
+          </option>
+        ))}
+        {arrived.map((m) => (
+          <option key={pair(m)} value={pair(m)}>
+            {m.name} · {m.type}
+            {m.unit ? ` · ${m.unit}` : ""}
+          </option>
+        ))}
+        <option value={TYPED}>another metric…</option>
+      </select>
+    </label>
+  );
+}
+
 /** The filters of a metric rule: an attribute that the metric has, and one of its values. */
-function FiltersField({ draft, onChange }: { draft: ConditionDraft; onChange: (filters: FilterDraft[]) => void }) {
-  const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(ATTRIBUTES_PATH);
+function FiltersField({
+  draft,
+  catalog,
+  failed,
+  onChange,
+}: {
+  draft: ConditionDraft;
+  catalog: MetricCatalogEntry[] | null;
+  failed: boolean;
+  onChange: (filters: FilterDraft[]) => void;
+}) {
   const { filters } = draft;
   const entry = catalog?.find((m) => m.name === draft.metric.trim() && m.type === draft.metricType);
   const free = (entry?.attrKeys ?? []).filter((key) => !filters.some((f) => f.key === key));
@@ -151,9 +275,15 @@ function FiltersField({ draft, onChange }: { draft: ConditionDraft; onChange: (f
             key={filter.key}
             url={
               entry?.attrKeys.includes(filter.key)
-                ? `${ATTRIBUTES_PATH}?${new URLSearchParams({ metric: entry.name, type: entry.type, key: filter.key })}`
+                ? `${ATTRIBUTES_PATH}?${new URLSearchParams({
+                    metric: entry.name,
+                    type: entry.type,
+                    key: filter.key,
+                    filters: String(new URLSearchParams(chosenFilters(filters.slice(0, i)))),
+                  })}`
                 : null
             }
+            narrowed={i > 0}
             filter={filter}
             onChange={(value) => onChange(filters.with(i, { ...filter, value }))}
           />
@@ -184,35 +314,48 @@ function FiltersField({ draft, onChange }: { draft: ConditionDraft; onChange: (f
   );
 }
 
-const TYPED = "typed";
-
-/** One value: picked from those that arrived, or typed, for one that is not in the list. */
+/**
+ * One value: picked from those that arrived, or typed, for one that is not in the
+ * list. Below other filters (`narrowed`) the list has the values that arrived with
+ * them, so that a pair which never occurs is not on offer.
+ */
 function FilterValue({
   url,
+  narrowed,
   filter,
   onChange,
 }: {
   url: string | null;
+  narrowed: boolean;
   filter: FilterDraft;
-  onChange: (value: string) => void;
+  onChange: (value: string | null) => void;
 }) {
   const { data, failed } = useRead<AttributeValues>(url);
   // The value the rule came with stays on offer, also when it no longer arrives.
   const [stored] = useState(filter.value);
-  const [typing, setTyping] = useState(false);
+  // Undefined until the person chose, as in MetricField.
+  const [typing, setTyping] = useState<boolean>();
   const label = `value of ${filter.key || "the attribute"}`;
 
   if (typing) {
     return (
-      <input
-        aria-label={label}
-        className={`${FIELD} min-w-0 flex-1`}
-        value={filter.value ?? ""}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="the exact value"
-        autoFocus
-        required
-      />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <input
+          aria-label={label}
+          className={`${FIELD} w-full`}
+          value={filter.value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="the exact value"
+          autoFocus
+          required
+        />
+        <BackToList
+          onClick={() => {
+            setTyping(false);
+            if (filter.value === "") onChange(null);
+          }}
+        />
+      </div>
     );
   }
 
@@ -227,6 +370,7 @@ function FilterValue({
         value={filter.value === null ? "" : JSON.stringify(filter.value)}
         onChange={(e) => (e.target.value === TYPED ? setTyping(true) : onChange(JSON.parse(e.target.value)))}
         disabled={filter.key === ""}
+        autoFocus={typing === false}
         required
       >
         {filter.value === null && (
@@ -236,7 +380,7 @@ function FilterValue({
           // As JSON, so that an empty value is not the option above.
           <option key={value} value={JSON.stringify(value)}>
             {value === "" ? "(empty)" : value}
-            {gone(value) ? " (none in 24 hours)" : ""}
+            {gone(value) ? (narrowed ? " (none with the filters above)" : " (none in 24 hours)") : ""}
           </option>
         ))}
         <option value={TYPED}>another value…</option>
@@ -251,30 +395,28 @@ function FilterValue({
 
 function RuleForm({
   rule,
+  slo,
   channels,
   onDone,
 }: {
   rule: AlertRuleRow | null;
+  /** The objective that a new rule starts from. */
+  slo?: SloRow;
   channels: NotificationChannelRow[];
   onDone: () => void;
 }) {
   const { notice, pending, call } = useAlertMutation();
-  const [name, setName] = useState(rule?.name ?? "");
+  const [name, setName] = useState(rule?.name ?? slo?.name ?? "");
   const [severity, setSeverity] = useState<AlertSeverity>(rule?.severity ?? "warning");
-  const [channelId, setChannelId] = useState(rule?.channelId ?? channels[0]?.id ?? "");
+  const [channelId, setChannelId] = useState(rule?.channelId ?? slo?.channelId ?? channels[0]?.id ?? "");
   const [runbook, setRunbook] = useState(rule?.runbook ?? "");
   const [draft, setDraft] = useState<ConditionDraft>(
-    rule ? draftFrom(rule.condition) : EMPTY_DRAFT,
+    rule ? draftFrom(rule.condition) : slo ? draftForSlo(slo) : EMPTY_DRAFT,
   );
+  const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(draft.source === "metric" ? ATTRIBUTES_PATH : null);
 
   const set = <K extends keyof ConditionDraft>(key: K, value: ConditionDraft[K]) =>
-    setDraft((d) => {
-      const next = { ...d, [key]: value };
-      // A type change re-anchors the agg to that type's own vocabulary — the
-      // form can never offer what VALID_AGGS refuses (the D390 discipline).
-      if (key === "metricType") next.agg = VALID_AGGS[value as MetricCatalogEntry["type"]][0];
-      return next;
-    });
+    setDraft((d) => ({ ...d, [key]: value }));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -345,17 +487,12 @@ function RuleForm({
         {select(draft.source, (v) => set("source", v as "metric" | "trace"), ["metric", "trace"], "source")}
         {draft.source === "metric" ? (
           <>
-            <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint sm:col-span-2">
-              metric name
-              <input
-                className={FIELD}
-                value={draft.metric}
-                onChange={(e) => set("metric", e.target.value)}
-                placeholder="http.server.duration"
-                required
-              />
-            </label>
-            {select(draft.metricType, (v) => set("metricType", v as MetricCatalogEntry["type"]), METRIC_TYPES, "type")}
+            <MetricField
+              draft={draft}
+              catalog={catalog}
+              failed={failed}
+              onChange={(metric, type) => setDraft((d) => withMetric(d, metric, type))}
+            />
             {select(draft.agg, (v) => set("agg", v), VALID_AGGS[draft.metricType], "agg")}
           </>
         ) : (
@@ -390,7 +527,14 @@ function RuleForm({
           {noDataHint(draft)}
         </p>
       </div>
-      {draft.source === "metric" && <FiltersField draft={draft} onChange={(filters) => set("filters", filters)} />}
+      {draft.source === "metric" && (
+        <FiltersField
+          draft={draft}
+          catalog={catalog}
+          failed={failed}
+          onChange={(filters) => set("filters", filters)}
+        />
+      )}
 
       <div className="mt-3 flex items-center gap-2">
         <button type="submit" className={BUTTON} disabled={pending || channels.length === 0}>
@@ -410,8 +554,8 @@ function RuleForm({
   );
 }
 
-export function NewRuleButton({ channels }: { channels: NotificationChannelRow[] }) {
-  const [open, setOpen] = useState(false);
+export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
+  const [open, setOpen] = useState(slo !== undefined);
   return (
     <div className="text-right">
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
@@ -420,7 +564,7 @@ export function NewRuleButton({ channels }: { channels: NotificationChannelRow[]
       </button>
       {open && (
         <div className="text-left">
-          <RuleForm rule={null} channels={channels} onDone={() => setOpen(false)} />
+          <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
         </div>
       )}
     </div>

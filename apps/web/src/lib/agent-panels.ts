@@ -1,4 +1,5 @@
 import type { AgentPanel, PanelSpan } from "./agent-types";
+import { spanTree } from "./span-tree";
 import type { Span, Trace } from "./types";
 
 /** The evidence helpers both the server and the demo build panels with. */
@@ -17,19 +18,7 @@ const MAX_SPANS = 60;
 /** The trace as a tree, keeping every failed span and the path down to it when there are too many to draw. */
 export function tracePanel(trace: Trace): AgentPanel {
   const byId = new Map(trace.spans.map((span) => [span.id, span]));
-  const children = new Map<string | null, Span[]>();
-  for (const span of trace.spans) {
-    const parent = span.parentId !== null && byId.has(span.parentId) ? span.parentId : null;
-    children.set(parent, [...(children.get(parent) ?? []), span]);
-  }
-  const rows: { span: Span; depth: number }[] = [];
-  const walk = (parent: string | null, depth: number) => {
-    for (const span of (children.get(parent) ?? []).sort((a, b) => a.startMs - b.startMs)) {
-      rows.push({ span, depth });
-      if (depth < 40) walk(span.id, depth + 1);
-    }
-  };
-  walk(null, 0);
+  const rows = spanTree(trace.spans);
 
   const keep = new Set<string>();
   for (const span of trace.spans.filter((s) => s.status === "error")) {
@@ -50,7 +39,7 @@ export function tracePanel(trace: Trace): AgentPanel {
     spans: rows
       .filter(({ span }) => keep.has(span.id))
       .map(
-        ({ span, depth }): PanelSpan => ({
+        ({ span, depth, top }): PanelSpan => ({
           id: span.id,
           name: clip(span.name, 120),
           service: span.service,
@@ -59,6 +48,7 @@ export function tracePanel(trace: Trace): AgentPanel {
           startMs: span.startMs,
           durationMs: span.durationMs,
           status: span.status,
+          ...(top ? { top } : {}),
           ...(span.statusMessage ? { statusMessage: clip(span.statusMessage, MAX_STRING) } : {}),
         }),
       ),

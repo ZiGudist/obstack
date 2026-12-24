@@ -31,7 +31,7 @@ export const plainCalls = ({ OpenAI, Anthropic, openai = openaiAt(OpenAI, OPENAI
 /** The same, and streamed, failing, and through the helpers of the clients. */
 export const allCalls = ({ OpenAI, Anthropic }) => [
   ...plainCalls({ OpenAI, Anthropic }),
-  async () => textOf(await openaiAt(OpenAI, OPENAI_URL).chat.completions.create({ ...chat, stream: true }), (e) => e.choices[0].delta.content),
+  async () => textOf(await openaiAt(OpenAI, OPENAI_URL).chat.completions.create({ ...chat, stream: true, stream_options: { include_usage: true } }), (e) => e.choices[0]?.delta.content),
   async () => textOf(await openaiAt(OpenAI, RESPONSES_URL).responses.create({ ...response, stream: true }), (e) => e.delta),
   async () => textOf(await anthropicAt(Anthropic, ANTHROPIC_URL).messages.create({ ...message, stream: true }), (e) => e.delta?.text),
   () => anthropicAt(Anthropic, ANTHROPIC_URL).messages.stream(message).finalText(),

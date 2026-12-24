@@ -19,7 +19,7 @@ import json
 import logging
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, AsyncIterator, Callable, Iterator
 
 from opentelemetry.trace import SpanKind, Tracer
@@ -37,6 +37,7 @@ from ..attributes import (
     GEN_AI_REQUEST_MODEL,
     GEN_AI_RESPONSE_MODEL,
     GEN_AI_SYSTEM,
+    GEN_AI_TIME_TO_FIRST_CHUNK,
 )
 
 _log = logging.getLogger(__name__)
@@ -78,13 +79,18 @@ class Event:
     """What one event of a stream adds to the answer, provider-independently."""
 
     text: str = ""
-    # The whole answer, on the event that ends the stream with one.
-    response: Any = None
+    # Whether it has something else that the model said: a refusal, its reasoning, the
+    # name or the arguments of a tool call.
+    output: bool = False
+    # What the answer is as far as the provider has said. The last one stands. An empty
+    # text in it stands for what the events added up to.
+    answer: Completion | None = None
     # Why there will be no answer, when the provider says so in an event.
     error: str | None = None
 
 
-# Turns one event of a provider's stream into an Event.
+# Turns one event of a provider's stream into an Event. It is asked for each event of
+# one stream in turn, so it may remember what the earlier ones said.
 EventReader = Callable[[Any], Event]
 
 # What both clients send with `with_raw_response` and `with_streaming_response`,
@@ -92,25 +98,32 @@ EventReader = Callable[[Any], Event]
 _RAW_RESPONSE_HEADER = "x-stainless-raw-response"
 _UNREAD_BODY = "stream"
 
+# What the semantic conventions call the finish reason of an answer that the
+# application stopped reading before the provider gave one.
+_INTERRUPTED = "interrupted"
+
+
+def field(of: Any, name: str) -> Any:
+    """What the provider says under `name`, or None.
+
+    An older client hands a field it does not know over as plain JSON, so `of` can be
+    a dictionary as well as an object.
+    """
+    return of.get(name) if isinstance(of, dict) else getattr(of, name, None)
+
 
 def count(usage: Any, name: str) -> int | None:
-    """A token count the provider may or may not report, or None.
-
-    An older client hands a field it does not know over as plain JSON, so `usage`
-    can be a dictionary as well as an object.
-    """
-    value = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
+    """A token count the provider may or may not report, or None."""
+    value = field(usage, name)
     return value if type(value) is int else None
 
 
-def is_streamed(kwargs: dict[str, Any]) -> bool:
-    """Whether the call returns before its answer has been read.
+def is_unread(kwargs: dict[str, Any]) -> bool:
+    """Whether the application reads the body of the answer itself.
 
-    Such a call passes through: a span closed when it returns would carry no token
-    counts, and ingest would price it at zero. A gap is better than a wrong number.
+    Such a call passes through, unless it is streamed: a span closed when it returns
+    would say nothing about the answer. A stream is followed, for `parse()`.
     """
-    if kwargs.get("stream"):
-        return True
     try:
         headers = kwargs.get("extra_headers") or {}
         return any(
@@ -153,7 +166,6 @@ def call(
 def call_streamed(
     tracer: Tracer,
     system: str,
-    read: Reader,
     read_event: EventReader,
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
@@ -169,9 +181,13 @@ def call_streamed(
             "obstack could not describe the call; it runs untraced", exc_info=True
         )
         return wrapped(*args, **kwargs)
+    asked = time.perf_counter()
     with scope:
         response = wrapped(*args, **kwargs)
-    _follow(_StreamedAnswer(scope, kwargs.get("model"), read, read_event), response)
+    answer = _StreamedAnswer(
+        scope, kwargs.get("model"), read_event, is_unread(kwargs), asked
+    )
+    _follow(answer, response)
     return response
 
 
@@ -209,7 +225,6 @@ async def acall(
 async def acall_streamed(
     tracer: Tracer,
     system: str,
-    read: Reader,
     read_event: EventReader,
     wrapped: Callable[..., Any],
     args: tuple[Any, ...],
@@ -225,9 +240,12 @@ async def acall_streamed(
             "obstack could not describe the call; it runs untraced", exc_info=True
         )
         return await wrapped(*args, **kwargs)
+    asked = time.perf_counter()
     with scope:
         response = await wrapped(*args, **kwargs)
-    answer = _StreamedAnswer(scope, kwargs.get("model"), read, read_event)
+    answer = _StreamedAnswer(
+        scope, kwargs.get("model"), read_event, is_unread(kwargs), asked
+    )
     _follow(answer, await _aparsed(response))
     return response
 
@@ -236,14 +254,25 @@ class _StreamedAnswer:
     """What a stream has said so far, and the span that waits for the rest."""
 
     def __init__(
-        self, scope: Scope, model: Any, read: Reader, read_event: EventReader
+        self,
+        scope: Scope,
+        model: Any,
+        read_event: EventReader,
+        unread: bool,
+        asked: float,
     ) -> None:
         self._scope = scope
         self._model = model
-        self._read = read
         self._read_event = read_event
+        # Then the events may all have been read without passing here.
+        self._unread = unread
+        # All that is kept of the events: the text, whole, as for a plain call.
         self._text: list[str] = []
-        self._response: Any = None
+        self._answer: Completion | None = None
+        self._failed = False
+        # When the call began, on a clock that nobody sets.
+        self._asked = asked
+        self._first_heard = False
         # The call is over when its last event arrives. The application can take
         # its time with an event, or keep a stream it has stopped reading.
         self._last_heard = time.time_ns()
@@ -259,34 +288,63 @@ class _StreamedAnswer:
         except Exception:  # noqa: BLE001 — the event is the application's all the same
             _log.debug("obstack could not read a stream event", exc_info=True)
             return
+        if (said.text or said.output) and not self._first_heard:
+            self._first_heard = True
+            took = time.perf_counter() - self._asked
+            self._scope.set(GEN_AI_TIME_TO_FIRST_CHUNK, took)
         if said.text:
             self._text.append(said.text)
-        if said.response is not None:
-            self._response = said.response
+        if said.answer is not None:
+            self._answer = said.answer
         if said.error is not None:
+            self._failed = True
             self._scope.fail(said.error)
 
     def fail(self, error: Exception) -> None:
         if self._ended:
             return
         self._last_heard = time.time_ns()
+        self._failed = True
         self._scope.fail(f"{type(error).__name__}: {error}", error)
 
-    def end(self) -> None:
-        """Write down what there is and end the span. Only the first call counts."""
+    def end(self, interrupted: bool = False) -> None:
+        """Write down what there is and end the span. Only the first call counts.
+
+        `interrupted` is for a stream the application stopped reading, or never read.
+        """
         if self._ended:
             return
         self._ended = True
-        if self._response is not None:
-            _record(self._scope, self._model, self._read, self._response)
-        elif self._text:
-            # Cut short. The counts never came, and the span does not make them up.
-            self._scope.set(GEN_AI_COMPLETION, "".join(self._text))
+        text, answer = "".join(self._text), self._answer
+        if answer is not None:
+            answer = replace(answer, text=answer.text or text)
+            if not (answer.input_tokens or answer.output_tokens):
+                # No call takes no tokens. Some servers that do not count say zero.
+                answer = Completion(
+                    answer.model, answer.text, None, None, answer.finish_reason
+                )
+            _describe(self._scope, self._model, answer)
+        elif text:
+            self._scope.set(GEN_AI_COMPLETION, text)
+        if interrupted and not self._failed and not self._unread:
+            if answer is None or not answer.finish_reason:
+                self._scope.set(GEN_AI_FINISH_REASONS, [_INTERRUPTED])
         self._scope.end(self._last_heard)
-        self._response = None
+        _open.discard(self)
         self._text = []
         if self.on_end is not None:
             self.on_end()
+
+
+# Those that wait for more. A stream that the application has let go of can be one: in
+# many versions of the clients it stays until Python next collects its garbage.
+_open: set[_StreamedAnswer] = set()
+
+
+def end_open_streams() -> None:
+    """End the spans that wait for a stream, which can't be sent after a shutdown."""
+    for answer in tuple(_open):
+        answer.end(interrupted=True)
 
 
 def _follow(answer: _StreamedAnswer, response: Any) -> None:
@@ -298,6 +356,8 @@ def _follow(answer: _StreamedAnswer, response: Any) -> None:
     """
     try:
         stream = response.parse() if _is_raw(response) else response
+        # Anthropic's helper reads the client's stream, which is in here.
+        stream = getattr(stream, "_raw_stream", stream)
         events = stream._iterator
         listening = (_alisten if hasattr(events, "__anext__") else _listen)(
             events, answer
@@ -305,7 +365,8 @@ def _follow(answer: _StreamedAnswer, response: Any) -> None:
         stream._iterator = listening
         _end_when_closed(answer, stream.response, listening)
         # And when nobody reads it, closes it or keeps it.
-        weakref.finalize(stream, answer.end)
+        weakref.finalize(stream, answer.end, interrupted=True)
+        _open.add(answer)
     except Exception:  # noqa: BLE001 — not a stream this module knows
         _log.debug("obstack could not follow the stream", exc_info=True)
         answer.end()
@@ -318,11 +379,12 @@ def _listen(events: Iterator[Any], answer: _StreamedAnswer) -> Iterator[Any]:
             yield event
             # Not kept while waiting for the next one, which can take long.
             del event
+        answer.end()
     except Exception as error:
         answer.fail(error)
         raise
     finally:
-        answer.end()
+        answer.end(interrupted=True)
 
 
 async def _alisten(
@@ -333,11 +395,12 @@ async def _alisten(
             answer.hear(event)
             yield event
             del event
+        answer.end()
     except Exception as error:
         answer.fail(error)
         raise
     finally:
-        answer.end()
+        answer.end(interrupted=True)
         # Closing this generator has to close the client's, which nothing else
         # refers to any more.
         close = getattr(events, "aclose", None)
@@ -362,7 +425,7 @@ def _end_when_closed(answer: _StreamedAnswer, response: Any, listening: Any) -> 
     @functools.wraps(close)
     def closing(*args: Any, **kwargs: Any) -> Any:
         if not getattr(iterator(), running, False):
-            answer.end()
+            answer.end(interrupted=True)
         return close(*args, **kwargs)
 
     setattr(response, name, closing)
@@ -437,7 +500,10 @@ def _record(scope: Scope, model: Any, read: Reader, response: Any) -> None:
         # the attributes. It does not cost the caller their answer.
         _log.warning("obstack could not read the provider response", exc_info=True)
         return
+    _describe(scope, model, completion)
 
+
+def _describe(scope: Scope, model: Any, completion: Completion) -> None:
     scope.set(GEN_AI_RESPONSE_MODEL, completion.model or model)
     scope.set(GEN_AI_COMPLETION, completion.text)
     scope.set(GEN_AI_INPUT_TOKENS, completion.input_tokens)

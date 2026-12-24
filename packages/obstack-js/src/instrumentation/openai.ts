@@ -8,7 +8,6 @@ import { SYSTEM_OPENAI } from "../attributes";
 import { swallowed } from "../fail-open";
 import { SDK_NAME, SDK_VERSION } from "../scope";
 import {
-  asCount,
   asRecord,
   reportedCount,
   traceLlmCall,
@@ -55,8 +54,8 @@ const COMPLETIONS_MODULE = "openai/resources/chat/completions/completions.js";
  * Responses.prototype.create` on every version in the range. `parse()` and
  * `stream()` both route back through this same `create` (`responses.js` calls
  * `this._client.responses.create(...)`, and `ResponseStream.createResponse`
- * calls it with `stream: true`), so `parse()` is covered here for free with no
- * double count and `stream()` is refused by the one `body.stream` guard below.
+ * calls it with `stream: true`), so both are covered here for free with no
+ * double count.
  * The neighbours that do NOT dispatch through it are out of scope by
  * construction: `resources/beta/responses/responses.js` is a different class,
  * and `compact()` / `retrieve()` build a `Response` without `create`.
@@ -140,16 +139,13 @@ const OPENAI_SHAPE: LlmShape = {
   request(args: readonly unknown[]): LlmRequest | undefined {
     const body = asRecord(args[0]);
     if (!body) return undefined;
-    // Streaming passes through uninstrumented this sprint (D77(e)): the tokens
-    // arrive in the stream, and a span that reported zero of them would be
-    // priced at $0 by ingest — a wrong number is worse than a missing span.
-    if (body.stream === true) return undefined;
     const model = body.model;
     if (typeof model !== "string") return undefined;
     return {
       system: SYSTEM_OPENAI,
       model,
       prompt: JSON.stringify(body.messages ?? []),
+      streamed: body.stream === true,
     };
   },
 
@@ -162,10 +158,37 @@ const OPENAI_SHAPE: LlmShape = {
     return {
       model: typeof body.model === "string" ? body.model : request.model,
       completion: typeof message?.content === "string" ? message.content : "",
-      inputTokens: asCount(usage?.prompt_tokens),
-      outputTokens: asCount(usage?.completion_tokens),
+      inputTokens: reportedCount(usage?.prompt_tokens),
+      outputTokens: reportedCount(usage?.completion_tokens),
       cached: cachedInput(usage?.prompt_tokens_details),
       finishReason: typeof choice?.finish_reason === "string" ? choice.finish_reason : "",
+    };
+  },
+
+  /** The counts come when the application asks for them with `stream_options`. obstack
+   *  does not ask on its behalf: that would add a chunk to what the application reads,
+   *  and not every provider behind this client accepts the option. */
+  reader(request) {
+    let model: unknown;
+    let finishReason: unknown;
+    let usage: unknown;
+    return (chunk) => {
+      model = chunk.model || model;
+      let text = "";
+      let isOutput = false;
+      const choices = Array.isArray(chunk.choices) ? chunk.choices.map(asRecord) : [];
+      for (const choice of choices) {
+        const delta = asRecord(choice?.delta);
+        isOutput ||= isChatOutput(delta);
+        if (choice?.index !== 0) continue;
+        if (typeof delta?.content === "string") text += delta.content;
+        finishReason = choice.finish_reason || finishReason;
+      }
+      // They come after the answer, in a chunk without choices. Some providers send
+      // the count so far with every chunk, which is not the answer's.
+      if (asRecord(chunk.usage) && (choices.length === 0 || finishReason)) usage = chunk.usage;
+      const body = { model, usage, choices: [{ finish_reason: finishReason }] };
+      return { text, isOutput, answer: OPENAI_SHAPE.response(body, request) };
     };
   },
 };
@@ -188,11 +211,6 @@ const RESPONSES_SHAPE: LlmShape = {
   request(args: readonly unknown[]): LlmRequest | undefined {
     const body = asRecord(args[0]);
     if (!body) return undefined;
-    // One guard covers both entry points: `create({stream: true})` and
-    // `responses.stream()`, which reaches this same function with `stream`
-    // already set. Streaming stays uninstrumented for the reason the chat path
-    // gives — the tokens arrive in the stream, and a $0 span is a wrong number.
-    if (body.stream === true) return undefined;
     const model = body.model;
     // `model` is optional in the 7.x types (a stored `prompt: { id }` can carry
     // it instead). Without one there is no `gen_ai.request.model` and no span
@@ -203,6 +221,7 @@ const RESPONSES_SHAPE: LlmShape = {
       system: SYSTEM_OPENAI,
       model,
       prompt: responsesPrompt(body.instructions, body.input),
+      streamed: body.stream === true,
     };
   },
 
@@ -222,8 +241,8 @@ const RESPONSES_SHAPE: LlmShape = {
       // that omits whichever key its client version reads. It is used when
       // present and recomputed from `output[]` when it is not.
       completion: typeof body.output_text === "string" ? body.output_text : outputText(body.output),
-      inputTokens: asCount(usage?.input_tokens),
-      outputTokens: asCount(usage?.output_tokens),
+      inputTokens: reportedCount(usage?.input_tokens),
+      outputTokens: reportedCount(usage?.output_tokens),
       cached: cachedInput(usage?.input_tokens_details),
       // The Responses API has no `finish_reason` anywhere in its schema. The
       // one provider-native field that says how the turn ended is `status`
@@ -234,7 +253,35 @@ const RESPONSES_SHAPE: LlmShape = {
       finishReason: typeof body.status === "string" ? body.status : "",
     };
   },
+
+  reader: (request) => (event) => {
+    if (event.type === "response.output_text.delta") return { text: String(event.delta ?? ""), isOutput: !!event.delta };
+    // Of a refusal, of reasoning, or of the arguments of a tool call, whose name came before.
+    if (String(event.type).endsWith(".delta")) return { isOutput: !!event.delta };
+    if (event.type === "response.output_item.added") return { isOutput: !!asRecord(event.item)?.name };
+    if (LAST_EVENTS.has(event.type)) return { answer: RESPONSES_SHAPE.response(event.response, request) };
+    if (event.type === "error") return { error: String(event.message || "the stream ended with an error") };
+    if (event.type === "response.created") {
+      // Its status is "in_progress", which is not how the answer ended.
+      const model = asRecord(event.response)?.model;
+      return { answer: RESPONSES_SHAPE.response({ model }, request) };
+    }
+    return {};
+  },
 };
+
+/** `reasoning` and `reasoning_content` are what other providers behind this client send. */
+function isChatOutput(delta: Record<string, unknown> | undefined): boolean {
+  if (!delta) return false;
+  if (delta.content || delta.refusal || delta.reasoning || delta.reasoning_content) return true;
+  const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls.map(asRecord) : [];
+  return [asRecord(delta.function_call), ...calls.map((call) => asRecord(call?.function) ?? asRecord(call?.custom))].some(
+    (call) => !!(call?.name || call?.arguments || call?.input),
+  );
+}
+
+/** The events that end a stream with an answer. Each carries all of it. */
+const LAST_EVENTS = new Set<unknown>(["response.completed", "response.incomplete", "response.failed"]);
 
 /** The cached part of the input, which OpenAI's input count holds already. Both
  *  APIs name it the same way, one level down. */

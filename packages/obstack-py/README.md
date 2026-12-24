@@ -99,9 +99,9 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async | streaming (`stream=True`) |
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.parse` and `chat.completions.retrieve` |
 | OpenAI's Responses API, `openai` 1.66 and newer | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
-| Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async | streaming (`stream=True`, `messages.stream()`), see below |
+| Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async; streaming too, with `stream=True` or `messages.stream()` | every other way to get a message, such as `client.beta.messages` |
 | API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |
 | Logs | what reaches the root logger, tied to the active span | loggers with `propagate = False` |
 
@@ -109,29 +109,48 @@ The tests drive the real client libraries against a local server, at both ends:
 `openai` 1.0.0 and 3.76.1, `anthropic` 0.30.0 and 2.25.0. For the Responses API the
 lower end is `openai` 1.66.0.
 
-**obstack does not record streamed chat completions and Anthropic messages.** A
-streamed answer is read after the call returns, so a span closed around the call
-would have no token counts and would be priced at zero.
+**Streamed calls are recorded too.** The span ends when the stream does, and holds
+what the span of a plain call holds, as far as the provider sends it:
 
-**Streamed Responses are recorded**, because the last event of the stream always has
-the counts. The span ends when the stream does. If your app stops reading before
-that, the span has the text so far and no counts.
+- Anthropic and OpenAI's Responses API always send the token counts.
+- For a chat completion, OpenAI sends them only if you ask:
+
+  ```python
+  stream = client.chat.completions.create(
+      model="gpt-4o-mini",
+      messages=messages,
+      stream=True,
+      stream_options={"include_usage": True},
+  )
+  ```
+
+  They come in one more chunk at the end, whose `choices` list is empty, so code that
+  reads `chunk.choices[0]` has to skip it. obstack does not add the option for you,
+  because it changes what your app receives. Without it the span has no token counts,
+  so obstack cannot know what the call cost.
+
+**A stream your app stops reading** is recorded with what had arrived, and with the
+finish reason `interrupted`. The counts come last, so they are missing. Only Anthropic
+sends the input count first, and that one is recorded.
+
+**A stream that fails** is recorded as an error, with the text so far.
 
 **A background response** (`background=True`) is recorded when you start it, with the
 status `queued` and no counts. The answer you fetch later is not recorded, unless you
 stream it from the start.
 
 **An answer you read yourself**, through `with_streaming_response`, is recorded only
-for a Responses call with `stream=True`.
+with `stream=True`. Get the events from `response.parse()`: when you read the lines or
+the bytes, the span has what you asked and nothing of the answer.
 
 **Anthropic's own spans.** From version 1.14, `anthropic` creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 
 - For the calls in the table, obstack's span is the one you get. It carries the
   prompt and the answer; Anthropic's doesn't by default.
-- For streamed calls, you get Anthropic's own span, with the tokens and without
-  the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
+- For the others, such as those of `client.beta.messages`, you get Anthropic's own
+  span, with the tokens and without the prompt and the answer.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Those other calls
   then have none.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
@@ -145,10 +164,11 @@ spans itself once tracing is set up. obstack keeps one model call per real call:
 | `gen_ai.response.model` | the model the provider answered with |
 | `gen_ai.prompt` | the request's messages array, as JSON; for the Responses API, `instructions` as the system message and then `input` |
 | `gen_ai.completion` | the assistant's text |
-| `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
+| `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts, and nothing when it sent none; the input holds cached tokens too, which Anthropic itself counts apart |
 | `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | how much of that write Anthropic keeps for an hour, which costs more, when Anthropic says |
-| `gen_ai.response.finish_reasons` | an array of one, in the provider's own words; the Responses API has no finish reason, so it is the response's `status` |
+| `gen_ai.response.finish_reasons` | an array of one, in the provider's own words; the Responses API has no finish reason, so it is the response's `status`; `interrupted` when your app stopped reading a stream before there was one |
+| `gen_ai.response.time_to_first_chunk` | for a streamed call, the seconds until the answer began: the first text, refusal, reasoning or tool call. It is with the span's attributes on the trace page |
 
 **The whole prompt and the whole completion are sent.** There is no switch to
 turn that off. If your prompts must not leave your systems, don't call `init()`

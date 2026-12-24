@@ -68,9 +68,10 @@ def test_sync_message_carries_the_d8_attributes(client, spans) -> None:
 
 def test_async_message_carries_the_d8_attributes(async_client, spans) -> None:
     async def call():
-        return await async_client.messages.create(
-            model=fake_provider.ANTHROPIC_MODEL, max_tokens=256, messages=MESSAGES
-        )
+        async with async_client:
+            return await async_client.messages.create(
+                model=fake_provider.ANTHROPIC_MODEL, max_tokens=256, messages=MESSAGES
+            )
 
     response = asyncio.run(call())
     assert response.content[0].text == fake_provider.ANTHROPIC_ANSWER

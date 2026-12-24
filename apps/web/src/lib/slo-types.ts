@@ -201,4 +201,33 @@ export interface SloRow {
   evaluatedAt: string | null;
   /** ISO UTC of the last status change, or null. */
   lastTransitionAt: string | null;
+  /**
+   * The evaluator measures this objective on time, and has for a while. When it does
+   * not (disabled, not measured yet, or the receiver or its store was down), a gap
+   * in the traces proves nothing about the service that sends them.
+   */
+  onSchedule: boolean;
 }
+
+/** What an objective's own numbers cannot show: that its traces stopped, or that nobody could look. */
+export interface SloSilence {
+  kind: "stopped" | "unread";
+  /** The sentence the screen, the agent and the MCP server all give. */
+  text: string;
+}
+
+const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** `minutes` since the last trace, or null when it is more than a day. */
+export function tracesStopped(minutes: number | null): SloSilence {
+  const hours = Math.floor((minutes ?? 0) / 60);
+  const quiet =
+    minutes === null
+      ? "more than 24 hours"
+      : hours === 0
+        ? plural(minutes, "minute")
+        : plural(hours, "hour") + (minutes % 60 === 0 ? "" : ` and ${plural(minutes % 60, "minute")}`);
+  return { kind: "stopped", text: `No traces for ${quiet}. The status is from before that.` };
+}
+
+export const TRACES_UNREAD: SloSilence = { kind: "unread", text: "Whether its traces still arrive could not be read." };

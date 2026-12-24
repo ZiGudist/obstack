@@ -102,32 +102,6 @@ test("prompt and completion are never emitted as span events", () => {
   assert.deepEqual(llmSpan().events, []);
 });
 
-test("a streaming request passes through with no span at all", async () => {
-  // D77(e), stated honestly rather than half-instrumented: tokens arrive in the
-  // stream, and a gen_ai span reporting zero of them would be priced at $0 by
-  // ingest. A missing span is an honest gap; a $0 row is a wrong number.
-  const spansBefore = spans.finishedSpans().length;
-  const requestsBefore = provider.requests.length;
-  const stream = await client.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages: MESSAGES,
-    stream: true,
-  });
-  // The fake answers with a plain JSON body rather than SSE, so the stream ends
-  // immediately; what matters is that the call really went out and drew nothing.
-  try {
-    for await (const _ of stream) void _;
-  } catch {
-    // Parsing a non-SSE body is expected here and is not what is under test.
-  }
-  assert.equal(
-    provider.requests.length,
-    requestsBefore + 1,
-    "the streaming request never left the client, so 'no span' proves nothing",
-  );
-  assert.equal(spans.finishedSpans().length, spansBefore, "a streaming call produced a span");
-});
-
 test("asResponse() still hands the application a body it can read", async () => {
   // The application asked for the raw response, whose body can be read once.
   // obstack reads a copy; reading the original would leave the call broken.

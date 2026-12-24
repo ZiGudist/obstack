@@ -1327,3 +1327,74 @@ test("a search term is text: %, _ and \\ stand for themselves", async (t) => {
   assert.deepEqual(await found("c:\\TEMP"), ["C:\\temp"]);
   assert.deepEqual(await found("\\"), ["C:\\temp"]);
 });
+
+test("a trace whose caller sent nothing is named by its topmost span", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryTrace, queryTraceSearch } = await import("./traces");
+  const { getService } = await import("./services");
+  const suffix = randomBytes(6).toString("hex");
+  const ws = `ws_itroot_${suffix}`;
+  const other = `ws_itroot_b_${suffix}`;
+  const start = BigInt(Date.now()) * NS_PER_MS;
+  const id = (name: string) => `it_root_${suffix}_${name}`;
+  const span = (trace: string, span_id: string, parent_span_id: string, name: string, atNs: number, more: object = {}) => ({
+    ...spanRow({
+      trace_id: id(trace),
+      span_id,
+      parent_span_id,
+      name,
+      start_time: chTimestamp(start + BigInt(atNs)),
+      duration_ns: "1000",
+      status_code: "error",
+      k8s_namespace: "",
+      k8s_pod: "",
+    }),
+    workspace_id: ws,
+    ...more,
+  });
+  const insert = (values: object[]) => seed.insert({ table: "spans", format: "JSONEachRow", values });
+
+  // Two inserts, so on ClickHouse the parts of one trace are merged at read time.
+  await insert([
+    // The child starts first, by a clock that is behind. Its parent is known.
+    span("orphan", "child", "top", "child", 0),
+    span("orphan", "late", "browser", "second call", 900),
+    span("rooted", "stray", "browser", "stray", 0),
+    span("tie", "b", "browser", "b", 0),
+    span("tie", "a", "browser", "a", 0),
+    span("nameless", "n", "browser", "", 0),
+  ]);
+  await insert([
+    span("orphan", "top", "browser", "PUT /orders", 5, {
+      service: "orders-it",
+      attributes: { "http.request.method": "PUT" },
+    }),
+    span("rooted", "root", "", "POST /real", 50),
+    // Another workspace may hold the same ids. It neither names our trace nor is the parent of our span.
+    span("orphan", "browser", "", "theirs", -5, { workspace_id: other }),
+  ]);
+
+  const { traces } = await queryTraceSearch(forWorkspace(ws), {});
+  const listed = new Map(traces.map((trace) => [trace.id, trace]));
+  const names = Object.fromEntries([...listed].map(([traceId, trace]) => [traceId.split("_").at(-1), trace.rootName]));
+  assert.deepEqual(names, { orphan: "PUT /orders", rooted: "POST /real", tie: "a", nameless: "(unnamed root)" });
+  assert.equal(listed.get(id("orphan"))?.method, "PUT");
+  assert.equal(listed.get(id("orphan"))?.service, "orders-it");
+
+  for (const [traceId, trace] of listed) {
+    const opened = await queryTrace(forWorkspace(ws), traceId);
+    assert.deepEqual(
+      [opened?.rootName, opened?.method, opened?.service],
+      [trace.rootName, trace.method, trace.service],
+      `the list and the page of ${traceId} name it differently`,
+    );
+  }
+
+  assert.equal((await queryTraceSearch(forWorkspace(ws), { q: "/orders" })).total, 1, "the name shown can be searched");
+  assert.deepEqual(
+    (await getService(forWorkspace(ws), "orders-it"))?.recentErrorTraces.map((trace) => trace.rootName),
+    ["PUT /orders"],
+  );
+});

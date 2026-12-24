@@ -142,6 +142,24 @@ test("measurements written by the evaluator read back as numbers, and an objecti
   });
 });
 
+test("an objective is on schedule while the evaluator measures it on time, and not right after an outage", { skip }, async () => {
+  await withWorkspacePair(async (a) => {
+    const slo = await withTransaction((q) => createSlo(a, input(), q));
+    const onSchedule = async (set: string) => {
+      if (set) await queryRows(`UPDATE slos SET ${set} WHERE id = $1`, [slo.id]);
+      return (await listSlos(a, queryRows))[0].onSchedule;
+    };
+    assert.equal(await onSchedule(""), false, "never measured");
+    assert.equal(await onSchedule("evaluated_at = now(), next_eval_at = now() + interval '5 minutes'"), true);
+    // What `writeSLOSQL` leaves after an outage: it looks again after the settle time.
+    assert.equal(await onSchedule("next_eval_at = evaluated_at + interval '3 minutes'"), false, "senders are catching up");
+    // A read that failed moves only the next one, and the last measurement still counts for a while.
+    assert.equal(await onSchedule("evaluated_at = now() - interval '6 minutes', next_eval_at = now() + interval '4 minutes'"), true);
+    assert.equal(await onSchedule("evaluated_at = now() - interval '13 minutes', next_eval_at = now() + interval '2 minutes'"), false, "nobody measures");
+    assert.equal(await onSchedule("evaluated_at = now(), next_eval_at = now() + interval '5 minutes', enabled = false"), false, "disabled");
+  });
+});
+
 test("the events feed names an SLO's event by the SLO's name, and only in its own workspace", { skip }, async () => {
   await withWorkspacePair(async (a, b) => {
     const slo = await withTransaction((q) => createSlo(a, input(), q));

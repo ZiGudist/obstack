@@ -77,9 +77,10 @@ def test_sync_completion_carries_the_d8_attributes(client, spans) -> None:
 
 def test_async_completion_carries_the_d8_attributes(async_client, spans) -> None:
     async def call():
-        return await async_client.chat.completions.create(
-            model=fake_provider.OPENAI_MODEL, messages=MESSAGES
-        )
+        async with async_client:
+            return await async_client.chat.completions.create(
+                model=fake_provider.OPENAI_MODEL, messages=MESSAGES
+            )
 
     response = asyncio.run(call())
     assert response.choices[0].message.content == fake_provider.OPENAI_ANSWER
@@ -88,24 +89,6 @@ def test_async_completion_carries_the_d8_attributes(async_client, spans) -> None
     assert span.name == f"chat {fake_provider.OPENAI_MODEL}"
     assert span.kind is SpanKind.CLIENT
     assert dict(span.attributes) == EXPECTED_ATTRIBUTES
-
-
-def test_streaming_is_not_instrumented(client, spans) -> None:
-    """The documented gap, measured rather than asserted in prose.
-
-    A streamed completion is consumed after the call returns, so a span closed
-    around the call would carry no tokens and ingest would price it at zero. The
-    README says these calls produce no span; this is what says it is true.
-    """
-    chunks = list(
-        client.chat.completions.create(
-            model=fake_provider.OPENAI_MODEL, messages=MESSAGES, stream=True
-        )
-    )
-    assert "".join(c.choices[0].delta.content or "" for c in chunks) == (
-        fake_provider.OPENAI_ANSWER
-    )
-    assert spans.get_finished_spans() == ()
 
 
 def test_provider_failure_reaches_the_caller_and_the_span(client, spans) -> None:

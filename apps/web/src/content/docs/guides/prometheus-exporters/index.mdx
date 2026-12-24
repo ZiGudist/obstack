@@ -150,8 +150,7 @@ served 1,085 on our test machine with 15 processors. About 23 of those were for 
 processor, so a server with 4 has about 830, and roughly 30 such servers fill a
 workspace. Many disks, mounts and network cards make it more. If you have no
 node_exporter yet, [the Linux server guide](/docs/guides/linux-server) answers the usual
-questions with about 70 to 120. It is also the one that puts a server in the list on
-**Infrastructure**, which does not read node_exporter's names.
+questions with about 70 to 120.
 
 - **How many does each exporter make?** Explore, `scrape_samples_scraped`, by
   `service.name`. Every bucket of a histogram counts there, while obstack counts the

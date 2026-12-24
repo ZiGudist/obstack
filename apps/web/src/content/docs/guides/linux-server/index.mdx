@@ -119,6 +119,8 @@ servers together, and the data has stopped only when none of them reports.
   [Collect Docker container logs](/docs/guides/docker-logs), and an alert on what they
   write.
 - **No log files** of the server itself.
+- **node_exporter does not put a server in the list.** Its metrics have other names. They
+  are charts in Explore, and this collector can run beside it.
 - **Not Windows or macOS.** The receiver can do it, this file was not tried there.
 
 ## Next

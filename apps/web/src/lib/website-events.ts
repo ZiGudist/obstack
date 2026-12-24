@@ -14,7 +14,7 @@ export const WEBSITE_EVENTS = {
   "Sign-up clicked": { place: PLACES },
   // `sendEvent` adds `page`, the path without its query string.
   "Setup copied": { what: ["agent prompt", "docs code"] },
-  "Section reached": { section: ["product", "agents", "connections", "pricing", "end"] },
+  "Section reached": { section: ["product", "infrastructure", "agents", "connections", "pricing", "end"] },
   "Question asked in the demo": {},
   "Community link clicked": { which: ["GitHub", "Discord"], place: PLACES },
   "Look chosen": { look: LOOKS },

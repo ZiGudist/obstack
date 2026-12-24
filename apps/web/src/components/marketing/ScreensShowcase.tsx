@@ -5,7 +5,7 @@ import { SampleLabel } from "@/components/marketing/SampleLabel";
 import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
 import { useLook } from "@/components/shell/LookSwitch";
 
-const shots = [
+const tour = [
   {
     id: "trace",
     label: "The pipeline trace",
@@ -57,7 +57,74 @@ const shots = [
   },
 ];
 
-export function ScreensShowcase() {
+/**
+ * For people who run machines and no agents. Not pictures of the demo: obstack
+ * itself, reading a small cluster that was really running, as the guide in
+ * `content/docs/guides/monitor-kubernetes` sets it up.
+ */
+const infrastructure = [
+  {
+    id: "infra",
+    label: "Infrastructure",
+    blurb: "Nodes and pods, what they use of their limits, how often they restarted, and which limit is close.",
+    src: {
+      dark: "/shots/infrastructure.png",
+      light: "/shots/infrastructure-light.png",
+      ocean: "/shots/infrastructure-ocean.png",
+    },
+  },
+  {
+    id: "map",
+    label: "Service map",
+    blurb: "Drawn from your apps' traces: which service calls which, how often, and where the errors are.",
+    src: {
+      dark: "/shots/service-map.png",
+      light: "/shots/service-map-light.png",
+      ocean: "/shots/service-map-ocean.png",
+    },
+  },
+  {
+    id: "infra-logs",
+    label: "Logs",
+    blurb: "Every container's lines in one list. Filter by level, service or pod, and search the text.",
+    src: {
+      dark: "/shots/container-logs.png",
+      light: "/shots/container-logs-light.png",
+      ocean: "/shots/container-logs-ocean.png",
+    },
+  },
+  {
+    id: "metrics",
+    label: "Metrics",
+    blurb: "Every metric you send, by node, pod or container. Save a chart to a dashboard.",
+    src: {
+      dark: "/shots/metrics.png",
+      light: "/shots/metrics-light.png",
+      ocean: "/shots/metrics-ocean.png",
+    },
+  },
+  {
+    id: "alerts",
+    label: "Alerts",
+    blurb: "A rule fires when a number crosses its line, or when the data stops. It goes to Slack or a webhook.",
+    src: {
+      dark: "/shots/alerts.png",
+      light: "/shots/alerts-light.png",
+      ocean: "/shots/alerts-ocean.png",
+    },
+  },
+];
+
+const sets = {
+  tour: { shots: tour, from: `screenshots of the demo — ${SAMPLE_COPY}` },
+  infrastructure: {
+    shots: infrastructure,
+    from: "screenshots of obstack watching a small test cluster of ours — the shop on it and its traffic are samples",
+  },
+};
+
+export function ScreensShowcase({ set = "tour" }: { set?: keyof typeof sets }) {
+  const { shots, from } = sets[set];
   const [active, setActive] = useState(shots[0]);
   const look = useLook();
   return (
@@ -86,13 +153,12 @@ export function ScreensShowcase() {
         ))}
       </div>
       <p className="mb-3 text-[13px] text-mid">{active.blurb}</p>
-      {/* D326 — the PNGs below are screenshots of the demo, which runs on
+      {/* D326 — the tour's PNGs are screenshots of the demo, which runs on
           the fabricated corpus. They carry the shell's DEMO WORKSPACE bar in
           their own pixels, but a reader of the landing page is owed the label
-          in text as well, above the image rather than under it. */}
-      <SampleLabel className="mb-2">
-        screenshots of the demo — {SAMPLE_COPY}
-      </SampleLabel>
+          in text as well, above the image rather than under it. The other set
+          has nothing invented in it but the shop, and says that. */}
+      <SampleLabel className="mb-2">{from}</SampleLabel>
       <div className="overflow-hidden rounded-xl border border-line-strong shadow-2xl">
         {/* Lazy, so that the look is known before the picture is asked for. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}

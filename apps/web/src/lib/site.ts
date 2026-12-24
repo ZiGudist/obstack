@@ -85,7 +85,7 @@ export const LINK_PREVIEW = {
   path: "/link-preview.png",
   width: 1200,
   height: 630,
-  alt: "obstack. Agents run deep. See to the bottom. A glass sea creature rises from the water in front of a ringed planet.",
+  alt: "obstack. Agents run deep. Servers run deeper. A glass sea creature rises from the water in front of a ringed planet.",
 } as const;
 
 /**

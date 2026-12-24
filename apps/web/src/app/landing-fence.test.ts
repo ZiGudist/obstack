@@ -1129,7 +1129,7 @@ test("(f) every screenshot is the one the manifest pins, at the size it records"
     onDisk,
     "the manifest and public/shots/ disagree about which screenshots exist",
   );
-  assert.equal(onDisk.length, 4 * LOOKS.length, "the showcase shows four screens, each in every look");
+  assert.equal(onDisk.length, 9 * LOOKS.length, "the two showcases show nine screens, each in every look");
 
   for (const entry of manifest) {
     const buf = readFileSync(path.join(SHOTS, entry.file));
@@ -1154,7 +1154,7 @@ test("(f) every screenshot is the one the manifest pins, at the size it records"
   assert.deepEqual(rendered, onDisk, "the showcase and the manifest disagree about which screenshots exist");
   for (const look of LOOKS) {
     const own = [...SCREENS.matchAll(new RegExp(`\\b${look}: "/shots/([^"]+)"`, "g"))].map((m) => m[1]);
-    assert.equal(own.length, 4, `the showcase does not have four screens in ${look}`);
+    assert.equal(own.length, 9, `the two showcases do not have nine screens in ${look}`);
     // Dark is the default and has the plain name; the others say which look they are.
     for (const file of own) {
       const named = LOOKS.find((l) => file.endsWith(`-${l}.png`)) ?? "dark";

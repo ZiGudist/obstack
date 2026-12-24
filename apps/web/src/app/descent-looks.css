@@ -147,8 +147,17 @@
 :is([data-look="dark"], [data-look="light"]) .ground-section:is([data-ground="agent"], [data-ground="sun"]) {
   --ground: var(--band);
 }
-:is([data-look="dark"], [data-look="light"]) .ground-section[data-ground="ink"] {
+/* Infrastructure stands between a plain section and a band, so it is the deep one. */
+:is([data-look="dark"], [data-look="light"]) .ground-section:is([data-ground="ink"], #infrastructure) {
   --ground: var(--band-deep);
+}
+
+/* In Ocean the seabed is green, and the picture viewer's own navy does not belong on it. */
+[data-look="ocean"] #infrastructure {
+  --color-raised: #0b4b3f;
+  --color-line: #2f7263;
+  --color-mid: #cdf3e4;
+  --color-faint: #a9dccb;
 }
 :is([data-look="dark"], [data-look="light"]) .joined > :first-child li::before {
   border-color: var(--color-line-strong);

@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "The Kubernetes card connects the cluster you have",
+};
+
+The Kubernetes card in Connections now adds a collector to a cluster you already have and sends it to your workspace. Before, it installed a second obstack. The empty Infrastructure page leads to the same guide. An alert on restarts reads `8 > 3` and no longer `8{restart} > 3{restart}`, in notifications too: what a metric's unit has in curly brackets is a note, not a unit. Large numbers beside a chart are no longer cut off: Explore writes "9.5 GiB", and a dashboard card "10.2G". Right-sizing says "over the last 12 minutes" for a new container, not "over the last 0h".

@@ -1,0 +1,69 @@
+export const frontmatter = {
+  title: "obstack and Langfuse",
+  searchTitle: "obstack vs Langfuse: differences and when to use each",
+  description: "Langfuse is built around evaluation and prompts, obstack around one trace from request to pod. What each does, checked on Langfuse's own pages.",
+};
+
+# obstack vs Langfuse
+
+Choose Langfuse to improve answers: it has evaluations, datasets, experiments and
+prompt versions, and obstack has none of them. Choose obstack to find out why a run
+failed when the cause may be outside the model call: it puts the API, the agent, the
+tools, the model calls, the logs and the pods in one trace. Both are open source,
+both can be self-hosted for free, and both accept OpenTelemetry.
+
+*We make obstack. Everything about Langfuse here was checked on Langfuse's own pages on
+2026-12-24. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | Langfuse | obstack |
+|---|---|---|
+| Licence | [MIT for the core](https://github.com/langfuse/langfuse/blob/main/LICENSE), and [a paid key](https://langfuse.com/self-hosting/license-key) for features such as audit logs and project roles | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Self-hosting | [free, with no usage limit](https://langfuse.com/pricing-self-host) | [free, with no usage limit](/docs/self-hosting/install) |
+| What you run | [web, worker, Postgres, ClickHouse, Redis or Valkey, and blob storage](https://langfuse.com/self-hosting) | web, ingest, Postgres and ClickHouse |
+| OpenTelemetry | [traces only](https://langfuse.com/faq/all/opentelemetry-logs-metrics-span-links), over HTTP | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
+| Web and database spans | [dropped by default](https://langfuse.com/faq/all/unwanted-http-database-spans) in the current SDKs. You can keep them | kept, as part of the same trace |
+| Logs and pods | not stored. Langfuse suggests [ClickStack beside it](https://langfuse.com/integrations/clickhouse/observability) for logs and metrics | logs open beside the trace, with the pod they came from |
+| Evaluations and datasets | [yes](https://langfuse.com/docs/evaluation/overview) | no |
+| Prompt management | [yes](https://langfuse.com/docs/prompt-management/overview) | no |
+| MCP server | [reads and writes](https://langfuse.com/docs/api-and-data-platform/features/mcp-server) | [reads only](/docs/mcp), except for creating an ingest key |
+| Hosted, free | [50,000 units a month, 30 days, 2 users](https://langfuse.com/pricing) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$29 a month: 100,000 units, 90 days](https://langfuse.com/pricing) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
+
+The two hosted plans count different things. A Langfuse unit is
+[a trace, an observation, a score or a facet result](https://langfuse.com/docs/administration/billable-units).
+An obstack event is a span or a log line. Count what one request of yours sends before you
+compare the prices.
+
+## Choose Langfuse when
+
+- you want to score answers, build datasets from production and run experiments;
+- people who do not write code
+  [change the prompts](https://langfuse.com/docs/prompt-management/overview);
+- you want an MIT licence, which asks less of you than AGPL does;
+- you need its [100+ integrations](https://langfuse.com/integrations), or a longer history
+  on a free hosted plan;
+- you need audit logs, which Langfuse sells and obstack does not have.
+
+It is also the more established project. obstack became public in December 2026.
+
+## Choose obstack when
+
+- your agents call your own services, and a failure can start in any of them;
+- you want the log lines and the pod next to the model call, without a second tool;
+- you want web and database spans to stay in the trace by default.
+
+## Use both
+
+They do different jobs, and OpenTelemetry lets you send to more than one place. Run an
+OpenTelemetry Collector with one exporter for each: traces to Langfuse, and traces, logs
+and metrics to obstack.
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [obstack and LangSmith](/docs/compare/langsmith), [Arize Phoenix](/docs/compare/arize-phoenix)
+  or [Datadog](/docs/compare/datadog)

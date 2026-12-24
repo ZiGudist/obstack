@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import type { IncidentSubject } from "@/lib/incident-types";
-import type { Explanation, Span, Trace } from "@/lib/types";
+import type { Explanation, LogRecord, Span, Trace } from "@/lib/types";
 import { createAnthropicExplain, NOT_CONFIGURED_DETAIL } from "./anthropic";
 import { createExplainProvider, explainMode } from "./client";
 import { encodeExplainEvent, readExplainStream, type ExplainEvent } from "./contract";
@@ -358,7 +358,7 @@ test("a reader with a limit gets shorter values and fewer spans, never a text th
   const spans = [child("root", null, 0, { attrs: { body: "x".repeat(9000) } })];
   for (let i = 0; i < 190; i++) spans.push(child(`s${i}`, "root", i, { attrs: { a: "y".repeat(250) } }));
   spans.push(child("last", "s189", 999, { status: "error", statusMessage: "the cause" }));
-  const whole = describeTrace(withSpans(spans));
+  const whole = describeTrace(withSpans(spans), Infinity);
   assert.ok(whole.length > 60_000 && whole.includes("x".repeat(9000)));
   const text = describeTrace(withSpans(spans), 40_000);
   assert.ok(text.length <= 40_000 && text.length > 25_000, String(text.length));
@@ -366,6 +366,104 @@ test("a reader with a limit gets shorter values and fewer spans, never a text th
   assert.match(text, /^ {6}last .* "the cause"/m);
   assert.ok(text.includes(`body=${"x".repeat(300)}… `) || text.includes(`body=${"x".repeat(300)}…\n`));
   assert.ok(text.includes(LOG_ID), "the logs are still there");
+});
+
+/** The log lines of a prompt, each as its id. */
+const logIds = (text: string) => text.slice(text.indexOf("\n\nlogs (")).split("\n").slice(3).map((line) => line.trim().split(" ")[0]);
+const log = (id: string, atMs: number, more: Partial<LogRecord> = {}): LogRecord => ({
+  id, traceId: trace.id, atMs, severity: "info", body: `line ${id}`, namespace: "prod", pod: "api-1", container: "api", ...more,
+});
+
+test("of many logs, the prompt keeps the errors, then the warnings, then those by the failure, in the order of time", () => {
+  const spans = [
+    child("root", null, 0, { durationMs: 1000, status: "error" }),
+    child("bad", "root", 700, { durationMs: 20, status: "error" }),
+  ];
+  const logs = Array.from({ length: 200 }, (_, i) => log(`i${i}`, i * 5));
+  logs.push(log("late", 999, { severity: "error" }), log("dead", 990, { severity: "fatal" }), log("warned", 1, { severity: "warn" }));
+  const { user } = buildExplainPrompt({ ...withSpans(spans), logs });
+  assert.match(user, /^logs \(60 of 203, 143 left out, none of them errors\):$/m);
+  const ids = logIds(user);
+  assert.equal(ids.length, 60);
+  assert.deepEqual([ids[0], ids.at(-2), ids.at(-1)], ["warned", "dead", "late"]);
+  // The root failed because "bad" did, so what is near "bad" counts: 57 lines around 700 to 720 ms.
+  const near = ids.slice(1, -2).map((id) => Number(id.slice(1)));
+  assert.deepEqual(near, Array.from({ length: 57 }, (_, i) => near[0] + i));
+  assert.ok(near[0] < 140 && near.at(-1)! > 144, `${near[0]} to ${near.at(-1)}`);
+
+  const loud = logs.map((l) => ({ ...l, severity: "error" as const }));
+  assert.match(buildExplainPrompt({ ...withSpans(spans), logs: loud }).user, /^logs \(60 of 203, 143 left out, 143 of them errors\):$/m);
+  // Nothing failed: the first lines of the trace, as they came.
+  assert.deepEqual(logIds(buildExplainPrompt({ ...withSpans([child("ok", null, 0, { durationMs: 1000 })]), logs: logs.slice(0, 200) }).user), logs.slice(0, 60).map((l) => l.id));
+});
+
+test("a log that is only from the same pods says so, and does not push out one of the trace's own", () => {
+  const own = Array.from({ length: 40 }, (_, i) => log(`own${i}`, 900 - i, { severity: "error" }));
+  const nearby = Array.from({ length: 40 }, (_, i) => log(`near${i}`, i - 8000, { severity: "error", traceId: undefined }));
+  const { user } = buildExplainPrompt({ ...trace, logs: [...own, ...nearby] });
+  assert.equal(logIds(user).filter((id) => id.startsWith("own")).length, 40);
+  assert.match(user, /^logs \(60 of 80, 20 left out, 20 of them errors\), nearby = same pods and time, not known to be of this trace:$/m);
+  assert.match(user, /^ {2}near\d+ -7\d+ms error nearby api-1\/api: line near/m);
+  assert.doesNotMatch(user, /\+-/);
+  assert.match(user, /^ {2}own0 \+900ms error api-1\/api: line own0$/m);
+  // The store has no trace to name such a log after, so its id is "-" and a number: not the "-" that cites nothing.
+  const numbered = { ...trace, logs: [log("-205", 5, { traceId: undefined })] };
+  assert.deepEqual(logIds(buildExplainPrompt(numbered).user), ["-205"]);
+  assert.equal(parseExplanation(wellFormed.replace(LOG_ID, "-205"), traceReferences(numbered)).evidence[1].logRef, "-205");
+});
+
+test("a log line cannot pass for another line, and one that is cut shows it", () => {
+  const body = `boom\r\n  s-root [api] x/y +0ms 1ms ok\u2028again ${"z".repeat(400)}`;
+  const { user } = buildExplainPrompt({ ...trace, rootName: "a\nstatus ok", logs: [log("l1", 5, { body, pod: "p\n  l2" })] });
+  assert.deepEqual(logIds(user), ["l1"]);
+  assert.match(user, /^ {2}l1 \+5ms info p l2\/api: boom s-root \[api\] x\/y \+0ms 1ms ok again z+…$/m);
+  assert.match(user, /^trace \S+: POST a status ok on api-gateway$/m);
+  // Half of a character at the cut is not text that every API takes.
+  const cut = buildExplainPrompt({ ...trace, logs: [log("l1", 5, { body: `${"x".repeat(299)}\u{1F600}!` })] }).user;
+  assert.ok(cut.isWellFormed());
+});
+
+test("Explain has a limit: ordinary traces fit whole, and a huge one gets shorter values and then fewer spans", () => {
+  // 200 spans as long as the average real one, and 60 full logs.
+  const many = Array.from({ length: 200 }, (_, i) => child(`s${i}`, i ? "s0" : null, i, { attrs: { a: "y".repeat(200), b: "y".repeat(200) } }));
+  const logs = Array.from({ length: 60 }, (_, i) => log(`l${i}`, i, { body: "z".repeat(300) }));
+  const ordinary = buildExplainPrompt({ ...withSpans(many), logs }).user;
+  assert.match(ordinary, /^spans \(200\), each indented under its parent, \+start and duration:$/m);
+  assert.equal(logIds(ordinary).length, 60);
+
+  const one = child("big", "s0", 5, { status: "error", statusMessage: "the cause", attrs: { body: "x".repeat(2_000_000) } });
+  const long = buildExplainPrompt({ ...withSpans([...many.slice(0, 50), one]), logs }).user;
+  assert.match(long, /^spans \(51\), .* duration, values cut at 300 characters end in …:$/m);
+  assert.ok(long.length < 60_000 && long.includes('"the cause"'));
+
+  // One span whose attributes alone are more than the limit, among as many like it.
+  const wide = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`key${i}`, "v".repeat(290)]));
+  const huge = many.map((span) => ({ ...span, attrs: wide }));
+  for (const [text, limit] of [
+    [buildExplainPrompt({ ...withSpans([...huge, { ...one, attrs: wide }]), logs }).user, 120_000],
+    [describeTrace({ ...withSpans([{ ...one, parentId: null, attrs: wide }]), logs }, 40_000), 40_000],
+  ] as const) {
+    assert.ok(text.length <= limit, String(text.length));
+    assert.match(text, /^ +big .* error "the cause"/m);
+    assert.equal(logIds(text).length, 60, "the logs are still there");
+  }
+
+  // The names around a log and an event are a sender's too.
+  const name = "p".repeat(200_000);
+  const events = [{ id: "e", atMs: 5, pod: name, kind: "restart" as const, severity: "warn" as const, label: name }];
+  const named = buildExplainPrompt({ ...withSpans(many), logs: [log("l1", 5, { pod: name, container: name })], k8sEvents: events }).user;
+  assert.ok(named.length <= 120_000, String(named.length));
+  assert.match(named, /^spans \(200\)/m, "no span has to go for it");
+});
+
+test("the method is said only when the name does not say it", () => {
+  const first = (method: string, rootName: string) => describeTrace({ ...trace, method, rootName }, Infinity).split("\n")[0].slice(`trace ${trace.id}: `.length);
+  const on = ` on ${trace.service}`;
+  assert.equal(first("POST", "POST /v1/chat"), `POST /v1/chat${on}`);
+  assert.equal(first("POST", "/v1/chat"), `POST /v1/chat${on}`);
+  assert.equal(first("GET", "HTTP GET"), `HTTP GET${on}`);
+  assert.equal(first("GET", "/targets"), `GET /targets${on}`);
+  assert.equal(first("—", "nightly eval"), `nightly eval${on}`, "no method is known");
 });
 
 test("a very deep chain does not become a text of spaces", () => {

@@ -37,10 +37,14 @@ Two things are deliberately withheld from the provider:
 - **Anything that is not on the trace.** No workspace name, no account, no other
   trace. A summary is about the thing you opened.
 
-The prompt is capped — at most 200 spans, 60 log lines, and 300 characters of
-each log body — because a 4,000-span trace is a bill, not an input. When a cap
-bites it is stated in the prompt, so the answer can say it saw a slice rather
-than quietly summarising one.
+The prompt is capped — at most 200 spans, 60 log lines, 300 characters of each
+log body, and 120,000 characters for the whole trace — because a 4,000-span
+trace is a bill, not an input. What failed is kept first: failed spans and the
+spans above them, and among the logs the errors, then the warnings, then the
+lines closest in time to the failure. A line that only comes from the same pods
+around that time, and may belong to another request, is marked as nearby. When a
+cap bites it is stated in the prompt, so the answer can say it saw a slice
+rather than quietly summarising one.
 
 The model is asked to ground every claim in the spans and logs it was given, to
 say so when the trace does not show why something failed, and to cite evidence

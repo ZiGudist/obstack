@@ -32,9 +32,9 @@ type metricTurns struct {
 	series map[string]*workspaceSeries
 }
 
-// workspaceSeries is one workspace's metric turn. Holding turn means owning the
-// workspace's cumulative baselines (mapping.HeldMetricRows), and holding seeding
-// means owning seededAt. They are two so that a gauge never waits for a counter.
+// workspaceSeries is one workspace's metric turn. An export with running totals
+// holds turn, and holding seeding means owning seededAt. They are two so that a
+// gauge never waits for a counter.
 type workspaceSeries struct {
 	turn     chan struct{}
 	seeding  chan struct{}
@@ -64,22 +64,15 @@ func (m *metricTurns) store(ctx context.Context, workspaceID string, md pmetric.
 		return rejected, err
 	}
 
-	if !mapping.HasCumulative(md) {
-		rows, rejected := mapping.MetricRows(workspaceID, md, m.cache)
-		return rejected, insert(ctx, rows, rejected)
+	rows, rejected := mapping.MetricRows(workspaceID, md, m.cache)
+	if mapping.HasTotals(rows) {
+		release, err := take(ctx, ws.turn)
+		if err != nil {
+			return rejected, err
+		}
+		defer release()
 	}
-
-	release, err := take(ctx, ws.turn)
-	if err != nil {
-		return rejected, err
-	}
-	defer release()
-	rows, rejected, undo := mapping.HeldMetricRows(workspaceID, md, m.cache)
-	if err := insert(ctx, rows, rejected); err != nil {
-		undo()
-		return rejected, err
-	}
-	return rejected, nil
+	return rejected, insert(ctx, rows, rejected)
 }
 
 // take waits for a turn, for as long as the export has.

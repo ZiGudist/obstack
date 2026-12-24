@@ -169,7 +169,6 @@ func New(ctx context.Context, cfg Config) (*Writer, error) {
 	// a series merely because it has not personally seen it yet, so the cache
 	// starts seeded from what obstack.metric_series already considers active.
 	seriesCache := mapping.NewSeriesCache(seriesCap)
-	seriesCache.KeepTotals = true // baselines has them
 	if err := seedSeriesCache(ctx, conn, seriesCache); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("seed series cache: %w", err)

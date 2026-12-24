@@ -1,9 +1,15 @@
 package mapping
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
+
+// ErrUnstorable marks a record whose value the column types cannot hold, such as
+// a timestamp outside DateTime64's range. A sender must not retry it: the same
+// bytes fail the same way every time.
+var ErrUnstorable = errors.New("a record holds a value that cannot be stored")
 
 // Rejected is the records of one export that have no row, by reason, for the
 // sender to be told. Two kinds of metric point have no row and are not in it,

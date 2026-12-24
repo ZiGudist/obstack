@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -98,7 +97,6 @@ func NewDirect(cfg Config) (*Direct, error) {
 	}
 	d := &Direct{opts: opts, prices: pricesFor(cfg)}
 	d.metrics = newMetricTurns(cfg.SeriesCap, d.activeSeries)
-	d.metrics.cache.KeepTotals = true // baselines has them
 	d.baselines = pgtelemetry.Baselines{Pool: cfg.Pool, HasRows: func(ctx context.Context, workspaceID string, series []uint64) (map[uint64]bool, error) {
 		return hasRows(ctx, *d.conn.Load(), workspaceID, series)
 	}}
@@ -148,7 +146,7 @@ func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetri
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ mapping.Rejected) error {
-		if slices.ContainsFunc(rows, func(r mapping.MetricRow) bool { return r.Cumulative }) {
+		if mapping.HasTotals(rows) {
 			return d.storeTotals(ctx, rows)
 		}
 		return store(ctx, d, insertMetricRows, rows)

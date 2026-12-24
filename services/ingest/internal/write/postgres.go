@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,7 +42,6 @@ func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
 				return pgtelemetry.ActiveSeries(ctx, pool, workspaceID)
 			}),
 	}
-	p.metrics.cache.KeepTotals = true // pgtelemetry.StoreTotals has the baselines
 	return p
 }
 
@@ -78,7 +76,7 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 		usage.Points -= int64(rejected.Total())
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
 		usage.DroppedUnsupported += int64(rejected.Unstorable())
-		if slices.ContainsFunc(rows, func(r mapping.MetricRow) bool { return r.Cumulative }) {
+		if mapping.HasTotals(rows) {
 			return refused(pgtelemetry.StoreTotals(ctx, p.pool, workspaceID, rows, usage.Queue))
 		}
 		return refused(pgtelemetry.StoreMetrics(ctx, p.pool, rows, usage.Queue))

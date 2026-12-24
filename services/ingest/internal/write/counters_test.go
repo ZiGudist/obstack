@@ -393,7 +393,6 @@ func TestCounterRetryAfterARollback(t *testing.T) {
 	store := openCounters(t)
 	workspaceID := newWorkspace(t, store.Store)
 	cache := mapping.NewSeriesCache(DefaultSeriesCap)
-	cache.KeepTotals = true
 	now := time.Now().UTC()
 	send := func(second int, value float64, with ...func(*pgx.Batch)) error {
 		rows, _ := mapping.MetricRows(workspaceID, total{sum: value}.export(now, now.Add(time.Duration(second)*time.Second)), cache)

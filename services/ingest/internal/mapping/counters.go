@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// This file is delta normalization for a store that keeps the baselines next to
-// the rows (SeriesCache.KeepTotals), which is what lets any number of receivers
-// share the work: whoever has an export reads the baselines, takes the differences
-// and stores both in one transaction. The rules are the package doc's, with two
-// things that a cache in one process cannot know.
+// This file is delta normalization (D363 packet §1). The baselines are in Postgres,
+// which is what lets any number of receivers share the work: whoever has an export
+// reads them under a lock, takes the differences and moves them. The delta is the
+// total minus the one before, elementwise for a histogram's bucket_counts. A total
+// that is less than the one before began again from zero, so all of it is the delta.
 //
 // A baseline belongs to a series AND the start time its points name. A restarted
 // process, and a second copy of it that sends under the same name, each count from
@@ -54,6 +54,11 @@ type Counters struct {
 	// Stored has the series of MayBeForgotten streams without a baseline that have
 	// rows.
 	Stored map[uint64]bool
+}
+
+// HasTotals reports whether any of the rows is a running total.
+func HasTotals(rows []MetricRow) bool {
+	return slices.ContainsFunc(rows, func(r MetricRow) bool { return r.Cumulative })
 }
 
 // Wanted lists the baselines that Deltas needs for these rows.
@@ -177,4 +182,28 @@ func (c Counter) continues(before Counter, mtype string) bool {
 		return c.Count >= before.Count && !anyBucketReset(c.Buckets, before.Buckets)
 	}
 	return c.Value >= before.Value
+}
+
+// anyBucketReset reports whether the current bucket_counts cannot be a
+// monotonic continuation of the previous snapshot — either the bucket
+// boundaries themselves changed (a different bounds length) or some bucket
+// went backwards.
+func anyBucketReset(cur, prev []uint64) bool {
+	if len(cur) != len(prev) {
+		return true
+	}
+	for i := range cur {
+		if cur[i] < prev[i] {
+			return true
+		}
+	}
+	return false
+}
+
+func subtractCounts(cur, prev []uint64) []uint64 {
+	out := make([]uint64, len(cur))
+	for i := range cur {
+		out[i] = cur[i] - prev[i]
+	}
+	return out
 }

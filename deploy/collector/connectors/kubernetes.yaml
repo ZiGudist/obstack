@@ -221,11 +221,6 @@ data:
             - k8s.deployment.name
             - service.name
 
-      # Most apps send their counters as running totals. obstack's hosted ingest
-      # runs as several short-lived copies and cannot take the difference itself.
-      cumulative_to_delta:
-        max_staleness: 0
-
     exporters:
       otlp_http:
         endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
@@ -256,7 +251,7 @@ data:
           exporters: [otlp_http]
         metrics/apps:
           receivers: [otlp]
-          processors: [k8s_attributes, cumulative_to_delta, batch]
+          processors: [k8s_attributes, batch]
           exporters: [otlp_http]
 ---
 apiVersion: v1

@@ -54,8 +54,8 @@ func HeldMetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) 
 	}
 }
 
-// HasCumulative reports whether an export carries a sum or histogram that is
-// normalized against a baseline, which is what makes HeldMetricRows necessary.
+// HasCumulative reports whether an export carries a metric that is normalized
+// against a baseline, which is what makes HeldMetricRows necessary.
 func HasCumulative(md pmetric.Metrics) bool {
 	for _, rm := range md.ResourceMetrics().All() {
 		for _, sm := range rm.ScopeMetrics().All() {
@@ -69,6 +69,8 @@ func HasCumulative(md pmetric.Metrics) bool {
 					if m.Histogram().AggregationTemporality() == pmetric.AggregationTemporalityCumulative {
 						return true
 					}
+				case pmetric.MetricTypeSummary:
+					return true
 				}
 			}
 		}

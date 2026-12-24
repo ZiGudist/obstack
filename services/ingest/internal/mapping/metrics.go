@@ -47,6 +47,9 @@
 // they pass through unchanged, same as gauges, but their series still touches
 // the cache so the active-series count (below) sees them.
 //
+// A summary has no type of its own here: its count and its sum are running totals
+// like the ones above, and each of its quantiles is a gauge (summaryRows).
+//
 // h_min/h_max are never delta'd (there is no subtraction that turns two
 // extrema into a third one that means anything) — they pass through the raw
 // data point's Min()/Max(), which the 1m rollup then reduces with its own
@@ -119,9 +122,12 @@ package mapping
 import (
 	"bytes"
 	"encoding/binary"
+	"maps"
+	"math"
 	"math/bits"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -196,26 +202,16 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 					rows = append(rows, sumRows(workspaceID, res, metric, cache, &rejected)...)
 				case pmetric.MetricTypeHistogram:
 					rows = append(rows, histogramRows(workspaceID, res, metric, cache, &rejected)...)
-				default:
-					rejectUnsupported(metric, &rejected)
+				case pmetric.MetricTypeSummary:
+					rows = append(rows, summaryRows(workspaceID, res, metric, cache, &rejected)...)
+				case pmetric.MetricTypeExponentialHistogram:
+					// Its buckets have no columns in the raw table.
+					rejected.Unsupported.add(metric.Name(), metric.ExponentialHistogram().DataPoints().Len())
 				}
 			}
 		}
 	}
 	return rows, rejected
-}
-
-// rejectUnsupported counts every data point of a metric type the D363 raw table
-// has no column shape for. Gauge, sum and histogram are the whole contract
-// (packet §1) — exponential histograms and summaries are OTLP types no
-// obstack SDK emits and the table was never built for.
-func rejectUnsupported(metric pmetric.Metric, rejected *Rejected) {
-	switch metric.Type() {
-	case pmetric.MetricTypeExponentialHistogram:
-		rejected.Unsupported.add(metric.Name(), metric.ExponentialHistogram().DataPoints().Len())
-	case pmetric.MetricTypeSummary:
-		rejected.Unsupported.add(metric.Name(), metric.Summary().DataPoints().Len())
-	}
 }
 
 // dataPoint is what baseRow reads of a point, whichever type it is.
@@ -375,6 +371,74 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 		row.BucketCounts = counts
 		row.HSum = hsum
 		row.HCount = hcount
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// summaryType is what a summary's series are hashed under, in place of the type that
+// they are stored as. A sender can have a counter of its own that is called like a
+// summary's count, and one baseline for both would count neither right.
+const summaryType = "summary"
+
+// summaryRows stores a summary in the way Prometheus shows one: the counters
+// <name>_count and <name>_sum, which OTLP defines as running totals, and for each
+// quantile the gauge <name> with the attribute "quantile". A quantile is NaN when
+// nothing was observed lately, and then has no row.
+//
+// To the sender and to usage, all of it is the one point that was sent. At the
+// series cap that point is rejected when any series of it is, and those that are
+// established are stored all the same.
+func summaryRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
+	dps := metric.Summary().DataPoints()
+	rows := make([]MetricRow, 0, 2*dps.Len())
+	for _, dp := range dps.All() {
+		base, _, ok := baseRow(workspaceID, res, metric, summaryType, dp, rejected)
+		if !ok {
+			continue
+		}
+		full := false
+		for _, row := range summaryPoint(base, dp) {
+			row.SeriesHash = seriesHash(row.Name, summaryType, res.service, res.attributes, row.Attributes)
+			if !cache.touch(workspaceID, row.SeriesHash) {
+				full = true
+				continue
+			}
+			if row.Cumulative && !cache.KeepTotals {
+				delta, emit, _ := cache.deltaSum(workspaceID, row.SeriesHash, row.Value, row.StartTime, row.Timestamp)
+				if !emit {
+					continue
+				}
+				row.Value, row.Cumulative = delta, false
+			}
+			rows = append(rows, row)
+		}
+		if full {
+			rejected.NewSeries.add(metric.Name(), 1)
+		}
+	}
+	return rows
+}
+
+// summaryPoint is base once for each number in the point.
+func summaryPoint(base MetricRow, dp pmetric.SummaryDataPoint) []MetricRow {
+	count := base
+	count.Name, count.Type, count.Unit = base.Name+"_count", MetricTypeSum, "" // of observations
+	count.Value, count.IsMonotonic = float64(dp.Count()), true
+	count.Cumulative, count.StartTime = true, dp.StartTimestamp().AsTime()
+
+	sum := count
+	sum.Name, sum.Unit, sum.Value = base.Name+"_sum", base.Unit, dp.Sum()
+
+	rows := []MetricRow{count, sum}
+	for _, q := range dp.QuantileValues().All() {
+		if math.IsNaN(q.Value()) {
+			continue
+		}
+		row := base
+		row.Type, row.Value = MetricTypeGauge, q.Value()
+		row.Attributes = maps.Clone(base.Attributes)
+		row.Attributes["quantile"] = strconv.FormatFloat(q.Quantile(), 'g', -1, 64)
 		rows = append(rows, row)
 	}
 	return rows

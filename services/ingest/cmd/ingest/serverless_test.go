@@ -479,18 +479,55 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	}
 }
 
-// A summary has no column to go to. The export's other metrics are stored, and the
-// answer says what was not.
-func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
+// A summary is one point to its sender, who hears of no rejection, and to usage. It
+// is stored as a count, a sum and its quantiles, and the first two as what they grew
+// by, whichever instance takes the export.
+func TestServerlessStoresSummaries(t *testing.T) {
+	e := startServerless(t)
+	_, _, acceptedBefore := e.usage(t)
+	now := time.Now()
+	for i, point := range []string{
+		`"count":"4","sum":2,"quantileValues":[{"quantile":0.5,"value":0.25},{"quantile":0.99,"value":1.5}]`,
+		`"count":"6","sum":5,"quantileValues":[{"quantile":0.5,"value":0.5},{"quantile":0.99,"value":"NaN"}]`,
+	} {
+		resp := e.post(t, "/v1/metrics", fmt.Sprintf(`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"gc.duration","unit":"s",
+			"summary":{"dataPoints":[{"startTimeUnixNano":"%d","timeUnixNano":"%d",%s}]}}]}]}]}`,
+			now.Add(-time.Hour).UnixNano(), now.Add(time.Duration(i-5)*time.Minute).UnixNano(), point))
+		if rejected, message := partialSuccess(t, resp); rejected != 0 || message != "" {
+			t.Fatalf("export %d: %d rejected, %q", i, rejected, message)
+		}
+	}
+	// The first totals began before the workspace had any, so they are where the
+	// second ones start from.
+	var count, sum, median, p99 float64
+	e.store.Read(t, `SELECT sumIf(value, name = 'gc.duration_count'), sumIf(value, name = 'gc.duration_sum'),
+		       argMaxIf(value, timestamp, attributes['quantile'] = '0.5'), argMaxIf(value, timestamp, attributes['quantile'] = '0.99')
+		  FROM obstack.metric_points WHERE workspace_id = ?`, `
+		SELECT sum(sum_delta) FILTER (WHERE name = 'gc.duration_count'), sum(sum_delta) FILTER (WHERE name = 'gc.duration_sum'),
+		       (array_agg(gauge_last ORDER BY bucket DESC) FILTER (WHERE attributes->>'quantile' = '0.5'))[1],
+		       (array_agg(gauge_last ORDER BY bucket DESC) FILTER (WHERE attributes->>'quantile' = '0.99'))[1]
+		  FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		 WHERE workspace_id = $1`, []any{e.workspace}, &count, &sum, &median, &p99)
+	if got, want := [4]float64{count, sum, median, p99}, [4]float64{2, 3, 0.5, 1.5}; got != want {
+		t.Errorf("stored count, sum, p50 and p99 %v, want %v", got, want)
+	}
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 2 {
+		t.Errorf("accepted moved by %d, want the 2 points that were sent", accepted-acceptedBefore)
+	}
+}
+
+// An exponential histogram has no column to go to. The export's other metrics are
+// stored, and the answer says what was not.
+func TestServerlessSaysThatExponentialHistogramsAreNotStored(t *testing.T) {
 	e := startServerless(t)
 	_, _, acceptedBefore := e.usage(t)
 
 	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", strings.Replace(gaugeJSON(time.Now()), `"metrics":[`,
-		`"metrics":[{"name":"router.service","summary":{"dataPoints":[{"count":"2","sum":3},{"count":"1","sum":1}]}},`, 1)))
+		`"metrics":[{"name":"router.service","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[{"count":"2","sum":3},{"count":"1","sum":1}]}},`, 1)))
 	if rejected != 2 {
-		t.Errorf("rejected = %d, want the summary's 2 points", rejected)
+		t.Errorf("rejected = %d, want the histogram's 2 points", rejected)
 	}
-	if !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "summaries") {
+	if !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "exponential histograms") {
 		t.Errorf("message = %q, want it to name the metric and the reason", message)
 	}
 	if got := e.rows(t, "metric_points"); got != 1 {
@@ -503,8 +540,8 @@ func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
 	// Nothing of this export is stored, and it is a success all the same: an
 	// exporter must not send it again.
 	if rejected, _ := partialSuccess(t, e.post(t, "/v1/metrics",
-		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","summary":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
-		t.Errorf("an export of a summary alone: rejected = %d, want 1", rejected)
+		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","exponentialHistogram":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
+		t.Errorf("an export of nothing else: rejected = %d, want 1", rejected)
 	}
 	// It shows in the key's health, or a key that sends nothing else would look like
 	// one that nobody uses.

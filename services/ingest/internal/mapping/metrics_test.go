@@ -1,6 +1,7 @@
 package mapping_test
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -79,6 +80,28 @@ var (
 	t1 = time.Date(2026, 9, 1, 12, 0, 10, 0, time.UTC)
 	t2 = time.Date(2026, 9, 1, 12, 0, 20, 0, time.UTC)
 )
+
+// newSummaryMetrics builds a summary point; quantiles are pairs of a quantile and its
+// value.
+func newSummaryMetrics(name string, count uint64, sum float64, quantiles [][2]float64, startTime, ts time.Time) pmetric.Metrics {
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", "demo-agent")
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName(name)
+	metric.SetUnit("s")
+	dp := metric.SetEmptySummary().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(pcommon.NewTimestampFromTime(startTime))
+	dp.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+	dp.SetCount(count)
+	dp.SetSum(sum)
+	for _, q := range quantiles {
+		v := dp.QuantileValues().AppendEmpty()
+		v.SetQuantile(q[0])
+		v.SetValue(q[1])
+	}
+	return md
+}
 
 // newTestCache pins the cache's clock to a fixed instant. D380 makes
 // SeriesCache.Now — ingest wall-clock, never the point's own timestamp — the
@@ -394,13 +417,11 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	rm := md.ResourceMetrics().AppendEmpty()
 	sm := rm.ScopeMetrics().AppendEmpty()
 
-	summary := sm.Metrics().AppendEmpty()
-	summary.SetName("legacy.summary")
-	summary.SetEmptySummary().DataPoints().AppendEmpty()
-
 	expo := sm.Metrics().AppendEmpty()
 	expo.SetName("exponential.duration")
-	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
+	points := expo.SetEmptyExponentialHistogram().DataPoints()
+	points.AppendEmpty()
+	points.AppendEmpty()
 
 	keeper := sm.Metrics().AppendEmpty()
 	keeper.SetName("queue.depth")
@@ -412,8 +433,8 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	if len(rows) != 1 || rows[0].Name != "queue.depth" {
 		t.Fatalf("got %d rows, want the one mappable gauge", len(rows))
 	}
-	const want = `Data points rejected. 2 (first metric: "legacy.summary"): obstack does not store summaries or ` +
-		`exponential histograms. Send a histogram with explicit buckets, or gauges and sums.`
+	const want = `Data points rejected. 2 (first metric: "exponential.duration"): obstack does not store ` +
+		`exponential histograms. Send a histogram with explicit buckets.`
 	if rejected.Total() != 2 || rejected.Message() != want {
 		t.Errorf("rejected %d, %q; want 2, %q", rejected.Total(), rejected.Message(), want)
 	}
@@ -472,6 +493,8 @@ func TestPointWithoutARecordedValueGivesNoRow(t *testing.T) {
 			metric.Sum().DataPoints().At(0).SetFlags(flags)
 		case pmetric.MetricTypeHistogram:
 			metric.Histogram().DataPoints().At(0).SetFlags(flags)
+		case pmetric.MetricTypeSummary:
+			metric.Summary().DataPoints().At(0).SetFlags(flags)
 		}
 		return md
 	}
@@ -491,6 +514,8 @@ func TestPointWithoutARecordedValueGivesNoRow(t *testing.T) {
 		"histogram": {func(v float64, m int) pmetric.Metrics {
 			return newCumulativeHistogramMetrics("h", []float64{1}, []uint64{uint64(v), 0}, v, uint64(v), t0, at(m))
 		}, func(r mapping.MetricRow) float64 { return r.HSum }, []float64{10, 5}},
+		"summary": {func(v float64, m int) pmetric.Metrics { return newSummaryMetrics("s", uint64(v), v, nil, t0, at(m)) },
+			func(r mapping.MetricRow) float64 { return r.Value }, []float64{10, 10, 5, 5}}, // count and sum
 	} {
 		t.Run(name, func(t *testing.T) {
 			cache := newTestCache(noCapPressure)
@@ -519,6 +544,117 @@ func TestPointWithoutARecordedValueGivesNoRow(t *testing.T) {
 	}
 }
 
+// A summary is stored under the names that Prometheus shows it under: two counters,
+// and a gauge for each quantile that has a value.
+func TestSummaryIsStoredAsCountersAndGauges(t *testing.T) {
+	type column struct {
+		name, mtype, unit, quantile string
+		monotonic                   bool
+		value                       float64
+	}
+	columns := func(rows []mapping.MetricRow) []column {
+		out := []column{}
+		for _, r := range rows {
+			if r.Attributes["route"] != "/pay" {
+				t.Errorf("%s: attributes %v, want the point's own among them", r.Name, r.Attributes)
+			}
+			out = append(out, column{r.Name, r.Type, r.Unit, r.Attributes["quantile"], r.IsMonotonic, r.Value})
+		}
+		return out
+	}
+	export := func(count uint64, sum, median float64, minute int) pmetric.Metrics {
+		md := newSummaryMetrics("gc.duration", count, sum, [][2]float64{{0, 0.25}, {0.5, median}, {0.99, math.NaN()}, {1, 2}},
+			t0, t0.Add(time.Duration(minute)*time.Minute))
+		md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Summary().DataPoints().At(0).Attributes().PutStr("route", "/pay")
+		return md
+	}
+	gauges := func(median float64) []column {
+		return []column{
+			{"gc.duration", "gauge", "s", "0", false, 0.25},
+			{"gc.duration", "gauge", "s", "0.5", false, median},
+			{"gc.duration", "gauge", "s", "1", false, 2},
+		}
+	}
+
+	t.Run("as totals", func(t *testing.T) {
+		cache := newTestCache(noCapPressure)
+		cache.KeepTotals = true
+		rows, rejected := mapping.MetricRows(workspaceID, export(7, 3.5, 0.5, 1), cache)
+		want := append([]column{{"gc.duration_count", "sum", "", "", true, 7}, {"gc.duration_sum", "sum", "s", "", true, 3.5}}, gauges(0.5)...)
+		if got := columns(rows); !slices.Equal(got, want) || rejected.Total() != 0 {
+			t.Errorf("rejected %d, stored\n%v, want\n%v", rejected.Total(), got, want)
+		}
+		for _, r := range rows {
+			if total := r.Type == "sum"; r.Cumulative != total || total && !r.StartTime.Equal(t0) {
+				t.Errorf("%s: cumulative %v since %v", r.Name, r.Cumulative, r.StartTime)
+			}
+		}
+	})
+	t.Run("as growth", func(t *testing.T) {
+		cache := newTestCache(noCapPressure)
+		rows, _ := mapping.MetricRows(workspaceID, export(7, 3.5, 0.5, 1), cache)
+		if got := columns(rows); !slices.Equal(got, gauges(0.5)) {
+			t.Errorf("first point: stored\n%v, want\n%v", got, gauges(0.5))
+		}
+		rows, _ = mapping.MetricRows(workspaceID, export(9, 6, 0.75, 2), cache)
+		want := append([]column{{"gc.duration_count", "sum", "", "", true, 2}, {"gc.duration_sum", "sum", "s", "", true, 2.5}}, gauges(0.75)...)
+		if got := columns(rows); !slices.Equal(got, want) {
+			t.Errorf("second point: stored\n%v, want\n%v", got, want)
+		}
+	})
+}
+
+// A counter that is called like a summary's count is another series: from one
+// baseline, each would read the other's total as a reset.
+func TestSummaryNeverSharesASeriesWithANamesake(t *testing.T) {
+	cache := newTestCache(noCapPressure)
+	cache.KeepTotals = true
+	summary, _ := mapping.MetricRows(workspaceID, newSummaryMetrics("gc", 1, 1, nil, t0, t0.Add(time.Minute)), cache)
+	counter, _ := mapping.MetricRows(workspaceID, newCumulativeSumMetrics("gc_count", 1, t0, t0.Add(time.Minute)), cache)
+	if len(summary) != 2 || len(counter) != 1 || summary[0].Name != counter[0].Name {
+		t.Fatalf("stored %+v and %+v", summary, counter)
+	}
+	if summary[0].SeriesHash == counter[0].SeriesHash {
+		t.Error("a summary's count and a counter with its name are one series")
+	}
+}
+
+// At the cap, a summary keeps the series that it has. The sender is told of its
+// points with a new one, each as the one point that it sent.
+func TestSummaryAtTheSeriesCap(t *testing.T) {
+	cache := newTestCache(3)
+	cache.KeepTotals = true
+	quantiles := [][2]float64{{0.5, 1}, {0.9, math.NaN()}}
+	if rows, rejected := mapping.MetricRows(workspaceID, newSummaryMetrics("a", 1, 1, quantiles, t0, t0), cache); len(rows) != 3 || rejected.Total() != 0 {
+		t.Fatalf("%d rows and %d rejected, want 3 and 0", len(rows), rejected.Total())
+	}
+	quantiles[1][1] = 2
+	if rows, rejected := mapping.MetricRows(workspaceID, newSummaryMetrics("a", 2, 3, quantiles, t0, t0), cache); len(rows) != 3 || rejected.NewSeries.Count != 1 {
+		t.Errorf("with a new quantile: %d rows and %d rejected, want 3 and 1", len(rows), rejected.NewSeries.Count)
+	}
+	rows, rejected := mapping.MetricRows(workspaceID, newSummaryMetrics("b", 1, 1, quantiles, t0, t0), cache)
+	if want := (mapping.RejectedRecords{Count: 1, First: "b"}); len(rows) != 0 || rejected.NewSeries != want {
+		t.Errorf("a new summary: %d rows and %+v, want none and %+v", len(rows), rejected.NewSeries, want)
+	}
+}
+
+// The attribute "quantile" is the quantile's, as in Prometheus, also if the sender has
+// one of that name: two quantiles must not become one series.
+func TestSummaryWithAnAttributeCalledQuantile(t *testing.T) {
+	md := newSummaryMetrics("gc", 1, 1, [][2]float64{{0.5, 1}, {0.9, 2}}, t0, t1)
+	md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Summary().DataPoints().At(0).Attributes().PutStr("quantile", "mine")
+	rows, _ := mapping.MetricRows(workspaceID, md, newTestCache(noCapPressure))
+	var got []string
+	for _, r := range rows {
+		if r.Type == mapping.MetricTypeGauge {
+			got = append(got, r.Attributes["quantile"])
+		}
+	}
+	if want := []string{"0.5", "0.9"}; !slices.Equal(got, want) {
+		t.Errorf("quantiles %v, want %v", got, want)
+	}
+}
+
 // Only what is stored as a difference needs its baseline held.
 func TestHasCumulativeIsAboutBaselines(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -527,6 +663,7 @@ func TestHasCumulativeIsAboutBaselines(t *testing.T) {
 	}{
 		"counter":         {newCumulativeSumMetrics("c", 1, t0, t0), true},
 		"histogram":       {newCumulativeHistogramMetrics("h", []float64{1}, []uint64{1, 0}, 1, 1, t0, t0), true},
+		"summary":         {newSummaryMetrics("s", 1, 1, nil, t0, t0), true},
 		"up-down counter": {newUpDownMetrics("u", 1, t0, t0), false},
 		"gauge":           {newGaugeMetrics("g", 1, t0), false},
 	} {
@@ -545,9 +682,9 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 	over := all.AppendEmpty()
 	over.SetName("b\xff\n" + strings.Repeat("b", 1000))
 	over.SetEmptyGauge().DataPoints().AppendEmpty()
-	summary := all.AppendEmpty()
-	summary.SetName("c")
-	summary.SetEmptySummary().DataPoints().AppendEmpty()
+	expo := all.AppendEmpty()
+	expo.SetName("c")
+	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
 
 	_, rejected := mapping.MetricRows(workspaceID, md, newTestCache(1))
 	message := rejected.Message()
@@ -555,7 +692,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 		t.Errorf("rejected %d, %d bytes, valid UTF-8 %v; want 2 in a short, valid message",
 			rejected.Total(), len(message), utf8.ValidString(message))
 	}
-	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", `1 (first metric: "c")`, "does not store summaries"} {
+	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", `1 (first metric: "c")`, "does not store exponential histograms"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message = %q, want it to contain %q", message, want)
 		}

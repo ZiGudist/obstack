@@ -147,7 +147,7 @@ const (
 	DropDecode DropReason = iota
 	// DropUnsupported — something obstack does not take: a request in a Content-Type
 	// the endpoint does not speak, which counts as one, or a single record that
-	// cannot be stored, such as a summary metric's point or a span without an id.
+	// cannot be stored, such as an exponential histogram's point or a span without an id.
 	DropUnsupported
 	// DropQuota — records shed by head sampling because the workspace is over
 	// its plan's quota (D165).

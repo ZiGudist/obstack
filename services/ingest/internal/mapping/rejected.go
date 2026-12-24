@@ -57,8 +57,8 @@ func (r Rejected) Message() string {
 	}
 	say("metric", r.NewSeries, fmt.Sprintf("each would start a new series, and the workspace is at its limit of %d active series. "+
 		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", r.SeriesCap))
-	say("metric", r.Unsupported, "obstack does not store summaries or exponential histograms. "+
-		"Send a histogram with explicit buckets, or gauges and sums.")
+	say("metric", r.Unsupported, "obstack does not store exponential histograms. "+
+		"Send a histogram with explicit buckets.")
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
 	say("span", r.Spans, "each lacks a trace id, a span id or a start time, and could not be found again without them. "+
 		"Check what creates these spans.")

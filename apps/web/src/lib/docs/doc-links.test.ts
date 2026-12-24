@@ -283,7 +283,7 @@ test("every anchored /docs link points at a heading that is actually on that pag
   const anchored = pages.flatMap((p) =>
     p.links.filter((href) => href.includes("#")).map((href) => ({ from: `/${p.slug.join("/")}`, href })),
   );
-  assert.equal(anchored.length, 23, "the corpus's anchored-link count changed — update this deliberately");
+  assert.equal(anchored.length, 24, "the corpus's anchored-link count changed — update this deliberately");
 
   for (const { from, href } of anchored) {
     const [pathname] = href.split("#");

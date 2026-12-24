@@ -229,6 +229,11 @@ ORDER BY grp, wide_bucket`;
  * type and attributes are on the series. An average is kept as its sum and count.
  * `max(bounds)` is any of them: series that disagree on their bounds have no
  * common histogram on either store.
+ *
+ * The points are looked up series by series, and `OFFSET 0` is what keeps Postgres
+ * from making a plain join of it. In a workspace that its statistics do not know
+ * yet, that join read all the workspace's points again for each series, and one
+ * chart ran past the 30 seconds a read may take.
  */
 function seriesSqlPg(filterCount: number, grouped: boolean): string {
   const filterClauses = Array.from(
@@ -250,13 +255,19 @@ SELECT
     coalesce(telemetry.sum_counts(hist_counts) FILTER (WHERE type = 'histogram'), '{}') AS hist_counts,
     sum(h_sum)                                                                AS h_sum,
     sum(h_count)                                                              AS h_count
-FROM telemetry.metric_series
-JOIN telemetry.metric_points_1m USING (workspace_id, series_hash)
-WHERE workspace_id = {workspace_id:String}
+FROM telemetry.metric_series AS series
+CROSS JOIN LATERAL (
+    SELECT *
+    FROM telemetry.metric_points_1m
+    WHERE workspace_id = series.workspace_id
+      AND series_hash = series.series_hash
+      AND bucket >= {since_s:UInt32} * 1000000000
+      AND bucket < {until_s:UInt32} * 1000000000
+    OFFSET 0
+) AS point
+WHERE series.workspace_id = {workspace_id:String}
   AND name = {metric:String}
-  AND type::text = {type:String}
-  AND bucket >= {since_s:UInt32} * 1000000000
-  AND bucket < {until_s:UInt32} * 1000000000${groupGate}${filterClauses}
+  AND type::text = {type:String}${groupGate}${filterClauses}
 GROUP BY grp, bucket_epoch_s
 ORDER BY grp, bucket_epoch_s`;
 }

@@ -1,0 +1,143 @@
+export const frontmatter = {
+  title: "Fly.io",
+  description: "Send the logs of every app in your Fly.io organization to obstack with one small Fly app.",
+};
+
+# Fly.io
+
+One small Fly app reads your organization's log stream and sends every line to
+obstack. Your other apps do not change.
+
+**Status.** Not tried with a live Fly.io account yet. We tested the real software
+on our own machine, against a stand-in for Fly's log stream. We wrote the test
+messages in the format that Fly's command-line tool reads.
+
+The app is [Vector](https://vector.dev) 0.64.0 with a config file from the obstack
+repository. [Fly's own log shipper](https://docs.fly.io/monitoring/exporting-logs)
+reads the same stream, but its version of Vector is too old to send OpenTelemetry.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- The [fly command](https://docs.fly.io/flyctl/install), signed in to the
+  organization whose logs you want.
+
+## 1. Get the two files
+
+```sh
+mkdir obstack-fly-logs && cd obstack-fly-logs
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/fly-log-shipper/fly.toml
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/fly-log-shipper/vector.yaml
+```
+
+## 2. Create the app and its secrets
+
+Set `OBSTACK_INGEST_ENDPOINT` and `OBSTACK_COLLECTOR_API_KEY` in your shell from
+your secret store first. Then pick a free app name:
+
+```sh
+export ORG=my-org                 # the slug that `fly orgs list` shows
+export APP=obstack-logs-my-org    # any name nobody has taken
+
+fly apps create "$APP" --org "$ORG"
+
+fly secrets set --app "$APP" \
+  ORG="$ORG" \
+  ACCESS_TOKEN="$(fly tokens create readonly --org "$ORG" --name obstack-logs)" \
+  OBSTACK_INGEST_ENDPOINT="$OBSTACK_INGEST_ENDPOINT" \
+  OBSTACK_COLLECTOR_API_KEY="$OBSTACK_COLLECTOR_API_KEY"
+```
+
+Keep the quotes: the token has a space in it.
+
+| secret | value |
+|---|---|
+| `ORG` | your organization's slug |
+| `ACCESS_TOKEN` | a [read-only token](https://docs.fly.io/security/tokens) for that organization |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | optional: what is true of every app here, such as `deployment.environment.name=production` |
+
+The token can read the whole organization and change nothing. Fly has no smaller
+token for logs. It lasts 20 years unless you add `--expiry`, such as
+`--expiry 8760h` for one year.
+
+## 3. Deploy it
+
+```sh
+fly deploy --app "$APP"
+```
+
+This starts one Machine of the smallest size, in the region closest to you. It has
+no public address. To choose the region, add a line such as `primary_region = "ams"`
+at the top of `fly.toml`.
+
+To send one app only, change `SUBJECT` in `fly.toml` to `logs.my-app.>` and deploy
+again.
+
+## 4. Check that it worked
+
+Open **Logs** after a minute, while one of your apps is writing lines. If nothing
+is there, run `fly logs --app "$APP"`:
+
+| the log says | what to fix |
+|---|---|
+| `Vector has started`, and nothing after it | it works; your apps may be quiet |
+| `authorization violation` | `ORG` is not the slug, or `ACCESS_TOKEN` belongs to another organization |
+| `Non-empty environment variable required` | the secret it names is missing |
+| `Not retriable; dropping the request` with `Unauthorized` | the obstack API key |
+| `HTTP request failed: client error (Connect)` | the address in `OBSTACK_INGEST_ENDPOINT` |
+
+If logs stop later while the app still runs, restart it with
+`fly apps restart "$APP"`. Fly's documentation says its own shipper, also built on
+Vector, can occasionally stop this way.
+
+## What you see
+
+| in obstack | where it comes from |
+|---|---|
+| `service.name` | the Fly app's name |
+| `cloud.region` | the region, such as `ams` |
+| `service.instance.id` | the Machine's id |
+| `cloud.provider` | always `fly_io` |
+| time and level | what Fly recorded for the line |
+| `event.provider` | who wrote it: your app, Fly's proxy or the Machine's runner |
+
+Errors from Fly's proxy keep their code, such as `PC01`, in `error.code`.
+
+**Log JSON to get more.** When a line is a JSON object, its message and level
+become the log's own, and its other fields become attributes.
+
+**Join logs to traces.** Write `trace_id` and `span_id` in your JSON lines, as
+OpenTelemetry's logging integrations do. The line then shows up in its trace.
+obstack never guesses a trace for a line without one.
+
+## When obstack cannot be reached
+
+Lines wait on the Machine's disk and are sent later. The disk holds about 800,000
+lines of 200 characters. After that, new lines are lost. Waiting lines are kept
+when the Machine restarts, but not when you deploy again.
+
+If obstack stores a request but its answer is lost on the way back, the same lines
+are sent and stored again, once for each try. So an outage can leave some
+duplicates.
+
+## What it does not do
+
+- **Logs only.** Fly's metrics are not collected.
+- **No history.** It sends what your apps write while it runs. Fly does not repeat
+  lines written while it was stopped. Run `fly scale count 2 --app "$APP"` to cover
+  restarts: two Machines share the work and do not store lines twice.
+- **No release or environment.** Fly's log stream does not say which release wrote
+  a line.
+- **One line, one log.** A stack trace printed over ten lines becomes ten logs.
+- **Its own lines are left out.** Read them with `fly logs`.
+- **Refused lines are lost.** Lines wait only while obstack is busy or cannot be
+  reached. If it refuses them, because of a wrong key for example, they are not
+  kept for later.
+- **Every line counts.** Each one is an event in
+  [your plan](/docs/billing-and-plans), and a busy organization writes many. Use
+  `SUBJECT` to send less.
+- **Fly can change the stream.** Its documentation calls it an internal transport
+  without a stable version.

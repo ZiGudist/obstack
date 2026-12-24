@@ -65,6 +65,7 @@ const RENDER_ORDER = [
   "2026-12-24-no-silent-drops",
   "2026-12-24-more-connectors",
   "2026-12-24-logs-say-their-service",
+  "2026-12-24-alerts-when-data-stops",
   "2026-09-21-account-page-and-workspace-switcher",
   "2026-08-20-explain-this-trace",
   "2026-08-20-connections-hub",

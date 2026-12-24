@@ -61,6 +61,12 @@ var alertOps = []string{">", "<"}
 
 var traceSignals = []string{"error_rate_pct", "p95_ms"}
 
+// OnNoDataAlert is the one value of the optional `onNoData` key: fire when the
+// data stops. Doing nothing is the key's ABSENCE and has no spelling of its own,
+// so a rule that does not ask for this is the document it was before the key
+// existed, to this binary and to one that predates it.
+const OnNoDataAlert = "alert"
+
 // Condition is one parsed alert condition — the union of D481's two shapes,
 // flattened, with `Source` as the discriminator. Only the fields belonging to
 // the named source are populated; ParseCondition rejects a document that carries
@@ -87,6 +93,10 @@ type Condition struct {
 	Window    string  `json:"window"`
 	Op        string  `json:"op"`
 	Threshold float64 `json:"threshold"`
+
+	// OnNoData is OnNoDataAlert, or empty for a rule that does nothing when its
+	// window is empty.
+	OnNoData string `json:"onNoData,omitempty"`
 }
 
 // rawCondition is the decode target, carrying BOTH variants' keys so that
@@ -100,7 +110,8 @@ type Condition struct {
 // the ONE field where null IS legal (it means "all services") and absence is
 // not, so it decodes as json.RawMessage: nil = the key was absent, "null" = the
 // key was present and null. The TypeScript half draws the same distinction with
-// Object.hasOwn, and the fixture file pins both cases.
+// Object.hasOwn, and the fixture file pins both cases. `OnNoData` is raw for the
+// opposite reason: it is the one key that may be ABSENT, and null is refused.
 type rawCondition struct {
 	Source    *string            `json:"source"`
 	Metric    *string            `json:"metric"`
@@ -112,6 +123,7 @@ type rawCondition struct {
 	Window    *string            `json:"window"`
 	Op        *string            `json:"op"`
 	Threshold *float64           `json:"threshold"`
+	OnNoData  json.RawMessage    `json:"onNoData"`
 }
 
 func invalidf(format string, args ...any) error {
@@ -121,8 +133,9 @@ func invalidf(format string, args ...any) error {
 // ParseCondition decodes and validates one alert_rules.condition document.
 //
 // Strict by the same rules the TypeScript half applies: unknown keys rejected,
-// every key of the named variant required, no key of the other variant, window
-// and op and signal from their closed vocabularies, agg valid for type per
+// every key of the named variant required (`onNoData` alone is optional), no key
+// of the other variant, window and op and signal from their closed vocabularies,
+// agg valid for type per
 // validAggs, threshold a finite number, metric and service names non-empty,
 // filter values strings. Every rejection wraps ErrInvalidCondition.
 func ParseCondition(data []byte) (Condition, error) {
@@ -165,6 +178,12 @@ func ParseCondition(data []byte) (Condition, error) {
 	}
 
 	c := Condition{Source: source, Window: window, Op: op, Threshold: threshold}
+	if raw.OnNoData != nil {
+		// null decodes to "", which is not the value either.
+		if err := json.Unmarshal(raw.OnNoData, &c.OnNoData); err != nil || c.OnNoData != OnNoDataAlert {
+			return Condition{}, invalidf("onNoData must be %q or left out", OnNoDataAlert)
+		}
+	}
 
 	if source == SourceTrace {
 		if err := forbid(map[string]bool{

@@ -50,6 +50,16 @@ export type TraceSignal = "error_rate_pct" | "p95_ms";
 export const TRACE_SIGNALS: readonly TraceSignal[] = ["error_rate_pct", "p95_ms"];
 
 /**
+ * What a rule does when its window is empty because nothing arrived. Doing
+ * nothing is the key's ABSENCE and has no value here, so a rule that does not ask
+ * to be told is stored exactly as it was before this key existed: the evaluator
+ * is strict about keys too, and an older one refuses a condition that carries
+ * this. What counts as "nothing arrived" is the evaluator's to say
+ * (`services/ingest/internal/alerting/silence.go`).
+ */
+export const ON_NO_DATA_ALERT = "alert";
+
+/**
  * D481: an alert over the metrics leg. The vocabulary IS the D363 contract —
  * `type` + `agg` validity is `VALID_AGGS` verbatim, `filters` is the
  * observed-attribute-key shape `MetricSeriesQuery.filters` already uses.
@@ -68,6 +78,7 @@ export interface MetricAlertCondition {
   threshold: number;
   /** attrKey -> exact value; `{}` means "the metric as a whole". */
   filters: Record<string, string>;
+  onNoData?: typeof ON_NO_DATA_ALERT;
 }
 
 /**
@@ -82,6 +93,7 @@ export interface TraceAlertCondition {
   window: AlertWindow;
   op: AlertOp;
   threshold: number;
+  onNoData?: typeof ON_NO_DATA_ALERT;
 }
 
 /** The stored shape of `alert_rules.condition` (JSONB), discriminated on `source`. */
@@ -95,14 +107,16 @@ export type AlertConditionValidation =
 /** The exact key set of each variant — the "unknown keys rejected" half of strictness. */
 const METRIC_KEYS = ["source", "metric", "type", "agg", "window", "op", "threshold", "filters"] as const;
 const TRACE_KEYS = ["source", "signal", "service", "window", "op", "threshold"] as const;
+/** The one key either variant may leave out. */
+const OPTIONAL_KEY = "onNoData";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `keys(value)` must equal `expected` exactly — no unknown key, no missing key. */
+/** `keys(value)` must equal `expected` exactly — no unknown key, no missing key — give or take `OPTIONAL_KEY`. */
 function keySetError(value: Record<string, unknown>, expected: readonly string[]): string | null {
-  const allowed = new Set<string>(expected);
+  const allowed = new Set<string>([...expected, OPTIONAL_KEY]);
   const unknown = Object.keys(value).filter((k) => !allowed.has(k));
   if (unknown.length > 0) return `unknown key${unknown.length > 1 ? "s" : ""} ${unknown.sort().join(", ")}`;
   const missing = expected.filter((k) => !Object.hasOwn(value, k));
@@ -118,7 +132,8 @@ function nonEmpty(value: unknown, field: string): string | null {
 
 /**
  * D483 (web half): validate on write — a rule the Go evaluator cannot parse must
- * be unwritable. STRICT on purpose: unknown keys rejected, every key required,
+ * be unwritable. STRICT on purpose: unknown keys rejected, every key required
+ * (`onNoData` alone may be left out, and is then left out of what is stored),
  * `threshold` a finite number (JSON `1e999` parses to Infinity, which is not a
  * threshold), names non-empty, filter values strings. The Go half
  * (`ParseCondition`) applies the same rules and the shared fixture file proves
@@ -148,6 +163,11 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   if (typeof threshold !== "number" || !Number.isFinite(threshold)) {
     return { ok: false, error: "threshold must be a finite number" };
   }
+  const alertsOnNoData = Object.hasOwn(value, OPTIONAL_KEY);
+  if (alertsOnNoData && value.onNoData !== ON_NO_DATA_ALERT) {
+    return { ok: false, error: `onNoData must be "${ON_NO_DATA_ALERT}" or left out` };
+  }
+  const onNoData = alertsOnNoData ? { onNoData: ON_NO_DATA_ALERT } as const : {};
 
   if (source === "trace") {
     const signal = value.signal;
@@ -168,6 +188,7 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
         window: window as AlertWindow,
         op: op as AlertOp,
         threshold,
+        ...onNoData,
       },
     };
   }
@@ -200,6 +221,7 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
       op: op as AlertOp,
       threshold,
       filters: filters as Record<string, string>,
+      ...onNoData,
     },
   };
 }
@@ -213,20 +235,22 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
  *
  *   `sum(rate) http.requests > 100 over 5m · env=prod`
  *   `error_rate_pct > 5 over 15m · service checkout`
+ *   `gauge(max) queue.depth > 100 over 5m · or no data`
  *
  * Filters render sorted by key so the same condition always renders the same
  * string regardless of JSON key order.
  */
 export function formatAlertCondition(c: AlertCondition): string {
+  const noData = c.onNoData === ON_NO_DATA_ALERT ? " · or no data" : "";
   if (c.source === "trace") {
     const scope = c.service === null ? "all services" : `service ${c.service}`;
-    return `${c.signal} ${c.op} ${c.threshold} over ${c.window} · ${scope}`;
+    return `${c.signal} ${c.op} ${c.threshold} over ${c.window} · ${scope}${noData}`;
   }
   const head = `${c.type}(${c.agg}) ${c.metric} ${c.op} ${c.threshold} over ${c.window}`;
   const filters = Object.keys(c.filters)
     .sort()
     .map((k) => `${k}=${c.filters[k]}`);
-  return filters.length === 0 ? head : `${head} · ${filters.join(" ")}`;
+  return (filters.length === 0 ? head : `${head} · ${filters.join(" ")}`) + noData;
 }
 
 // ---- packet §0 row shapes ---------------------------------------------------

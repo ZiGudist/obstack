@@ -48,6 +48,7 @@ export const alertRules: AlertRuleRow[] = [
       op: ">",
       threshold: 100,
       filters: { queue: "ticket-events" },
+      onNoData: "alert",
     },
     severity: "warning",
     channelId: "ch-ops",

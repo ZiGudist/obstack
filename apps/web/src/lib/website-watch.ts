@@ -67,16 +67,18 @@ function onCopy() {
   if (inCode) sendEvent("Setup copied", { what: "docs code" });
 }
 
+/** On the way down, so a page that stops an event cannot hide it. An object, because Node 24, which runs the tests, does not remove a listener by `true`. */
+const CAPTURE = { capture: true };
+
 /** One listener for the links and the code of every page, so the pages need none of their own. */
 export function watchPage(): () => void {
-  // On the way down, so a page that stops an event cannot hide it.
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("auxclick", onClick, true);
-  document.addEventListener("copy", onCopy, true);
+  document.addEventListener("click", onClick, CAPTURE);
+  document.addEventListener("auxclick", onClick, CAPTURE);
+  document.addEventListener("copy", onCopy, CAPTURE);
   return () => {
-    document.removeEventListener("click", onClick, true);
-    document.removeEventListener("auxclick", onClick, true);
-    document.removeEventListener("copy", onCopy, true);
+    document.removeEventListener("click", onClick, CAPTURE);
+    document.removeEventListener("auxclick", onClick, CAPTURE);
+    document.removeEventListener("copy", onCopy, CAPTURE);
   };
 }
 

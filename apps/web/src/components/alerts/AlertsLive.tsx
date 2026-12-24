@@ -61,7 +61,7 @@ export function AlertsLive({
 
   return (
     <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between gap-3 max-sm:flex-wrap">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Alerts</h1>
         {readOnlyAction ?? <NewRuleButton channels={channels} slo={newRuleFor} />}
       </div>

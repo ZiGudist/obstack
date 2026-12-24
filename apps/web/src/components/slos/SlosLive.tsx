@@ -116,7 +116,7 @@ export function SlosLive({
 }) {
   return (
     <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">SLOs</h1>
         {readOnlyAction ?? <NewSloButton channels={channels} />}
       </div>

@@ -48,6 +48,32 @@ func (f *fixture) seedSLO(ctx context.Context, t *testing.T, name, indicator str
 	return id
 }
 
+// The claim comes after those of the rules, so a tick can start it a little earlier
+// than the last one did.
+func TestAnSLODoesNotMissATickByAHair(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	f.seedSLO(ctx, t, "API availability", availAll, 99, "30d", nil)
+	measured := 0
+	ev := &Evaluator{pool: f.pool, evalSLO: func(context.Context, string, Indicator, int) (sloCounts, error) {
+		measured++
+		return sloCounts{good: 1000, total: 1000}, nil
+	}}
+	for dueIn, want := range map[string]int{"5 seconds": 1, "30 seconds": 0} {
+		if _, err := f.pool.Exec(ctx, "UPDATE slos SET next_eval_at = now() + $1::interval", dueIn); err != nil {
+			t.Fatal(err)
+		}
+		measured = 0
+		if err := ev.EvaluateDueSLOs(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if measured != want {
+			t.Errorf("an SLO due in %s was measured %d times, want %d", dueIn, measured, want)
+		}
+	}
+}
+
 func (f *fixture) makeSLODue(ctx context.Context, t *testing.T, id string) {
 	t.Helper()
 	if _, err := f.pool.Exec(ctx, "UPDATE slos SET next_eval_at = now() - interval '1 second' WHERE id = $1", id); err != nil {

@@ -121,7 +121,7 @@ export function TraceExplorer({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className="truncate font-mono text-[17px] font-medium text-ink">
+          <h1 className="font-mono text-[17px] font-medium text-ink [overflow-wrap:anywhere]">
             {trace.rootName}
           </h1>
           <StatusPill status={trace.status} />

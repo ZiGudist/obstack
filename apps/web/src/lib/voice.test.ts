@@ -6,6 +6,7 @@ import { browserVoice, englishVoice, type VoiceTrouble } from "./voice";
 function browser(available?: () => Promise<string>) {
   const said: string[] = [];
   const starts: string[] = [];
+  const aborts: boolean[] = [];
   const mics: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   const queue: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
   class SpeechRecognition {
@@ -22,7 +23,9 @@ function browser(available?: () => Promise<string>) {
     stop() {
       if (this.started) (this as any).onend(); // eslint-disable-line @typescript-eslint/no-explicit-any
     }
-    abort() {}
+    abort() {
+      aborts.push(this.started);
+    }
   }
   class SpeechSynthesisUtterance {
     constructor(public text: string) {}
@@ -43,6 +46,7 @@ function browser(available?: () => Promise<string>) {
     },
     said,
     starts,
+    aborts,
   };
 }
 
@@ -76,6 +80,8 @@ test("a cancelled recording is forgotten, and a blocked microphone says so once"
   const listening = first.voice.listen(a.on);
   first.hear("never mind");
   listening.cancel();
+  assert.deepEqual(first.aborts, [true]);
+  first.hear("never mind", " me");
   first.end();
   assert.deepEqual(a.log, ["heard never mind"]);
 

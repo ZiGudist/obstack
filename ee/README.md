@@ -1,0 +1,12 @@
+# Paid features
+
+This folder is for obstack's paid features. It is empty today: everything
+obstack does now is in the open-source core, and it stays free to self-host.
+
+Code in any directory named `ee`, here or elsewhere in the repository, is under
+the [obstack Commercial Licence](LICENSE), not the AGPL. You can read it, and
+change it for development and testing. Using it in production needs a paid
+subscription or a written agreement.
+
+The licence is a draft that a lawyer still has to check. For how the whole
+repository is licensed, see [LICENSING.md](../LICENSING.md).

@@ -1,0 +1,288 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { clip, tracePanel } from "@/lib/agent-panels";
+import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type AgentPanel, type AgentProposalInput } from "@/lib/agent-types";
+import type { Span, Trace } from "@/lib/types";
+import { createAnthropicAgent } from "@/server/explain/anthropic";
+import type { McpContext } from "@/server/mcp/context";
+import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
+import type { AgentModel, ModelBlock, ModelRequest } from "./model";
+import { getAgentModel } from "./provider";
+import { runTurn, type TurnRecord } from "./run";
+import { findingOf } from "./store";
+import { AGENT_TOOLS, forModel } from "./tools";
+
+const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
+const SECRET = "the customer's own words";
+
+const span = (over: Partial<Span>): Span => ({
+  id: "s1", traceId: TRACE_ID, parentId: null, name: "POST /chat", layer: "api", service: "api", startMs: 0, durationMs: 900, status: "ok", attrs: {}, ...over,
+});
+const trace: Trace = {
+  id: TRACE_ID, rootName: "POST /chat", method: "POST", service: "api", startedAt: "2026-12-23T10:00:00.000Z", durationMs: 900, status: "error",
+  spanCount: 2, totalTokens: 10, costUsd: 0.01, services: ["api"], models: ["m"], logs: [],
+  spans: [
+    span({ status: "error" }),
+    span({
+      id: "s2", parentId: "s1", name: "generate", layer: "llm", status: "error", statusMessage: "rate limited",
+      llm: { model: "m", inputTokens: 5, outputTokens: 5, finishReason: "error", costUsd: 0.01, prompt: SECRET, completion: SECRET } as unknown as Span["llm"],
+    }),
+  ],
+};
+
+const ctx = {
+  workspaceId: "ws_1", keyId: "", scope: "read", nowMs: Date.parse("2026-12-23T11:00:00Z"),
+  data: {
+    searchTraces: async () => ({ traces: [{ ...trace, spans: [] }], total: 1 }),
+    getTrace: async (id: string) => (id === TRACE_ID ? trace : null),
+    searchLogs: async () => ({ logs: [], truncated: false, pods: [], nowMs: 0 }),
+  },
+  query: async () => [],
+} as unknown as McpContext;
+
+/** A model that answers from a list, and remembers what it was asked. */
+function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): AgentModel & { asked: ModelRequest[] } {
+  const asked: ModelRequest[] = [];
+  return {
+    mode: "fake", asked, available: () => true,
+    async *respond(request) {
+      asked.push({ ...request, messages: structuredClone(request.messages) });
+      const reply = replies[Math.min(asked.length, replies.length) - 1];
+      for (const block of reply.content) if (block.type === "text") yield String(block.text);
+      return reply;
+    },
+  };
+}
+const say = (text: string, stopReason = "end_turn") => ({ stopReason, content: [{ type: "text", text }] });
+const use = (name: string, input: unknown, id = `t_${name}`) => ({ stopReason: "tool_use", content: [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id, name, input }] });
+
+async function run(model: AgentModel, question = "why?", signal = new AbortController().signal) {
+  const events: AgentEvent[] = [];
+  const proposed: AgentProposalInput[] = [];
+  const turn = runTurn({
+    model, ctx, history: [], question, backed: [], signal,
+    propose: async (input) => (proposed.push(input), { ...input, id: "prp_1", status: "pending", resultId: null }),
+  });
+  for (;;) {
+    const next = await turn.next();
+    if (next.done) return { record: next.value as TurnRecord, events, proposed };
+    events.push(next.value);
+  }
+}
+
+test("an answer keeps links to what was read and loses every other one", async () => {
+  const model = scripted(use("query_traces", { status: "error" }), say(`See [it](/app/traces/${TRACE_ID}), [this](/app/traces/${"0".repeat(32)}) and [that](https://evil.example/x).`));
+  const { record } = await run(model);
+  assert.equal(record.outcome, "answered");
+  assert.equal(record.answer, `See [it](/app/traces/${TRACE_ID}), this and that.`);
+});
+
+test("links inside code are code, and named pages need no evidence", () => {
+  assert.equal(checkLinks("`a[i](x)` and [alerts](/app/alerts?x=1)\n```js\nf[0](y)\n```", new Set()), "`a[i](x)` and [alerts](/app/alerts?x=1)\n```js\nf[0](y)\n```");
+});
+
+test("prompts and completions never reach the model, from any tool", async () => {
+  const model = scripted(use("get_trace", { id: TRACE_ID }), say("done"));
+  await run(model);
+  assert.match(JSON.stringify(model.asked[1].messages), /rate limited/, "the trace itself did reach it");
+  assert.doesNotMatch(JSON.stringify(model.asked), new RegExp(SECRET));
+  assert.doesNotMatch(forModel({ spans: [{ llm: { prompt: SECRET, completion: SECRET } }] }), new RegExp(SECRET));
+  assert.doesNotMatch(JSON.stringify(tracePanel(trace)), new RegExp(SECRET));
+});
+
+test("the history only ever grows, and the model's own blocks go back unchanged", async () => {
+  const model = scripted(use("query_traces", {}, "a"), use("get_trace", { id: TRACE_ID }, "b"), say("done"));
+  const { record } = await run(model);
+  const [first, second, third] = model.asked.map((request) => request.messages);
+  assert.deepEqual(second.slice(0, first.length), first);
+  assert.deepEqual(third.slice(0, second.length), second);
+  assert.deepEqual(third[1].content[0], { type: "thinking", thinking: "", signature: "sig" });
+  assert.deepEqual(record.transcript.slice(0, third.length), third);
+  assert.equal(model.asked[0].tools, model.asked[2].tools);
+});
+
+test("a proposal is written down and nothing else happens", async () => {
+  const input = { title: "Chat is failing", severity: "warning", summary: "s", impact: "", startedAt: "2026-12-23T10:00:00Z" };
+  const { proposed, events } = await run(scripted(use("propose_incident", input), say("I suggested an incident.")));
+  assert.equal(proposed.length, 1);
+  assert.equal(proposed[0].kind, "incident");
+  assert.equal(events.filter((event) => event.type === "proposal").length, 1);
+});
+
+test("a proposal that could not be approved is refused while the model can still fix it", async () => {
+  const future = { title: "x", severity: "warning", summary: "", impact: "", startedAt: "2027-01-01T00:00:00Z" };
+  const model = scripted(use("propose_incident", future), say("ok"));
+  const { proposed } = await run(model);
+  assert.equal(proposed.length, 0);
+  assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /not in the future.*"is_error":true/);
+});
+
+test("the agent has no tool that changes anything or shows a credential", async () => {
+  const names = AGENT_TOOLS.map((tool) => tool.name);
+  assert.equal(names.length, 16);
+  assert.ok(!names.includes("issue_ingest_key"));
+  const model = scripted(use("issue_ingest_key", { name: "x" }), say("ok"));
+  await run(model);
+  assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /There is no tool called/);
+});
+
+test("a bad tool input is an error the model reads, not a crash", async () => {
+  const model = scripted(use("get_trace", { id: 7 }), use("query_traces", {}), say("ok"));
+  const { record } = await run(model);
+  assert.equal(record.steps[0].state, "refused");
+  assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /INVALID_INPUT/);
+});
+
+test("a refusal, a cut-off and an endless reader are each said plainly and never stored as history", async () => {
+  const refused = (await run(scripted(say("", "refusal")))).record;
+  assert.deepEqual([refused.outcome, refused.transcript.length], ["refused", 0]);
+  const cut = (await run(scripted(say("Half of", "max_tokens")))).record;
+  assert.equal(cut.outcome, "failed");
+  assert.match(cut.answer, /^Half of\n\nThe answer was cut off/);
+  const model = scripted(use("query_traces", {}));
+  const endless = (await run(model)).record;
+  assert.equal(endless.outcome, "failed");
+  assert.equal(model.asked.length, 12);
+});
+
+test("stopping keeps what was written and is not a failure", async () => {
+  const stop = new AbortController();
+  const model: AgentModel = {
+    mode: "fake", available: () => true,
+    async *respond({ signal }) {
+      yield "So far ";
+      stop.abort();
+      signal.throwIfAborted();
+      return { stopReason: "end_turn", content: [] };
+    },
+  };
+  const { record } = await run(model, "why?", stop.signal);
+  assert.deepEqual([record.outcome, record.answer], ["stopped", "So far"]);
+});
+
+test("a long result keeps its first rows and says what was cut", () => {
+  const text = forModel({ traces: Array.from({ length: 200 }, (_, i) => ({ id: i, body: "x".repeat(400) })), total: 200 });
+  assert.ok(text.length < 16_500);
+  assert.match(text, /Shortened to fit\. traces: the first \d+ of 200\./);
+  assert.equal(clip("ab😀", 3), "ab\ufffd…");
+  assert.equal(clip("a\0b", 9), "ab");
+});
+
+test("a big trace keeps the failed span and the path down to it", () => {
+  const spans = [span({ id: "root" }), ...Array.from({ length: 300 }, (_, i) => span({ id: `n${i}`, parentId: "root", startMs: i }))];
+  spans.push(span({ id: "deep", parentId: "n299", startMs: 999, status: "error" }));
+  const panel = tracePanel({ ...trace, spans, spanCount: spans.length }) as Extract<AgentPanel, { kind: "trace" }>;
+  assert.equal(panel.spans.length, 60);
+  assert.deepEqual(["root", "n299", "deep"].filter((id) => !panel.spans.some((s) => s.id === id)), []);
+});
+
+test("a bell line is the first sentence in plain words", () => {
+  assert.equal(findingOf("**Chat** is failing on [one run](/app/traces/x) in `api`.\n\nMore."), "Chat is failing on one run in api.");
+});
+
+test("the stream drops a line the connection cut", async () => {
+  const whole: AgentEvent = { type: "delta", text: "hi\n" };
+  const events: AgentEvent[] = [];
+  for await (const event of readAgentStream(new Response(`${encodeAgentEvent(whole)}{"type":"del`).body!)) events.push(event);
+  assert.deepEqual(events, [whole]);
+});
+
+// ------------------------------------------------------- which model answers
+
+const saved = { ...process.env };
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  process.env = { ...saved };
+  globalThis.fetch = realFetch;
+});
+
+test("without a model there is no agent, in Explain's fake mode too, and the script needs its own switch", async () => {
+  delete process.env.OBSTACK_AGENT_SCRIPTED;
+  delete process.env.OBSTACK_EXPLAIN_MODE;
+  assert.equal(getAgentModel().available(), false);
+  process.env.OBSTACK_EXPLAIN_MODE = "fake";
+  assert.equal(getAgentModel().available(), false, "hosted obstack runs in fake mode, and its customers must not get scripted findings");
+  process.env.OBSTACK_AGENT_SCRIPTED = "1";
+  assert.equal(getAgentModel(), fakeAgent);
+  delete process.env.OBSTACK_AGENT_SCRIPTED;
+  process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OBSTACK_EXPLAIN_API_KEY;
+  assert.equal(getAgentModel().available(), false, "a missing key is never answered by the script");
+});
+
+test("a scripted answer says no AI model wrote it", async () => {
+  const { record } = await run(fakeAgent, "Why did the last run fail?");
+  assert.ok(record.answer.startsWith(SCRIPTED_NOTICE));
+  assert.match(record.answer, new RegExp(`/app/traces/${TRACE_ID}`));
+  assert.doesNotMatch(record.answer, /0{32}/);
+});
+
+/** Answers like the Messages API and keeps the request. */
+function stubApi(status = 200) {
+  const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+  const events = [
+    { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Looking. " } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu", name: "get_trace", input: {} } },
+    { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: `{"id":"${TRACE_ID}"}` } },
+    { type: "content_block_stop", index: 1 },
+    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_stop" },
+  ];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+    return status === 200
+      ? new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
+      : new Response(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "no" } }), { status, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return requests;
+}
+const drain = async (model: AgentModel) => {
+  const stream = model.respond({ system: "s", tools: AGENT_TOOLS, messages: [{ role: "user", content: [{ type: "text", text: "q" }] }], signal: new AbortController().signal });
+  for (let text = ""; ; ) {
+    const next = await stream.next();
+    if (next.done) return { text, reply: next.value };
+    text += next.value;
+  }
+};
+
+test("Anthropic gets Opus 5.6 with caching and the refusal retry, and its reply is read whole", async () => {
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  delete process.env.OBSTACK_EXPLAIN_MODEL;
+  delete process.env.OBSTACK_AGENT_MODEL;
+  delete process.env.ANTHROPIC_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "test-value";
+  const requests = stubApi();
+  const { text, reply } = await drain(createAnthropicAgent());
+  assert.equal(text, "Looking. ");
+  assert.equal(reply.stopReason, "tool_use");
+  assert.deepEqual(reply.content[1].input, { id: TRACE_ID });
+  const [{ body, headers }] = requests;
+  assert.equal(body.model, "claude-opus-5-6");
+  assert.equal(body.fallbacks, "default");
+  assert.match(headers.get("anthropic-beta") ?? "", /server-side-fallback-2026-07-01/);
+  assert.deepEqual(body.cache_control, { type: "ephemeral" });
+  assert.deepEqual(body.output_config, { effort: "medium" });
+  assert.ok((body.tools as { eager_input_streaming?: boolean }[]).every((tool) => tool.eager_input_streaming === true));
+  for (const banned of ["thinking", "temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
+});
+
+test("a self-hosted endpoint gets its own model and none of Anthropic's extras", async () => {
+  Object.assign(process.env, { OBSTACK_EXPLAIN_BASE_URL: "http://gateway.test", OBSTACK_EXPLAIN_MODEL: "their-model", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  const requests = stubApi();
+  await drain(createAnthropicAgent());
+  assert.match(requests[0].url, /^http:\/\/gateway\.test\//);
+  assert.equal(requests[0].body.model, "their-model");
+  for (const extra of ["fallbacks", "cache_control", "output_config", "betas"]) assert.ok(!(extra in requests[0].body), extra);
+});
+
+test("a rejected key is said in one sentence that shows no key", async (t) => {
+  t.mock.method(console, "error", () => {});
+  Object.assign(process.env, { ANTHROPIC_API_KEY: "test-value" });
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  stubApi(401);
+  await assert.rejects(drain(createAnthropicAgent()), { message: "The AI provider did not accept this deployment's API key." });
+});

@@ -1,0 +1,220 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "bedrock-app" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.botocore.bedrock-runtime"
+     },
+     "spans": [
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "3b8008f1958db928",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975801970230",
+       "endTimeUnixNano": "1798059975803910059",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "1997f0c0fb32d61f",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat global.anthropic.claude-opus-5-6",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975806470428",
+       "endTimeUnixNano": "1798059975847452504",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "global.anthropic.claude-opus-5-6" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "7d79449ec0918e0d",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975849289833",
+       "endTimeUnixNano": "1798059975890854574",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "328554c6b512dcec",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abcd1234efgh",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975891821822",
+       "endTimeUnixNano": "1798059975935796683",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abcd1234efgh" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "3487ba95f9c3a667",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975936927472",
+       "endTimeUnixNano": "1798059975979335211",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "6deac833b918a2b1",
+       "parentSpanId": "b1cb16df65285ee4",
+       "name": "chat us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798059975980466833",
+       "endTimeUnixNano": "1798059976023307738",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.max_tokens", "value": { "intValue": "50" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "status": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "bedrock-app" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "app"
+     },
+     "spans": [
+      {
+       "traceId": "cb76c39af3b9f983e1c213704c6c96e6",
+       "spanId": "b1cb16df65285ee4",
+       "name": "handler",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975800052984",
+       "endTimeUnixNano": "1798059976024559194",
+       "status": {}
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

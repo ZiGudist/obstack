@@ -1,0 +1,35 @@
+name: Feature idea
+description: Something you would like obstack to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. [What obstack does not do](https://obstack.dev/docs/what-obstack-does-not-do)
+        lists the gaps we know about, and why some of them are there.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem first, with a real example if you have one. It helps more than a finished design.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea, as rough as you like.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today?
+      description: A workaround, another tool, or nothing.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      description: Not needed. If you do, please wait until we've agreed on the idea here.
+      options:
+        - label: I'd like to work on this

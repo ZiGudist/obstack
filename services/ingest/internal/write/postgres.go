@@ -1,0 +1,86 @@
+package write
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/ptrace"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
+)
+
+// Postgres is Direct for a deployment that keeps its telemetry in Postgres: each
+// export is stored, rollups included, before its response. Small INSERTs are cheap
+// there, so there is no counterpart to Direct's async_insert.
+//
+// The usage ledger is in the same database, so an export's counts are written in
+// the transaction that stores its rows. A ledger that cannot be written therefore
+// refuses the export: storing it uncounted would be an unbilled row for good.
+type Postgres struct {
+	pool    *pgxpool.Pool
+	prices  func(workspaceID string) *pricing.Table
+	metrics *metricTurns
+}
+
+// NewPostgres builds the writer on the process's one pool, which it does not own.
+// Config's DSN and batch bounds are not used.
+func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
+	return &Postgres{
+		pool:   pool,
+		prices: pricesFor(cfg),
+		metrics: newMetricTurns(cfg.SeriesCap,
+			func(ctx context.Context, workspaceID string) ([]uint64, error) {
+				return pgtelemetry.ActiveSeries(ctx, pool, workspaceID)
+			}),
+	}
+}
+
+// CountsUsage says that each call below writes the usage it is handed.
+func (p *Postgres) CountsUsage() bool { return true }
+
+// StoreTraces maps a decoded trace export and returns once its rows and its usage
+// are committed, or with the reason neither is.
+func (p *Postgres) StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) error {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	return refused(pgtelemetry.StoreSpans(ctx, p.pool, mapping.SpanRows(workspaceID, td, p.prices(workspaceID)), usage.Queue))
+}
+
+// StoreLogs is StoreTraces for a decoded log export.
+func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) error {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	return refused(pgtelemetry.StoreLogs(ctx, p.pool, mapping.LogRows(workspaceID, ld), usage.Queue))
+}
+
+// StoreMetrics is StoreTraces for a decoded metrics export. cardinalityDrops is
+// what ConsumeMetrics reports, and means nothing when err is not nil. It is added
+// to usage here, because only here is it known.
+func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (cardinalityDrops int, err error) {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, drops int) error {
+		usage.DroppedCardinality += int64(drops)
+		return refused(pgtelemetry.StoreMetrics(ctx, p.pool, rows, usage.Queue))
+	})
+}
+
+// refused tells a value Postgres can never hold apart from a Postgres that did
+// not take it. Class 22 is a malformed or out-of-range value and 54 is one past a
+// size limit; sending the same bytes again cannot help either.
+func refused(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "54")) {
+		return fmt.Errorf("%w: %w", mapping.ErrUnstorable, err)
+	}
+	return err
+}

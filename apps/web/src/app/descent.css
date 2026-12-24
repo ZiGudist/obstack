@@ -1,0 +1,896 @@
+/*
+ * The landing page. Six colour worlds from the sky to the seabed, one fixed
+ * canvas behind them, then solid ground for the parts that need reading.
+ *
+ * Colours mirror `components/marketing/strata.ts`. Each section carries its own
+ * as a plain background, so the page is whole before (or without) WebGL; once
+ * the canvas is drawing, `data-world="on"` clears them.
+ */
+
+.descent {
+  --night: #080a1f;
+  --ink-blue: #130e78;
+  --sun: #f4ef82;
+  --coral: #ff6b52;
+  position: relative;
+  background: var(--night);
+  color: #fff;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  /* `clip`, not `hidden`: a scroll container here would break position: sticky */
+  overflow-x: clip;
+}
+.descent :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+.descent section[id] {
+  scroll-margin-top: 1rem;
+}
+#dive {
+  scroll-margin-top: -17svh; /* lands with the first story in the middle */
+}
+
+/* ── the canvas and what is pinned to it */
+
+.world-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+.descent[data-world="on"]:not([data-wet="no"]) .world-canvas {
+  visibility: visible;
+}
+.descent[data-wet="no"] .world-tags {
+  visibility: hidden;
+}
+
+.world-tags {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+.world-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.world-tag::before {
+  content: "";
+  position: absolute;
+  left: 1.6rem;
+  width: 4.5rem;
+  border-top: 1.5px solid currentColor;
+}
+.world-tag > span {
+  --glass-tint: rgb(8 10 31 / 0.5);
+  --glass-blur: 4px;
+  position: absolute;
+  left: 6.4rem;
+  translate: 0 -50%;
+  display: grid;
+  width: max-content;
+  max-width: 15rem;
+  padding: 0.65rem 1.05rem 0.7rem;
+  border-radius: 1.1rem;
+  color: #fff;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.world-tag b {
+  font-weight: 600;
+  opacity: 0.85;
+}
+.world-tag[data-failed] > span {
+  --glass-tint: rgb(255 107 82 / 0.86);
+  --glass-solid: var(--coral);
+  color: #210309;
+}
+.world-tag[data-failed] b {
+  opacity: 1;
+}
+
+/* The depth gauge: one bright lozenge slides to the layer you are in. */
+.world-gauge {
+  --glass-tint: rgb(8 10 31 / 0.34);
+  --glass-blur: 5px;
+  --row: 2.35rem;
+  position: fixed;
+  right: 1.25rem;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  padding: 0.35rem;
+  border-radius: 1.6rem;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.world-gauge::before {
+  content: "";
+  position: absolute;
+  inset: 0.35rem 0.35rem auto;
+  height: var(--row);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0.2rem 0.7rem rgb(4 6 30 / 0.3);
+  translate: 0 calc(var(--at, 0) * var(--row));
+  transition: translate 0.6s cubic-bezier(0.3, 1.45, 0.5, 1);
+}
+.world-gauge a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--row);
+  padding: 0 1.05rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1;
+  transition: color 0.3s;
+}
+.world-gauge a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.world-gauge a[aria-current] {
+  color: var(--ink-blue);
+  font-weight: 700;
+}
+@media (min-width: 1100px) {
+  .world-gauge {
+    display: flex;
+  }
+  .descent[data-world="on"][data-wet="yes"]:not([data-stratum="surface"]) .world-gauge {
+    opacity: 1;
+  }
+  .descent[data-stratum="surface"] .world-gauge,
+  .descent[data-afloat="no"] .world-gauge {
+    visibility: hidden;
+  }
+}
+
+/* ── header: one floating pane, clear above the water and smoked below it */
+
+.descent-header {
+  --glass-tint: rgb(8 10 31 / 0.6);
+  --glass-blur: 5px;
+  --glass-solid: var(--night);
+  position: fixed;
+  inset: 0.75rem clamp(0.75rem, 2.4vw, 2.2rem) auto;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 0.45rem 0.5rem 0.45rem 1.35rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transition: color 0.3s, background-color 0.3s, translate 0.45s cubic-bezier(0.3, 1.2, 0.4, 1);
+}
+.descent[data-stratum="surface"][data-head="top"] .descent-header,
+.descent[data-stratum="surface"][data-world="on"] .descent-header {
+  --glass-tint: rgb(255 255 255 / 0.3);
+  --glass-solid: #dff3e4;
+  --glass-shine: 1;
+  color: var(--ink-blue);
+}
+.descent[data-head="away"] .descent-header:not(:focus-within) {
+  translate: 0 calc(-100% - 4rem); /* clear of its own shadow */
+}
+.descent-header nav {
+  display: none;
+  gap: 1.6rem;
+}
+.descent-header nav a,
+.descent-quiet {
+  white-space: nowrap;
+}
+.descent-header nav a:hover,
+.descent-quiet:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  text-decoration-thickness: 2px;
+}
+.descent-header > div {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+.descent-quiet {
+  display: none;
+}
+@media (min-width: 640px) {
+  .descent-quiet {
+    display: inline;
+  }
+}
+@media (min-width: 1000px) {
+  .descent-header nav {
+    display: flex;
+  }
+}
+/* All seven links need 1140px. Below that the last two, Changelog and Status,
+   are in the footer only. */
+@media (max-width: 1159px) {
+  .descent-header nav a:nth-child(n + 6) {
+    display: none;
+  }
+}
+
+/* Two kinds: tinted glass for the main action, clear glass for the other one. */
+.descent-button {
+  --glass-tint: rgb(255 255 255 / 0.86);
+  --glass-solid: #fff;
+  --glass-blur: 5px;
+  --glass-shine: 0.9;
+  display: inline-block;
+  padding: 0.95rem 1.6rem;
+  border-radius: 999px;
+  color: var(--ink-blue);
+  font-weight: 650;
+  line-height: 1.2;
+}
+.descent-button[data-size="small"] {
+  padding: 0.7rem 1.2rem;
+}
+@media (max-width: 639px) {
+  .descent-header {
+    gap: 0.5rem;
+    padding-left: 1rem;
+  }
+  .descent-header .descent-button {
+    padding: 0.7rem 0.9rem;
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+}
+@media (min-width: 360px) {
+  .descent-header .descent-button {
+    white-space: nowrap;
+  }
+}
+.descent-button[data-kind="quiet"] {
+  --glass-tint: rgb(255 255 255 / 0.3);
+  --glass-solid: #dff3e4;
+}
+.descent[data-stratum="surface"][data-head="top"] .descent-header .descent-button,
+.descent[data-stratum="surface"][data-world="on"] .descent-header .descent-button,
+.surface .descent-button:not([data-kind]),
+.ascent-end .descent-button:not([data-kind]) {
+  --glass-tint: rgb(19 14 120 / 0.8);
+  --glass-solid: var(--ink-blue);
+  color: #fff;
+}
+.descent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+/* ── the strata */
+
+.stratum {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  min-height: 135svh;
+  padding: 7rem clamp(1.25rem, 3.6vw, 3.5rem);
+  background: linear-gradient(var(--from), var(--to));
+  pointer-events: none; /* the pointer belongs to the creature; text and links take it back */
+}
+.stratum > * {
+  pointer-events: auto;
+}
+.descent[data-world="on"] .stratum.stratum,
+.descent[data-world="on"] .ascent {
+  background: none;
+}
+.descent .surface { background: linear-gradient(#74ccc3, #f4ef82 76%, #1f47f0 76%); }
+#layer-api { --from: #3d6bff; --to: #1430cf; }
+#layer-agent { --from: #6d3df0; --to: #37118f; }
+#layer-tool { --from: #b9560c; --to: #7d3000; }
+#layer-llm { --from: #c9226f; --to: #7f0944; }
+#layer-infra { --from: #0a4d42; --to: #010e0d; }
+
+.stratum-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a nowrap headline must not widen the paragraph under it */
+  justify-items: start;
+  gap: 1.5rem;
+  max-width: 29rem;
+}
+.stratum-text > p {
+  font-size: 1.1875rem;
+  text-wrap: pretty;
+}
+.stratum-text blockquote {
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 75;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  padding: 0.85rem 1.2rem;
+  border-radius: 1.2rem;
+  --glass-tint: rgb(8 10 31 / 0.62);
+}
+/* What the demo button opens, said under it. Smaller than the pitch above it. */
+.stratum-text > .demo-note {
+  max-width: 25rem;
+  font-size: 0.9375rem;
+}
+.demo-trace {
+  margin-top: 1.25rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* The deeper you go, the narrower and taller the type is pressed. */
+.stratum .pressure {
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.015em;
+}
+.stratum .pressure span,
+.ascent .pressure span {
+  display: block;
+  white-space: nowrap;
+}
+.surface .pressure { --w: 150; font-size: clamp(1.72rem, 5.1vw, 5.6rem); }
+#layer-api .pressure { --w: 128; font-size: clamp(2.3rem, 5.6vw, 6rem); }
+#layer-agent .pressure { --w: 104; font-size: clamp(2.35rem, 5.7vw, 6.3rem); }
+#layer-tool .pressure { --w: 84; font-size: clamp(2.9rem, 6.8vw, 7.4rem); }
+#layer-llm .pressure { --w: 66; font-size: clamp(2.6rem, 6.7vw, 7.6rem); }
+#layer-infra .pressure { --w: 50; font-size: clamp(4.4rem, 10.5vw, 11.5rem); line-height: 0.9; letter-spacing: 0.02em; }
+
+.stratum-text > .stratum-note {
+  color: inherit;
+  font-family: var(--font-sans);
+  font-variation-settings: normal;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+
+/* The sky holds the words, the sea holds the fine print. The horizon sits at 76%. */
+.surface {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 100svh;
+  padding-top: clamp(5.5rem, 13svh, 8.5rem);
+  padding-bottom: 1.5rem;
+  color: var(--ink-blue);
+}
+.surface .stratum-text {
+  gap: clamp(1rem, 2.4svh, 1.5rem);
+}
+.surface .stratum-text > p {
+  max-width: 30rem;
+  font-weight: 500;
+}
+.surface-water {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 3rem;
+  max-width: 54rem;
+  color: #fff;
+  text-shadow: 0 0 0.5em #1f47f0, 0 0 0.9em #1f47f0;
+}
+.surface-water p {
+  --glass-tint: rgb(24 58 214 / 0.62);
+  --glass-solid: #1f47f0;
+  --glass-blur: 5px;
+  flex: 1 1 18rem;
+  max-width: 29rem;
+  padding: 0.8rem 1.2rem 0.85rem;
+  border-radius: 1.4rem;
+  text-shadow: none;
+  font-size: 0.9375rem;
+}
+/* It can land on the yellow sky or on the sea, so it brings its own water. */
+.descent-dive {
+  --glass-tint: rgb(24 58 214 / 0.82);
+  --glass-solid: #1f47f0;
+  --glass-blur: 5px;
+  padding: 0.8rem 1.4rem;
+  border-radius: 999px;
+  text-shadow: none;
+  font-weight: 650;
+}
+
+/* ── solid ground */
+
+.ground {
+  position: relative;
+  z-index: 10;
+}
+/* Every section is a band of its own colour, and meets the next one at a shoreline. */
+.ground-section {
+  position: relative;
+  padding: clamp(3.5rem, 7vw, 6rem) max(clamp(1.25rem, 3.6vw, 3.5rem), calc((100% - 71rem) / 2))
+    clamp(8rem, 15vw, 13.5rem);
+  background: var(--ground);
+  color: var(--ground-text);
+}
+.ground-section[data-ground="night"] { --ground: var(--night); --ground-text: #d6d8f3; --ground-head: #fff; }
+.ground-section[data-ground="agent"] { --ground: #40179f; --ground-text: #e6dcff; --ground-head: #fff; }
+.ground-section[data-ground="infra"] { --ground: #04382f; --ground-text: #cdf3e4; --ground-head: #fff; }
+.ground-section[data-ground="sun"] { --ground: #f4ef82; --ground-text: #130e78; --ground-head: #130e78; }
+.ground-section[data-ground="ink"] { --ground: #130e78; --ground-text: #d9dbff; --ground-head: #fff; }
+.ground-section::before,
+.ground::after {
+  /* the shoreline: the same contour lines as the membranes */
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(100% - 1px);
+  height: clamp(4rem, 8vw, 7rem);
+  pointer-events: none;
+  background: var(--ground);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 112' preserveAspectRatio='none'%3E%3Cpath d='M0 70C180 20 330 96 540 74S900 8 1120 40s230 40 320 14v58H0Z'/%3E%3Cpath d='M0 52C180 2 330 78 540 56S900-10 1120 22s230 40 320 14' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M0 60C180 10 330 86 540 64S900-2 1120 30s230 40 320 14' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat;
+}
+.ground-section:nth-child(even)::before {
+  scale: -1 1;
+}
+.ground::after {
+  inset: calc(100% - 1px) 0 auto;
+  background: var(--night);
+  scale: 1 -1;
+}
+.ground-section :focus-visible {
+  outline-color: var(--ground-head);
+}
+.ground .pressure {
+  --w: 92;
+  max-width: 18ch;
+  color: var(--ground-head);
+  font-size: clamp(2.3rem, 5.2vw, 4.6rem);
+  font-weight: 780;
+  line-height: 0.98;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.ground-lead {
+  max-width: 40rem;
+  margin: 1.5rem 0 2.75rem;
+  font-size: 1.1875rem;
+  text-wrap: pretty;
+}
+.ground h3 {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 100;
+  font-weight: 700;
+  font-size: 1.375rem;
+  line-height: 1.2;
+  color: var(--ground-head);
+}
+.ground p a {
+  color: var(--ground-head);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.ground p code {
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 75;
+  font-size: 0.9em;
+  color: var(--ground-head);
+}
+.ground-pair {
+  display: grid;
+  gap: 2.5rem clamp(2rem, 6vw, 6rem);
+  margin-top: 3.5rem;
+}
+.ground-pair p {
+  max-width: 34rem;
+  margin-top: 0.7rem;
+}
+@media (min-width: 820px) {
+  .ground-pair {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.joined {
+  margin-top: 0;
+}
+.joined ul {
+  margin-top: 1.25rem;
+}
+.joined li {
+  position: relative;
+  padding: 0.6rem 0 0.6rem 1.9rem;
+}
+.joined li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1.05rem;
+  width: 0.95rem;
+  height: 0.6rem;
+}
+/* four separate pieces, against one stem that runs through every row */
+.joined > :first-child li::before {
+  border: 2px solid #8fc9b5;
+}
+.joined > :last-child ul {
+  position: relative;
+}
+.joined > :last-child ul::before {
+  content: "";
+  position: absolute;
+  left: 0.4rem;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  border-left: 2px solid #3de6a0;
+}
+.joined > :last-child li::before {
+  background: #3de6a0;
+  border-radius: 999px 999px 2px 2px;
+}
+
+/* the agents section */
+.agents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3.5rem clamp(2rem, 6vw, 6rem);
+}
+.agents pre {
+  margin-bottom: 1.6rem;
+  padding: 1.1rem 1.3rem;
+  border-radius: 1.2rem;
+  background: #b693ff;
+  color: #1c0750;
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 75;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  /* wraps rather than scrolls: a soft wrap still copies as one command */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agents p + p {
+  margin-top: 1rem;
+}
+.agents > div > p:not(.ground-lead) {
+  max-width: 36rem;
+}
+.agents > div > h3 {
+  margin-top: 3rem;
+  margin-bottom: 0.7rem;
+}
+.agents > div > h3 + p {
+  margin-bottom: 1.4rem;
+}
+@media (min-width: 1000px) {
+  .agents {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    align-items: start;
+  }
+}
+.agent-tools {
+  display: grid;
+  gap: 1.5rem;
+}
+.agent-tools ul {
+  position: relative;
+  padding-left: 0.1rem;
+}
+.agent-tools ul::before {
+  content: "";
+  position: absolute;
+  left: 0.62rem;
+  top: 0.6rem;
+  bottom: 0.6rem;
+  border-left: 2px solid #b693ff;
+}
+.agent-tools button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 2.1rem;
+  padding: 0.3rem 0 0.3rem 2.3rem;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 75;
+  font-size: 0.9375rem;
+  color: #e6dcff;
+  cursor: pointer;
+  transition: color 0.15s, translate 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.agent-tools button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1.15rem;
+  height: 0.75rem;
+  translate: 0 -50%;
+  background: #b693ff;
+  border-radius: 999px 999px 3px 3px;
+  transition: background-color 0.15s, scale 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.agent-tools button[aria-pressed="true"] {
+  color: #fff;
+  translate: 0.4rem 0;
+}
+.agent-tools button[aria-pressed="true"]::before {
+  background: #ffd34d;
+  scale: 1.35;
+}
+.agent-tool-detail {
+  min-height: 11.5rem;
+}
+.agent-tool-detail code {
+  display: block;
+  margin-top: 0.9rem;
+  font-family: var(--font-mono);
+  font-variation-settings: "wdth" 75;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  color: #ffd34d;
+  overflow-wrap: anywhere;
+}
+
+/* connections: names set as running text, wide when they work today */
+.connector-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3.3vw, 2.75rem);
+  line-height: 1.25;
+}
+.connector-list li {
+  font-variation-settings: "wdth" 130;
+  font-weight: 800;
+}
+.connector-list li[data-soon] {
+  font-variation-settings: "wdth" 60;
+  font-weight: 400;
+}
+.connector-list li span {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+}
+
+.steps {
+  display: grid;
+  gap: 2.25rem clamp(2rem, 4vw, 4rem);
+  margin: 2.75rem 0 4.5rem;
+  counter-reset: step;
+}
+.steps li {
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: 0.7rem;
+  font-family: var(--font-display);
+  font-size: 3.4rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffb43f;
+}
+/* one, two, three: each one is closer in, so each one is squeezed a little more */
+.steps li:nth-child(1)::before { font-variation-settings: "wdth" 150; }
+.steps li:nth-child(2)::before { font-variation-settings: "wdth" 100; }
+.steps li:nth-child(3)::before { font-variation-settings: "wdth" 50; }
+.steps p {
+  margin-top: 0.6rem;
+}
+@media (min-width: 820px) {
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.plans {
+  display: grid;
+  border-top: 2px solid #3b4389;
+}
+.plans > div {
+  padding: 1.75rem 0;
+  border-bottom: 1px solid #252b63;
+}
+.plans .plan-price {
+  margin: 0.4rem 0 0.2rem;
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 120;
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #fff;
+}
+.plans .plan-price[data-planned] {
+  font-variation-settings: "wdth" 60;
+  font-weight: 400;
+  color: #a3a9d6;
+}
+.plans .plan-price span {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 400;
+  color: #d6d8f3;
+}
+.plans > div[data-hot] h3 {
+  color: #ffd34d;
+}
+.plan-note {
+  font-size: 0.9375rem;
+}
+.plans ul {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.55rem;
+}
+.plans li {
+  display: grid;
+  grid-template-columns: 1.1rem 1fr;
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.plans li svg {
+  width: 1.1rem;
+  margin-top: 0.2rem;
+  color: #3de6a0;
+}
+@media (min-width: 900px) {
+  .plans {
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid #252b63;
+  }
+  .plans > div {
+    padding: 1.9rem 1.6rem 2.2rem;
+    border-bottom: 0;
+  }
+  .plans > div + div {
+    border-left: 1px solid #252b63;
+  }
+  .plans > div:first-child {
+    padding-left: 0;
+  }
+}
+
+/* ── the way back up */
+
+.ascent {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  min-height: 420svh;
+  color: var(--ink-blue);
+  background: linear-gradient(
+    #042c26, #7f0944 20%, #ad4a08 38%, #5326c9 55%, #1f47f0 72%,
+    #74ccc3 76%, #f4ef82 94.2%, #1f47f0 94.2%
+  );
+  pointer-events: none;
+}
+/* The hero's twin: words in the sky, the footer in the water. */
+.ascent-end {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3rem;
+  width: 100%;
+  min-height: 100svh;
+  padding: clamp(5.5rem, 13svh, 8.5rem) clamp(1.25rem, 3.6vw, 3.5rem) 1.6rem;
+}
+.ascent-end .pressure {
+  --w: 150;
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.015em;
+  font-size: clamp(1.9rem, 5.1vw, 5.6rem);
+}
+.ascent-end .stratum-text > p {
+  font-weight: 500;
+}
+.ascent footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  width: 100%;
+  padding-top: 1.1rem;
+  color: #fff;
+  text-shadow: 0 0 0.5em #1f47f0, 0 0 0.9em #1f47f0;
+  border-top: 2px solid currentColor;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.ascent footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+.ascent footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+/* ── phones: the creature keeps the top of the screen, the words take the bottom */
+
+@media (max-width: 819px) {
+  .stratum:not(.surface) {
+    align-items: flex-end;
+    padding-bottom: 14svh;
+  }
+  .stratum-text {
+    gap: 1.1rem;
+  }
+  .stratum:not(.surface) .stratum-text {
+    text-shadow: 0 0 1.2rem rgb(0 0 0 / 0.4);
+  }
+  .surface .pressure {
+    font-size: clamp(1.7rem, 8.6vw, 3.6rem);
+  }
+  .descent-actions {
+    gap: 0.6rem;
+  }
+  /* The planet is behind this line at phone width, and ink on orange is not text. */
+  .surface .stratum-text > .demo-note {
+    align-self: flex-start;
+    padding: 0.55rem 0.85rem;
+    border-radius: 0.95rem;
+    background: rgb(247 251 226 / 0.86);
+  }
+  .descent-actions .descent-button {
+    padding: 0.85rem 1.1rem;
+    font-size: 0.9375rem;
+  }
+  .surface .pressure span {
+    white-space: normal;
+  }
+  .ascent-end .pressure {
+    font-size: 7.4vw;
+  }
+  #layer-api .pressure { font-size: 10.4vw; }
+  #layer-agent .pressure { font-size: 9.6vw; }
+  #layer-tool .pressure { font-size: 11.6vw; }
+  #layer-llm .pressure { font-size: 9.9vw; }
+  #layer-infra .pressure { font-size: 18vw; }
+  .stratum-text > p {
+    font-size: 1.0625rem;
+  }
+  .world-tag::before {
+    left: 0.8rem;
+    width: 1.6rem;
+  }
+  .world-tag > span {
+    left: 2.6rem;
+    max-width: 9.6rem;
+    font-size: 0.75rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: 0.95rem;
+  }
+  .world-tag[data-side="left"]::before {
+    left: auto;
+    right: 0.8rem;
+  }
+  .world-tag[data-side="left"] > span {
+    left: auto;
+    right: 2.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .descent * {
+    transition: none !important;
+  }
+}

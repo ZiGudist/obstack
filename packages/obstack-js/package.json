@@ -1,0 +1,86 @@
+{
+  "name": "obstack-js",
+  "version": "0.1.0",
+  "description": "Agent observability for Node.js in two lines: OpenTelemetry setup, and spans for LLM calls, agent steps and tools",
+  "keywords": [
+    "opentelemetry",
+    "observability",
+    "tracing",
+    "llm",
+    "agents",
+    "openai",
+    "anthropic",
+    "ai-sdk"
+  ],
+  "homepage": "https://obstack.dev/docs/sdks/typescript",
+  "bugs": {
+    "url": "https://github.com/ZiGudist/obstack/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZiGudist/obstack.git",
+    "directory": "packages/obstack-js"
+  },
+  "license": "Apache-2.0",
+  "private": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@opentelemetry/api": ">=1.9.0 <1.10.0",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.221.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.221.0",
+    "@opentelemetry/instrumentation": "^0.221.0",
+    "@opentelemetry/instrumentation-http": "^0.221.0",
+    "@opentelemetry/sdk-logs": "^0.221.0",
+    "@opentelemetry/sdk-node": "^0.221.0",
+    "@opentelemetry/sdk-trace": "^2.10.0"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sdk": ">=0.50 <2",
+    "ai": ">=5 <8",
+    "openai": ">=4.85 <8"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    },
+    "openai": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^0.117.1",
+    "@opentelemetry/context-async-hooks": "^2.10.0",
+    "@types/node": "^20",
+    "ai": "^6.0.256",
+    "ai7": "npm:ai@7.0.85",
+    "anthropic0137": "npm:@anthropic-ai/sdk@0.137.0",
+    "anthropic125": "npm:@anthropic-ai/sdk@1.25.0",
+    "openai": "^7.8.0",
+    "openai487": "npm:openai@4.87.0",
+    "tsx": "^4.23.12",
+    "typescript": "^5"
+  }
+}

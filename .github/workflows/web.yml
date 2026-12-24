@@ -1,0 +1,296 @@
+name: web
+
+on:
+  pull_request:
+    branches:
+      - master
+
+concurrency:
+  group: web-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Single path anchor for this job (K3-ii): the workspace root. CI runs the
+    # exact same root-delegated commands the runbooks tell humans to run (`npm
+    # ci`/`npm run build`/`npm test`) — one definition of the suite for both —
+    # and those root scripts cover `apps/web` transitively via the npm
+    # workspace wiring, so this anchor does not need to chase the app's path.
+    #
+    # The build runs BEFORE the tests (S4.4 R1 should-fix A): two arms read the
+    # prerendered HTML, and a suite that runs first can only skip them. The
+    # compose stack still comes up before both, because the DSN-backed
+    # integration tests dial it.
+    working-directory: .
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    # Bounds a required check: without it a wedged build would hold the PR
+    # for the 360-minute GitHub default.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # D160, and the cheapest step in this job so it runs before anything boots.
+      # One key class exists and its prefix is `ok_live_` (D139); the two
+      # fabricated prefixes S3.2 deleted are spelled in the pattern below and
+      # nowhere else, because a demo that exhibits a credential shape the product
+      # cannot issue teaches a lie (D144/D159). `git grep` searches tracked files
+      # only.
+      - name: No fabricated key prefixes (D144/D159/D160)
+        run: |
+          if git grep -nE "ob_(live|read)_" -- .github apps demo deploy packages services ':(glob)*.md'; then
+            echo "::error::the real key prefix is ok_live_ — see the comment above this step"
+            exit 1
+          fi
+
+      # K1, same mechanism as go.yml: ClickHouse comes up via the same compose
+      # service local dev uses — one definition of the D11 users
+      # (deploy/compose/clickhouse/users.d), never a second copy. This is what
+      # makes the ClickHouse-backed integration tests
+      # (apps/web/src/server/queries/traces.integration.test.ts) actually run
+      # here instead of skipping (T3's E1 escalation, ruled onto this job).
+      #
+      # `ingest` rides along for the same K1 reason: it owns the obstack
+      # database and its DDL, applied at boot from the migrations embedded in
+      # the binary (docker-compose.yml's own words). A bare `up clickhouse` on
+      # CI's fresh volume has no schema at all, so the tests fail with
+      # UNKNOWN_DATABASE — measured on this job's first enforced run, not
+      # assumed — and the alternative (this job hand-applying DDL) would be a
+      # second definition of the migration path, which K1 refuses.
+      #
+      # Postgres is not named here because it does not need to be: `ingest`
+      # depends on it with `condition: service_healthy`, so compose starts it
+      # first and holds ingest back until it answers, and the same boot applies
+      # the second embedded set (services/ingest/pgmigrations/*.sql, in filename
+      # order) to it. A returning `--wait` therefore means a healthy, migrated
+      # Postgres — which is what the test step below dials.
+      - name: Start ClickHouse + ingest (deploy/compose; Postgres rides ingest's depends_on)
+        run: docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 120 clickhouse ingest
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          # Active-LTS major meeting Next 16.3's documented floor (Node.js
+          # 20.9.0+, node_modules/next/dist/docs/01-app/02-guides/upgrading/version-16.md).
+          node-version: '24'
+          # Caches npm's package-download cache only, keyed on package-lock.json.
+          # Does not cache `.next` build output, so it carries no risk of the M1
+          # F6 finding (build reuses cached prerenders across OBSTACK_DATA_MODE
+          # changes) — nothing OBSTACK_DATA_MODE-shaped is persisted here.
+          cache: 'npm'
+
+      - run: npm ci
+
+      # BEFORE the tests, deliberately (S4.4 R1 should-fix A). Two arms of the
+      # suite read `apps/web/.next/server/app` — the fence's rendered-page
+      # sweep (`src/app/landing-fence.test.ts` (b')) and the docs' body-link
+      # check (`src/lib/docs/doc-links.test.ts`) — because a claim that only
+      # appears once a page is COMPOSED cannot be caught by reading sources.
+      # `npm test` does not build, so with the build after it those arms
+      # skipped here for a whole sprint while passing on developer machines
+      # that happened to have a `.next`. Both now fail under `CI` when the
+      # directory is missing, which makes this ordering load-bearing rather
+      # than a preference: move it back down and the job goes red naming this
+      # step.
+      #
+      # No env: `resolveMode()` defaults to "mock" (server/data.ts:52), which
+      # is the mode that prerenders `/`, `/login`, `/signup` and both docs
+      # mounts as static HTML — the artifacts those two arms read.
+      - run: npm run build
+
+      # D36 skip trap, mirroring go.yml's: the ClickHouse integration tests
+      # skip themselves when no ClickHouse answers, and the Postgres ones when
+      # the DSN below is unset (a Postgres that does not answer FAILS them, it
+      # never skips them), so a green run proves nothing unless an unexpected
+      # skip fails the job. The env is the readonly web user against the
+      # compose ClickHouse above — deploy/compose/README.md's
+      # live-mode block, reused rather than copied into a second config
+      # artifact — plus the Postgres DSN the *.integration.test.ts files dial.
+      #
+      # node:test's reporter differs by version/TTY (tap piped on some
+      # versions, spec on others), so the trap fails CLOSED: the runner's own
+      # "skipped N" summary must be present and must agree with the skip lines
+      # this grep can see — a reporter change that hid skips goes red instead
+      # of hollow (S2.0 L1).
+      - env:
+          CLICKHOUSE_URL: http://127.0.0.1:8123
+          CLICKHOUSE_USER: obstack_web
+          CLICKHOUSE_PASSWORD: obstack_web_dev
+          # apps/web/src/server/*.integration.test.ts skip themselves on exactly
+          # one condition — this variable being unset — so setting it here is
+          # what makes them run, and the trap below is what keeps them running.
+          # A dead address does NOT get them a skip: they fail loudly naming
+          # what they dialled.
+          #
+          # No Postgres service container, deliberately (D130): the compose
+          # Postgres started above is already here, already migrated by ingest's
+          # boot migrator from the checked-in services/ingest/pgmigrations —
+          # the same K1 argument the ClickHouse comment above makes, and the
+          # only way this job avoids owning a second definition of that schema.
+          # A service container would also publish 5432 against compose's own
+          # publish of it (measured: `Bind for 127.0.0.1:5432 failed: port is
+          # already allocated`), and service containers start before step 1, so
+          # the collision would kill the compose step rather than any test.
+          # Dev credentials, one definition, the same DSN string go.yml uses.
+          OBSTACK_TEST_POSTGRES_DSN: postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack
+        run: |
+          set +e
+          npm test 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          set -e
+
+          # Skip allowlist (K4): empty today. Add test names here, with a
+          # comment naming the reviewed reason, before adding a skip to any
+          # *.test.ts or *.test.tsx file (the runner's glob covers both since
+          # D54(i)) — an unlisted skip must fail this job.
+          allowed_skips=()
+
+          # The runner's own summary count ("# skipped N" under tap,
+          # "ℹ skipped N" under spec). Missing summary = fail closed.
+          skip_count=$(grep -E ' skipped [0-9]+$' test-output.log | awk '{print $NF}' | tail -1)
+          if [ -z "$skip_count" ]; then
+            echo "::error::no node:test skipped-count summary in the output — the skip trap cannot verify, failing closed"
+            exit 1
+          fi
+
+          # Per-skip lines: "ok N - name # SKIP reason" (tap) or
+          # "﹣ name (skipped: reason)" (spec).
+          skip_lines=$(grep -E -- '# SKIP|\(skipped' test-output.log || true)
+          seen=0
+          fail=0
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            seen=$((seen + 1))
+            listed=0
+            for a in "${allowed_skips[@]:-}"; do
+              # the :- fallback expands an empty allowlist to one empty
+              # entry, and *""* would match every line — never allowlist it
+              [ -z "$a" ] && continue
+              case "$line" in *"$a"*) listed=1 ;; esac
+            done
+            if [ "$listed" -eq 0 ]; then
+              echo "::error::unexpected test skip, not on the allowlist: $line"
+              fail=1
+            fi
+          done <<< "$skip_lines"
+
+          if [ "$seen" -ne "$skip_count" ]; then
+            echo "::error::the runner counted $skip_count skip(s) but the trap saw $seen skip line(s) — reporter format drift, failing closed"
+            fail=1
+          fi
+
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
+
+          exit "$status"
+
+      # The other telemetry store: the same suites, the same rows and the same
+      # expectations as above, with OBSTACK_TELEMETRY_STORE=postgres and no
+      # ClickHouse address. The suites are the ones that seed telemetry, found by
+      # the helper they seed it with, so a new one is in this run without being
+      # listed here.
+      #
+      # The `telemetry` schema is applied by the ingest binary, like every other
+      # schema in this job (K1). Compose's own ingest does not apply it: it stores
+      # in ClickHouse, and its Postgres stays without the schema.
+      #
+      # The skip trap is the one above with nothing to allow: the runner's own
+      # count has to be there and has to be zero.
+      - name: Telemetry suites on Postgres (OBSTACK_TELEMETRY_STORE=postgres)
+        env:
+          OBSTACK_TEST_TELEMETRY_STORE: postgres
+          OBSTACK_TEST_POSTGRES_DSN: postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack
+        run: |
+          set -o pipefail # GitHub's default shell is `bash -e`, where tee would hide a failure
+          docker compose -f deploy/compose/docker-compose.yml run --rm --no-deps \
+            -e OBSTACK_TELEMETRY_STORE=postgres ingest pg-migrate
+
+          cd apps/web
+          mapfile -t suites < <(grep -rl '@/server/testing/telemetry' src --include='*.test.ts' --include='*.test.tsx')
+          if [ "${#suites[@]}" -eq 0 ]; then
+            echo "::error::found no suite that seeds telemetry, so this step would prove nothing"
+            exit 1
+          fi
+          npx tsx --conditions react-server --test "${suites[@]}" 2>&1 | tee test-output.log
+          if ! grep -qE ' skipped 0$' test-output.log; then
+            echo "::error::a telemetry suite was skipped on Postgres, or the runner printed no skipped count"
+            exit 1
+          fi
+
+      # D354 (S5 F5): the hosted arm of D340's copy flip is only exercised by
+      # a build that actually sets OBSTACK_APP_ORIGIN — the step above never
+      # does (S4.4 R1's ordering keeps it unset so `/`, `/login`, `/signup`
+      # and both docs mounts prerender as static HTML, which the fence's (b')
+      # and doc-links' arms need). So this is a SECOND, disposable build in
+      # the same mode with the origin set, proving the hosted sentences
+      # actually derive from the env rather than only having been read once
+      # on a laptop. `app.example.test` is a CI probe input, not copy — U11
+      # forbids a literal `obstack.dev` in source, and this is not source.
+      - name: Second build — hosted arm (OBSTACK_APP_ORIGIN set)
+        env:
+          OBSTACK_DATA_MODE: mock
+          OBSTACK_APP_ORIGIN: https://app.example.test
+        run: npm run build
+
+      # Only the D340/D354 fence and copy suites, not a second full `npm
+      # test`: the ClickHouse/Postgres integration arms and the CloudWatch
+      # harness below have nothing to do with the hosted arm and would just
+      # re-run unchanged against a build whose mode this step did not touch.
+      # Invoked directly with the same runner and flags apps/web's own `test`
+      # script uses (`apps/web/package.json`), scoped to the four files this
+      # arm is actually proving; `working-directory` overrides the job
+      # default (root) for this one step.
+      #
+      # OBSTACK_APP_ORIGIN carried into the TEST env too, not just the build:
+      # `landing-fence.test.ts` (b')'s D354 fail-not-skip assertion checks
+      # this process's own env against the artifact's baked CTA, so a future
+      # CI edit that sets the origin on one step and not the other goes red
+      # here instead of silently reading the artifact as unset (S4.4 L3).
+      - name: Hosted-arm tests (OBSTACK_APP_ORIGIN set)
+        working-directory: apps/web
+        env:
+          OBSTACK_APP_ORIGIN: https://app.example.test
+        run: npx tsx --conditions react-server --test "src/app/landing-fence.test.ts" "src/lib/app-href.test.ts" "src/app/signup/mock-mode.test.ts" "src/app/robots.test.ts"
+
+      # S4.2: the CloudWatch forwarder is the one deployable artifact that runs
+      # in someone else's AWS account (D254), so both halves of it are exercised
+      # here rather than left to a reader: its harness invokes the real handler
+      # against the captured AWS envelope fixture the ingest tests also read, and
+      # the packaging step proves the zip an operator is told to build actually
+      # builds. It rides this job because it is Node and this job already has
+      # Node — no new job name (K3), no new runner minutes for a toolchain.
+      #
+      # It is deliberately NOT an npm workspace member: the artifact has zero
+      # dependencies, and adding it to the root workspaces globs would put a
+      # deployable into the app's lockfile for nothing.
+      # The two env vars turn on the live leg: this job already has compose
+      # ingest up on 127.0.0.1:4318 with the `ok_dev_local` continuity key the
+      # pg-migrate seed writes, so the handler is exercised against a REAL
+      # endpoint rather than a stubbed fetch. Without them the leg skips, which
+      # is what a laptop with no stack up gets.
+      - name: CloudWatch forwarder — harness + zip
+        working-directory: deploy/cloudwatch-forwarder
+        env:
+          OBSTACK_TEST_INGEST_URL: http://127.0.0.1:4318/v1/integrations/cloudwatch
+          OBSTACK_TEST_API_KEY: ok_dev_local
+        run: |
+          node --test
+          node package.mjs
+
+      - name: Upload the CloudWatch forwarder zip
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cloudwatch-forwarder
+          path: deploy/cloudwatch-forwarder/dist/cloudwatch-forwarder.zip
+          if-no-files-found: error
+
+      # `down -v` takes the whole project, Postgres and its named volume
+      # included — nothing this job wrote survives into another run.
+      - name: Stop the compose stack (deploy/compose)
+        if: always()
+        run: docker compose -f deploy/compose/docker-compose.yml down -v

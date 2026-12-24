@@ -1,0 +1,65 @@
+export const frontmatter = {
+  title: "Azure AI Foundry",
+  description: "Trace Azure OpenAI and Foundry calls from your app, and see the real model behind each deployment name.",
+};
+
+# Azure AI Foundry
+
+This covers Azure OpenAI and the other models you deploy in Azure AI Foundry. Your
+app sends the traces, through an OpenTelemetry instrumentation of the client it
+uses. The tracing in the Foundry portal goes to Azure Application Insights, not to
+obstack.
+
+## Set it up
+
+This is for Python with the `openai` package. Add three packages:
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` and
+`openinference-instrumentation-openai`.
+
+```python
+from openinference.instrumentation.openai import OpenAIInstrumentor
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+trace.set_tracer_provider(provider)
+
+OpenAIInstrumentor().instrument()
+```
+
+Then point it at obstack with the environment variables from the
+[quickstart](/docs/quickstart#send-your-first-trace). It works for `AzureOpenAI`
+and for `OpenAI` with an Azure address in `base_url`.
+
+| Client | Instrumentation | Checked with |
+|---|---|---|
+| `openai` | [OpenInference](/docs/sdks/bring-your-own-otel#openinference) | 0.1.81 |
+| `openai` | [OpenLLMetry](/docs/sdks/bring-your-own-otel#openllmetry) | 0.64.2 |
+| `openai` | OpenTelemetry's `openai-v2` | 2.3b0 |
+| `azure-ai-inference` | its own, `AIInferenceInstrumentor` | 1.0.0b9 |
+
+Use one of them. Two send each call twice, and obstack counts both.
+
+## Deployment names
+
+In Azure you call a deployment, and you choose its name. That name can say nothing
+about the model, or name another model. obstack shows and prices the model that
+Azure says **answered**. A deployment called `gpt-4o` that runs GPT-4.1 nano is
+priced as GPT-4.1 nano.
+
+If the answer names no model, for example because the call failed, obstack uses the
+deployment name. If the answer names a model that is not in the price list, the
+call stays unpriced.
+
+## Limits
+
+- Azure sends no price, so the cost is an estimate at the model maker's list price.
+  Regional and data-zone deployments cost more than that, and provisioned
+  throughput is billed by the hour.
+- obstack knows a call is Azure's from the provider name or from an address ending
+  in `.azure.com`. Behind your own proxy address, some instrumentations report
+  neither, and the deployment name is then read as a model name.
+- Only Python has been tested.

@@ -1,0 +1,183 @@
+import "server-only";
+
+/**
+ * The billing contract, stated once (D168). Everything below is the shape both
+ * implementations answer in — `polar.ts` against Polar, `fake.ts`
+ * against a Map — so nothing outside this directory ever learns what a Polar
+ * object looks like, and no second copy of "what a checkout is" exists.
+ *
+ * The rest of the product reaches billing through `index.ts` (`getBilling()`),
+ * and through `reconcile.ts` for the two writes. Ingest never appears here at
+ * all: the Go service meters into our own Postgres ledger and never calls Polar
+ * (D110), so nothing on this page is on a hot path.
+ */
+
+/**
+ * Which implementation answers. `fake` is the default and the only one CI ever
+ * runs — no Polar secret enters GitHub Actions (D168). The other two are one
+ * implementation against two Polar environments (D338): `polar-sandbox` is the
+ * sandbox rail the D194 evidence run measured, `polar` is the production rail a
+ * hosted deployment bills on. Production runs `polar` and nothing else (D344) —
+ * `fake` would hand out Pro for free and `polar-sandbox` would take a checkout
+ * no card ever paid.
+ *
+ * `off` is no implementation at all: a self-hosted install that sells nothing.
+ * No plan limits anything there (`server/plan-limits.ts`), so nothing asks for a
+ * client, and asking for one throws.
+ */
+export type BillingMode = "off" | "fake" | "polar-sandbox" | "polar";
+
+/** The modes that talk to Polar — both of them, narrowed by `isPolar`. */
+export type PolarMode = Exclude<BillingMode, "off" | "fake">;
+
+/**
+ * The plan ids the billing rail names, and the ONLY plan facts that live in
+ * TypeScript. Everything a plan IS — quota, retention, price — is a row in
+ * `plans` (D163), read through `server/usage.ts`; these two are keys into that
+ * table, needed here because D169 rules the subscription webhooks to a plan by
+ * name rather than by a product lookup.
+ */
+export const PLAN_FREE = "free";
+export const PLAN_PRO = "pro";
+
+/**
+ * The query parameter a returning checkout carries. Exported because the
+ * settings page reads it and `createCheckout` writes it — one definition of the
+ * return contract, so a rename cannot leave the reader looking for the old name.
+ */
+export const CHECKOUT_RETURN_PARAM = "checkout";
+
+/** What a plan change asks for. The workspace is the caller's session, never a form field (D148). */
+export interface CheckoutRequest {
+  workspaceId: string;
+  planId: string;
+  /** An app-relative path — where the customer lands afterwards, carrying `?checkout=<id>`. */
+  returnPath: string;
+}
+
+/** What creating one answers with: where to send the browser, and the id to reconcile by. */
+export interface CreatedCheckout {
+  url: string;
+  checkoutId: string;
+}
+
+/**
+ * A checkout as we read it back — the TRIGGER and its binding proof, and no
+ * more (D195). Polar's five states collapse to three because three is all the
+ * reconciler does anything with: still going, paid, over. It carries no plan and
+ * no ids, because a finished checkout no longer writes a plan row from itself:
+ * it is the doorbell that makes `reconcileCheckout` re-read the subscription's
+ * present state through `getSubscriptionState` and converge to exactly that.
+ *
+ * `externalCustomerId` is the workspace the checkout was created for, and it is
+ * on this interface for one reason: the checkout id arrives on the return path
+ * as a URL parameter, so it is caller-supplied. Without the workspace to compare
+ * it against, pasting someone else's succeeded checkout id would drive a sync
+ * of YOUR workspace off THEIR checkout — `reconcileCheckout` refuses exactly
+ * that before it reads any rail state (D148/D176).
+ */
+export interface CheckoutState {
+  status: "open" | "succeeded" | "expired";
+  externalCustomerId?: string;
+}
+
+/**
+ * The customer's CURRENT subscription on the rail (D195/D168) — the one fact
+ * convergence writes a plan from. `active` is the whole verdict: a live
+ * subscription (Polar `active`/`trialing`, and `past_due` which keeps its
+ * entitlements per D169) means the workspace is on `pro` and the two ids are
+ * the ones to store; anything else — canceled, revoked, unpaid, or NO
+ * subscription at all — means `free` with both ids nulled.
+ *
+ * This is what makes a spent checkout id and a re-delivered `active` event both
+ * harmless: neither carries a plan, and re-reading THIS is what they trigger, so
+ * a bookmark or a retry that lands after a revocation reads the revoked present
+ * and converges to free rather than replaying a stale grant.
+ */
+export interface SubscriptionState {
+  active: boolean;
+  customerId: string | null;
+  subscriptionId: string | null;
+}
+
+/**
+ * A checkout id that names nothing — Polar answers 404, the fake throws the
+ * same class. Its own type so `reconcileCheckout` can tell "that id is not a
+ * checkout" (a stale link or a hostile parameter, and nothing to do) apart from
+ * "Polar is down", which must never be quietly reported as an expired session.
+ */
+export class UnknownCheckout extends Error {
+  constructor(checkoutId: string, options?: { cause?: unknown }) {
+    super(`no checkout ${JSON.stringify(checkoutId)}`, options);
+    this.name = "UnknownCheckout";
+  }
+}
+
+/**
+ * One metered fact, as the reporter sends it (D170). `externalId` is the
+ * deduplication key Polar honours server-side — a deterministic id per
+ * (workspace, window) is what makes re-sending a closed window free, which is
+ * why this module has no send-log and no watermark.
+ */
+export interface UsageEvent {
+  externalCustomerId: string;
+  externalId: string;
+  name: string;
+  timestamp: Date;
+  metadata: Record<string, string | number | boolean>;
+}
+
+/** Polar's own answer: what landed, and what it had already seen. */
+export interface UsageIngestResult {
+  inserted: number;
+  duplicates: number;
+}
+
+/**
+ * A validated webhook, normalised to what D169 says we DO about it. The Polar
+ * payload shapes stop here: the route switches on `consumed`, so the consumed
+ * set is a fact about this type rather than a chain of field reads spread
+ * across a handler.
+ *
+ * `none` is the majority and is not a failure — a valid event we have no work
+ * for still gets a 200, because an unACKed delivery costs ten retries.
+ */
+export type WebhookEvent =
+  | {
+      consumed: "checkout";
+      type: string;
+      checkoutId: string;
+      workspaceId: string;
+      succeeded: boolean;
+    }
+  | {
+      consumed: "plan";
+      type: string;
+      workspaceId: string;
+      planId: string;
+      customerId: string | null;
+      subscriptionId: string;
+    }
+  | { consumed: "none"; type: string };
+
+/**
+ * The five calls, and the whole of what billing can do. `verifyWebhook` is
+ * synchronous because both implementations verify in-process — the real one
+ * through the SDK's `validateEvent`, the fake through an HMAC — and it THROWS on
+ * a bad signature rather than returning a verdict, so a caller cannot forget to
+ * check one.
+ */
+export interface BillingClient {
+  readonly mode: BillingMode;
+  createCheckout(request: CheckoutRequest): Promise<CreatedCheckout>;
+  getCheckout(checkoutId: string): Promise<CheckoutState>;
+  /**
+   * The customer's present subscription state, read by workspace id (D195).
+   * `syncPlanFromRail` converges the plan row to exactly this, so a trigger —
+   * a returning checkout or a lifecycle webhook — never carries the plan; it
+   * only makes this read happen.
+   */
+  getSubscriptionState(workspaceId: string): Promise<SubscriptionState>;
+  ingestUsage(events: UsageEvent[]): Promise<UsageIngestResult>;
+  verifyWebhook(rawBody: string, headers: Record<string, string>): WebhookEvent;
+}

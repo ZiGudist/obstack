@@ -1,0 +1,916 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
+	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
+	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
+)
+
+// The serverless mode end to end: the wiring runServerless builds, a real
+// telemetry store and a real Postgres, requests over HTTP. What is asserted is always
+// read back the moment the response arrives. There is no sleep and no polling
+// here, because an instance that has answered may never run again.
+
+const testCronSecret = "cron-secret-for-tests-only"
+
+// gate stands between the service and one of its databases so that a test can
+// take that database away from the service alone. It also counts connections, which is how "this
+// tick never touched ClickHouse" is observed rather than inferred.
+type gate struct {
+	ln     net.Listener
+	target string
+	dials  atomic.Int64
+	epoch  atomic.Int64
+
+	mu     sync.Mutex
+	closed bool
+	conns  map[net.Conn]struct{}
+}
+
+func newGate(t *testing.T, target string) *gate {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	g := &gate{ln: ln, target: target, conns: map[net.Conn]struct{}{}}
+	t.Cleanup(func() { ln.Close(); g.shut() })
+	go func() {
+		for {
+			client, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			g.dials.Add(1)
+			go g.pipe(client)
+		}
+	}()
+	return g
+}
+
+func (g *gate) pipe(client net.Conn) {
+	defer client.Close()
+	server, err := net.Dial("tcp", g.target)
+	if err != nil {
+		return
+	}
+	defer server.Close()
+
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	g.conns[client], g.conns[server] = struct{}{}, struct{}{}
+	g.mu.Unlock()
+
+	epoch := g.epoch.Load()
+	done := make(chan struct{}, 2)
+	forward := func(dst, src net.Conn) {
+		defer func() { done <- struct{}{} }()
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := src.Read(buf)
+			if err != nil {
+				return
+			}
+			if g.epoch.Load() != epoch {
+				continue // stranded: swallowed, and nobody is told
+			}
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+	}
+	go forward(server, client)
+	go forward(client, server)
+	<-done
+
+	g.mu.Lock()
+	delete(g.conns, client)
+	delete(g.conns, server)
+	g.mu.Unlock()
+}
+
+// strand makes every open connection go silent without closing it, and lets new
+// ones through. It is what an instance finds when it was frozen long enough for
+// the other end and the network between to forget its connections.
+func (g *gate) strand() { g.epoch.Add(1) }
+
+// shut drops every open connection and lets no new one through.
+func (g *gate) shut() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = true
+	for c := range g.conns {
+		c.Close()
+	}
+}
+
+func (g *gate) open() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = false
+}
+
+// slsEnv is one running serverless process with a workspace and an ingest key.
+type slsEnv struct {
+	url       string
+	gate      *gate // to the telemetry store; the same one as pgGate where that is Postgres
+	pgGate    *gate
+	store     *telemetrytest.Store
+	pg        *pgxpool.Pool
+	workspace string
+	keyID     string
+	token     string
+}
+
+func startServerless(t *testing.T) *slsEnv {
+	t.Helper()
+	return startWith(t, func(*config.Config) {})
+}
+
+// startWith is startServerless with a change to the configuration.
+func startWith(t *testing.T, change func(*config.Config)) *slsEnv {
+	t.Helper()
+	requirePostgres(t)
+	store := telemetrytest.Open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	pgDSN := scopedPostgres(ctx, t)
+	pg, err := pgxpool.New(context.Background(), pgDSN)
+	if err != nil {
+		t.Fatalf("open postgres: %v", err)
+	}
+	t.Cleanup(pg.Close)
+
+	pgURL, err := url.Parse(pgDSN)
+	if err != nil {
+		t.Fatalf("parse postgres DSN: %v", err)
+	}
+
+	id := fmt.Sprintf("%d", time.Now().UnixNano())
+	e := &slsEnv{
+		pgGate: newGate(t, pgURL.Host), store: store, pg: pg,
+		workspace: "ws_sls_" + id, keyID: "key_sls_" + id, token: "ok_test_sls_" + id,
+	}
+	cfg := config.Config{Serverless: true, CronSecret: testCronSecret, PostgresTelemetry: telemetrytest.Postgres()}
+	if cfg.PostgresTelemetry {
+		e.gate = e.pgGate
+	} else {
+		chURL, err := url.Parse(testDSN())
+		if err != nil {
+			t.Fatalf("parse test DSN: %v", err)
+		}
+		e.gate = newGate(t, chURL.Host)
+		chURL.Host = e.gate.ln.Addr().String()
+		cfg.ClickHouseDSN = chURL.String()
+	}
+	change(&cfg)
+	e.exec(t, "INSERT INTO workspaces (id, org_id) VALUES ($1, 'org_sls')", e.workspace)
+	hash := sha256.Sum256([]byte(e.token))
+	e.exec(t, "INSERT INTO api_keys (id, workspace_id, name, prefix, token_hash) VALUES ($1, $2, 'sls', 'ok_test', $3)",
+		e.keyID, e.workspace, hex.EncodeToString(hash[:]))
+
+	pgURL.Host = e.pgGate.ln.Addr().String()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	e.url = "http://" + ln.Addr().String()
+	serveCtx, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() {
+		served <- serveServerless(serveCtx, cfg, pgURL.String(), ln)
+	}()
+	t.Cleanup(func() {
+		stop()
+		if err := <-served; err != nil {
+			t.Errorf("serverless process: %v", err)
+		}
+	})
+	return e
+}
+
+// scopedPostgres is the schema-per-test isolation of the other packages.
+func scopedPostgres(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	name := fmt.Sprintf("serverless_test_%d", time.Now().UnixNano())
+	admin := func(sql string) error {
+		conn, err := pgx.Connect(context.Background(), testPostgresDSN())
+		if err != nil {
+			return err
+		}
+		defer conn.Close(context.Background())
+		_, err = conn.Exec(context.Background(), sql)
+		return err
+	}
+	if err := admin("CREATE SCHEMA " + name); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := admin("DROP SCHEMA " + name + " CASCADE"); err != nil {
+			t.Errorf("drop schema: %v", err)
+		}
+	})
+	u, err := url.Parse(testPostgresDSN())
+	if err != nil {
+		t.Fatalf("parse postgres DSN: %v", err)
+	}
+	q := u.Query()
+	q.Set("search_path", name)
+	u.RawQuery = q.Encode()
+	if _, err := pgmigrate.Run(ctx, u.String(), pgmigrations.FS); err != nil {
+		t.Fatalf("postgres migrations: %v", err)
+	}
+	return u.String()
+}
+
+func (e *slsEnv) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := e.pg.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func (e *slsEnv) post(t *testing.T, path, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, e.url+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	return do(t, req)
+}
+
+func (e *slsEnv) cron(t *testing.T, job, authorization string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, e.url+"/cron/"+job, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	return do(t, req).StatusCode
+}
+
+func do(t *testing.T, req *http.Request) *http.Response {
+	t.Helper()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp
+}
+
+func (e *slsEnv) rows(t *testing.T, table string) uint64 {
+	t.Helper()
+	return e.store.Rows(t, table, e.workspace)
+}
+
+// usage reads the billed spans and logs, and the key's accepted count.
+func (e *slsEnv) usage(t *testing.T) (spans, logs, accepted int64) {
+	t.Helper()
+	if err := e.pg.QueryRow(context.Background(), `
+		SELECT (SELECT coalesce(sum(spans), 0)::bigint FROM usage_ledger WHERE workspace_id = $1),
+		       (SELECT coalesce(sum(logs), 0)::bigint FROM usage_ledger WHERE workspace_id = $1),
+		       (SELECT coalesce(sum(accepted), 0)::bigint FROM api_key_health WHERE key_id = $2)`,
+		e.workspace, e.keyID).Scan(&spans, &logs, &accepted); err != nil {
+		t.Fatalf("read usage: %v", err)
+	}
+	return spans, logs, accepted
+}
+
+func traceJSON(at time.Time) string {
+	return fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sls"}}]},
+		"scopeSpans":[{"spans":[{"traceId":"0102030405060708090a0b0c0d0e0f10","spanId":"0102030405060708","name":"op",
+		"startTimeUnixNano":"%d","endTimeUnixNano":"%d"}]}]}]}`, at.UnixNano(), at.Add(time.Millisecond).UnixNano())
+}
+
+func logJSON(at time.Time) string {
+	return fmt.Sprintf(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sls"}}]},
+		"scopeLogs":[{"logRecords":[{"timeUnixNano":"%d","body":{"stringValue":"hello"}}]}]}]}`, at.UnixNano())
+}
+
+func gaugeJSON(at time.Time) string {
+	return fmt.Sprintf(`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"sls.gauge","gauge":{"dataPoints":[
+		{"timeUnixNano":"%d","asDouble":1}]}}]}]}]}`, at.UnixNano())
+}
+
+func counterJSON(start, at time.Time, value int) string {
+	return fmt.Sprintf(`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"sls.counter","sum":{
+		"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[
+		{"startTimeUnixNano":"%d","timeUnixNano":"%d","asInt":"%d"}]}}]}]}]}`, start.UnixNano(), at.UnixNano(), value)
+}
+
+// Done item 1: the row and its count exist when the 200 arrives, on every route
+// that stores telemetry.
+func TestServerlessStoresBeforeItAnswers(t *testing.T) {
+	e := startServerless(t)
+	now := time.Now()
+
+	for _, tc := range []struct {
+		path, body, table string
+	}{
+		{"/v1/traces", traceJSON(now), "spans"},
+		{"/v1/logs", logJSON(now), "logs"},
+		{"/v1/metrics", gaugeJSON(now), "metric_points"},
+		{"/v1/integrations/vercel", fmt.Sprintf(`[{"id":"1","projectId":"p","message":"m","level":"info","timestamp":%d}]`, now.UnixMilli()), "logs"},
+		{"/v1/integrations/cloudwatch", fmt.Sprintf(`{"messageType":"DATA_MESSAGE","logGroup":"/aws/lambda/x","logEvents":[{"id":"1","timestamp":%d,"message":"m"}]}`, now.UnixMilli()), "logs"},
+	} {
+		rowsBefore := e.rows(t, tc.table)
+		_, _, acceptedBefore := e.usage(t)
+		if resp := e.post(t, tc.path, tc.body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200", tc.path, resp.StatusCode)
+		}
+		if got := e.rows(t, tc.table) - rowsBefore; got != 1 {
+			t.Errorf("%s: %d new rows in %s right after the 200, want 1", tc.path, got, tc.table)
+		}
+		if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
+			t.Errorf("%s: accepted moved by %d right after the 200, want 1", tc.path, accepted-acceptedBefore)
+		}
+	}
+	// Billed usage: the one span and the three logs. Metrics are never billed.
+	if spans, logs, _ := e.usage(t); spans != 1 || logs != 3 {
+		t.Errorf("ledger = %d spans, %d logs; want 1 and 3", spans, logs)
+	}
+}
+
+// Done item 2: a paused telemetry store costs a retryable 503, the process survives,
+// and the sender's retry is stored and billed exactly once.
+func TestServerlessSurvivesAPausedStore(t *testing.T) {
+	e := startServerless(t)
+	start := time.Now().Add(-time.Hour)
+	point := func(minute, value int) string {
+		return counterJSON(start, start.Add(time.Duration(minute)*time.Minute), value)
+	}
+	// A cumulative counter's baseline, and a pooled connection for the gate to cut.
+	if resp := e.post(t, "/v1/metrics", point(1, 100)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("baseline point = %d, want 200", resp.StatusCode)
+	}
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first trace = %d, want 200", resp.StatusCode)
+	}
+
+	e.gate.shut()
+	second := traceJSON(time.Now())
+	for _, tc := range []struct{ path, body string }{
+		{"/v1/traces", second},
+		{"/v1/metrics", point(2, 107)},
+		{"/v1/integrations/vercel", fmt.Sprintf(`[{"message":"m","timestamp":%d}]`, time.Now().UnixMilli())},
+	} {
+		resp := e.post(t, tc.path, tc.body)
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("%s with the store gone = %d, want 503", tc.path, resp.StatusCode)
+		}
+		if resp.Header.Get("Retry-After") == "" {
+			t.Errorf("%s: the 503 names no Retry-After", tc.path)
+		}
+	}
+	if spans, logs, _ := e.usage(t); spans != 1 || logs != 0 {
+		t.Errorf("ledger after the 503s = %d spans, %d logs; want only the first trace", spans, logs)
+	}
+
+	e.gate.open()
+	if resp := e.post(t, "/v1/traces", second); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the retry = %d, want 200 with no restart", resp.StatusCode)
+	}
+	if got := e.rows(t, "spans"); got != 2 {
+		t.Errorf("%d spans stored, want 2", got)
+	}
+	if spans, _, _ := e.usage(t); spans != 2 {
+		t.Errorf("%d spans billed, want 2", spans)
+	}
+
+	// The counter: a newer point overtakes the failed one, as exporters with
+	// parallel senders do. The stored deltas still add up to 110 - 100, and the
+	// late retry of 107 is not read as a counter reset.
+	for _, p := range []string{point(3, 110), point(2, 107)} {
+		if resp := e.post(t, "/v1/metrics", p); resp.StatusCode != http.StatusOK {
+			t.Fatalf("counter point = %d, want 200", resp.StatusCode)
+		}
+	}
+	var total float64
+	e.store.Read(t, "SELECT sum(value) FROM obstack.metric_points WHERE workspace_id = ? AND name = 'sls.counter'",
+		`SELECT sum(sum_delta) FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		  WHERE workspace_id = $1 AND name = 'sls.counter'`, []any{e.workspace}, &total)
+	if total != 10 {
+		t.Errorf("counter deltas add up to %v, want 10", total)
+	}
+}
+
+// An instance resumed after a long pause holds pools full of connections that
+// are dead and do not say so. The first export must neither wait on them one by
+// one nor be answered 200 with its usage unwritten.
+func TestServerlessResumesWithDeadConnections(t *testing.T) {
+	e := startServerless(t)
+	const warm = 8
+	statuses := make(chan int, warm)
+	for range warm {
+		go func() { statuses <- e.post(t, "/v1/logs", logJSON(time.Now())).StatusCode }()
+	}
+	for range warm {
+		if got := <-statuses; got != http.StatusOK {
+			t.Fatalf("export before the pause = %d, want 200", got)
+		}
+	}
+
+	e.gate.strand()
+	e.pgGate.strand()
+	time.Sleep(pausedAfter + 100*time.Millisecond)
+
+	begin := time.Now()
+	if resp := e.post(t, "/v1/logs", logJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Errorf("first export after the pause = %d, want 200", resp.StatusCode)
+	}
+	if took := time.Since(begin); took > 2*time.Second {
+		t.Errorf("first export after the pause took %s", took)
+	}
+	if got := e.rows(t, "logs"); got != warm+1 {
+		t.Errorf("%d logs stored, want %d", got, warm+1)
+	}
+	if _, logs, _ := e.usage(t); logs != warm+1 {
+		t.Errorf("%d logs billed, want %d", logs, warm+1)
+	}
+}
+
+// A ledger that refuses the write. With ClickHouse the rows are stored by then, so
+// the export must not become a retry and its count waits for the next flush. With
+// Postgres rows and count are one transaction: neither is stored, the sender is
+// asked to retry, and the retry is stored and billed once.
+func TestServerlessWhenTheLedgerFails(t *testing.T) {
+	e := startServerless(t)
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first trace = %d, want 200", resp.StatusCode)
+	}
+	// It fails when the row is written, which is after the spans were.
+	e.exec(t, "ALTER TABLE usage_ledger ADD CONSTRAINT shut CHECK (spans < 2)")
+	second := traceJSON(time.Now())
+	resp := e.post(t, "/v1/traces", second)
+
+	if !telemetrytest.Postgres() {
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("trace with the ledger shut = %d, want 200: its rows are stored", resp.StatusCode)
+		}
+		e.exec(t, "ALTER TABLE usage_ledger DROP CONSTRAINT shut")
+		// The next flush carries both; a rule tick is one.
+		if got := e.cron(t, "evaluate-rules", "Bearer "+testCronSecret); got != http.StatusOK {
+			t.Fatalf("cron = %d, want 200", got)
+		}
+		if spans, _, _ := e.usage(t); spans != 2 {
+			t.Errorf("%d spans billed after the ledger came back, want 2", spans)
+		}
+		return
+	}
+
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
+		t.Errorf("trace with the ledger shut = %d with Retry-After %q, want a 503 with one",
+			resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if stored, counted := e.storedAndCounted(t); stored != 1 || counted != 1 {
+		t.Errorf("after the 503: %d spans stored, %d counted; want only the first of each", stored, counted)
+	}
+	e.exec(t, "ALTER TABLE usage_ledger DROP CONSTRAINT shut")
+	if resp := e.post(t, "/v1/traces", second); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the retry = %d, want 200", resp.StatusCode)
+	}
+	if stored, counted := e.storedAndCounted(t); stored != 2 || counted != 2 {
+		t.Errorf("after the retry: %d spans stored, %d counted; want 2 and 2", stored, counted)
+	}
+	if _, _, accepted := e.usage(t); accepted != 2 {
+		t.Errorf("the key's accepted count = %d, want 2", accepted)
+	}
+}
+
+// storedAndCounted reads a workspace's spans and its ledger in one statement, so
+// in one snapshot. It is for telemetry in Postgres.
+func (e *slsEnv) storedAndCounted(t *testing.T) (stored, counted int64) {
+	t.Helper()
+	if err := e.pg.QueryRow(context.Background(), `
+		SELECT (SELECT count(*) FROM telemetry.spans WHERE workspace_id = $1),
+		       (SELECT coalesce(sum(spans), 0)::bigint FROM usage_ledger WHERE workspace_id = $1)`,
+		e.workspace).Scan(&stored, &counted); err != nil {
+		t.Fatalf("read spans and ledger: %v", err)
+	}
+	return stored, counted
+}
+
+// An export of a workspace over its quota is stored in part. What was kept is what
+// is billed, and what was shed is on the key's health row, not in the bill.
+func TestServerlessCountsWhatOverQuotaSheds(t *testing.T) {
+	e := startServerless(t)
+	e.exec(t, "UPDATE plans SET event_quota = 0") // before the first request reads it
+
+	const traces = 200
+	at := time.Now()
+	spans := make([]string, traces)
+	for i := range spans {
+		spans[i] = fmt.Sprintf(`{"traceId":"%032x","spanId":"%016x","name":"op","startTimeUnixNano":"%d","endTimeUnixNano":"%d"}`,
+			i+1, i+1, at.UnixNano(), at.UnixNano())
+	}
+	export := func(spans ...string) {
+		t.Helper()
+		body := `{"resourceSpans":[{"scopeSpans":[{"spans":[` + strings.Join(spans, ",") + `]}]}]}`
+		if resp := e.post(t, "/v1/traces", body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("export over quota = %d, want 200", resp.StatusCode)
+		}
+	}
+	check := func(sent int64) {
+		t.Helper()
+		stored := int64(e.rows(t, "spans"))
+		billed, _, accepted := e.usage(t)
+		var shed int64
+		if err := e.pg.QueryRow(context.Background(), "SELECT dropped_quota FROM api_key_health WHERE key_id = $1", e.keyID).Scan(&shed); err != nil {
+			t.Fatal(err)
+		}
+		if stored == 0 || shed == 0 {
+			t.Fatalf("%d spans stored and %d shed: this export does not test sampling", stored, shed)
+		}
+		if billed != stored || accepted != stored || stored+shed != sent {
+			t.Errorf("of %d spans %d were stored: billed %d, accepted %d, shed %d", sent, stored, billed, accepted, shed)
+		}
+	}
+	export(spans...)
+	check(traces)
+
+	// An export shed whole stores no rows for its count to go with.
+	kept := e.rows(t, "spans")
+	export(spans[1])
+	if e.rows(t, "spans") != kept {
+		t.Fatal("the trace was kept; pick one that sampling sheds")
+	}
+	check(traces + 1)
+}
+
+// With billing off no plan applies, so a workspace that is far over the free plan's
+// quota keeps every span. Telemetry in Postgres runs this in the always-on service,
+// which is how a self-hosted install without ClickHouse runs.
+func TestNoPlansNothingIsSampled(t *testing.T) {
+	e := startWith(t, func(cfg *config.Config) {
+		cfg.RetentionDays = 30
+		cfg.Serverless = !cfg.PostgresTelemetry
+	})
+	e.exec(t, "UPDATE plans SET event_quota = 0")
+
+	const traces = 200
+	at := time.Now()
+	spans := make([]string, traces)
+	for i := range spans {
+		spans[i] = fmt.Sprintf(`{"traceId":"%032x","spanId":"%016x","name":"op","startTimeUnixNano":"%d","endTimeUnixNano":"%d"}`,
+			i+1, i+1, at.UnixNano(), at.UnixNano())
+	}
+	if resp := e.post(t, "/v1/traces", `{"resourceSpans":[{"scopeSpans":[{"spans":[`+strings.Join(spans, ",")+`]}]}]}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("export = %d, want 200", resp.StatusCode)
+	}
+	if stored := e.rows(t, "spans"); stored != traces {
+		t.Errorf("%d of %d spans were stored", stored, traces)
+	}
+	if billed, _, _ := e.usage(t); billed != traces {
+		t.Errorf("the usage page would show %d spans of %d", billed, traces)
+	}
+	if telemetrytest.Postgres() {
+		if code := e.cron(t, "retention", "Bearer "+testCronSecret); code != http.StatusNotFound {
+			t.Errorf("GET /cron/retention = %d in the always-on service, want 404: it runs its own loops", code)
+		}
+	}
+}
+
+// The key the migrations seed is printed in the repository. Revoking it is safe to
+// repeat at every boot and touches no other key.
+func TestRevokeDevKey(t *testing.T) {
+	e := startServerless(t)
+	for range 2 {
+		if err := revokeDevKey(context.Background(), e.pg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Errorf("an issued key = %d, want 200", resp.StatusCode)
+	}
+	e.token = "ok_dev_local"
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("ok_dev_local = %d, want 401", resp.StatusCode)
+	}
+}
+
+// The usage row of a busy workspace is the one row every instance writes. While
+// somebody else holds it, a burst arrives; at no moment may a span be stored and
+// not counted, because an instance may be dropped at any moment. Held past the
+// writer's own limit, the row costs the export and not the count.
+func TestServerlessNeverStoresWhatItHasNotCounted(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return // two databases, so no one transaction: see settle
+	}
+	e := startServerless(t)
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first trace = %d, want 200", resp.StatusCode)
+	}
+	// hold takes the workspace's usage row and gives it back when it is called.
+	hold := func() (release func()) {
+		tx, err := e.pg.Begin(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(context.Background(), "SELECT 1 FROM usage_ledger WHERE workspace_id = $1 FOR UPDATE", e.workspace); err != nil {
+			t.Fatal(err)
+		}
+		return func() { tx.Rollback(context.Background()) }
+	}
+	mismatches := 0
+	compare := func() {
+		if stored, counted := e.storedAndCounted(t); stored != counted {
+			if mismatches++; mismatches == 1 {
+				t.Errorf("%d spans stored, %d counted", stored, counted)
+			}
+		}
+	}
+	burst := func(exports int) <-chan int {
+		statuses := make(chan int, exports)
+		for range exports {
+			go func() { statuses <- e.post(t, "/v1/traces", traceJSON(time.Now())).StatusCode }()
+		}
+		return statuses
+	}
+
+	const exports = 50
+	release := hold()
+	statuses := burst(exports)
+	for begin := time.Now(); time.Since(begin) < settleTimeout+500*time.Millisecond; time.Sleep(20 * time.Millisecond) {
+		compare()
+	}
+	release()
+	for range exports {
+		if got := <-statuses; got != http.StatusOK {
+			t.Errorf("export during the burst = %d, want 200", got)
+		}
+		compare()
+	}
+	if stored, counted := e.storedAndCounted(t); stored != exports+1 || counted != exports+1 {
+		t.Errorf("after the burst: %d spans stored, %d counted; want %d of each", stored, counted, exports+1)
+	}
+
+	release = hold()
+	if got := <-burst(1); got != http.StatusServiceUnavailable {
+		t.Errorf("export with its usage row held throughout = %d, want 503", got)
+	}
+	compare()
+	release()
+	compare()
+}
+
+// Done items 3 and 4: the cron routes are shut without the secret, touch
+// ClickHouse only when something is due, and each does its job once.
+func TestServerlessCronRoutes(t *testing.T) {
+	e := startServerless(t)
+	jobs := []string{"evaluate-rules", "evaluate-slos", "deliver-alerts", "retention"}
+
+	for _, job := range jobs {
+		for _, header := range []string{"", "Bearer wrong-secret-of-some-length", testCronSecret, "Bearer "} {
+			if got := e.cron(t, job, header); got != http.StatusUnauthorized {
+				t.Errorf("%s with Authorization %q = %d, want 401", job, header, got)
+			}
+		}
+	}
+
+	auth := "Bearer " + testCronSecret
+	for _, job := range jobs[:3] {
+		if got := e.cron(t, job, auth); got != http.StatusOK {
+			t.Errorf("%s with nothing due = %d, want 200", job, got)
+		}
+	}
+	if n := e.gate.dials.Load(); n != 0 && e.gate != e.pgGate {
+		t.Errorf("ticks with nothing due opened %d ClickHouse connections, want 0", n)
+	}
+
+	// One span an hour old, one rule and one SLO that it breaches, one endpoint.
+	if resp := e.post(t, "/v1/traces", traceJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Fatalf("trace = %d, want 200", resp.StatusCode)
+	}
+	var delivered atomic.Int64
+	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { delivered.Add(1) }))
+	defer hook.Close()
+	e.exec(t, "INSERT INTO notification_channels (id, workspace_id, name, kind, target, enabled) VALUES ('chan', $1, 'c', 'webhook', $2, true)",
+		e.workspace, hook.URL)
+	// next_eval_at later in this minute: due for a scheduler that calls once a
+	// minute, not yet due for the loop's own `<= now()`.
+	e.exec(t, `INSERT INTO alert_rules (id, workspace_id, name, condition, severity, channel_id, enabled, state, next_eval_at)
+		VALUES ('rule', $1, 'any traffic', '{"source":"trace","signal":"p95_ms","service":null,"window":"15m","op":">","threshold":0.5}',
+		        'warning', 'chan', true, 'ok', date_trunc('minute', now()) + interval '59.9 seconds')`, e.workspace)
+	e.exec(t, `INSERT INTO slos (id, workspace_id, name, indicator, target, eval_window)
+		VALUES ('slo', $1, 's', '{"kind":"availability","service":null}', 99, '7d')`, e.workspace)
+
+	for range 2 { // the scheduler may deliver the same run twice
+		if got := e.cron(t, "evaluate-rules", auth); got != http.StatusOK {
+			t.Fatalf("evaluate-rules = %d, want 200", got)
+		}
+	}
+	var state string
+	var events int
+	if err := e.pg.QueryRow(context.Background(),
+		"SELECT (SELECT state FROM alert_rules WHERE id = 'rule'), (SELECT count(*) FROM alert_events)").Scan(&state, &events); err != nil {
+		t.Fatal(err)
+	}
+	if state != "firing" || events != 1 {
+		t.Errorf("after two rule ticks: state %q, %d events; want firing and 1", state, events)
+	}
+
+	if got := e.cron(t, "evaluate-slos", auth); got != http.StatusOK {
+		t.Fatalf("evaluate-slos = %d, want 200", got)
+	}
+	var status string
+	if err := e.pg.QueryRow(context.Background(), "SELECT status FROM slos WHERE id = 'slo'").Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "healthy" {
+		t.Errorf("slo status after its tick = %q, want healthy", status)
+	}
+
+	// The test's endpoint is on loopback, which the egress policy refuses (D492),
+	// so a delivery here is an attempt that is recorded, not one that arrives.
+	if got := e.cron(t, "deliver-alerts", auth); got != http.StatusOK {
+		t.Fatalf("deliver-alerts = %d, want 200", got)
+	}
+	var attempts int
+	if err := e.pg.QueryRow(context.Background(), "SELECT attempts FROM alert_events").Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 || delivered.Load() != 0 {
+		t.Errorf("one delivery tick made %d attempts (%d arrived), want exactly 1 refused attempt", attempts, delivered.Load())
+	}
+
+	// Retention: a row past the free plan's window goes, today's stays.
+	old := time.Now().AddDate(0, 0, -30)
+	if resp := e.post(t, "/v1/logs", logJSON(old)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("old log = %d, want 200", resp.StatusCode)
+	}
+	if got := e.cron(t, "retention", auth); got != http.StatusOK {
+		t.Fatalf("retention = %d, want 200", got)
+	}
+	if logs, spans := e.rows(t, "logs"), e.rows(t, "spans"); logs != 0 || spans != 1 {
+		t.Errorf("after retention: %d old logs, %d fresh spans; want 0 and 1", logs, spans)
+	}
+}
+
+// The per-minute key counts are trimmed by a flush, and with telemetry in Postgres
+// hardly anything is flushed. The rule tick does it there.
+func TestServerlessRuleTickTrimsKeyMinutes(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return // every export flushes, and internal/metering tests that a flush trims
+	}
+	e := startServerless(t)
+	if resp := e.post(t, "/v1/logs", logJSON(time.Now())); resp.StatusCode != http.StatusOK {
+		t.Fatalf("log = %d, want 200", resp.StatusCode)
+	}
+	e.exec(t, `INSERT INTO api_key_health_windows (key_id, workspace_id, bucket_start, accepted)
+		VALUES ($1, $2, date_trunc('minute', now()) - interval '1 hour', 7)`, e.keyID, e.workspace)
+	if got := e.cron(t, "evaluate-rules", "Bearer "+testCronSecret); got != http.StatusOK {
+		t.Fatalf("cron = %d, want 200", got)
+	}
+	var buckets, accepted int64
+	if err := e.pg.QueryRow(context.Background(),
+		"SELECT count(*), coalesce(sum(accepted), 0)::bigint FROM api_key_health_windows WHERE key_id = $1", e.keyID).Scan(&buckets, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	if buckets != 1 || accepted != 1 {
+		t.Errorf("after the tick: %d minutes with %d accepted, want only the one just written", buckets, accepted)
+	}
+}
+
+// Done item 5: concurrent small exports share parts. A part's name states the
+// range of blocks it was built from, and a merge keeps the range, so the blocks
+// are counted instead of the parts: merging cannot make this pass. The records
+// carry an old random date, which gives them a partition of their own even on a
+// server the suite has run against before.
+func TestServerlessExportsShareParts(t *testing.T) {
+	e := startServerless(t)
+	const exports = 200
+	at := time.Now().AddDate(0, 0, -20-int(time.Now().UnixNano()%60))
+
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: exports}}
+	errs := make(chan error, exports)
+	for range exports {
+		go func() {
+			req, err := http.NewRequest(http.MethodPost, e.url+"/v1/logs", strings.NewReader(logJSON(at)))
+			if err != nil {
+				errs <- err
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+e.token)
+			resp, err := client.Do(req)
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					err = errors.New(resp.Status)
+				}
+			}
+			errs <- err
+		}()
+	}
+	for range exports {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent export: %v", err)
+		}
+	}
+
+	if got := e.rows(t, "logs"); got != exports {
+		t.Errorf("%d rows stored, want %d", got, exports)
+	}
+	if _, logs, _ := e.usage(t); logs != exports {
+		t.Errorf("%d logs billed, want %d", logs, exports)
+	}
+	if telemetrytest.Postgres() {
+		return // no parts to share: the rows and the bill are the whole promise
+	}
+	var blocks int64
+	if err := e.store.CH.QueryRow(context.Background(), `
+		SELECT sum(toInt64(name[3]) - toInt64(name[2]) + 1)
+		FROM (SELECT DISTINCT splitByChar('_', _part) AS name FROM obstack.logs WHERE workspace_id = ?)`,
+		e.workspace).Scan(&blocks); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d concurrent exports were written as %d blocks", exports, blocks)
+	if blocks > exports/4 {
+		t.Errorf("%d exports became %d blocks, want far fewer: async inserts are not batching", exports, blocks)
+	}
+}
+
+// The public listener carries no metrics, and a health probe asks no database.
+func TestServerlessPublicSurface(t *testing.T) {
+	e := startServerless(t)
+	for path, want := range map[string]int{"/healthz": 200, "/metrics": 404, "/": 404} {
+		resp, err := http.Get(e.url + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+	if n := e.gate.dials.Load(); n != 0 {
+		t.Errorf("boot and /healthz opened %d connections to the telemetry store, want 0", n)
+	}
+}
+
+// Boot with both databases unreachable: the process serves, and says retry.
+func TestServerlessBootsWithNothingReachable(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() {
+		served <- serveServerless(ctx, config.Config{
+			Serverless:    true,
+			ClickHouseDSN: "clickhouse://u@127.0.0.1:1/obstack", PostgresTelemetry: telemetrytest.Postgres(),
+		}, "postgres://u@127.0.0.1:1/obstack", ln)
+	}()
+
+	req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/v1/logs", strings.NewReader(logJSON(time.Now())))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer ok_test_anything")
+	// 503 and not 401: an exporter drops the batch on a 401.
+	if resp := do(t, req); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("export with nothing reachable = %d, want 503", resp.StatusCode)
+	}
+	// No secret configured: shut, not open.
+	cronReq, _ := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/cron/retention", nil)
+	cronReq.Header.Set("Authorization", "Bearer ")
+	if resp := do(t, cronReq); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("cron with no secret configured = %d, want 401", resp.StatusCode)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Errorf("serverless process: %v", err)
+	}
+}

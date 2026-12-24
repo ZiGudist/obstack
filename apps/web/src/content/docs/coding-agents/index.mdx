@@ -1,0 +1,63 @@
+export const frontmatter = {
+  title: "Set up with a coding agent",
+  description: "One prompt for Claude Code, Codex, Cursor or another coding agent that adds obstack to your project.",
+};
+
+import { CodingAgentPrompt } from "@/components/docs/CodingAgentPrompt";
+
+# Set up with a coding agent
+
+Your coding agent can add obstack for you. Open it inside your project and paste
+this prompt. It is written for Claude Code, Codex, Cursor and any other agent that
+can run a command and edit files.
+
+<CodingAgentPrompt />
+
+The prompt sends the agent to `/integrate.md` on your obstack: a plain page with
+the exact settings, the address your telemetry goes to, and a recipe for each kind
+of project. You can read it too.
+
+## What happens
+
+1. The agent looks at your project: its language, its framework, the model
+   libraries it calls, and any OpenTelemetry that is already there.
+2. It shows you a plan and waits. Nothing changes before you agree.
+3. It asks whether obstack may store the text of prompts and answers. That text
+   can hold personal data, so it stays out unless you say yes.
+4. It makes the changes with standard OpenTelemetry packages.
+5. It asks you to issue a key in **Settings → API keys** and to put it in your env
+   file yourself.
+6. It runs your app, makes one request, and checks that the trace was accepted.
+7. It tells you which files changed and how to undo them.
+
+If your project already sends telemetry somewhere, the agent adds obstack beside
+it. It does not replace what you have.
+
+## Your key stays with you
+
+Never paste the key into the chat. The agent is told not to ask for it, not to
+print it and not to open the file that holds it. An agent can still make a
+mistake, so read a command before you allow it. A key that ended up in a chat can
+be revoked in **Settings → API keys**.
+
+## What we tested
+
+We gave Claude Code and Codex this prompt and nothing else, in two small
+projects: a FastAPI app that calls OpenAI, and an Express app that uses the
+Vercel AI SDK. In all four, obstack received the request and its model call once
+each, with the model and its tokens, and the key stayed out of the chat and out
+of git.
+
+Cursor and other agents were not tested. Neither were serverless hosts, or
+languages other than Python and TypeScript. Adding obstack beside another
+destination was tried by hand and not by an agent. `/integrate.md` lists what was
+tried, version by version.
+
+## Afterwards
+
+Open `/app/traces` to see the first trace. To let the same agent read your traces
+while it works, [connect it over MCP](/docs/mcp). That needs another key, with
+the scope `read`.
+
+To set obstack up by hand, use [the quickstart](/docs/quickstart) or
+[bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel).

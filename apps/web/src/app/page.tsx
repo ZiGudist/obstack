@@ -1,0 +1,413 @@
+import Link from "next/link";
+import { Check } from "lucide-react";
+import { Wordmark } from "@/components/shell/Wordmark";
+import { AgentTools } from "@/components/marketing/AgentTools";
+import { Descent, spanTags } from "@/components/marketing/Descent";
+import { DescentWorld } from "@/components/marketing/DescentWorld";
+import { HeroTrace } from "@/components/marketing/HeroTrace";
+import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
+import { ScreensShowcase } from "@/components/marketing/ScreensShowcase";
+import { connectors } from "@/components/connections/connectors";
+import { AgentPrompt } from "@/components/onboarding/AgentPrompt";
+import { INTEGRATE_PATH } from "@/lib/agent-prompt";
+import { appHref, appHost } from "@/lib/app-href";
+import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
+import { dataMode } from "@/server/data";
+import "./descent.css";
+
+/**
+ * What obstack does, as nine sentences a reader can check against the product.
+ *
+ * D325 - this used to be a comparison table: the same nine rows, plus two
+ * columns of ticks and dashes headed "Infra APM (Datadog / Grafana)" and "LLM
+ * obs tool (Langfuse / Helicone)". Eighteen cells of believed-but-never-measured
+ * claims about four named vendors, at least one of them false on its face, on
+ * the most public page this product has. Nothing measured them and nothing
+ * could keep them true, so the columns are cut rather than hedged and the rows
+ * stay as what they always were on obstack's side: a capability list.
+ *
+ * Three of the nine were false about obstack too and are repaired here - no
+ * retry concept exists anywhere in the schema, cost has no feature dimension,
+ * and Kubernetes events are set only by the mock generator
+ * (`mock/generate.ts:69`), never by the real adapters.
+ * `app/landing-fence.test.ts` sweeps this file for the phrasings that went.
+ */
+const capabilityRows: string[] = [
+  "One trace across API, agents, LLM calls and pods",
+  "Prompts & completions inline in the trace",
+  "Container logs joined to the exact request",
+  "Agent steps and tool calls as first-class spans",
+  "Async queue hops inside the same trace",
+  "Token cost attribution per request and model",
+  // What the wire actually carries: `0001_spans.sql:34-37` and
+  // `0002_logs.sql:23-25` give every span and log line pod, namespace and
+  // container identity. Cluster events were never ingested at all.
+  "Pod and container identity on every span and log line",
+  // True as of this sprint, and verified against what ships rather than left
+  // as the promise it used to be: Explain assembles a failed trace's spans and
+  // its correlated logs into a structured summary whose evidence items link
+  // back to the span or log line each one came from (D229/D232 — the row went
+  // true only once the surface landed).
+  "Root-cause explanation from correlated evidence",
+  // `connectors.ts:83` is the count: endpoint, protocol, headers.
+  "Three OTEL_* variables to try with existing OTel",
+];
+
+const [claudeCode] = mcpClientSetups(MCP_HOST_PLACEHOLDER_ENDPOINT);
+
+/**
+ * What the three links to `/app` are called, and why the page asks its mode.
+ *
+ * One source builds two images, and `/app` is a different place in each. In the
+ * mock image it is the demo: sample data, no account, open to anyone. In the
+ * live image it is the reader's own workspace, behind `/login`. "Open the app"
+ * is true of both, which is why it was the label everywhere. It also hid the
+ * demo: on the public site a stranger could not tell that the button needs no
+ * sign-up, or that what it opens is a demo at all.
+ *
+ * This page is prerendered, and the mode is a build-time input (D251(b)), so it
+ * can know which image it is in: it reads the one mode predicate that `/login`
+ * and `/signup` read (D150). The demo's words exist on the mock arm alone, and
+ * the live image still says "Open the app". `landing-fence.test.ts` (g) holds
+ * both halves, in this source and in the built HTML.
+ */
+const demo =
+  dataMode === "mock"
+    ? {
+        link: "Try the demo",
+        note: `No sign-up needed. The demo is the real interface, filled with ${SAMPLE_COPY}.`,
+        trace: "Open this run in the demo",
+      }
+    : null;
+const appLink = demo ? demo.link : "Open the app";
+
+export default function Landing() {
+  // D340: read once — this page is prerendered, so a malformed
+  // OBSTACK_APP_ORIGIN refuses `next build` exactly once rather than twice.
+  const host = appHost();
+  // Whose obstack a signup lands on. The demo has no accounts, so it names another
+  // one. The live app has its own, and "here" is true of ours and of anybody's.
+  const elsewhere = host ? `on ${host}` : "on an obstack you run yourself";
+  const hostingClause = dataMode === "live" ? "here" : elsewhere;
+  return (
+    <div className="descent" data-descent data-stratum="surface">
+      <DescentWorld tags={spanTags} />
+
+      <header className="descent-header glass">
+        <Link href="/" aria-label="obstack home">
+          <Wordmark mono />
+        </Link>
+        <nav aria-label="Main">
+          <a href="#product">Product</a>
+          <a href="#agents">Agents</a>
+          <a href="#connections">Connections</a>
+          <a href="#pricing">Pricing</a>
+          {/* D257: the surfaces a stranger most needs - the documentation this
+              build serves, and the page that says what is running. */}
+          <Link href="/docs">Docs</Link>
+          <Link href="/changelog">Changelog</Link>
+          <Link href="/status">Status</Link>
+        </nav>
+        <div>
+          {/* One label for all three links to `/app`; `appLink` above says which. */}
+          <Link href="/app" className="descent-quiet">
+            {appLink}
+          </Link>
+          {/* D329/K13 — the links that must reach the RUNNING app rather than
+              this deployment. `appHref` is empty by default, so this is the same
+              relative path everywhere until the origin is set. */}
+          <Link href={appHref("/signup")} className="descent-button glass glass-press" data-size="small">
+            Create your workspace
+          </Link>
+        </div>
+      </header>
+
+      <main>
+        {/* the surface */}
+        <section data-depth="surface" className="stratum surface">
+          <div className="stratum-text">
+            <h1 className="pressure">
+              <span>Agents run deep. </span>
+              <span>See to the bottom.</span>
+            </h1>
+            <p>
+              obstack follows an agent run from the request that started it to the pod it ran on. Every step,
+              tool call, prompt, log line and token, in one trace. Your own agents can read it too.
+            </p>
+            <div className="descent-actions">
+              <Link href={appHref("/signup")} className="descent-button glass glass-press">
+                Create your workspace
+              </Link>
+              <Link href="/app" className="descent-button glass glass-press" data-kind="quiet">
+                {appLink}
+              </Link>
+            </div>
+            {demo && <p className="demo-note">{demo.note}</p>}
+          </div>
+          <div className="surface-water">
+            <a href="#dive" className="descent-dive glass glass-press">
+              Scroll to follow one failed run down
+            </a>
+            {/* One product, in the present tense (D106/D140): signing up is
+                obstack you run - the whole thing, today. */}
+            <p className="glass">
+              Signing up creates your workspace {hostingClause}. Point your OpenTelemetry exporter at it with
+              three environment variables, and your traces land there.
+            </p>
+          </div>
+        </section>
+
+        <div id="dive">
+          <Descent />
+        </div>
+
+        {/* dry land: the product, on solid ground */}
+        <div className="ground">
+          <section id="product" className="ground-section" data-ground="night">
+            <h2 className="pressure">You just read a trace.</h2>
+            <p className="ground-lead">
+              This is the same run as obstack draws it. OpenTelemetry carries one id through every layer, and
+              the container logs are joined to the exact request they belong to.
+            </p>
+            {/* The caption lives inside the component (D326): the fabricated
+                widget and the label that says so cannot be composed apart. */}
+            <HeroTrace />
+            {demo && (
+              <p className="demo-trace">
+                <Link href="/app/traces/a3f8c1d92b6e407f">{demo.trace}</Link>
+              </p>
+            )}
+            <div className="ground-pair">
+              <div>
+                <h3>Ask why it failed</h3>
+                <p>
+                  One click on a failed trace and Explain reads the evidence, spans and logs together, then
+                  tells you what broke. Every citation links to the span or log line it came from.
+                </p>
+              </div>
+              <div>
+                <h3>See what it cost</h3>
+                <p>
+                  Tokens and cost are counted per request and per model, on the same spans as the prompts and
+                  completions that spent them.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section id="agents" className="ground-section" data-ground="agent">
+            <div className="agents">
+            <div>
+              <h2 className="pressure">Your coding agent adds it.</h2>
+              <p className="ground-lead">
+                Paste this into Claude Code, Codex, Cursor or another coding agent, inside your project. It shows
+                you a plan first, and it never needs to see your key.{" "}
+                <Link href="/docs/coding-agents">Read what it does</Link>
+              </p>
+              <AgentPrompt
+                guideUrl={appHref(INTEGRATE_PATH)}
+                buttonClassName="descent-button glass glass-press"
+              />
+              <h3>Then it reads your traces.</h3>
+              <p>
+                obstack serves its telemetry over MCP. Connect the same agent with a key of its own, and it can
+                open the failing trace while it fixes the code.
+              </p>
+              <pre>
+                <code>{claudeCode.snippet}</code>
+              </pre>
+              <p>
+                It reads and never writes. The one exception is a setup key, which can create an ingest key for
+                the app you are connecting. That key then stays in the agent&apos;s chat history.{" "}
+                <Link href="/docs/mcp">Read how the endpoint works</Link>
+              </p>
+            </div>
+            <AgentTools />
+            </div>
+          </section>
+
+          <section className="ground-section" data-ground="infra">
+            <h2 className="pressure">The join is the product.</h2>
+            <p className="ground-lead">
+              A platform team can wire Grafana into something close, for the infrastructure half. Agent runs,
+              prompts and token cost have no home in that data model, and the seam between the halves is what
+              breaks.
+            </p>
+            <div className="ground-pair joined">
+              <div>
+                <h3>Assembled</h3>
+                <p>Loki for logs, Tempo for traces, Mimir for metrics, Grafana as the glue.</p>
+                <ul>
+                  <li>Four backends to deploy, scale and upgrade</li>
+                  <li>Correlation is configuration: derived fields, label matching, exemplars</li>
+                  <li>It holds only while the labels match</li>
+                </ul>
+              </div>
+              <div>
+                <h3>Joined</h3>
+                <p>obstack: one telemetry store, one data model.</p>
+                <ul>
+                  {capabilityRows.map((row) => (
+                    <li key={row}>{row}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <section id="connections" className="ground-section" data-ground="sun">
+            <h2 className="pressure">If it speaks OTel, it plugs in today.</h2>
+            <p className="ground-lead">
+              {
+                "Kubernetes, Docker and any OpenTelemetry source today; the rest of the catalog is listed as coming soon."
+              }
+            </p>
+            <ul className="connector-list">
+              {connectors.map((c) => (
+                <li key={c.slug} data-soon={c.status === "coming-soon" || undefined}>
+                  {c.name}
+                  {c.status === "coming-soon" && <span> soon</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="ground-section" data-ground="ink">
+            <h2 className="pressure">Three steps to your first trace.</h2>
+            <ol className="steps">
+              <li>
+                <h3>Point your OTel at your obstack</h3>
+                <p>
+                  No OpenTelemetry yet? Your coding agent adds it, or{" "}
+                  <Link href="/docs/quickstart">the quickstart</Link> has a setup for Python and TypeScript.
+                </p>
+              </li>
+              <li>
+                <h3>Drop the collector</h3>
+                <p>One DaemonSet or container ships Docker and Kubernetes logs with pod metadata attached.</p>
+              </li>
+              <li>
+                <h3>Open one trace</h3>
+                <p>Requests, agent decisions, prompts and the infrastructure underneath, joined and searchable.</p>
+              </li>
+            </ol>
+            <ScreensShowcase />
+          </section>
+
+          <section id="pricing" className="ground-section" data-ground="night">
+            <h2 className="pressure">Pricing</h2>
+          {/* Free and Pro are the two rows of the `plans` catalog, restated by
+              hand — every number here is a column of it (D226: the landing stays
+              copy, verified true at review, rather than reaching across the
+              D106 fence into Postgres). Seats were never a column, so the seat
+              lines are gone rather than invented. Scale has no catalog row and
+              no product: it states intent and carries no specifics at all
+              (D229). Self-hosted is different (D236) — running obstack yourself
+              is what ships today; only the supported paid tier is unbuilt, so
+              the planned label sits on the price, not on the tier. */}
+            <p className="ground-lead">
+              Free and Pro are the plans the product carries today, and you can self-host obstack today for
+              nothing. Scale is what we intend to build. It has no numbers yet, because there is nothing behind
+              it to quote.
+            </p>
+            <div className="plans">
+            {[
+              {
+                name: "Free",
+                price: "$0",
+                per: "",
+                items: ["50k events/mo", "7-day retention", "20 Explain runs/mo"],
+              },
+              {
+                name: "Pro",
+                price: "$49",
+                per: "/mo",
+                hot: true,
+                items: ["1M events included", "30-day retention", "200 Explain runs/mo"],
+              },
+              {
+                name: "Scale",
+                price: "Planned",
+                per: "",
+                soon: true,
+                // Two items, not three: a support commitment is not something
+                // this product has anywhere to make (D325).
+                items: ["Higher event volume", "Longer retention"],
+              },
+              {
+                name: "Self-hosted",
+                // The price is the paid tier's, and that is the only planned
+                // part: the bullets are things you can do this afternoon —
+                // the same obstack the hero says signing up runs, installed
+                // from the chart in this repo (docs' helm path).
+                price: "Planned",
+                per: "",
+                note: "A supported paid tier is planned.",
+                items: [
+                  "Self-host today — free, run it yourself",
+                  "Your hardware, your data",
+                  "helm install obstack deploy/helm/obstack",
+                ],
+              },
+            ].map((t) => (
+                <div key={t.name} data-hot={t.hot || undefined}>
+                  <h3>{t.name}</h3>
+                  {/* "Planned" is not a price, so it never reads like one: true of
+                      Scale's whole tier and of Self-hosted's paid one. */}
+                  <p className="plan-price" data-planned={t.price === "Planned" || undefined}>
+                    {t.price}
+                    {t.per && <span> {t.per}</span>}
+                  </p>
+                  {t.soon && <p className="plan-note">Not built yet.</p>}
+                  {t.note && <p className="plan-note">{t.note}</p>}
+                  <ul>
+                    {t.items.map((i) => (
+                      <li key={i} data-soon={t.soon || undefined}>
+                        {/* A tick means "you get this"; a planned tier gets a dash,
+                            so the list reads as intent, not inventory. */}
+                        {t.soon ? <span aria-hidden>–</span> : <Check aria-hidden />}
+                        {i}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* and back up, through every layer, to where the customer is */}
+        <section data-ascent className="ascent">
+          <div className="ascent-end">
+            <div className="stratum-text">
+              <h2 className="pressure">
+                <span>Come back up </span>
+                <span>knowing why.</span>
+              </h2>
+              <p>Signing up creates your own workspace {hostingClause}.</p>
+              <div className="descent-actions">
+                <Link href={appHref("/signup")} className="descent-button glass glass-press">
+                  Create your workspace
+                </Link>
+                <Link href="/app" className="descent-button glass glass-press" data-kind="quiet">
+                  {appLink}
+                </Link>
+              </div>
+              {demo && <p className="demo-note">{demo.note}</p>}
+            </div>
+            <footer>
+              <Wordmark mono />
+              <nav aria-label="Footer">
+                <Link href="/docs">Docs</Link>
+                <Link href="/docs/what-obstack-does-not-do">What obstack does not do</Link>
+                <Link href="/changelog">Changelog</Link>
+                <Link href="/status">Status</Link>
+              </nav>
+              <p>© 2026 obstack</p>
+            </footer>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

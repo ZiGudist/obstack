@@ -1,0 +1,72 @@
+export const frontmatter = {
+  title: "AWS Bedrock",
+  description: "Trace Bedrock calls from your app: which instrumentation to use, what you see, and which model ids get a cost.",
+};
+
+# AWS Bedrock
+
+Bedrock does not send traces itself. Your app does, through an OpenTelemetry
+instrumentation of the AWS SDK.
+
+## Set it up
+
+This is for Python with `boto3`. Add three packages:
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` and
+`opentelemetry-instrumentation-botocore`.
+
+```python
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+trace.set_tracer_provider(provider)
+
+BotocoreInstrumentor().instrument()
+```
+
+Then point it at obstack with the environment variables from the
+[quickstart](/docs/quickstart#send-your-first-trace).
+
+## What you see
+
+`Converse`, `ConverseStream` and `InvokeModel` each show as a model call with the
+model id, tokens and an estimated cost. Bedrock sends no price, so the cost comes
+from obstack's price list. It covers Claude models. Other models, such as Nova or
+Llama, show their tokens and stay unpriced.
+
+| Instrumentation | Checked with | Keep in mind |
+|---|---|---|
+| OpenTelemetry's botocore | 0.67b2 | no prompt or answer text on the call |
+| [OpenInference](/docs/sdks/bring-your-own-otel#openinference) `-bedrock` | 0.1.75 | has the text; `InvokeModel` calls stay unpriced |
+| [OpenLLMetry](/docs/sdks/bring-your-own-otel#openllmetry) `-bedrock` | 0.64.2 | has the text; every call stays unpriced |
+
+The last two lose the region part of the model id, and Bedrock's price depends on
+it. `us.anthropic.…` costs 10% more than `global.anthropic.…`. obstack leaves such
+a call unpriced instead of showing a wrong amount.
+
+Use one instrumentation. Two of them send each call twice, and obstack counts
+both.
+
+## Which ids get a cost
+
+| Model id | Cost |
+|---|---|
+| `global.`, `us.`, `eu.`, `jp.` or `au.anthropic.claude-…` | yes, at that region's price |
+| `anthropic.claude-…` | yes, at the single-region price |
+| an ARN ending in one of those ids (`inference-profile` or `foundation-model`) | yes |
+| an application inference profile, or provisioned throughput | no: its ARN does not say which model it is |
+| `apac.` and GovCloud ids | no: they are not in the price list |
+
+An application inference profile can get a price of its own: a `pricing_overrides`
+row whose match is the full ARN.
+
+## Limits
+
+- The AWS Distro for OpenTelemetry (ADOT) for Python traces `boto3` with the same
+  botocore instrumentation. We have not tested it.
+- Batch jobs, Bedrock Agents and Knowledge Bases have not been tested.
+- Discounts, committed throughput and the service tier are not in the estimate.

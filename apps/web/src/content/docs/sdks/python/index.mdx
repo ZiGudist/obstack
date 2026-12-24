@@ -1,0 +1,181 @@
+export const frontmatter = {
+  title: "Python",
+  description: "obstack-py: two lines, and what they actually cover.",
+};
+
+import { OtelEnvTable } from "@/components/docs/QuickstartSnippets";
+
+# obstack-py
+
+Agent observability in two lines. `obstack.init()` configures OpenTelemetry from
+the standard `OTEL_*` environment and turns on the instrumentation that produces
+an obstack trace: an API span from your web framework, an LLM span from your
+provider client with the prompt, completion, tokens and model on it, and agent
+and tool spans from two decorators.
+
+It is thin over the stock OpenTelemetry Python SDK — standard OTLP on the wire,
+nothing proprietary — so it works against obstack's ingest, against a collector,
+or against any other OTLP endpoint you point it at.
+
+## Install
+
+PyPI holds `obstack-py 0.0.1` — a name-hold placeholder marked do-not-use, not
+this code. The real release publishes at launch; until then it installs from
+this repository, and the exact line is in the
+[quickstart](/docs/quickstart#send-your-first-trace).
+
+The distribution is named `obstack-py` and imports as `obstack`. Quote the
+install path in zsh, which treats the `[fastapi]` extra as a glob and otherwise
+fails with `no matches found`; bash takes the line either way.
+
+The `[fastapi]` extra adds the stock FastAPI instrumentation, which is what
+produces the api layer for a FastAPI application. Leave it off and everything
+else still works; you get three layers instead of four.
+
+The package states dependency ranges rather than pins, because a library that
+pins exactly makes itself uninstallable next to anything else: `opentelemetry-sdk>=1.45.2,<2`,
+`opentelemetry-exporter-otlp-proto-http>=1.45.2,<2`,
+`opentelemetry-instrumentation>=0.66b2,<1`,
+`opentelemetry-instrumentation-logging>=0.66b2,<1` and `wrapt>=1.14,<3`, on
+`requires-python = ">=3.10"`.
+
+## The two lines
+
+```python
+import obstack
+
+obstack.init()
+```
+
+Those go **first — above every other import in your entry-point module**, before
+anything imports a library obstack instruments.
+
+`init()` turns the FastAPI instrumentation on by rebinding `fastapi.FastAPI`, so
+a module that already ran `from fastapi import FastAPI` holds the original class
+and the app it builds is never instrumented. Nothing errors when that happens:
+the api layer is simply absent. Measured on the repository's own Python sample —
+7 spans per request with `init()` above the imports, 3 with it below them.
+
+Your linter wants imports at the top of the file, so the entry point carries the
+exemption explicitly:
+
+```python
+import obstack
+
+obstack.init()  # first: everything imported below is instrumented, not before
+
+from fastapi import FastAPI  # noqa: E402
+from openai import AsyncOpenAI  # noqa: E402
+
+app = FastAPI()
+client = AsyncOpenAI()
+
+
+@obstack.trace_tool
+async def knowledge_lookup(question: str) -> list[str]:
+    return await search(question)
+
+
+@obstack.trace_agent
+async def answer_question(question: str) -> str:
+    facts = await knowledge_lookup(question)
+    completion = await client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": f"{facts}"}],
+    )
+    return completion.choices[0].message.content
+```
+
+Both decorators take an optional name, `@obstack.trace_agent("plan")`, and
+default to the function's own name. Both work on `def` and `async def`. **Neither
+records arguments or return values** — the values flowing through an agent step
+are exactly the customer data nobody agreed to send to an observability backend,
+so capturing them is not something this SDK does quietly by default.
+
+`init()` returns a handle with `shutdown()`, which flushes both pipelines. The
+stock providers already flush at exit; call it explicitly in a short-lived
+process or a worker being drained.
+
+## What is instrumented
+
+Exactly this, and nothing else:
+
+| | Covered | Not covered |
+|---|---|---|
+| OpenAI | `chat.completions.create`, sync and async | streaming (`stream=True`), the Responses API |
+| Anthropic | `messages.create`, sync and async | streaming (`stream=True`, `messages.stream()`), see below |
+| api layer | FastAPI, via the `[fastapi]` extra | every other framework — bring the stock OpenTelemetry instrumentation for it |
+| logs | what reaches the root logger, correlated with the active span | loggers with `propagate = False` |
+
+**The Responses API is not covered on Python.** obstack-js instruments it from
+`openai` 4.87; obstack-py instruments the chat-completions API only. That is a
+real asymmetry between the two SDKs, not an omission from this table.
+
+**obstack does not record streamed calls.** A streamed completion is consumed
+after the call returns, so a span closed around the call would carry no token
+counts and would be priced at zero. An absent span is honest; a free one is not.
+
+**Anthropic's own spans.** From version 1.14, Anthropic's SDK creates OpenTelemetry
+spans itself once tracing is set up. obstack keeps one model call per real call:
+
+- For `messages.create`, obstack's span is the one you get. It carries the prompt
+  and the answer; Anthropic's doesn't by default.
+- For streamed calls, you get Anthropic's own span, with the tokens and without
+  the prompt and the answer.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
+  then have none.
+- `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
+  every call.
+
+## Logging
+
+`init()` adds no handler to your loggers and changes no level. Your warnings reach
+the terminal as before, and `logging.basicConfig()` works before or after
+`init()`. Records are exported at the level your loggers let through, which is
+`WARNING` until you set another.
+
+## GenAI attributes
+
+The LLM span carries the attribute set ingest reads:
+
+| Attribute | Value |
+|-----------|-------|
+| `gen_ai.system` | `openai` or `anthropic` |
+| `gen_ai.request.model` | the model you asked for |
+| `gen_ai.response.model` | the model the provider answered with |
+| `gen_ai.prompt` | the request's messages array, JSON, in order |
+| `gen_ai.completion` | the assistant's text |
+| `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
+| `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
+| `gen_ai.response.finish_reasons` | single-element array, the provider's own word |
+
+Content capture is on and complete: the whole prompt, the whole completion, no
+truncation and no opt-out. Prompt and completion live only in obstack's
+dedicated `prompt` and `completion` columns — ingest leaves both keys out of a
+span's attributes map, so a reader takes them from the columns.
+
+No cost or price attribute is emitted, and no layer attribute: ingest computes
+cost from the tokens and the model, and classifies the layer from the attributes
+above.
+
+## Fail open
+
+A broken telemetry stack never breaks the application. `init()` warns once and
+returns a handle that does nothing rather than raising. When telemetry can't be
+delivered, because the address doesn't answer or the key is refused, one line in
+the `obstack` logger says so, once for each problem and without the key. An export
+timeout that cannot work, such as zero, is named in a warning and replaced with
+10 seconds.
+
+The decorators call your function whether or not
+a span could be started, your exceptions propagate untouched (recorded on the
+span, status ERROR, when there is one), and your return value survives an
+exporter that fails while the span is closing.
+
+## Environment
+
+Standard OpenTelemetry environment, all of it. There is no obstack-specific
+variable, so an application that outgrows `init()` and writes its own
+OpenTelemetry wiring keeps every setting it already had.
+
+<OtelEnvTable />

@@ -1,0 +1,288 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { connection } from "next/server";
+import { ArrowUpRight } from "lucide-react";
+import { topFailing } from "@/mock/metrics";
+import { pinnedWidgets } from "@/lib/widget-view";
+import { forWorkspace } from "@/server/clickhouse";
+import { listDashboards } from "@/server/dashboards";
+import { dataForSession, dataMode, type WorkspaceData } from "@/server/data";
+import { listOrgMembers } from "@/server/invites";
+import { getOnboardingStatus } from "@/server/onboarding";
+import { agentMode } from "@/server/agent/provider";
+import { readHomeHealth } from "@/server/home";
+import { queryRows } from "@/server/postgres";
+import { getSessionContext } from "@/server/session";
+import { loadWidgetResults } from "@/server/widget-results";
+import { LatencyChart, RequestsChart, TokensChart } from "@/components/dash/Charts";
+import { WatchWidgets } from "@/components/dash/WatchWidgets";
+import { WatchWidgetsLive } from "@/components/dash/WatchWidgetsLive";
+import {
+  OnboardingChecklist,
+  type ChecklistFlags,
+} from "@/components/dash/OnboardingChecklist";
+import { AgentHome } from "@/components/home/AgentHome";
+import { LayerChip } from "@/components/ui/LayerChip";
+import { SampleMark } from "@/components/ui/SampleMark";
+import type { HomeHealth } from "@/lib/home-health";
+import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
+import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
+import { demoHomeHealth } from "@/mock/home";
+import type { Layer } from "@/lib/types";
+
+/**
+ * Per-widget honesty marker (D21 extended by F6): in live mode this page mixes
+ * facade-backed charts with widgets that still render mock content, so each
+ * unwired widget says so. Delete the marker at the call site as M2/M3 wires
+ * that widget to real data.
+ */
+const SAMPLE_TITLE = "this widget still renders sample content — not from your ingested telemetry";
+
+function Card({
+  title,
+  href,
+  hrefLabel,
+  sample,
+  children,
+}: {
+  title: string;
+  href?: string;
+  hrefLabel?: string;
+  sample?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-lg border border-line bg-surface p-3.5">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+          {title}
+          {sample && (
+            <>
+              {" "}
+              <SampleMark title={SAMPLE_TITLE} />
+            </>
+          )}
+        </h2>
+        {href && (
+          <Link
+            href={href}
+            className="flex items-center gap-0.5 font-mono text-[10.5px] text-faint hover:text-ink"
+          >
+            {hrefLabel ?? "view traces"} <ArrowUpRight className="h-3 w-3" />
+          </Link>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Live mode with nothing ingested yet: a real zero state, never mock points (D13). */
+function NoData() {
+  return (
+    <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">
+      no traces in this window
+    </div>
+  );
+}
+
+/**
+ * The checklist's live answers (D211), all of them from reads this product
+ * already has: arrival and the first trace come from `getOnboardingStatus` —
+ * the ONE counter path the quickstart's waiting panel polls (D203), so the
+ * dashboard and the quickstart can never disagree about whether data arrived —
+ * and "invite your team" is the settings roster, one member being the owner
+ * alone. No second counter read, and nothing derived here that either module
+ * already decides.
+ *
+ * The session is `getSessionContext`'s request-memoized answer, the same one
+ * `dataForSession` resolved a line above; a null cannot reach here because that
+ * call refuses it first (D274: `redirect("/login")`, not a throw), and this
+ * says so in the type system's terms.
+ */
+async function liveChecklistFlags(data: WorkspaceData): Promise<ChecklistFlags> {
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+  const [status, members] = await Promise.all([
+    getOnboardingStatus(session.workspaceId, data, queryRows),
+    listOrgMembers(session.orgId, queryRows),
+  ]);
+  return {
+    sourceConnected: status.arrived,
+    firstTrace: status.firstTrace !== null,
+    teamInvited: members.length > 1,
+  };
+}
+
+/** What a visitor is looking at, where a workspace of one's own has its setup steps. */
+function DemoIntro() {
+  return (
+    <p className="mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-[13px] leading-relaxed text-mid">
+      This is a made-up company. At 13:06 its error rate went over the limit:{" "}
+      <Link href="/app/traces/c9d4e71f3a2b8c56" className="text-ink underline underline-offset-2">
+        open the failed run
+      </Link>
+      .
+    </p>
+  );
+}
+
+interface WatchData {
+  pinned: PinnedWidget[];
+  loads: WidgetLoad[];
+}
+
+/** Mock mode's watch slot is `WatchWidgets` itself (no read at all, D425/D428). */
+const EMPTY_WATCH: WatchData = { pinned: [], loads: [] };
+
+/**
+ * The overview's pinned widgets (D425): a VIEW over every widget flagged
+ * `pinned` across this workspace's dashboards, dashboard-list order then
+ * widget order (`lib/widget-view.ts`'s `pinnedWidgets`), each one's own
+ * metrics read isolated to its own slot (D428) so one bad widget never blanks
+ * the rest of the row. The session read mirrors `liveChecklistFlags` above
+ * and `services/page.tsx`'s `getSessionContext` idiom — request-scoped, so a
+ * second call here costs nothing extra.
+ */
+async function liveWatchWidgets(): Promise<WatchData> {
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+  const dashboards = await listDashboards(session.workspaceId, queryRows);
+  const pinned = pinnedWidgets(dashboards);
+  const loads = await loadWidgetResults(forWorkspace(session.workspaceId), pinned.map((p) => p.widget));
+  return { pinned, loads };
+}
+
+/** What the agent leads with, read only for someone who has the agent leading. */
+async function liveHealth(data: WorkspaceData): Promise<HomeHealth | null> {
+  const view = viewOf((await cookies()).get(VIEW_COOKIE)?.value, defaultView(agentMode()));
+  if (view !== "agent") return null;
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+  return readHomeHealth(session, data);
+}
+
+export default async function OverviewPage() {
+  const live = dataMode === "live";
+  // Live numbers must not be baked into a static prerender (D27a) — connection()
+  // holds rendering until a real request. Mock mode stays static as before.
+  if (live) await connection();
+  // This page both reads and NAMES its workspace, so it holds the scope object:
+  // the label below is the workspace these numbers were queried under, not a
+  // second resolution that could disagree with them (D13/D21).
+  const data = await dataForSession();
+  const [{ points, stats }, checklist, { pinned, loads }, health] = await Promise.all([
+    data.getOverview(),
+    live ? liveChecklistFlags(data) : null,
+    live ? liveWatchWidgets() : EMPTY_WATCH,
+    live ? liveHealth(data) : demoHomeHealth(),
+  ]);
+  return (
+    <>
+    <AgentHome health={health} />
+    <div id="numbers" className="px-5 py-4">
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="font-display text-[19px] font-semibold text-ink">Overview</h1>
+        {/* F2 — the mock half of this row said "ingesting", which is the exact
+            claim `shell-honesty.test.ts` bans from the TopBar one component
+            over, and the exact opposite of what the demo footer says on the
+            same screen: this deployment ingests nothing (D228). The workspace
+            NAME is demo content and stays (D208); the verb is a claim about the
+            running system and does not. The live half is unchanged — there the
+            row IS backed by ingested telemetry. The mode seam is the one this
+            page already holds; `app/app/page.tsx` joins the honesty test's
+            reach so the word cannot come back. */}
+        <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
+          <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-ok)" }} />
+          {live ? (
+            <>
+              ingesting <SampleMark title={SAMPLE_TITLE} /> · {data.workspaceId} · last 6h
+            </>
+          ) : (
+            <>sample data · loopwork-prod · last 6h</>
+          )}
+        </span>
+      </div>
+
+      {/* No SampleMark: its rows are this workspace's own answers now (D211). */}
+      {checklist ? <OnboardingChecklist flags={checklist} /> : <DemoIntro />}
+
+      {/* stat row */}
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-lg border border-line bg-surface px-3.5 py-3">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{s.label}</p>
+            <p className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-[22px] font-medium text-ink">{s.value}</span>
+              <span
+                className="font-mono text-[11px]"
+                style={{ color: s.good ? "var(--color-ok)" : "var(--color-warn)" }}
+              >
+                {s.delta}
+              </span>
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2" data-tour="overview-charts">
+        <Card title="requests & errors" href="/app/traces?status=error" hrefLabel="view errors">
+          {points.length ? <RequestsChart data={points} deployMarks={!live} /> : <NoData />}
+        </Card>
+        <Card title="latency" href="/app/traces?minMs=5000" hrefLabel="view slow traces">
+          {points.length ? <LatencyChart data={points} deployMarks={!live} /> : <NoData />}
+        </Card>
+        <Card title="token spend" href="/app/traces">
+          {points.length ? <TokensChart data={points} /> : <NoData />}
+        </Card>
+        <Card
+          title="top failing operations"
+          href="/app/traces?status=error"
+          hrefLabel="view errors"
+          sample={live}
+        >
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                <th className="pb-1.5 font-medium">operation</th>
+                <th className="pb-1.5 font-medium">layer</th>
+                <th className="pb-1.5 text-right font-medium">errors · 6h</th>
+                <th className="pb-1.5 text-right font-medium">error rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topFailing.map((f) => (
+                <tr key={f.name} className="border-b border-line/50 last:border-0">
+                  <td className="py-[7px]">
+                    <Link
+                      href={`/app/traces?q=${encodeURIComponent(f.name.split(" ").pop() ?? f.name)}&status=error`}
+                      className="font-mono text-[12px] text-mid hover:text-ink"
+                    >
+                      {f.name}
+                    </Link>
+                  </td>
+                  <td className="py-[7px]">
+                    <LayerChip layer={f.layer as Layer} />
+                  </td>
+                  <td className="py-[7px] text-right font-mono text-[12px] text-ink">{f.errors}</td>
+                  <td
+                    className="py-[7px] text-right font-mono text-[12px]"
+                    style={{
+                      color: parseFloat(f.rate) > 5 ? "var(--color-err)" : "var(--color-mid)",
+                    }}
+                  >
+                    {f.rate}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+
+      {live ? <WatchWidgetsLive pinned={pinned} loads={loads} /> : <WatchWidgets />}
+    </div>
+    </>
+  );
+}

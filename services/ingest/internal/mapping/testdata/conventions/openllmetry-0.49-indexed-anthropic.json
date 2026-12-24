@@ -1,0 +1,52 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "telemetry.sdk.language", "value": { "stringValue": "python" } },
+     { "key": "telemetry.sdk.name", "value": { "stringValue": "opentelemetry" } },
+     { "key": "telemetry.sdk.version", "value": { "stringValue": "1.39.1" } },
+     { "key": "service.name", "value": { "stringValue": "weather-agent" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.anthropic",
+      "version": "0.49.8"
+     },
+     "spans": [
+      {
+       "traceId": "a92778d1da89283c3cbae6957e99427e",
+       "spanId": "134214f590b7fbff",
+       "name": "anthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798057232374582000",
+       "endTimeUnixNano": "1798057232404032000",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "Anthropic" } },
+        { "key": "llm.request.type", "value": { "stringValue": "completion" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.prompt.0.content", "value": { "stringValue": "Be brief." } },
+        { "key": "gen_ai.prompt.0.role", "value": { "stringValue": "system" } },
+        { "key": "gen_ai.prompt.1.content", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "gen_ai.prompt.1.role", "value": { "stringValue": "user" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "msg_1" } },
+        { "key": "gen_ai.completion.0.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "gen_ai.completion.0.role", "value": { "stringValue": "assistant" } },
+        { "key": "gen_ai.completion.0.content", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "llm.usage.total_tokens", "value": { "intValue": "120" } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

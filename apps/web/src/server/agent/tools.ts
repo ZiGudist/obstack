@@ -1,0 +1,368 @@
+import "server-only";
+import { z } from "zod";
+import { clip, MAX_STRING, tracePanel } from "@/lib/agent-panels";
+import type { AgentPanel, AgentProposalInput, AgentStep } from "@/lib/agent-types";
+import { ALERT_OPS, ALERT_WINDOWS, TRACE_SIGNALS, validateAlertCondition, type AlertEventRow } from "@/lib/alert-types";
+import type { ChangeEventRow } from "@/lib/change-types";
+import { fmtCost, fmtMs } from "@/lib/format";
+import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/lib/incident-types";
+import type { IssuesResult } from "@/lib/issues-types";
+import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
+import type { MetricSeriesQuery, MetricSeriesResult } from "@/lib/metrics-types";
+import type { SloRow } from "@/lib/slo-types";
+import type { Topology } from "@/lib/topology-types";
+import type { Layer, Trace } from "@/lib/types";
+import { listNotificationChannels } from "@/server/alerts";
+import { describeTrace } from "@/server/explain/prompt";
+import { MAX_INCIDENT_TITLE } from "@/server/incidents";
+import type { McpContext } from "@/server/mcp/context";
+import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
+import type { LogSearchResult } from "@/server/queries/logs";
+import type { ModelTool } from "./model";
+
+/**
+ * What the agent may do: the MCP server's own reads, over a context built from
+ * a signed-in session, plus two tools that write down a PROPOSAL. No tool here
+ * changes the workspace. `issue_ingest_key` is left out because its result is a
+ * live credential, which must reach neither a model nor a stored conversation.
+ */
+type ReadTool = Exclude<McpToolName, "issue_ingest_key">;
+
+export interface ToolOutcome {
+  /** What the model reads. */
+  text: string;
+  refused: boolean;
+  panel?: AgentPanel;
+  proposal?: AgentProposalInput;
+}
+
+/** Rows a list keeps, both for the model and on the page, so an answer can only cite what the page holds. */
+const MAX_ROWS = 50;
+const MAX_TEXT = 16_000;
+
+// ------------------------------------------------------------ for the model
+
+/**
+ * A result as text the model can afford to read. Long lists keep their first
+ * rows, and the cut is stated so the answer can say it saw a slice. Prompts and
+ * completions are dropped wherever they appear: they are the customer's own
+ * model traffic, and Explain's rule about them holds here too.
+ */
+export function forModel(result: unknown): string {
+  for (let rows = MAX_ROWS; ; rows = Math.floor(rows / 2)) {
+    const cuts: string[] = [];
+    const text = JSON.stringify(result, (key, value) => {
+      if (key === "prompt" || key === "completion") return undefined;
+      if (typeof value === "string") return clip(value, MAX_STRING);
+      if (!Array.isArray(value)) return value;
+      if (value.length === 0 && (key === "spans" || key === "logs")) return undefined;
+      if (value.length <= rows) return value;
+      cuts.push(`${key}: the first ${rows} of ${value.length}`);
+      return value.slice(0, rows);
+    });
+    if (text.length <= MAX_TEXT || rows <= 1) {
+      return clip(text, MAX_TEXT) + (cuts.length ? `\nShortened to fit. ${[...new Set(cuts)].join("; ")}.` : "");
+    }
+  }
+}
+
+/** A series as its shape: the ends, the extremes, and at most 40 points along it. */
+function metricForModel(result: MetricSeriesResult): string {
+  return forModel({
+    totalGroups: result.totalGroups,
+    series: result.series.map(({ group, points }) => {
+      const known = points.filter((p): p is { t: string; v: number } => p.v !== null);
+      const step = Math.max(1, Math.ceil(points.length / 40));
+      const values = known.map((p) => p.v);
+      return {
+        group,
+        min: values.length ? Math.min(...values) : null,
+        max: values.length ? Math.max(...values) : null,
+        last: known.at(-1) ?? null,
+        // Counted from the end, so the newest point is always one of them.
+        points: points.filter((_, i) => (points.length - 1 - i) % step === 0).map((p) => [p.t, p.v]),
+      };
+    }),
+  });
+}
+
+// ------------------------------------------------------------- for the page
+
+const when = (iso: string | null) => (iso ? iso.slice(0, 16).replace("T", " ") : "never");
+const pct = (value: number | null) => (value === null ? "not measured" : `${Number(value.toFixed(2))}%`);
+type Row = Extract<AgentPanel, { kind: "table" }>["rows"][number];
+
+function table(key: string, title: string, href: string | null, columns: string[], rows: Row[], total = rows.length): AgentPanel {
+  return {
+    kind: "table",
+    key,
+    title,
+    href,
+    total,
+    columns,
+    rows: rows.slice(0, MAX_ROWS).map((row) => ({ ...row, cells: row.cells.map((cell) => clip(cell, 160)) })),
+  };
+}
+
+const hours = (ms: unknown) => (typeof ms === "number" ? ` in the last ${ms < 3_600_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 3_600_000)} hours`}` : "");
+const words = (...parts: unknown[]) => parts.filter((part) => typeof part === "string" && part !== "").join(" ");
+
+type Args = Record<string, unknown>;
+
+/** How each read is named while it runs, and what the page draws from it. */
+const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args) => string; panel?: (result: unknown, args: Args) => AgentPanel | undefined; text?: (result: unknown) => string }> = {
+  query_traces: {
+    label: "Searched traces",
+    layer: "api",
+    detail: (a) => words(a.status === "error" ? "failed runs" : "runs", a.service && `on ${a.service}`, a.model && `using ${a.model}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
+    panel: (result, a) => {
+      const { traces, total } = result as { traces: Trace[]; total: number };
+      return table(
+        `traces:${JSON.stringify(a)}`,
+        a.status === "error" ? "Failed runs" : "Runs",
+        a.status === "error" ? "/app/traces?status=error" : "/app/traces",
+        ["Run", "Service", "Started, UTC", "Took", "Cost"],
+        traces.map((t) => ({ cells: [t.rootName, t.service, when(t.startedAt), fmtMs(t.durationMs), fmtCost(t.costUsd)], href: `/app/traces/${t.id}`, bad: t.status === "error" })),
+        total,
+      );
+    },
+  },
+  get_trace: {
+    label: "Opened a trace",
+    layer: "agent",
+    detail: (a) => String(a.id ?? "").slice(0, 12),
+    panel: (result) => tracePanel(result as Trace),
+    text: (result) => clip(describeTrace(result as Trace), 40_000),
+  },
+  search_logs: {
+    label: "Searched logs",
+    layer: "infra",
+    detail: (a) => words(a.minSeverity && `${a.minSeverity} and above`, a.pod && `on ${a.pod}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
+    panel: (result, a) => {
+      const { logs } = result as LogSearchResult;
+      return {
+        kind: "logs",
+        key: `logs:${JSON.stringify(a)}`,
+        title: "Log lines",
+        href: "/app/logs",
+        total: logs.length,
+        rows: logs.slice(0, MAX_ROWS).map((l) => ({ ts: l.ts, severity: l.severity, body: clip(l.body, MAX_STRING), pod: l.pod, ...(l.traceId ? { traceId: l.traceId } : {}) })),
+      };
+    },
+  },
+  get_service_map: {
+    label: "Read the service map",
+    layer: "infra",
+    detail: () => "",
+    panel: (result) => {
+      const { nodes, totalServices } = result as Topology;
+      return table("map", "Services", "/app/map", ["Service", "Spans a minute", "Errors", "95% finish within"], nodes.map((n) => ({ cells: [n.service, String(Number(n.spansPerMin.toFixed(1))), pct(n.errorPct), fmtMs(n.p95Ms)], href: `/app/services/${encodeURIComponent(n.service)}`, bad: n.errorPct >= 5 })), totalServices);
+    },
+  },
+  list_issues: {
+    label: "Read recurring errors",
+    layer: "tool",
+    detail: () => "last 24 hours",
+    panel: (result) => {
+      const { issues, total } = result as IssuesResult;
+      return table("issues", "Recurring errors", "/app/issues", ["Error", "Service", "Times", "Last seen, UTC"], issues.map((i) => ({ cells: [i.title, i.service, String(i.count), when(i.lastSeenAt)], href: `/app/traces/${i.exampleTraceId}`, bad: true })), total);
+    },
+  },
+  list_metrics: { label: "Read the list of metrics", layer: "infra", detail: () => "" },
+  get_metric_series: {
+    label: "Charted a metric",
+    layer: "llm",
+    detail: (a) => words(a.agg, a.metric, a.range && `over ${a.range}`),
+    panel: (result, a) => {
+      const q = a as unknown as MetricSeriesQuery;
+      return {
+        kind: "metric",
+        key: `metric:${JSON.stringify(a)}`,
+        title: `${q.metric}, ${q.agg}`,
+        href: "/app/explore",
+        series: (result as MetricSeriesResult).series.slice(0, 5).map((s) => ({ name: clip(s.group ?? q.metric, 80), points: s.points })),
+      };
+    },
+    text: (result) => metricForModel(result as MetricSeriesResult),
+  },
+  get_slo_status: {
+    label: "Read objectives",
+    layer: "llm",
+    detail: () => "",
+    panel: (result) => {
+      const { slos } = result as { slos: SloRow[] };
+      return table("slos", "Objectives", "/app/slos", ["Objective", "Status", "Now", "Target"], slos.map((s) => ({ cells: [s.name, s.status, pct(s.currentPct), pct(s.target)], bad: s.status === "breached" })));
+    },
+  },
+  list_incidents: {
+    label: "Read incidents",
+    layer: "tool",
+    detail: () => "",
+    panel: (result) => {
+      const { incidents } = result as { incidents: IncidentRow[] };
+      return table("incidents", "Incidents", "/app/incidents", ["Incident", "Status", "Started, UTC"], incidents.map((i) => ({ cells: [i.title, i.status, when(i.startedAt)], href: `/app/incidents/${i.id}`, bad: i.status === "ongoing" })));
+    },
+  },
+  get_incident: {
+    label: "Opened an incident",
+    layer: "tool",
+    detail: () => "",
+    panel: (result) => {
+      const { incident, timeline } = result as { incident: IncidentRow; timeline: IncidentTimeline };
+      return table(`incident:${incident.id}`, incident.title, `/app/incidents/${incident.id}`, ["Time, UTC", "What", "Detail"], timeline.entries.map((e) => ({ cells: [when(e.at), e.title, e.detail], bad: e.kind === "alert" || e.kind === "trace" })));
+    },
+  },
+  list_alerts: {
+    label: "Read alerts",
+    layer: "tool",
+    detail: () => "",
+    panel: (result) => {
+      const { events } = result as { events: AlertEventRow[] };
+      return table("alerts", "Alerts that fired", "/app/alerts", ["Alert", "Severity", "Fired, UTC"], events.map((e) => ({ cells: [e.title, e.severity, when(e.at)], bad: e.severity === "critical" })));
+    },
+  },
+  list_changes: {
+    label: "Read recent changes",
+    layer: "agent",
+    detail: () => "",
+    panel: (result) => {
+      const { changes } = result as { changes: ChangeEventRow[] };
+      return table("changes", "Recent changes", "/app/changes", ["Time, UTC", "Change", "Service", "Kind"], changes.map((c) => ({ cells: [when(c.at), c.title, c.service ?? "", c.kind] })));
+    },
+  },
+  get_setup_recipe: { label: "Looked up setup steps", layer: "other", detail: (a) => words(a.target) },
+  check_arrival: { label: "Checked what is arriving", layer: "infra", detail: () => "" },
+};
+
+// ------------------------------------------------------------ the proposals
+
+const proposeIncident = z.object({
+  title: z.string().trim().min(1).max(MAX_INCIDENT_TITLE).describe("what is broken, in the words a customer would use"),
+  severity: z.enum(INCIDENT_SEVERITIES as unknown as [string, ...string[]]),
+  summary: z.string().max(2000).describe("what is known so far and what is not"),
+  impact: z.string().max(500).describe("who or what is affected, measured; empty when it has not been measured"),
+  startedAt: z.string().describe("when it began, as an ISO UTC instant"),
+});
+
+const window = z.enum(ALERT_WINDOWS as unknown as [string, ...string[]]);
+const op = z.enum(ALERT_OPS as unknown as [string, ...string[]]);
+const proposeAlertRule = z.object({
+  name: z.string().trim().min(1).max(120),
+  severity: z.enum(["critical", "warning", "info"]),
+  condition: z.union([
+    z.object({
+      source: z.literal("trace"),
+      signal: z.enum(TRACE_SIGNALS as unknown as [string, ...string[]]),
+      service: z.string().nullable().describe("one service, or null for all of them"),
+      window,
+      op,
+      threshold: z.number(),
+    }),
+    z.object({
+      source: z.literal("metric"),
+      metric: z.string().min(1),
+      type: z.enum(["gauge", "sum", "histogram"]),
+      agg: z.string().describe("an aggregation the type allows, as get_metric_series takes it"),
+      window,
+      op,
+      threshold: z.number(),
+      filters: z.record(z.string(), z.string()).describe("attribute equals value; {} for the whole metric"),
+    }),
+  ]),
+  channelId: z.string().optional().describe("where it notifies; leave out unless you were told which channel to use"),
+});
+
+async function runProposal(name: string, input: unknown, ctx: McpContext): Promise<ToolOutcome> {
+  const refused = (text: string): ToolOutcome => ({ text, refused: true });
+  const waiting = "Proposed. The engineer now sees it as a card and decides. Nothing has changed yet.";
+
+  if (name === "propose_incident") {
+    const parsed = proposeIncident.safeParse(input);
+    if (!parsed.success) return refused(badInput(parsed.error));
+    const started = Date.parse(parsed.data.startedAt);
+    if (!Number.isFinite(started) || started > ctx.nowMs + 60_000) return refused("startedAt must be an ISO instant that is not in the future");
+    const input_ = { ...parsed.data, startedAt: new Date(started).toISOString() };
+    return { text: waiting, refused: false, proposal: { kind: "incident", input: input_ as Extract<AgentProposalInput, { kind: "incident" }>["input"] } };
+  }
+
+  const parsed = proposeAlertRule.safeParse(input);
+  if (!parsed.success) return refused(badInput(parsed.error));
+  const condition = validateAlertCondition(parsed.data.condition);
+  if (!condition.ok) return refused(condition.error);
+  const channels = (await listNotificationChannels(ctx.workspaceId, ctx.query)).filter((channel) => channel.enabled);
+  const wanted = parsed.data.channelId;
+  const channel = wanted ? channels.find((c) => c.id === wanted) : channels.length === 1 ? channels[0] : undefined;
+  if (!channel) {
+    return refused(
+      channels.length === 0
+        ? "This workspace has no notification channel, and a rule needs one. The engineer can add it on [Alerts](/app/alerts)."
+        : `Ask the engineer which channel to notify, then pass its id: ${channels.map((c) => `${c.name} (${c.id})`).join(", ")}`,
+    );
+  }
+  const { name: ruleName, severity } = parsed.data;
+  return {
+    text: waiting,
+    refused: false,
+    proposal: { kind: "alert_rule", channelName: channel.name, input: { name: ruleName, severity, condition: condition.condition, channelId: channel.id, runbook: null } },
+  };
+}
+
+// --------------------------------------------------------------- the surface
+
+const badInput = (error: z.ZodError) =>
+  `INVALID_INPUT: ${error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`;
+
+const schema = (shape: z.ZodType) => {
+  const json = z.toJSONSchema(shape, { io: "input" }) as Record<string, unknown>;
+  delete json.$schema;
+  return json;
+};
+
+/** The same tools in the same order on every request: the model holds a conversation to the list it began with. */
+export const AGENT_TOOLS: readonly ModelTool[] = [
+  ...MCP_TOOLS.filter((spec) => spec.name in READS).map((spec) => ({
+    name: spec.name,
+    description:
+      spec.name === "get_trace"
+        ? "One trace by id: every span across the api, agent, tool, llm and infra layers, with its timing, error, tokens, correlated logs and Kubernetes events. Prompts and completions are withheld."
+        : `${spec.description}. Example: ${spec.example}`,
+    input_schema: schema(TOOL_DEFINITIONS[spec.name].inputSchema),
+  })),
+  {
+    name: "propose_incident",
+    description: "Suggest opening an incident. The engineer sees a card and decides; this opens nothing by itself. Check list_incidents first so one is not opened twice.",
+    input_schema: schema(proposeIncident),
+  },
+  {
+    name: "propose_alert_rule",
+    description: "Suggest an alert rule over a trace signal or a metric. The engineer sees a card and decides; this creates nothing by itself.",
+    input_schema: schema(proposeAlertRule),
+  },
+];
+
+const isRead = (name: string): name is ReadTool => Object.hasOwn(READS, name);
+
+/** The line the page shows while a tool runs. */
+export function describeStep(id: string, name: string, input: unknown): AgentStep {
+  const args = (typeof input === "object" && input !== null ? input : {}) as Args;
+  if (isRead(name)) {
+    const { label, layer, detail } = READS[name];
+    return { id, label, layer, detail: clip(detail(args), 120), state: "running" };
+  }
+  const label = name === "propose_incident" ? "Suggested an incident" : name === "propose_alert_rule" ? "Suggested an alert rule" : "Tried something it cannot do";
+  return { id, label, layer: "tool", detail: clip(words(args.title, args.name), 120), state: "running" };
+}
+
+export async function runTool(name: string, input: unknown, ctx: McpContext): Promise<ToolOutcome> {
+  if (name === "propose_incident" || name === "propose_alert_rule") return runProposal(name, input, ctx);
+  if (!isRead(name)) return { text: `There is no tool called "${clip(name, 60)}".`, refused: true };
+
+  const tool = TOOL_DEFINITIONS[name];
+  const parsed = tool.inputSchema.safeParse(input);
+  if (!parsed.success) return { text: badInput(parsed.error), refused: true };
+  const result = await tool.handler(parsed.data, ctx);
+  if (result.isError || !result.structuredContent) return { text: result.content[0]?.text ?? "No result.", refused: true };
+
+  const { panel, text } = READS[name];
+  return { text: (text ?? forModel)(result.structuredContent), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
+}

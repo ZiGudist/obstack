@@ -1,0 +1,84 @@
+export const frontmatter = {
+  title: "OpenRouter",
+  description: "Send every OpenRouter call to obstack with Broadcast: the settings, what you see, how cost is read, and the limits.",
+};
+
+# OpenRouter
+
+OpenRouter can send a trace of every call it handles. The feature is called
+Broadcast. You set it up once in OpenRouter, and your code does not change.
+
+**Status, stated plainly.** obstack's side is tested against the format in
+OpenRouter's documentation. It has not been checked with a live OpenRouter
+account yet.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both. OpenRouter calls that address from the internet, so it
+must be a public `https` address. In an organization, only an admin can change
+these settings.
+
+1. In OpenRouter, open **Settings → Observability** and turn on **Enable
+   Broadcast**.
+2. Click the edit icon next to **OpenTelemetry Collector**.
+3. **Endpoint:** your ingest address with `/v1/traces` at the end.
+4. **Headers:** this JSON, with your key in it. The space after `Bearer` is a
+   normal space.
+
+   ```json
+   { "Authorization": "Bearer <your obstack API key>" }
+   ```
+
+5. Click **Test Connection**, then save. OpenRouter saves only after the test
+   passes.
+
+Leave **Send OTLP metrics** off. The traces already carry the same numbers.
+
+## What you see
+
+Each call is one model call in obstack, with the model, tokens, cost, prompt and
+answer. When OpenRouter tries several providers, each try is a step under the
+call. The tries have no tokens or cost, so a retry is not counted as a second
+call.
+
+With OpenRouter's **Privacy Mode** on, the prompt and answer are missing. The
+model, tokens and cost still arrive.
+
+## How cost is read
+
+obstack shows what OpenRouter says it charged.
+
+- **Your own provider key.** OpenRouter then charges only a fee, and your provider
+  bills the tokens. obstack adds the two, using OpenRouter's price for the
+  tokens. Turn on **Cost** under **Additional generation metadata**, so that each
+  call says whose key it used. Without it obstack cannot tell the fee from a full
+  charge: when the amount is far below the price of the tokens, it shows its own
+  estimate.
+- **`:free` models** cost 0. The costs page lists a call with tokens and no cost
+  as unpriced, so it lists these too.
+
+## Use one source
+
+If your app already traces its model calls, for example with the AI SDK or an
+OpenAI instrumentation, each call arrives twice: once from your app and once
+from OpenRouter. obstack cannot tell that they are the same call, so tokens and
+cost are doubled. Keep one of them.
+
+- **Broadcast** has the real charge and shows every provider that was tried.
+- **Your app's own tracing** puts the call inside the request that made it.
+
+To get both, stop tracing the model client in your app and send your trace along
+with each OpenRouter request, in its `trace` field: `trace_id` and
+`parent_span_id`. The call then appears inside your own trace.
+
+## Without Broadcast
+
+A call your app traces itself has no charge on it, so obstack estimates the cost
+from the tokens. It reads names such as `openai/gpt-4o` and
+`anthropic/claude-opus-5.6`. These stay unpriced:
+
+- DeepSeek, Mistral and Llama models, because each host has its own price.
+- Names ending in `:nitro` or `:floor`, because OpenRouter may serve and bill
+  them at another service tier.
+- Names ending in `:batch` or `:online`, which have prices of their own.

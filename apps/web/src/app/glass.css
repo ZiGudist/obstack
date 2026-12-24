@@ -1,0 +1,171 @@
+/*
+ * Glass: the material for things that float. Menus, buttons, labels, sheets and
+ * dialogs are glass; tables, charts and logs never are, because they are read
+ * rather than pressed.
+ *
+ * Three parts make it: what is behind is blurred and brightened, the rim bends
+ * it (`components/shell/GlassLens.tsx`, Chromium only), and light catches two
+ * opposite corners. Set `--glass-tint` for the colour; `--glass-solid` is what
+ * the same thing looks like for anyone who has asked for less transparency.
+ */
+.glass {
+  --glass-tint: rgb(13 16 52 / 0.6);
+  --glass-solid: #10143a;
+  --glass-blur: 10px;
+  --glass-shine: 0.7;
+  --glass-drop: 0 0.5rem 1.6rem rgb(4 6 30 / 0.24);
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur)) var(--lens,) saturate(1.6);
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / calc(var(--glass-shine) * 0.24)),
+    inset 1.5px 2px 1.5px -1px rgb(255 255 255 / var(--glass-shine)),
+    inset -1.5px -2px 1.5px -1px rgb(255 255 255 / calc(var(--glass-shine) * 0.65)),
+    inset 0 -0.7rem 1rem -0.8rem rgb(255 255 255 / calc(var(--glass-shine) * 0.4)),
+    var(--glass-drop);
+}
+/* Glass inside glass has nothing left to blur: it keeps the light and the tint. */
+.glass .glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  --glass-drop: 0 0 0 transparent;
+}
+
+/* A thing you press: it swells under the pointer and the light follows. */
+.glass-press {
+  position: relative;
+  transition: scale 0.45s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.glass-press::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.4), transparent 4.5rem);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .glass-press:hover {
+    scale: 1.04;
+  }
+  .glass-press:hover::after {
+    opacity: 1;
+  }
+}
+.glass-press:active {
+  scale: 0.97;
+}
+
+/* A sheet or menu inside the app: every surface nested in it turns translucent too. */
+.glass-panel {
+  --glass-tint: rgb(24 30 96 / 0.46);
+  --glass-blur: 13px;
+  --glass-shine: 0.62;
+  --glass-drop: 0 1.5rem 4rem rgb(0 0 12 / 0.5);
+  --color-bg: rgb(4 6 26 / 0.2);
+  --color-surface: rgb(255 255 255 / 0.04);
+  --color-raised: rgb(255 255 255 / 0.08);
+  --color-overlay: rgb(255 255 255 / 0.15);
+  --color-line: rgb(255 255 255 / 0.14);
+  --color-line-strong: rgb(255 255 255 / 0.3);
+  --color-mid: #d3d7f2;
+  --color-faint: #b9bfe6;
+}
+/* As a surface the background colour is see-through in here. As ink, on a light
+   button, it has to stay solid. */
+.glass-panel .text-bg {
+  color: #080a1f;
+}
+
+/* The floating header of the public pages: docs, changelog, status. */
+.glass-header {
+  position: sticky;
+  top: 0.625rem;
+  z-index: 40;
+  width: min(74rem, 100% - 1.25rem);
+  margin: 0.625rem auto 0;
+  border-radius: 999px;
+}
+
+/* ── the app shell */
+
+/* The sea the glass floats on: bright under the menu, nearly out behind the data. */
+.app-sea {
+  background:
+    linear-gradient(90deg, rgb(8 10 31 / 0.1) 11rem, rgb(8 10 31 / 0.9) 18rem, rgb(8 10 31) 75rem),
+    url("/app-sea.webp") calc(12.5rem - 54.5vh) 50% / auto 130% no-repeat,
+    var(--color-bg);
+}
+.app-rail {
+  --glass-tint: rgb(13 16 58 / 0.62);
+  --glass-blur: 6px;
+}
+.app-topbar::before {
+  /* content dissolves as it slides under the controls, instead of meeting a bar */
+  content: "";
+  position: absolute;
+  inset: 0 0 -0.6rem;
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  mask: linear-gradient(#000 45%, transparent);
+  pointer-events: none;
+}
+.app-main {
+  --sticky-top: 4rem;
+}
+@media (max-width: 1023px) {
+  .app-sea {
+    background:
+      linear-gradient(rgb(8 10 31 / 0.93), rgb(8 10 31 / 0.93)),
+      url("/app-sea.webp") 0 50% / auto 100% no-repeat,
+      var(--color-bg);
+  }
+  .app-rail {
+    --glass-tint: rgb(13 16 58 / 0.7);
+    --glass-blur: 18px;
+  }
+  /* the first strip shares its row with the menu button */
+  .app-notices > :first-child {
+    min-height: 3rem;
+    padding-left: 3.6rem;
+  }
+}
+
+/* ── less transparency, on request or where the browser has none to give */
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass,
+  .app-topbar::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .glass {
+    background: var(--glass-solid);
+  }
+  .app-topbar::before {
+    background: var(--color-bg);
+    mask: none;
+    inset: 0;
+  }
+  .app-sea {
+    background: var(--color-bg);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-solid);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-press,
+  .glass-press::after {
+    transition: none;
+  }
+  .glass-press:hover,
+  .glass-press:active {
+    scale: 1;
+  }
+}

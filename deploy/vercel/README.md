@@ -1,0 +1,225 @@
+# obstack on Vercel, with no server
+
+| part | runs on | public name |
+|---|---|---|
+| web app and website | two Vercel projects, root `apps/web` | `app.obstack.dev`, `obstack.dev` |
+| ingest | a third Vercel project, root `services/ingest` | `ingest.obstack.dev` |
+| everything stored: accounts, keys, usage, traces, logs, metrics | Neon Postgres | none of ours |
+
+Ingest runs here with `OBSTACK_INGEST_MODE=serverless`. In that mode it stores
+rows and usage counts before it answers, and its background loops are routes that
+Vercel's scheduler calls. `OBSTACK_TELEMETRY_STORE=postgres` keeps the telemetry
+in the same Postgres as the accounts, so there is no ClickHouse to pay for.
+Everywhere else both variables are unset and nothing changes. To run ClickHouse
+and ingest on a server instead, use `deploy/server`; do not run both against the
+same databases.
+
+obstack.dev has run this way since 23 December 2026. Before that it was rehearsed
+on one machine, with the real ingest program and Postgres 17 behind PgBouncer.
+
+Postgres is the choice for a start: it is measured to a million spans, and its
+size below is per million. For much more than that, or for searches over weeks of
+data, use [ClickHouse Cloud](#optional-clickhouse-cloud).
+
+## What you need
+
+- Vercel **Pro**. Hobby allows a scheduled job once a day at most and refuses to
+  deploy this project.
+- A Neon project with Postgres 17 in **AWS Frankfurt (eu-central-1)**, next to
+  Vercel's `fra1`, and its **two** connection strings for the same database: the
+  direct one for migrations, and the pooled one (its host contains `-pooler`) for
+  everything that runs on Vercel. No extension has to be installed.
+- Docker on your computer, for the migrations.
+
+## Go live
+
+Keep the order. Ingest must not be reachable before step 3 is done.
+
+**1. Neon.** In the compute settings, set autoscaling from **0.25 to 1 CU**. One CU
+is the size the pages were measured on, and the limit caps what a busy day can
+cost.
+
+The compute runs day and night: the scheduled jobs ask Postgres for due alert
+rules every minute, even when there are none, so Neon never suspends it. At 0.25
+CU that is about 183 CU-hours a month, more than the 100 of Neon's Free plan (its
+pricing page, December 2026), so this needs a paid plan. Check the storage too: a
+million spans and a million log lines take about 1.7 GB, metrics come on top, and
+rows stay for as many days as the workspace's plan keeps them.
+
+**2. Migrations.** Nothing on Vercel applies them. Put these names, with their
+values, in a file outside the repo that only you can read, here
+`~/.config/obstack/migrate.env`:
+
+| name | value |
+|---|---|
+| `OBSTACK_POSTGRES_DSN` | Neon's **direct** string, never the pooled one |
+| `OBSTACK_TELEMETRY_STORE` | `postgres` |
+
+Write the values without quotes: Docker would keep them.
+
+```bash
+chmod 600 ~/.config/obstack/migrate.env
+docker build -t obstack-ingest services/ingest
+docker run --rm --env-file ~/.config/obstack/migrate.env obstack-ingest pg-migrate
+```
+
+It logs two sets, `postgres` and `postgres telemetry`. If the second is missing,
+`OBSTACK_TELEMETRY_STORE` did not reach it.
+
+**3. Revoke the public key.** The migrations create an API key, `ok_dev_local`,
+that is printed in this repo.
+
+```bash
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+  'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE api_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id = '"'key_dev_local'"' RETURNING id, revoked_at"'
+```
+
+It must print one row with a date. If it does not, stop here.
+
+**4. The ingest project.** Create a Vercel project from this repo with root
+directory `services/ingest`. `vercel.json` there sets the container preset and the
+schedules. It names the region too, but Vercel ignored that for this container
+project and ran it in Washington: **set the function region to Frankfurt (`fra1`)
+in the project's settings yourself.** Far from the database every export is slow.
+Step 7 checks it. Add these to **Production** only, then deploy:
+
+| name | value |
+|---|---|
+| `OBSTACK_INGEST_MODE` | `serverless` |
+| `OBSTACK_TELEMETRY_STORE` | `postgres` |
+| `PORT` | `8080`. Vercel's default is 80, and this image does not run as root |
+| `OBSTACK_POSTGRES_DSN` | Neon's **pooled** string |
+| `CRON_SECRET` | new and random, 16 characters or more. Vercel sends it to the scheduled routes |
+| `OBSTACK_VERCEL_DRAIN_SECRET` | optional: the signature secret of a Vercel log drain |
+
+Check that the function's maximum duration is 300 seconds, the default. The
+retention job may use 270.
+
+**5. The web app project.** Set, next to what it already has:
+
+| name | value |
+|---|---|
+| `OBSTACK_DATA_MODE` | `live` |
+| `OBSTACK_TELEMETRY_STORE` | `postgres`, the same as ingest. Without it the app stops at boot and asks for `CLICKHOUSE_URL` |
+| `OBSTACK_POSTGRES_DSN` | Neon's **pooled** string |
+| `BETTER_AUTH_SECRET` | new and random: `openssl rand -base64 32`. It signs the sessions, so changing it signs everybody out |
+| `BETTER_AUTH_URL`, `OBSTACK_APP_URL` | both `https://app.obstack.dev` |
+| `OBSTACK_BILLING_MODE` | `polar`. Never `fake` or `polar-sandbox` in production |
+| `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar: an organisation access token, and the secret of a webhook that points at `/api/billing/webhook` |
+| `POLAR_PRODUCT_PRO` | the id of the Pro plan's product in Polar. It is not a secret |
+| `CRON_SECRET` | another new value, for the usage report job |
+| `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
+| `OBSTACK_PUBLIC_MCP_ENDPOINT` | `https://app.obstack.dev/mcp`, with the `/mcp`. Without it the app tells people to connect to `http://localhost:3000/mcp` |
+
+Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
+quickstart then shows HTTP only. The website project needs only
+`OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
+
+**6. DNS.** Add each domain to its Vercel project and create the record Vercel
+shows.
+
+**7. Smoke test.** Create an ingest key in the web app, then:
+
+```bash
+B=https://ingest.obstack.dev
+curl -o /dev/null -w '%{http_code}\n' $B/healthz                 # 200
+curl -sD - -o /dev/null $B/healthz | grep -i x-vercel-id         # fra1::fra1::...
+curl -o /dev/null -w '%{http_code}\n' $B/metrics                 # 404
+curl -o /dev/null -w '%{http_code}\n' $B/cron/evaluate-rules     # 401
+send() { curl -w ' %{http_code}\n' $B/v1/logs -H "Authorization: Bearer $1" -H 'content-type: application/json' \
+  -d '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"'$(date +%s)000000000'","body":{"stringValue":"smoke test"}}]}]}]}'; }
+send ok_dev_local                                                # 401
+send YOUR_KEY                                                    # 200
+```
+
+`x-vercel-id` must read `fra1::fra1`. The last region is where ingest runs; if it
+is not `fra1`, set the function region (step 4) and redeploy. Before it come the
+regions your request passed, which can differ if you are far from Frankfurt.
+
+The log line is in the web app the moment the `200` arrives. Then run each of the
+four jobs once from the project's Cron Jobs settings. All must answer `200`.
+
+## Limits
+
+- **4.5 MB per request.** Vercel answers `413` above that; ingest itself allows
+  16 MB. An exporter does not retry a `413`, so keep batches small.
+- **OTLP over HTTP only**, no gRPC.
+- **When Postgres does not answer for 7 seconds, an export gets `503`** with
+  `Retry-After`. So does one whose usage cannot be written: its rows and its usage
+  counts are stored together or not at all. An OpenTelemetry Collector keeps
+  retrying for minutes. An SDK that exports directly gives up after about 10
+  seconds and drops that batch, and a Vercel log drain documents no retry at all.
+- **Send metrics as deltas.** Turning a cumulative counter into deltas needs the
+  previous value, which each instance keeps in memory. With several instances
+  counters are counted more than once, and a new instance drops the first point
+  of each series. Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`
+  in the sender, or use the Collector's `cumulativetodelta` processor. Gauges,
+  traces and logs are not affected.
+- **Alerts take up to two minutes** from the evaluation that fires to the
+  notification: each job runs once a minute. A failed delivery is retried a
+  minute later.
+- A write that times out may still land, and the sender's retry then stores it
+  twice. Usage counts it twice too, because it counts what is stored.
+- Prometheus metrics are not served. Failures are in the project's logs.
+
+## Security
+
+- **Postgres accepts connections from any address.** Its password is the
+  protection. The web app reads telemetry in read-only transactions, but with the
+  same user that ingest writes with.
+- **`ok_dev_local` must be revoked** before ingest is public (step 3).
+- Without `CRON_SECRET`, or with one under 16 characters, the scheduled routes
+  refuse every call. That is safe, but no alert is evaluated and nothing is
+  deleted; the log says so at each start.
+- Keep the values out of Preview deployments: they would write to production.
+
+## Later
+
+- **Upgrade.** In each project, connect the repository and turn off **Auto-assign
+  Custom Production Domains** (Settings, Environments, Production). A merge to
+  `master` is then built with the production values but stays off your domains, and
+  `vercel promote <deployment URL>` puts that same build live. In this order:
+  1. If the change adds a file to `services/ingest/pgmigrations` or
+     `telemetrymigrations`, run step 2 from the merged commit. When in doubt, run it:
+     it applies only what is missing. Ingest doesn't check the schema here, so
+     nothing else would stop you.
+  2. Promote the newest finished build of ingest, then those of the web app and
+     the website.
+- **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
+  skips previews, which have no database, and merges that change nothing in
+  `services/ingest`. When it can't tell, it builds. So the newest ingest build can
+  be from an older commit than the web app's, and that is right.
+- **Change the password.** Reset it in Neon, change `OBSTACK_POSTGRES_DSN` in both
+  projects, redeploy. Between the two, exports get `503` and nobody can sign in.
+- **Logs worth an alert:** `export not stored`, `cron tick failed`, and `usage counts
+  not written` (with telemetry in Postgres, only counts that are never billed).
+  **Search for the text, not the level:** Vercel files ingest's ERROR lines as level
+  info, so a filter on errors finds none of them.
+
+## Optional: ClickHouse Cloud
+
+The other store, faster on large data and a second bill. Accounts, keys and usage
+stay in Neon. **Nothing is copied when you switch**: the pages start empty, and
+what the old store holds stays there. Change ingest and the web app together.
+
+1. Create a service in AWS Frankfurt with automatic idling on, and allow
+   connections from anywhere: Vercel has no fixed addresses. Open the SQL console
+   as `default`, paste `clickhouse-users.sql`, replace the two placeholders with
+   passwords you generate, and run it. Do not save the filled-in file.
+2. In `migrate.env`, remove `OBSTACK_TELEMETRY_STORE` and add the two ingest values
+   below. Run the image from step 2 with `migrate`, then with `pg-migrate`.
+3. In both Vercel projects, remove `OBSTACK_TELEMETRY_STORE` and add:
+
+| project | name | value |
+|---|---|---|
+| ingest | `CLICKHOUSE_DSN` | `clickhouse://obstack_ingest@HOST:9440/obstack?secure=true` |
+| ingest | `OBSTACK_CLICKHOUSE_DSN_PASSWORD` | the ingest password from step 1 |
+| web app | `CLICKHOUSE_URL` | `https://HOST:8443` |
+| web app | `CLICKHOUSE_USER` | `obstack_web` |
+| web app | `CLICKHOUSE_PASSWORD` | the web password from step 1 |
+
+An enabled alert rule or SLO keeps ClickHouse awake, day and night. With none, only
+the daily retention job wakes it, and exports get `503` until it has woken, which
+can take longer than an SDK keeps trying. With two or more replicas, a read can
+trail a write briefly. This path was rehearsed on one machine and has not run on
+ClickHouse Cloud yet.

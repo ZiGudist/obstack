@@ -1,0 +1,51 @@
+{
+  "name": "obstack",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "//test": "The glob covers .tsx too: `src/**/*.test.ts` silently never ran a .test.tsx file, so a component-side test looked green by not existing (D54(i)). What a .test.tsx can do is bounded by --conditions react-server, which the suite needs (server-only, and the react-server React build): under it React has no createContext, so importing next/link or lucide-react throws at module scope — a real component module may therefore be imported ONLY by a test that supplies the missing createContext itself and walks the returned element tree without rendering, which is safe only under this runner's per-file process isolation (the shim of record: src/app/signup/mock-mode.test.ts, D156). These tests assert TSX-level contracts, not rendered DOM — there is no DOM harness in this repo (D54(iii)).",
+  "scripts": {
+    "dev": "next dev",
+    "build": "node scripts/third-party-notices.mjs && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "tsx --conditions react-server --test \"src/**/*.test.{ts,tsx}\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.117.1",
+    "@clickhouse/client": "^1.23.1",
+    "@mdx-js/loader": "3.1.1",
+    "@mdx-js/react": "3.1.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "@next/mdx": "16.5.3",
+    "@polar-sh/sdk": "0.49.0",
+    "better-auth": "1.7.31",
+    "gsap": "^3.15.1",
+    "lucide-react": "^1.31.0",
+    "next": "16.5.3",
+    "pg": "8.23.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "recharts": "^3.10.1",
+    "rehype-slug": "6.0.0",
+    "remark-gfm": "4.0.1",
+    "server-only": "^0.0.1",
+    "three": "^0.188.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.3.1",
+    "@tailwindcss/postcss": "^4",
+    "@types/mdx": "2.0.14",
+    "@types/node": "^20",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.188.0",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.12",
+    "typescript": "^5"
+  }
+}

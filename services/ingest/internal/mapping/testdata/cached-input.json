@@ -1,0 +1,1016 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "OpenInference" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "openinference.instrumentation.anthropic",
+      "version": "3.4.3"
+     },
+     "spans": [
+      {
+       "traceId": "e49ad66f80b5439a1a796410b2402877",
+       "spanId": "0148bd27762ba014",
+       "name": "messages.create",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067214003666266",
+       "endTimeUnixNano": "1798067214014450192",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "1000" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.provider", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.system", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.model_name", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "openinference.instrumentation.openai",
+      "version": "0.1.81"
+     },
+     "spans": [
+      {
+       "traceId": "37ec1ddf1fcd6e099688bf325675e4c6",
+       "spanId": "0b62c7e90c39f896",
+       "name": "ChatCompletion",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067216456004563",
+       "endTimeUnixNano": "1798067216461752587",
+       "attributes": [
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "79682676537eb42efac48f60e705f28c",
+       "spanId": "ed502f6f660423d7",
+       "name": "Response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067216519709526",
+       "endTimeUnixNano": "1798067216576235594",
+       "attributes": [
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.completion_details.reasoning", "value": { "intValue": "0" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "openinference.instrumentation.bedrock",
+      "version": "0.1.75"
+     },
+     "spans": [
+      {
+       "traceId": "e76b738b2c7135216b727bcb526b035b",
+       "spanId": "9f4cad8443148cbc",
+       "name": "bedrock.converse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067218678283078",
+       "endTimeUnixNano": "1798067218680461614",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "1000" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "openinference.instrumentation.google_genai",
+      "version": "1.7.3"
+     },
+     "spans": [
+      {
+       "traceId": "5f7cbad3df214d48fab454b8c37b0a60",
+       "spanId": "013735317b6d045e",
+       "name": "GenerateContent",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067282477937792",
+       "endTimeUnixNano": "1798067282486064117",
+       "attributes": [
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.provider", "value": { "stringValue": "google" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gemini-3.5-flash-lite" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "openinference.instrumentation.langchain",
+      "version": "0.1.94"
+     },
+     "spans": [
+      {
+       "traceId": "c5f5f70cd04b99eb732ce04aeffd3f6f",
+       "spanId": "1ea12da75a015165",
+       "name": "ChatAnthropic",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067224079190016",
+       "endTimeUnixNano": "1798067224098422016",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "1000" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.provider", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.system", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.model_name", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "800d4b39d4848fe6d7f89ad90e39324f",
+       "spanId": "9f458a24f07feab4",
+       "name": "ChatOpenAI",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067224113805056",
+       "endTimeUnixNano": "1798067224118118912",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.provider", "value": { "stringValue": "openai" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "1e87ada527d52a7a23c63c7f4635dae9",
+       "spanId": "f349292ed237e4d8",
+       "name": "ChatBedrockConverse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067224166374912",
+       "endTimeUnixNano": "1798067224168431104",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "1000" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "openinference.instrumentation.llama_index",
+      "version": "4.7.15"
+     },
+     "spans": [
+      {
+       "traceId": "9ab5c41b2202e11e645ff35887d5a39a",
+       "spanId": "7bb5a3f62e876a83",
+       "name": "Anthropic.chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067286396410766",
+       "endTimeUnixNano": "1798067286402588397",
+       "attributes": [
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "1000" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.model_name", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "llm.provider", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.system", "value": { "stringValue": "anthropic" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "b0e895b9b9ba4bf74dcb6383534585f9",
+       "spanId": "4c26e9ea46a0c85f",
+       "name": "OpenAI.chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067286405305158",
+       "endTimeUnixNano": "1798067286456510356",
+       "attributes": [
+        { "key": "llm.token_count.prompt", "value": { "intValue": "3100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "3120" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "2000" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.provider", "value": { "stringValue": "openai" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "OpenLLMetry 0.64.2" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "com.anthropic.sdk.python",
+      "version": "2.25.0"
+     },
+     "spans": [
+      {
+       "traceId": "6364c5ba24f0179b9ec1ac8c594c4e81",
+       "spanId": "b61116068d01cfa2",
+       "name": "anthropic.messages.create",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067231580229373",
+       "endTimeUnixNano": "1798067231586366127",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": "1000" } },
+        { "key": "anthropic.usage.cache_creation.ephemeral_5m_input_tokens", "value": { "intValue": "1000" } },
+        { "key": "anthropic.usage.cache_creation.ephemeral_1h_input_tokens", "value": { "intValue": "0" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.anthropic",
+      "version": "0.64.2"
+     },
+     "spans": [
+      {
+       "traceId": "146dca836d2aa8b376dd016706ad7081",
+       "spanId": "2fad8a3d3981dcf6",
+       "name": "anthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067231579705844",
+       "endTimeUnixNano": "1798067231588348736",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.openai.v1",
+      "version": "0.64.2"
+     },
+     "spans": [
+      {
+       "traceId": "a6fe72e9d08bc9175661f16b3cc624a2",
+       "spanId": "c469cde960348939",
+       "name": "openai.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067234175824468",
+       "endTimeUnixNano": "1798067234182419456",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "3144ff8f996dbee226a2787b1560984a",
+       "spanId": "7e7dc5b68774670d",
+       "name": "openai.response",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067234184548096",
+       "endTimeUnixNano": "1798067234230075745",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.reasoning_tokens", "value": { "intValue": "0" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.langchain",
+      "version": "0.64.2"
+     },
+     "spans": [
+      {
+       "traceId": "f7bc9c532198a24fb294450d6c860d48",
+       "spanId": "37ed6a8900739ac4",
+       "name": "ChatAnthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067237962288416",
+       "endTimeUnixNano": "1798067237980926066",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "0" } }
+       ]
+      },
+      {
+       "traceId": "6cb027f3ec8f1b43b05568cb4906811c",
+       "spanId": "86613009c5e82c0f",
+       "name": "ChatOpenAI.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067237995557580",
+       "endTimeUnixNano": "1798067237999062981",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "d8981ca1b58f411d3d0426a81bdd90c5",
+       "spanId": "7a8d4dafbfc8ec18",
+       "name": "ChatBedrockConverse.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067238118933534",
+       "endTimeUnixNano": "1798067238122081541",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "3120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.llamaindex",
+      "version": "0.64.2"
+     },
+     "spans": [
+      {
+       "traceId": "223b7514306b482b3c2a8db418fc46fd",
+       "spanId": "5946fde6d53f276b",
+       "name": "Anthropic.workflow",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067290333891150",
+       "endTimeUnixNano": "1798067290339817523",
+       "attributes": [
+        { "key": "traceloop.span.kind", "value": { "stringValue": "workflow" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic_llm" } },
+        {
+         "key": "gen_ai.request.model",
+         "value": {}
+        },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "OpenLLMetry 0.49.8" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.anthropic",
+      "version": "0.49.8"
+     },
+     "spans": [
+      {
+       "traceId": "ea888e13518973749ebe43e7598d8428",
+       "spanId": "5b454b86dfdc8e8a",
+       "name": "anthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067245276101269",
+       "endTimeUnixNano": "1798067245311758443",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "Anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation_input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.openai.v1",
+      "version": "0.49.8"
+     },
+     "spans": [
+      {
+       "traceId": "6fd544c734a59e77cbd43595a8822996",
+       "spanId": "9eba9b72c27c4260",
+       "name": "openai.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067247673575517",
+       "endTimeUnixNano": "1798067247698289638",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "7d189babde4d292ef373af33c5a132a1",
+       "spanId": "2165e87ba62c9f2e",
+       "name": "openai.response",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067247699860224",
+       "endTimeUnixNano": "1798067247746268247",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.langchain",
+      "version": "0.49.8"
+     },
+     "spans": [
+      {
+       "traceId": "7155ba35a4079ff802fd17a8ee9f8844",
+       "spanId": "9ed429996660b67b",
+       "name": "ChatAnthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067293406425581",
+       "endTimeUnixNano": "1798067293423615845",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "Anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "7155ba35a4079ff802fd17a8ee9f8844",
+       "spanId": "ed66bae82051faa1",
+       "name": "ChatOpenAI.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067293436235534",
+       "endTimeUnixNano": "1798067293439608568",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "7155ba35a4079ff802fd17a8ee9f8844",
+       "spanId": "54e211d0c4bf5857",
+       "name": "ChatBedrockConverse.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067293486242523",
+       "endTimeUnixNano": "1798067293487929332",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "AWS" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read_input_tokens", "value": { "intValue": "2000" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "OpenTelemetry botocore" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.botocore.bedrock-runtime",
+      "version": "0.67b2"
+     },
+     "spans": [
+      {
+       "traceId": "24856fc25f9412b993d654f1c07108d5",
+       "spanId": "ae2d0661d9ae2a84",
+       "name": "chat us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067251574835649",
+       "endTimeUnixNano": "1798067251576737700",
+       "attributes": [
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "OpenLLMetry JavaScript" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "@traceloop/instrumentation-anthropic",
+      "version": "0.27.0"
+     },
+     "spans": [
+      {
+       "traceId": "0404d84ff49143e43d9e0cb5209101c1",
+       "spanId": "05d53e1ca031bc51",
+       "name": "chat claude-haiku-4-5",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067356328000000",
+       "endTimeUnixNano": "1798067356337867676",
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "AI SDK 5" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "ai"
+     },
+     "spans": [
+      {
+       "traceId": "1a981095bbb168632e230d6158e4312e",
+       "spanId": "cb62a02a39094698",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067330120000000",
+       "endTimeUnixNano": "1798067330131738116",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.promptTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.completionTokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "1fd43c3185fe672cda9739f0cb39e339",
+       "spanId": "021cefc8cb899c14",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067330134000000",
+       "endTimeUnixNano": "1798067330140551727",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "ba8ac3b66153b225da81667ed4e9deb1",
+       "spanId": "7ceab9f10a845a45",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067330142000000",
+       "endTimeUnixNano": "1798067330186246247",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.promptTokens", "value": { "intValue": "100" } },
+        { "key": "ai.usage.completionTokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "27efdf234b8e468850a6c183b84de1d7",
+       "spanId": "91e9c09c0f33c4cc",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067330186000000",
+       "endTimeUnixNano": "1798067330189915553",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "100" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "120" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "AI SDK 6.0.0" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "ai"
+     },
+     "spans": [
+      {
+       "traceId": "646f4fd2fe99b9e7f39e724c37c11630",
+       "spanId": "1a265e7104721b43",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067334038000000",
+       "endTimeUnixNano": "1798067334046457502",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.promptTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.completionTokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "4525407e1bbe8885f099fc0397a4eacd",
+       "spanId": "20667dde52499eba",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067334049000000",
+       "endTimeUnixNano": "1798067334054996542",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": "0" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "14d2df78de39ffe0b8a951449c43c66a",
+       "spanId": "bf676bf139ec5287",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067334055000000",
+       "endTimeUnixNano": "1798067334100979224",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.promptTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.completionTokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "eab33e8a529c54c86a7d7ff72a1a202a",
+       "spanId": "83e4829c6407ca04",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067334102000000",
+       "endTimeUnixNano": "1798067334104715469",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "AI SDK 6" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "ai"
+     },
+     "spans": [
+      {
+       "traceId": "96576f80acbafa185b6423b5123ffb24",
+       "spanId": "402dae3187a9bdd6",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067332014000000",
+       "endTimeUnixNano": "1798067332025574194",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": "1100" } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": "2000" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": "0" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": "0" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "7abcbd0dff1689220b2984aa34f75c12",
+       "spanId": "8491d77a0c85f3ee",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067332028000000",
+       "endTimeUnixNano": "1798067332033005258",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": "1100" } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": "2000" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": "0" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": "0" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "a1ee85c3181d50fe8802ef79066dec04",
+       "spanId": "8dc185bb986e7ef3",
+       "name": "ai.generateText.doGenerate",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067332034000000",
+       "endTimeUnixNano": "1798067332081671616",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": "100" } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": "2000" } },
+        { "key": "ai.usage.inputTokenDetails.cacheWriteTokens", "value": { "intValue": "1000" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      },
+      {
+       "traceId": "fb3c5a8520ebefe4ca27ad84e2592a91",
+       "spanId": "cd6968f3b4b87a38",
+       "name": "ai.streamText.doStream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798067332082000000",
+       "endTimeUnixNano": "1798067332085068941",
+       "attributes": [
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "ai.model.id", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic.messages" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": "3100" } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": "100" } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": "2000" } },
+        { "key": "ai.usage.inputTokenDetails.cacheWriteTokens", "value": { "intValue": "1000" } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": "20" } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": "3120" } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "AI SDK 7" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "gen_ai"
+     },
+     "spans": [
+      {
+       "traceId": "8ad997beccd3d833a2362edc86b8bfac",
+       "spanId": "7d60f5823603d5bf",
+       "name": "chat gpt-4o-mini",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067336051000000",
+       "endTimeUnixNano": "1798067336062702574",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } }
+       ]
+      },
+      {
+       "traceId": "ddf1cb15933259f3121f8b6f9a4afbd1",
+       "spanId": "3393fa210ab107ea",
+       "name": "chat claude-haiku-4-5",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798067336072000000",
+       "endTimeUnixNano": "1798067336117288366",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "3100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "2000" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "1000" } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

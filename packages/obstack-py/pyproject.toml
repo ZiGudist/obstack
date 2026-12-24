@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+# Distribution name and import name differ because PyPI's `obstack` is taken by
+# an unrelated project. `pip install obstack-py`, `import obstack` — the
+# scikit-learn/sklearn arrangement.
+name = "obstack-py"
+dynamic = ["version"]
+description = "Agent observability in two lines: OpenTelemetry setup, and spans for LLM calls, agent steps and tools"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["opentelemetry", "observability", "tracing", "llm", "agents", "openai", "anthropic", "fastapi"]
+# The floor the code actually needs: `str | None` annotations at runtime come
+# from `from __future__ import annotations`, but the match on modern typing and
+# the demo/compose images alike are 3.10 and up.
+requires-python = ">=3.10"
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: System :: Monitoring",
+]
+
+# Ranges, not pins: a library that pins its dependencies exactly makes itself
+# uninstallable next to anything else in a customer's application. The exact
+# versions are pinned where exactness belongs — requirements-dev.txt for the
+# tests, the sample app's own requirements for the sample.
+dependencies = [
+  # TracerProvider, LoggerProvider, LoggingHandler and the batch processors.
+  "opentelemetry-sdk>=1.45.2,<2",
+  # The two OTLP/HTTP exporters init() builds.
+  "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",
+  # BaseInstrumentor and unwrap(): the instrumentation lifecycle, not our own.
+  "opentelemetry-instrumentation>=0.66b2,<1",
+  # Upstream's designated home for the logging bridge init() exports logs with; the
+  # opentelemetry-sdk copy is deprecated. In-family with the line above, same
+  # release train.
+  "opentelemetry-instrumentation-logging>=0.66b2,<1",
+  # wrap_function_wrapper, used directly to patch the two provider client
+  # methods. It arrives with opentelemetry-instrumentation anyway; declared
+  # because this package imports it by name. 1.14 is the first release that has it
+  # and also imports on Python 3.11 and later.
+  "wrapt>=1.14,<3",
+]
+
+# Provider clients are never dependencies. obstack instruments openai and
+# anthropic if the application already has them, and an SDK that dragged two
+# vendor clients into an application that uses neither would be indefensible.
+
+[project.optional-dependencies]
+# The api layer for FastAPI applications: init() instruments FastAPI globally
+# when this is installed. Left optional because the SDK has no opinion
+# about which web framework — or whether there is one at all.
+fastapi = ["opentelemetry-instrumentation-fastapi>=0.66b2,<1"]
+
+[project.urls]
+Homepage = "https://obstack.dev"
+Documentation = "https://obstack.dev/docs/sdks/python"
+Source = "https://github.com/ZiGudist/obstack"
+Issues = "https://github.com/ZiGudist/obstack/issues"
+
+[tool.hatch.version]
+path = "src/obstack/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/obstack"]
+
+# Everything the package is built from and nothing else: without a list, a source
+# package takes every file git doesn't ignore.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/obstack", "tests", "README.md", "LICENSE", "requirements-dev.txt", "requirements-newest.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

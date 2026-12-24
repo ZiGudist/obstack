@@ -1,0 +1,22 @@
+# Builds obstack's three images from this checkout instead of pulling them.
+# `./install.sh --build` adds this file to COMPOSE_FILE in .env.
+services:
+  clickhouse:
+    image: ${COMPOSE_PROJECT_NAME}-clickhouse:source
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: deploy/clickhouse/Dockerfile
+  ingest:
+    image: ${COMPOSE_PROJECT_NAME}-ingest:source
+    pull_policy: never
+    build:
+      context: ../../services/ingest
+  web:
+    image: ${COMPOSE_PROJECT_NAME}-web:source
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        OBSTACK_DATA_MODE: live

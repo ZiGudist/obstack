@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "container",
+  "regions": ["fra1"],
+  "ignoreCommand": "[ \"$VERCEL_ENV\" = preview ] || git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . || exit 1",
+  "crons": [
+    { "path": "/cron/evaluate-rules", "schedule": "* * * * *" },
+    { "path": "/cron/deliver-alerts", "schedule": "* * * * *" },
+    { "path": "/cron/evaluate-slos", "schedule": "*/5 * * * *" },
+    { "path": "/cron/retention", "schedule": "17 3 * * *" }
+  ]
+}

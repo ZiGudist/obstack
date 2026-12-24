@@ -1,0 +1,317 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "weather-agent" } },
+     { "key": "telemetry.sdk.language", "value": { "stringValue": "nodejs" } },
+     { "key": "telemetry.sdk.name", "value": { "stringValue": "opentelemetry" } },
+     { "key": "telemetry.sdk.version", "value": { "stringValue": "3.2.0" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "ai"
+     },
+     "spans": [
+      {
+       "traceId": "36c1151395f851b603cdf7203bbefb86",
+       "spanId": "c0bbac85af7c96b6",
+       "parentSpanId": "4a2c5d879bb745ca",
+       "name": "ai.generateText.doGenerate",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632620000000",
+       "endTimeUnixNano": "1798056632635727750",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.generateText.doGenerate weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.prompt.messages", "value": { "stringValue": "[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Weather in Cairo?\"}]}]" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.response.finishReason", "value": { "stringValue": "tool-calls" } },
+        { "key": "ai.response.toolCalls", "value": { "stringValue": "[{\"toolCallId\":\"call_1\",\"toolName\":\"get_weather\",\"input\":\"{\\\"city\\\":\\\"Cairo\\\"}\"}]" } },
+        { "key": "ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "ai.response.timestamp", "value": { "stringValue": "2026-12-23T20:10:32.000Z" } },
+        { "key": "ai.response.providerMetadata", "value": { "stringValue": "{\"openai\":{}}" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": 120 } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": 0 } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "tool-calls"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": 100 } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": 20 } }
+       ]
+      },
+      {
+       "traceId": "36c1151395f851b603cdf7203bbefb86",
+       "spanId": "aaf97c06311165c9",
+       "parentSpanId": "4a2c5d879bb745ca",
+       "name": "ai.toolCall",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632637000000",
+       "endTimeUnixNano": "1798056632637108458",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.toolCall weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.toolCall" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.toolCall.name", "value": { "stringValue": "get_weather" } },
+        { "key": "ai.toolCall.id", "value": { "stringValue": "call_1" } },
+        { "key": "ai.toolCall.args", "value": { "stringValue": "{\"city\":\"Cairo\"}" } },
+        { "key": "ai.toolCall.result", "value": { "stringValue": "\"21 degrees, sunny\"" } }
+       ]
+      },
+      {
+       "traceId": "36c1151395f851b603cdf7203bbefb86",
+       "spanId": "237ebab05592e6db",
+       "parentSpanId": "4a2c5d879bb745ca",
+       "name": "ai.generateText.doGenerate",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632637000000",
+       "endTimeUnixNano": "1798056632640885250",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.generateText.doGenerate weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText.doGenerate" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.prompt.messages", "value": { "stringValue": "[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Weather in Cairo?\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool-call\",\"toolCallId\":\"call_1\",\"toolName\":\"get_weather\",\"input\":{\"city\":\"Cairo\"}}]},{\"role\":\"tool\",\"content\":[{\"type\":\"tool-result\",\"toolCallId\":\"call_1\",\"toolName\":\"get_weather\",\"output\":{\"type\":\"text\",\"value\":\"21 degrees, sunny\"}}]}]" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+        { "key": "ai.response.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "ai.response.timestamp", "value": { "stringValue": "2026-12-23T20:10:32.000Z" } },
+        { "key": "ai.response.providerMetadata", "value": { "stringValue": "{\"openai\":{}}" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": 150 } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": 150 } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": 30 } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": 30 } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": 180 } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": 0 } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": 150 } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": 30 } }
+       ]
+      },
+      {
+       "traceId": "36c1151395f851b603cdf7203bbefb86",
+       "spanId": "4a2c5d879bb745ca",
+       "name": "ai.generateText",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632619000000",
+       "endTimeUnixNano": "1798056632641310167",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.generateText weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.generateText" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.prompt", "value": { "stringValue": "{\"system\":\"Be brief.\",\"prompt\":\"Weather in Cairo?\"}" } },
+        { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+        { "key": "ai.response.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "ai.response.providerMetadata", "value": { "stringValue": "{\"openai\":{}}" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": 250 } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": 250 } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": 50 } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": 50 } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": 300 } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": 0 } }
+       ]
+      },
+      {
+       "traceId": "aa8d3c5455967a42c959678ac5e833ea",
+       "spanId": "9b63a1a385f38c7f",
+       "parentSpanId": "a9892a9789dca740",
+       "name": "ai.streamText.doStream",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632643000000",
+       "endTimeUnixNano": "1798056632646851125",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.streamText.doStream weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText.doStream" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.prompt.messages", "value": { "stringValue": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Weather in Cairo?\"}]}]" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai.chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.response.msToFirstChunk", "value": { "doubleValue": 2.628040999999996 } },
+        { "key": "ai.response.msToFinish", "value": { "doubleValue": 3.483000000000004 } },
+        { "key": "ai.response.avgOutputTokensPerSecond", "value": { "doubleValue": 5742.176284811937 } },
+        { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+        { "key": "ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "ai.response.timestamp", "value": { "stringValue": "2026-12-23T20:10:32.000Z" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": 120 } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": 0 } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": 100 } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": 20 } },
+        { "key": "ai.response.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "ai.response.providerMetadata", "value": { "stringValue": "{\"openai\":{}}" } }
+       ]
+      },
+      {
+       "traceId": "aa8d3c5455967a42c959678ac5e833ea",
+       "spanId": "a9892a9789dca740",
+       "name": "ai.streamText",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632642000000",
+       "endTimeUnixNano": "1798056632647640417",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.streamText weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.streamText" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.chat" } },
+        { "key": "ai.model.id", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "ai.prompt", "value": { "stringValue": "{\"prompt\":\"Weather in Cairo?\"}" } },
+        { "key": "ai.response.finishReason", "value": { "stringValue": "stop" } },
+        { "key": "ai.response.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "ai.response.providerMetadata", "value": { "stringValue": "{\"openai\":{}}" } },
+        { "key": "ai.usage.inputTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.noCacheTokens", "value": { "intValue": 100 } },
+        { "key": "ai.usage.inputTokenDetails.cacheReadTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.outputTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.textTokens", "value": { "intValue": 20 } },
+        { "key": "ai.usage.outputTokenDetails.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.totalTokens", "value": { "intValue": 120 } },
+        { "key": "ai.usage.reasoningTokens", "value": { "intValue": 0 } },
+        { "key": "ai.usage.cachedInputTokens", "value": { "intValue": 0 } }
+       ]
+      },
+      {
+       "traceId": "b2c5a15e274a59219f8e9fb2a3d3d0e2",
+       "spanId": "32e65869879d5642",
+       "parentSpanId": "a86dfddc7111b871",
+       "name": "ai.embed.doEmbed",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632648000000",
+       "endTimeUnixNano": "1798056632649194417",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.embed.doEmbed weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.embed.doEmbed" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.embedding" } },
+        { "key": "ai.model.id", "value": { "stringValue": "text-embedding-3-small" } },
+        {
+         "key": "ai.values",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "\"Weather in Cairo?\""
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "ai.embeddings",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "[0.1,0.2,0.3]"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "ai.usage.tokens", "value": { "intValue": 8 } }
+       ]
+      },
+      {
+       "traceId": "b2c5a15e274a59219f8e9fb2a3d3d0e2",
+       "spanId": "a86dfddc7111b871",
+       "name": "ai.embed",
+       "kind": 1,
+       "startTimeUnixNano": "1798056632648000000",
+       "endTimeUnixNano": "1798056632649312333",
+       "attributes": [
+        { "key": "operation.name", "value": { "stringValue": "ai.embed weather_agent" } },
+        { "key": "resource.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.operationId", "value": { "stringValue": "ai.embed" } },
+        { "key": "ai.telemetry.functionId", "value": { "stringValue": "weather_agent" } },
+        { "key": "ai.model.provider", "value": { "stringValue": "openai.embedding" } },
+        { "key": "ai.model.id", "value": { "stringValue": "text-embedding-3-small" } },
+        { "key": "ai.value", "value": { "stringValue": "\"Weather in Cairo?\"" } },
+        { "key": "ai.embedding", "value": { "stringValue": "[0.1,0.2,0.3]" } },
+        { "key": "ai.usage.tokens", "value": { "intValue": 8 } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

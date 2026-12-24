@@ -1,0 +1,218 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "bedrock-app" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "openinference.instrumentation.bedrock"
+     },
+     "spans": [
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "3c763b1efd968b74",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.converse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975805140848",
+       "endTimeUnixNano": "1798059975806827969",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.text", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "1a2ff7650cc72e6e",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.converse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975809385630",
+       "endTimeUnixNano": "1798059975850197373",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.text", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "global.anthropic.claude-opus-5-6" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "003c84d3563c42a4",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.converse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975851052621",
+       "endTimeUnixNano": "1798059975891174698",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.text", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "cc45c88055e45cfc",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.converse",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975892180988",
+       "endTimeUnixNano": "1798059975935806849",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.1.message.contents.0.message_content.text", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abcd1234efgh" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "eea89ade6decc5e9",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.converse_stream",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975937239513",
+       "endTimeUnixNano": "1798059975979661418",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.input_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.model_name", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "ebf3e86b02d9e1a7",
+       "parentSpanId": "c0f54599200921ea",
+       "name": "bedrock.invoke_model",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975981099165",
+       "endTimeUnixNano": "1798059976024155278",
+       "attributes": [
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.0.message.content", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.content", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.provider", "value": { "stringValue": "aws" } },
+        { "key": "llm.system", "value": { "stringValue": "anthropic" } },
+        { "key": "llm.model_name", "value": { "stringValue": "claude-haiku-4-5-20251001" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "bedrock-app" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "app"
+     },
+     "spans": [
+      {
+       "traceId": "ad8f5016ec96f963f8353d43697c2594",
+       "spanId": "c0f54599200921ea",
+       "name": "handler",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798059975805075931",
+       "endTimeUnixNano": "1798059976025528275",
+       "status": {}
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

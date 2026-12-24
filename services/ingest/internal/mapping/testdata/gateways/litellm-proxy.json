@@ -1,0 +1,1296 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "litellm" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "fastapi"
+     },
+     "spans": [
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "6b6e7f086ae73fc7",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060867798772585",
+       "endTimeUnixNano": "1798060868009884983",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "5a30d6cae0613a4a",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868010585950",
+       "endTimeUnixNano": "1798060868311833151",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "d9ed7cc7e8a24205",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868313419380",
+       "endTimeUnixNano": "1798060868343852834",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "a22e157f2fe62276",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868345140226",
+       "endTimeUnixNano": "1798060868354260724",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "fdb80c72e3ece20a",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868355699202",
+       "endTimeUnixNano": "1798060868407994493",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "ba2a9613c17492fa",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868408327998",
+       "endTimeUnixNano": "1798060870840341564",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "e71adb6bafc93820",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060870840953363",
+       "endTimeUnixNano": "1798060870858211764",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "litellm" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "litellm"
+     },
+     "spans": [
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "dca71f8902b7ec28",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867800976896",
+       "endTimeUnixNano": "1798060867816233984",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "997b67e9515e0fcd",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867963607296",
+       "endTimeUnixNano": "1798060867963692032",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "c0b09fd66c047c06",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867970821376",
+       "endTimeUnixNano": "1798060867971382272",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "b7ab825a5d6369b6",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867994665472",
+       "endTimeUnixNano": "1798060867998516480",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "d29fcc159e279376",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867969755392",
+       "endTimeUnixNano": "1798060868007364352",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "14ae5794488288ae",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868010857984",
+       "endTimeUnixNano": "1798060868011374848",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "16c5147b80082913",
+       "parentSpanId": "7e7a17d900494373",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867977061120",
+       "endTimeUnixNano": "1798060868001355776",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "e1b2dfa0010e91b2",
+       "parentSpanId": "16c5147b80082913",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060867977061120",
+       "endTimeUnixNano": "1798060868001355776",
+       "attributes": [
+        { "key": "llm.openai.extra_body", "value": { "stringValue": "{}" } },
+        { "key": "llm.openai.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "llm.openai.created", "value": { "intValue": "1700000000" } },
+        { "key": "llm.openai.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "llm.openai.object", "value": { "stringValue": "chat.completion" } },
+        { "key": "llm.openai.usage", "value": { "stringValue": "{'completion_tokens': 20, 'prompt_tokens': 100, 'total_tokens': 120}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d4073f34e24debb2079f5c52e64d107f",
+       "spanId": "7e7a17d900494373",
+       "parentSpanId": "9208539817d25aa0",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060867800976896",
+       "endTimeUnixNano": "1798060868001355776",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 193.55106353759766 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "cf03087927cf2d16",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868017054976",
+       "endTimeUnixNano": "1798060868017160704",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "4a7994d607256d77",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868019233280",
+       "endTimeUnixNano": "1798060868019548672",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "f563156e9c7c4a59",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868305896704",
+       "endTimeUnixNano": "1798060868307050240",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "post <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "149dab90fc7968dd",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868018887424",
+       "endTimeUnixNano": "1798060868309767680",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "8ce140d68b9e5f5d",
+       "parentSpanId": "1c4b0c163ae382f6",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868019973120",
+       "endTimeUnixNano": "1798060868307384064",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "claude" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.00011 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.00010999999999999999 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "bedrock" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-58626dc9-d943-4bdd-98ae-abda2b34eacb" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "adfa0022ea4885ee",
+       "parentSpanId": "8ce140d68b9e5f5d",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868019973120",
+       "endTimeUnixNano": "1798060868307384064",
+       "attributes": [
+        { "key": "llm.bedrock.output", "value": { "stringValue": "{'message': {'role': 'assistant', 'content': [{'text': 'It is 21 degrees and sunny in Cairo.'}]}}" } },
+        { "key": "llm.bedrock.stopReason", "value": { "stringValue": "end_turn" } },
+        { "key": "llm.bedrock.usage", "value": { "stringValue": "{'inputTokens': 100, 'outputTokens': 20, 'totalTokens': 120}" } },
+        { "key": "llm.bedrock.metrics", "value": { "stringValue": "{'latencyMs': 5}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "abe1b00b8874ea3adb3161c97a8b40f2",
+       "spanId": "1c4b0c163ae382f6",
+       "parentSpanId": "3f9921e989edcec5",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868010857984",
+       "endTimeUnixNano": "1798060868307384064",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 294.78001594543457 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "4d04fb69c8300ec7",
+       "parentSpanId": "c076393956da200a",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868313697024",
+       "endTimeUnixNano": "1798060868314158848",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "aa9ea88333c4b293",
+       "parentSpanId": "c076393956da200a",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868319535104",
+       "endTimeUnixNano": "1798060868319607552",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "b1cab73c934943a3",
+       "parentSpanId": "c076393956da200a",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868320854784",
+       "endTimeUnixNano": "1798060868321005056",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "f5e07380f72e5b8f",
+       "parentSpanId": "c076393956da200a",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868322703872",
+       "endTimeUnixNano": "1798060868339979264",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_azure_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "9899083d5000ad34",
+       "parentSpanId": "c076393956da200a",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868320659712",
+       "endTimeUnixNano": "1798060868342326272",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "746e20808efb446c",
+       "parentSpanId": "c076393956da200a",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868321254912",
+       "endTimeUnixNano": "1798060868340200960",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "azure" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "azure/dep-chat" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 9.999999999999999e-06 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 8e-06 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "dep-chat" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "azure" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "azure" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "7e47f174dfcb1d0a",
+       "parentSpanId": "746e20808efb446c",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868321254912",
+       "endTimeUnixNano": "1798060868340200960",
+       "attributes": [
+        { "key": "llm.azure.stream", "value": { "boolValue": false } },
+        { "key": "llm.azure.extra_body", "value": { "stringValue": "{}" } },
+        { "key": "llm.azure.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "llm.azure.created", "value": { "intValue": "1700000000" } },
+        { "key": "llm.azure.model", "value": { "stringValue": "gpt-4.1-nano-2025-04-14" } },
+        { "key": "llm.azure.object", "value": { "stringValue": "chat.completion" } },
+        { "key": "llm.azure.usage", "value": { "stringValue": "{'completion_tokens': 20, 'prompt_tokens': 100, 'total_tokens': 120}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b94ec0a4aecfaf864a66bdc270d84fba",
+       "spanId": "c076393956da200a",
+       "parentSpanId": "cc5f91d17e4c1572",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868313697024",
+       "endTimeUnixNano": "1798060868340200960",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 8.975982666015625 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "f01547eb31200493",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868345380096",
+       "endTimeUnixNano": "1798060868345768960",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "d49855fd9699ad0a",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868347684096",
+       "endTimeUnixNano": "1798060868347724032",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "4eabac2b55ce34c3",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868348798976",
+       "endTimeUnixNano": "1798060868348931584",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "77d81cfb29c3a296",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868350281728",
+       "endTimeUnixNano": "1798060868351117568",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "f25ceecb49d74667",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868348619008",
+       "endTimeUnixNano": "1798060868352867328",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "220c93d491c568bf",
+       "parentSpanId": "c8043b4ce53ff79d",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868349150976",
+       "endTimeUnixNano": "1798060868351283200",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "house" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/house-model" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "house-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "house" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "9d93c087227fedbc",
+       "parentSpanId": "220c93d491c568bf",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868349150976",
+       "endTimeUnixNano": "1798060868351283200",
+       "attributes": [
+        { "key": "llm.openai.extra_body", "value": { "stringValue": "{}" } },
+        { "key": "llm.openai.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "llm.openai.created", "value": { "intValue": "1700000000" } },
+        { "key": "llm.openai.model", "value": { "stringValue": "house-model" } },
+        { "key": "llm.openai.object", "value": { "stringValue": "chat.completion" } },
+        { "key": "llm.openai.usage", "value": { "stringValue": "{'completion_tokens': 20, 'prompt_tokens': 100, 'total_tokens': 120}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "8dd4bf91ff36b24325b5874a16ce351a",
+       "spanId": "c8043b4ce53ff79d",
+       "parentSpanId": "583ee0c07f86238e",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868345380096",
+       "endTimeUnixNano": "1798060868351283200",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 4.878997802734375 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "a527c47d0a291590",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868355916032",
+       "endTimeUnixNano": "1798060868356293888",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "4a9bd05c3437e88c",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868358069760",
+       "endTimeUnixNano": "1798060868358111232",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "f86a5e31a6c6f3df",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868359541248",
+       "endTimeUnixNano": "1798060868359709440",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "79bd6372d3655f77",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868361196800",
+       "endTimeUnixNano": "1798060868403716096",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "post <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "f33310f47f5dc5e3",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868359324672",
+       "endTimeUnixNano": "1798060868405996800",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "bb08c665aab02a27",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868408574208",
+       "endTimeUnixNano": "1798060868409001216",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "e3d8c6a6f5bf111f",
+       "parentSpanId": "d8cfaf825d1b1225",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868359958784",
+       "endTimeUnixNano": "1798060868404038912",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "router" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openrouter/openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openrouter" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "router" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "9edec31771b6ad75",
+       "parentSpanId": "e3d8c6a6f5bf111f",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868359958784",
+       "endTimeUnixNano": "1798060868404038912",
+       "attributes": [
+        { "key": "llm.openrouter.messages", "value": { "stringValue": "[{'role': 'system', 'content': 'Be brief.'}, {'role': 'user', 'content': 'Weather in Cairo? '}]" } },
+        { "key": "llm.openrouter.stream", "value": { "boolValue": false } },
+        { "key": "llm.openrouter.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "llm.openrouter.object", "value": { "stringValue": "chat.completion" } },
+        { "key": "llm.openrouter.created", "value": { "intValue": "1700000000" } },
+        { "key": "llm.openrouter.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "llm.openrouter.choices", "value": { "stringValue": "[{'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': 'It is 21 degrees and sunny in Cairo.'}}]" } },
+        { "key": "llm.openrouter.usage", "value": { "stringValue": "{'prompt_tokens': 100, 'completion_tokens': 20, 'total_tokens': 120}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "ab87470bf062c574db590371c0920cfc",
+       "spanId": "d8cfaf825d1b1225",
+       "parentSpanId": "15e07568ab5429d4",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868355916032",
+       "endTimeUnixNano": "1798060868404038912",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 5.09190559387207 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "2c41827ea3265ccc",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868411842048",
+       "endTimeUnixNano": "1798060868411883520",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "e0fcf7c57dd36337",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868413079040",
+       "endTimeUnixNano": "1798060868413215488",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "643bd6e5d675f747",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868414431232",
+       "endTimeUnixNano": "1798060868457444096",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "0ce0f2f066d0f342",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868413427968",
+       "endTimeUnixNano": "1798060868457926912",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "broken" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "FAIL-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "ac640a59-18da-4de9-9b2e-7ecd0dd9530c" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.usage.provider_status", "value": { "stringValue": "unknown" } },
+        { "key": "litellm.usage.estimated_input_tokens", "value": { "intValue": "19" } },
+        { "key": "error.code", "value": { "stringValue": "500" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no" } },
+        { "key": "error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "message": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no",
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "d01f4b8150995b9d",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060869076723456",
+       "endTimeUnixNano": "1798060869077405440",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "aef3508c5bc2c29c",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060869079895808",
+       "endTimeUnixNano": "1798060869081274624",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "58316d3a3df4845e",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060869077985024",
+       "endTimeUnixNano": "1798060869081613056",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "broken" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "FAIL-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "ac640a59-18da-4de9-9b2e-7ecd0dd9530c" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.usage.provider_status", "value": { "stringValue": "unknown" } },
+        { "key": "litellm.usage.estimated_input_tokens", "value": { "intValue": "19" } },
+        { "key": "error.code", "value": { "stringValue": "500" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no" } },
+        { "key": "error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "message": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no",
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "ef3305bf8b36bb0a",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870827158016",
+       "endTimeUnixNano": "1798060870827726592",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "5b4821a66423d64c",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "self",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870832061952",
+       "endTimeUnixNano": "1798060870834267136",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "make_openai_chat_completion_request <- track_llm_api_timing" } },
+        { "key": "service", "value": { "stringValue": "self" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "ca0030bbdba74c32",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060868412891904",
+       "endTimeUnixNano": "1798060870837007872",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "f3a7273c9e551cbd",
+       "parentSpanId": "1a248dbf7b5c1da2",
+       "name": "auth",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870841378816",
+       "endTimeUnixNano": "1798060870842066944",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "/chat/completions" } },
+        { "key": "service", "value": { "stringValue": "auth" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "15be0d5ec4c0c10f",
+       "parentSpanId": "c6e23c24bffea5c0",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870828783872",
+       "endTimeUnixNano": "1798060870834650880",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "656b5437157704aa",
+       "parentSpanId": "15be0d5ec4c0c10f",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870828783872",
+       "endTimeUnixNano": "1798060870834650880",
+       "attributes": [
+        { "key": "llm.openai.extra_body", "value": { "stringValue": "{}" } },
+        { "key": "llm.openai.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "llm.openai.created", "value": { "intValue": "1700000000" } },
+        { "key": "llm.openai.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "llm.openai.object", "value": { "stringValue": "chat.completion" } },
+        { "key": "llm.openai.usage", "value": { "stringValue": "{'completion_tokens': 20, 'prompt_tokens': 100, 'total_tokens': 120}" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "a66e450621adf22635aca0f86391e87c",
+       "spanId": "c6e23c24bffea5c0",
+       "parentSpanId": "f45a8020da6b0240",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060868408574208",
+       "endTimeUnixNano": "1798060870834650880",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 5.837917327880859 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "9ab8a12881b983eb",
+       "parentSpanId": "1a248dbf7b5c1da2",
+       "name": "proxy_pre_call",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870846353152",
+       "endTimeUnixNano": "1798060870846435840",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "add_litellm_data_to_request" } },
+        { "key": "service", "value": { "stringValue": "proxy_pre_call" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "5b05c86a1d68602c",
+       "parentSpanId": "1a248dbf7b5c1da2",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870848604160",
+       "endTimeUnixNano": "1798060870848815616",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "async_get_available_deployment" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "5b22e60fa4c231a1",
+       "parentSpanId": "1a248dbf7b5c1da2",
+       "name": "router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870848287488",
+       "endTimeUnixNano": "1798060870855985920",
+       "attributes": [
+        { "key": "call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "service", "value": { "stringValue": "router" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "8f9e3fb9d2a47d1e",
+       "parentSpanId": "1a248dbf7b5c1da2",
+       "name": "litellm_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870849140992",
+       "endTimeUnixNano": "1798060870849601024",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": true } },
+        { "key": "litellm.saved_cache_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.is_streaming", "value": { "stringValue": "False" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "d6e2a41d95f1df2b",
+       "parentSpanId": "8f9e3fb9d2a47d1e",
+       "name": "raw_gen_ai_request",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798060870849140992",
+       "endTimeUnixNano": "1798060870849601024",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6e1adc98aabc3a9629ee506302774cd8",
+       "spanId": "1a248dbf7b5c1da2",
+       "parentSpanId": "a47cd10215eea216",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060870841378816",
+       "endTimeUnixNano": "1798060870849601024",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

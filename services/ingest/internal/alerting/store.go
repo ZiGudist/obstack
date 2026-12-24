@@ -1,0 +1,101 @@
+package alerting
+
+// store.go — the three reads an evaluation makes of the telemetry store, and
+// their Postgres half (OBSTACK_TELEMETRY_STORE=postgres). The ClickHouse half
+// stays in eval_metric.go, eval_trace.go and eval_slo.go, with what each number
+// means; the statements here have to return the same ones.
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type telemetryStore interface {
+	// metric reads one condition's window. filterKeys are the keys of c.Filters
+	// in a fixed order.
+	metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (metricRow, error)
+	// traces reads the traces of a window; a nil service means all of them.
+	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
+	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
+}
+
+type clickhouseStore struct{ conn driver.Conn }
+
+// postgresStore reads on a pool connection of its own, never on the claim's
+// transaction: a read that fails would abort that, and with it the evaluations
+// already written there.
+type postgresStore struct{ pool *pgxpool.Pool }
+
+// pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
+// enough: a gauge's average is its sum over its count, whatever the grouping.
+func pgMetricSQL(filterCount int) string {
+	var filters strings.Builder
+	for i := range filterCount {
+		// A key the series does not carry reads as '', as it does from a Map.
+		fmt.Fprintf(&filters, "\n   AND coalesce(s.attributes ->> $%d::text, '') = $%d", 5+2*i, 6+2*i)
+	}
+	return `
+SELECT coalesce(sum(p.sum_delta), 0),
+       coalesce(min(p.gauge_min), 0),
+       coalesce(max(p.gauge_max), 0),
+       coalesce(sum(p.sum_delta) / sum(p.points), 0),
+       coalesce((array_agg(p.gauge_last ORDER BY p.gauge_last_at DESC))[1], 0),
+       coalesce((array_agg(p.bounds::text ORDER BY p.bucket DESC))[1], '{}')::float8[],
+       telemetry.sum_counts(p.hist_counts),
+       coalesce(sum(p.h_sum), 0),
+       coalesce(sum(p.h_count), 0),
+       coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
+       count(DISTINCT p.series_hash)
+  FROM telemetry.metric_series s
+  JOIN telemetry.metric_points_1m p USING (workspace_id, series_hash)
+ WHERE s.workspace_id = $1
+   AND s.name = $2
+   AND s.type = $3::text::telemetry.metric_type
+   AND p.bucket >= telemetry.interval_start(telemetry.seconds_ago($4), 1)` + filters.String()
+}
+
+func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
+	args := []any{workspaceID, c.Metric, c.Type, int64(window)}
+	for _, k := range filterKeys {
+		args = append(args, k, c.Filters[k])
+	}
+	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys)), args...).Scan(
+		&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
+		&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
+	return row, err
+}
+
+const pgTraceSQL = `
+SELECT coalesce(sum(error_count), 0)::float8,
+       coalesce(sum(span_count), 0)::float8,
+       coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY (max_end - min_start)::float8 / 1e6::float8), 0),
+       count(*)
+  FROM telemetry.trace_summaries
+ WHERE workspace_id = $1
+   AND min_start >= telemetry.seconds_ago($2)
+   AND ($3::text IS NULL OR $3 = ANY (services))`
+
+func (s postgresStore) traces(ctx context.Context, workspaceID string, service *string, window uint32) (row traceRow, err error) {
+	err = s.pool.QueryRow(ctx, pgTraceSQL, workspaceID, int64(window), service).Scan(
+		&row.ErrorSpans, &row.TotalSpans, &row.P95Ms, &row.TraceCount)
+	return row, err
+}
+
+const pgSLOSQL = `
+SELECT count(*) FILTER (WHERE CASE WHEN $4 THEN (max_end - min_start)::float8 / 1e6::float8 <= $5::float8
+                                   ELSE error_count = 0 END),
+       count(*)
+  FROM telemetry.trace_summaries
+ WHERE workspace_id = $1
+   AND min_start >= telemetry.seconds_ago($2::bigint * 86400)
+   AND ($3::text IS NULL OR $3 = ANY (services))`
+
+func (s postgresStore) slo(ctx context.Context, workspaceID string, ind Indicator, days int) (row sloCountRow, err error) {
+	err = s.pool.QueryRow(ctx, pgSLOSQL,
+		workspaceID, int64(days), ind.Service, ind.Kind == KindLatency, float64(ind.ThresholdMs)).Scan(&row.Good, &row.Total)
+	return row, err
+}

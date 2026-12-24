@@ -1,0 +1,132 @@
+"""One model call from an application with obstack's two lines in it.
+
+Run as a subprocess by test_one_span_per_call.py: `init()` registers the process's
+tracer provider, which is what makes Anthropic's SDK start tracing itself, and the
+test process has a provider of its own.
+
+    python model_call_app.py <provider url> <call> [option ...]
+
+It prints the answer, so a test can tell that the application got one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import sys
+
+import anthropic
+import fake_provider
+import openai
+
+import obstack
+
+URL, CALL, *OPTIONS = sys.argv[1:]
+
+MESSAGES = [{"role": "user", "content": "why did p99 jump?"}]
+CLAUDE = {
+    "model": fake_provider.ANTHROPIC_MODEL,
+    "max_tokens": 64,
+    "messages": MESSAGES,
+}
+GPT = {"model": fake_provider.OPENAI_MODEL, "messages": MESSAGES}
+
+
+def claude(cls=anthropic.Anthropic):
+    options = {}
+    if "client-options" in OPTIONS:
+        # Complete as soon as it is given: the environment is not read at all.
+        options["open_telemetry"] = {"traces": {"content_mode": "content"}}
+    if "client-off" in OPTIONS:
+        options["open_telemetry"] = False
+    return cls(api_key=fake_provider.API_KEY, base_url=URL, max_retries=0, **options)
+
+
+def gpt(cls=openai.OpenAI):
+    return cls(api_key=fake_provider.API_KEY, base_url=f"{URL}/v1", max_retries=0)
+
+
+def text(message) -> str:
+    return message.content[0].text
+
+
+def deltas(events) -> str:
+    return "".join(e.delta.text for e in events if e.type == "content_block_delta")
+
+
+def anthropic_sync(client):
+    return text(client.messages.create(**CLAUDE))
+
+
+def anthropic_raw(client):
+    return text(client.messages.with_raw_response.create(**CLAUDE).parse())
+
+
+def anthropic_unread(client):
+    with client.messages.with_streaming_response.create(**CLAUDE) as response:
+        return text(response.parse())
+
+
+def anthropic_stream(client):
+    return deltas(client.messages.create(**CLAUDE, stream=True))
+
+
+def anthropic_stream_helper(client):
+    with client.messages.stream(**CLAUDE) as stream:
+        return "".join(stream.text_stream)
+
+
+async def anthropic_async(client):
+    return text(await client.messages.create(**CLAUDE))
+
+
+async def anthropic_async_raw(client):
+    parsed = (await client.messages.with_raw_response.create(**CLAUDE)).parse()
+    return text(await parsed if asyncio.iscoroutine(parsed) else parsed)
+
+
+async def anthropic_async_stream(client):
+    stream = await client.messages.create(**CLAUDE, stream=True)
+    return deltas([event async for event in stream])
+
+
+def openai_sync(client):
+    return client.chat.completions.create(**GPT).choices[0].message.content
+
+
+def openai_raw(client):
+    response = client.chat.completions.with_raw_response.create(**GPT)
+    return response.parse().choices[0].message.content
+
+
+def openai_stream(client):
+    chunks = client.chat.completions.create(**GPT, stream=True)
+    return "".join(c.choices[0].delta.content or "" for c in chunks)
+
+
+async def openai_async(client):
+    completion = await client.chat.completions.create(**GPT)
+    return completion.choices[0].message.content
+
+
+def main() -> None:
+    call = globals()[CALL]
+    is_async = inspect.iscoroutinefunction(call)
+    if CALL.startswith("anthropic"):
+        build, cls = claude, (anthropic.AsyncAnthropic if is_async else anthropic.Anthropic)
+    else:
+        build, cls = gpt, (openai.AsyncOpenAI if is_async else openai.OpenAI)
+
+    client = build(cls) if "client-first" in OPTIONS else None
+    handle = obstack.init()
+    client = client or build(cls)
+
+    @obstack.trace_agent("answer")
+    def step() -> str:
+        return asyncio.run(call(client)) if is_async else call(client)
+
+    print(step())
+    handle.shutdown()
+
+
+main()

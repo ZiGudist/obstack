@@ -1,0 +1,281 @@
+export const frontmatter = {
+  title: "Bring your own OpenTelemetry",
+  description: "No obstack SDK: what the four layers need from a stock OTel setup.",
+};
+
+# Bring your own OpenTelemetry
+
+You do not have to install an obstack SDK. obstack reads standard OTLP, so a
+service already instrumented with the stock OpenTelemetry SDK points at it with
+environment variables and no code change — the third snippet in the
+[quickstart](/docs/quickstart#send-your-first-trace) is that whole change.
+
+The running proof lives in this repository: `demo/agent-app/` is a small FastAPI
+service instrumented with **plain OpenTelemetry** — the stock Python SDK and the
+stock FastAPI instrumentation, no obstack SDK and no vendor library — and it
+produces the same four-layer trace the SDKs do. A stock upstream OpenTelemetry
+Collector that has never heard of obstack is also exercised on that path, so
+"standard OTLP on the wire" is a checked claim rather than a design intention.
+
+## Tools that work as they are
+
+These already describe their agent, tool and model spans, each in its own
+attribute names, and obstack reads those names. You add nothing for obstack:
+set the tool up as below, point it here with that same quickstart snippet, and
+the trace shows its layers, models, tokens, cost, prompts and answers.
+
+| Tool | Checked with | Keep in mind |
+|---|---|---|
+| [Vercel AI SDK](#vercel-ai-sdk) 7 | `ai` 7.1.19, `@ai-sdk/otel` 1.0.210 | an embedding shows as two model calls; its tokens count once |
+| [Vercel AI SDK](#vercel-ai-sdk) 5 and 6 | `ai` 5.0.303 and 6.0.352 | |
+| [OpenInference](#openinference) | LangChain, OpenAI, OpenAI Agents SDK, LlamaIndex | LlamaIndex shows a call twice; its tokens count once, and it reports none for embeddings |
+| [OpenLLMetry](#openllmetry) (Traceloop) | `traceloop-sdk` 0.64.2 and 0.49.8 | |
+| [Claude Code](#claude-code) | 2.1.352 | prompts and answers need one more setting |
+
+Anything else that follows the OpenTelemetry
+[GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai)
+is read the same way.
+
+Calls that go through a gateway or a cloud have guides of their own:
+[OpenRouter](/docs/gateways/openrouter), [AWS Bedrock](/docs/gateways/aws-bedrock),
+[Azure AI Foundry](/docs/gateways/azure-ai-foundry),
+[LiteLLM](/docs/gateways/litellm) and the
+[Vercel AI Gateway](/docs/gateways/vercel-ai-gateway).
+
+Keep these in mind:
+
+- **An agent's total is not counted again.** Most tools put the whole run's
+  tokens on the agent span as well as on each model call. obstack counts and
+  prices the model calls only; the total stays in the agent span's attributes.
+- **Cached input has its own price.** Reading input from a provider's cache
+  costs much less than sending it again, and with some providers writing it
+  costs more. obstack uses the provider's cache prices where the model has them.
+  The token counts stay as the tool sent them. A few calls do not say clearly
+  what was cached, so their cost can be too high or too low:
+  - Claude through AI SDK 5 or an early 6.0
+  - Claude on Bedrock through AI SDK 5 or 6, or through LangChain
+- **One call needs one instrumentation.** Two libraries watching the same client
+  send two spans, and obstack counts both. Anthropic's SDKs trace themselves
+  once OpenTelemetry is set up, from 1.14.0 on Python and 0.134.0 on TypeScript,
+  so they need no library; their spans have no message text. Set
+  `ANTHROPIC_OPEN_TELEMETRY=false` when another library here already traces them.
+  obstack's own two SDKs take care of this for you.
+- **OpenInference and the AI SDK store message text by default.** Prompts and
+  answers can hold personal data. Their sections below show how to turn it off.
+- **Node says nothing when an export is refused.** A wrong key then looks the same
+  as no traffic. Set `OTEL_LOG_LEVEL=error` and Node prints the reason.
+
+### Vercel AI SDK
+
+Version 7 needs its OpenTelemetry package, `@ai-sdk/otel`, registered once:
+
+```ts
+// instrumentation.mjs — imported before anything else
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+import { registerTelemetry } from "ai";
+
+new NodeSDK({ traceExporter: new OTLPTraceExporter() }).start();
+registerTelemetry(new OpenTelemetry());
+```
+
+Versions 5 and 6 have it built in, switched on per call:
+
+```ts
+// instrumentation.mjs — imported before anything else
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+
+new NodeSDK({ traceExporter: new OTLPTraceExporter() }).start();
+```
+
+```ts
+await generateText({ model, prompt, experimental_telemetry: { isEnabled: true } });
+```
+
+To keep prompts and answers out of obstack, turn them off on every call. A call
+without the option still sends them:
+
+```ts
+// version 7
+await generateText({
+  model,
+  prompt,
+  telemetry: { recordInputs: false, recordOutputs: false },
+});
+
+// versions 5 and 6
+await generateText({
+  model,
+  prompt,
+  experimental_telemetry: { isEnabled: true, recordInputs: false, recordOutputs: false },
+});
+```
+
+This is for apps **without** `obstack-js`, which covers the AI SDK itself.
+
+### OpenInference
+
+Take the package for your framework — `openinference-instrumentation-langchain`,
+`-openai`, `-openai-agents` or `-llama-index` — and
+`opentelemetry-exporter-otlp-proto-http`:
+
+```python
+from openinference.instrumentation.langchain import LangChainInstrumentor
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+trace.set_tracer_provider(provider)
+
+LangChainInstrumentor().instrument()
+```
+
+For the others, only the instrumentor changes: `OpenAIInstrumentor` from
+`openinference.instrumentation.openai`, `OpenAIAgentsInstrumentor` from
+`…openai_agents`, `LlamaIndexInstrumentor` from `…llama_index`.
+
+To keep prompts and answers out of obstack, give the instrumentor a config. obstack
+then shows `__REDACTED__` in their place:
+
+```python
+from openinference.instrumentation import TraceConfig
+
+LangChainInstrumentor().instrument(
+    config=TraceConfig(hide_inputs=True, hide_outputs=True)
+)
+```
+
+In Node, the instrumentation takes the same two as
+`traceConfig: { hideInputs: true, hideOutputs: true }`.
+
+### OpenLLMetry
+
+Give Traceloop's SDK a stock exporter, so that it sends here and not to
+Traceloop:
+
+```python
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from traceloop.sdk import Traceloop
+
+Traceloop.init(app_name="my-agent", exporter=OTLPSpanExporter())
+```
+
+Its `@workflow`, `@task`, `@agent` and `@tool` decorators become the agent and
+tool layers.
+
+### Claude Code
+
+```sh
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1   # traces, a beta feature
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_LOG_USER_PROMPTS=1                 # leave out to keep prompt text private
+```
+
+**Change one thing in the quickstart's snippet:** Claude Code does not decode the
+`%20` in the authorization header, so write a normal space there and put the
+value in quotes. With `%20` every export is refused as an unknown key.
+
+Each prompt you send becomes one trace: the turn is the `agent` span, with its
+tool runs and model calls under it. Its events arrive as logs of that trace, and
+its counters (sessions, tokens, its own cost estimate) as metrics.
+
+Model calls carry no text in this mode: with `OTEL_LOG_USER_PROMPTS=1`, the prompt
+and the answer are in the trace's log events `claude_code.user_prompt` and
+`claude_code.assistant_response`. To see them on the model calls too, turn on
+Claude Code's detailed tracing: `ENABLE_BETA_TRACING_DETAILED=1`, and
+`BETA_TRACING_ENDPOINT` set to the same address as the exporter endpoint. A call
+then shows what was new in its prompt, not the whole conversation.
+
+## What the four layers need
+
+The rest of this page is for spans you write yourself. obstack classifies each
+span into a layer from its attributes. The app never states a layer itself.
+
+| Layer | What obstack reads |
+|---|---|
+| `llm` | any `gen_ai.*` attribute — the ones below |
+| `agent` | `obstack.agent.step="<name>"` on a span you start yourself |
+| `tool` | `obstack.tool.name="<name>"` on a span you start yourself |
+| `api` | `http.request.method` **or** `http.route` on a server span — either one alone is enough |
+
+The order of that table is the rule: the first row a span matches decides its
+layer, so an LLM call made from inside an agent step is an `llm` span, not an
+`agent` one. A span matching none of them is `other`.
+
+One thing comes before the `llm` row: a span that says what it is. With
+`gen_ai.operation.name` set to `invoke_agent` or `execute_tool` it is an `agent`
+or a `tool` span, whatever other `gen_ai.*` attributes it has. And attributes
+that only name the run around a span — `gen_ai.agent.*`,
+`gen_ai.conversation.id`, `gen_ai.provider.name` — do not make it an `llm` span.
+
+`obstack.agent.step` and `obstack.tool.name` are the only obstack-specific names
+in the whole arrangement, and setting them is a one-line call on a span you were
+going to start anyway. If you would rather have none, the `gen_ai.operation.name`
+values above do the same job.
+
+On Python's FastAPI instrumentation, `OTEL_SEMCONV_STABILITY_OPT_IN=http` is
+what makes a server span carry the stable `http.request.method` rather than the
+legacy `http.method` — `demo/agent-app` exports it, and `obstack.init()` in the
+Python SDK defaults it. The api layer does not hang on it either way: the
+instrumentation writes `http.route` from the matched route in both modes, and
+`http.route` on its own classifies the span. Set it anyway, so the attribute on
+the wire is the one the semantic conventions settled on.
+
+## The LLM span
+
+| Attribute | Value |
+|-----------|-------|
+| `gen_ai.system`, or the newer `gen_ai.provider.name` | `openai` |
+| `gen_ai.operation.name` | `chat` |
+| `gen_ai.request.model` / `gen_ai.response.model` | the model asked for, and the model that answered |
+| `gen_ai.prompt` / `gen_ai.completion` | the full prompt and answer text; the newer `gen_ai.input.messages` / `gen_ai.output.messages` are read too |
+| `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | token counts |
+| `gen_ai.response.finish_reasons` | the semantic-convention array; ingest takes its first element |
+
+`finish_reasons` is the semantic-convention **array** — that is what real GenAI
+instrumentations emit, and obstack does not ask for a flatter key for its own
+convenience.
+
+Emit no cost and no price attribute. obstack prices at ingest from the token
+counts and the model name, so a cost your app computed would be a second answer
+to the same question. The one exception is a gateway that bills the call:
+obstack uses the charge that OpenRouter, LiteLLM and the Vercel AI Gateway report.
+
+obstack prices the whole of `gen_ai.usage.input_tokens` as ordinary input, also
+when a span of your own says how much of it was cached
+(`gen_ai.usage.cache_read.input_tokens`). Some tools count the cached tokens
+inside the input count and some beside it, so obstack uses the cached count only
+from tools it has checked, such as [those above](#tools-that-work-as-they-are).
+
+## What one request emits
+
+```
+POST /chat                              api    auto-instrumented FastAPI server span
+└─ agent.answer_question                agent  obstack.agent.step="answer_question"
+   ├─ tool.knowledge_lookup             tool   obstack.tool.name="knowledge_lookup"
+   │  └─ POST /internal/tools/knowledge api    the self-call's own server span
+   └─ chat <model>                      llm    gen_ai.* attributes
+```
+
+In the demo the tool leg is a **real HTTP request back into the same app**, with
+the traceparent injected by hand and extracted by the FastAPI instrumentation on
+the way in — so the trace only holds together if context propagation actually
+works over the wire.
+
+## Logs
+
+Logs go through the OpenTelemetry `LoggingHandler` installed on the root logger,
+so ordinary `logging.info(...)` calls made inside a span are exported carrying
+that span's trace context. That is what fills the logs rail beside a trace.
+
+Logs that arrive without trace context are not orphaned: they join by time and
+service as the *nearby* class. obstack never parses a trace id out of message
+text to invent a correlation.

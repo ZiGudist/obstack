@@ -1,0 +1,67 @@
+name: Bug report
+description: Something doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Is it a security problem? Please follow
+        [SECURITY.md](https://github.com/ZiGudist/obstack/blob/master/SECURITY.md)
+        instead of opening an issue.
+
+        Everything here is public, so remove API keys, prompts and other people's data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? A screenshot or the exact error message helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      description: The smallest set of steps that shows the problem. If you can't make it happen again, say so.
+      placeholder: |
+        1. Start obstack with ...
+        2. Send a trace with ...
+        3. Open ...
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part is it?
+      options:
+        - Web app
+        - Ingest (receiving and storing data)
+        - Python SDK
+        - TypeScript SDK
+        - Installing or hosting
+        - Documentation
+        - I'm not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where are you running obstack?
+      options:
+        - Cloud (app.obstack.dev)
+        - Docker Compose
+        - Kubernetes (Helm)
+        - Another way of hosting it myself
+        - Development setup (npm run dev)
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The commit or image you run, and your browser. For an SDK, also your Node.js or Python version and the version of the LLM library.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste any that matter. They are shown as plain text.
+      render: text

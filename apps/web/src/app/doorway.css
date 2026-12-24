@@ -1,0 +1,68 @@
+/*
+ * The way in: sign in, sign up, accept an invite. One pane of clear glass over
+ * the sky from the landing page, which here is a still picture rather than a
+ * running scene, because a form should not cost a graphics card.
+ * The picture is a frame of `components/marketing/descent-scene.ts`.
+ */
+.doorway {
+  display: grid;
+  align-items: end;
+  min-height: 100svh;
+  padding: 34svh 0.75rem 0.75rem;
+  background: #1f47f0 url("/doorway.webp") 86% 0 / auto 100svh no-repeat fixed;
+}
+.doorway > div {
+  --glass-tint: rgb(255 255 255 / 0.56);
+  --glass-solid: #e6f4e6;
+  --glass-blur: 16px;
+  --glass-shine: 1;
+  /* daylight: ink on glass instead of light on night */
+  --color-ink: #130e78;
+  --color-mid: #211c7c;
+  --color-faint: #2f2a86;
+  --color-raised: rgb(255 255 255 / 0.62);
+  --color-line: rgb(19 14 120 / 0.38);
+  --color-line-strong: rgb(19 14 120 / 0.75);
+  --color-err: #8f1505;
+  color-scheme: light;
+  color: var(--color-ink);
+  width: 100%;
+  max-width: none;
+  padding: 1.9rem 1.5rem 2rem;
+  border-radius: 2rem;
+}
+.doorway h1 {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 122;
+  font-weight: 800;
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+.doorway-button {
+  --glass-tint: rgb(19 14 120 / 0.9);
+  --glass-solid: #130e78;
+  padding: 0.85rem 1.2rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.doorway input,
+.doorway > div > div > a {
+  border-radius: 0.9rem;
+}
+@media (min-width: 820px) {
+  .doorway {
+    align-items: center;
+    justify-items: start;
+    padding: 2rem clamp(1.5rem, 6vw, 6.5rem);
+    background-size: cover;
+    background-position: 100% 60%;
+  }
+  .doorway > div {
+    width: 27rem;
+    padding: 2.6rem 2.5rem 2.7rem;
+    border-radius: 2.4rem;
+  }
+}

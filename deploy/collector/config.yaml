@@ -1,0 +1,270 @@
+# obstack-collector — the Kubernetes / DaemonSet form.
+#
+# A CONFIGURATION over an unmodified upstream image (D14, PRD §5
+# "distribution, not fork"): the binary is upstream's, only the pipeline
+# below is obstack's. Image pin and the verification that it actually
+# contains `file_log` and `k8s_attributes` — the core
+# `otel/opentelemetry-collector` distro carries neither — are in README.md.
+#
+# T4 packages this file, byte-for-byte, as the DaemonSet's ConfigMap; it is
+# not re-derived there. It receives OTLP from instrumented apps, tails every
+# other container's stdout/stderr from the node's pod log directory, scrapes
+# its own node's kubelet for node/pod/container resource usage, and forwards
+# all three to ingest with the workspace's bearer key.
+#
+# The metrics leg is the node half of one pair: this file's `kubelet_stats`
+# measures what is actually being USED, and the chart's cluster collector
+# (deploy/helm/obstack/files/collector-cluster-config.yaml) reads what the
+# API server DECLARED — readiness, allocatable, phase, restarts, requests and
+# limits. Neither half is derivable from the other, and `/app/infra` renders
+# both; the split is by data source, not by size.
+#
+# The compose form (config.compose.yaml) is a second, separate file: outside
+# a cluster there is no Kubernetes API for k8sattributes to query and no
+# /var/log/pods convention for filelog to read, so that file does not carry
+# either — see its own header for what compose gets instead.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # The kubelet's own convention: every container's stdout/stderr, one file
+  # per container, at /var/log/pods/<namespace>_<pod>_<uid>/<container>/*.log
+  # (T4's DaemonSet mounts that host path read-only). The `container`
+  # operator parses the line shape and — because the path already names the
+  # namespace, pod and container — fills
+  # k8s.namespace.name/k8s.pod.name/k8s.container.name on the resource
+  # before k8sattributes ever runs.
+  #
+  # `format` is deliberately left unset so the operator auto-detects it per
+  # file. Runtimes differ: Docker's json-file driver writes
+  # `{"log":...,"stream":...,"time":...}`, containerd and cri-o write CRI
+  # (`<ts> stdout F <line>`), and kind — the runtime this config is proven
+  # against — is containerd. Pinning `format: docker` makes every CRI line
+  # fail the operator ("expected { character for map value"): the body keeps
+  # its raw `<ts> stdout F ` prefix, the timestamp does not parse, and NO
+  # k8s.* attributes are derived at all, which silently empties the
+  # (namespace, pod) key the nearby-log join is built on.
+  file_log:
+    include:
+      - /var/log/pods/*/*/*.log
+    exclude:
+      # D37.3, the correctness mechanism, not a tuning knob: every container
+      # whose OTel SDK already exports logs via OTLP belongs here, so filelog
+      # never reads its file and nothing lands twice. The container name is
+      # the same one the pod log path uses — no lookup needed.
+      #
+      # Supplied by the deployment rather than edited into this file: T4's
+      # DaemonSet sets OBSTACK_COLLECTOR_EXCLUDE_CONTAINER to the demo pod's
+      # instrumented container name, so the chart's ConfigMap stays a
+      # byte-for-byte copy of this file instead of a second, drifting fork of
+      # it (K1/D40). Unset means the sentinel below, which matches no path.
+      # Customers with more than one instrumented container add literal globs
+      # to this list — `- /var/log/pods/*/<container-name>/*.log`.
+      - /var/log/pods/*/${env:OBSTACK_COLLECTOR_EXCLUDE_CONTAINER:-__none__}/*.log
+    include_file_path: true
+    start_at: beginning
+    # Checkpointed via file_storage below: without it every restart re-reads
+    # every file from `start_at: beginning` and re-ships every historical
+    # line — a second duplicate door D37.3's exclusion does not cover, since
+    # it excludes a whole container, not "lines already sent."
+    storage: file_storage
+    operators:
+      - type: container
+
+  # This node's own kubelet, scraped for the node/pod/container resource
+  # usage `/app/infra` reads (D450). Node-local by construction: the
+  # DaemonSet is already running on the node whose kubelet it asks, so there
+  # is one scrape per node every 30s and no cluster-wide fan-out.
+  #
+  # `endpoint` is the node's IP (`K8S_NODE_IP`, the Downward API's
+  # `status.hostIP` — the DaemonSet supplies it), never its name: node names
+  # are not DNS-resolvable from inside a pod on every distro, the host IP
+  # always is. `insecure_skip_verify` is a requirement rather than laxity —
+  # the kubelet's serving certificate is self-signed on kind and on most
+  # managed distros, so a verifying client gets `x509: certificate signed by
+  # unknown authority` and scrapes nothing at all. The connection never
+  # leaves the node it was made on.
+  #
+  # `metrics:` names exactly the seven series the product stores. That list
+  # is what makes `validate` REJECT a typo here instead of letting a cluster
+  # ship nothing under a misspelled name and look merely idle. It does not
+  # narrow the receiver — every other default-enabled metric still leaves it,
+  # and `filter/k8s` below is what actually holds the wire to these seven.
+  kubelet_stats:
+    collection_interval: 30s
+    auth_type: serviceAccount
+    endpoint: "https://${env:K8S_NODE_IP}:10250"
+    insecure_skip_verify: true
+    metric_groups: [node, pod, container]
+    metrics:
+      k8s.node.cpu.usage:
+        enabled: true
+      k8s.node.memory.working_set:
+        enabled: true
+      k8s.node.memory.available:
+        enabled: true
+      k8s.pod.cpu.usage:
+        enabled: true
+      k8s.pod.memory.working_set:
+        enabled: true
+      container.cpu.usage:
+        enabled: true
+      container.memory.working_set:
+        enabled: true
+
+processors:
+  batch: {}
+
+  # The wire contract for the metrics leg (D450): exactly these seven names
+  # leave this collector and nothing else does. `metric_groups` already
+  # bounds what the receiver collects, but a receiver's default-enabled set
+  # grows with upstream releases — this list is what stops an otelcol bump
+  # from quietly adding series to the store's active-series budget without a
+  # commit anyone reviewed. `strict` is name equality, not a prefix match, so
+  # a future `container.cpu.time` does not slip in beside `container.cpu.usage`.
+  filter/k8s:
+    metrics:
+      include:
+        match_type: strict
+        metric_names:
+          - k8s.node.cpu.usage
+          - k8s.node.memory.working_set
+          - k8s.node.memory.available
+          - k8s.pod.cpu.usage
+          - k8s.pod.memory.working_set
+          - container.cpu.usage
+          - container.memory.working_set
+
+  # Stamp, then scrub (D453).
+  #
+  # The stamp: kubeletstats sets `k8s.node.name` on NODE resources only
+  # (receiver/kubeletstatsreceiver/internal/kubelet/accumulator.go at the
+  # pinned version), so pod and container series arrive carrying no node
+  # attribute at all and nothing could say which node a pod runs on. This
+  # DaemonSet knows the answer for free — it is pinned to one node — and
+  # `K8S_NODE_NAME` (Downward API `spec.nodeName`) is that answer. `insert`
+  # rather than `upsert`: where the receiver already set the attribute, its
+  # value wins.
+  #
+  # The scrub: a pod UID and a container ID are per-restart identities, so
+  # storing them turns every restart into a NEW series against the
+  # active-series cap while adding nothing a human reads — the
+  # namespace/pod/container NAMES are what `/app/infra` groups by, and they
+  # survive a restart.
+  resource/k8s:
+    attributes:
+      # No `:-` default, deliberately, unlike the filelog exclusion above: an
+      # unset K8S_NODE_NAME expands to YAML null and the collector REFUSES to
+      # start ("Either field value, from_attribute, ... must be specified").
+      # That is the wanted behaviour — a default would stamp every series on
+      # the node with a placeholder node name, and a wrong node name reads as
+      # data rather than as the misconfiguration it is. The cost is that this
+      # file is only `validate`-able with the variable set; README.md's
+      # "Kubernetes metrics" section carries the exact command.
+      - key: k8s.node.name
+        value: "${env:K8S_NODE_NAME}"
+        action: insert
+      - key: k8s.pod.uid
+        action: delete
+      - key: container.id
+        action: delete
+
+  # Attaches pod identity to OTLP-received records (D37.1/D43). The
+  # association order below is measured, not stylistic:
+  #
+  #   1. `resource_attribute` — the sender's own self-identification
+  #      (k8s.pod.name/k8s.namespace.name stamped onto its Resource via the
+  #      Downward API) is the PRIMARY association and the recommended
+  #      customer pattern (README.md): when the attributes are present they
+  #      are authoritative, and they are what actually carries pod identity
+  #      on a node-local (hostIP + hostPort) topology. Filelog-tailed
+  #      records associate here too — the container operator above fills the
+  #      same two attributes from the log path.
+  #   2. `from: connection` — the fallback, kept because it is a
+  #      non-stamping sender's only chance: it works wherever the collector
+  #      sees the pod's real source IP. It does NOT survive a same-node
+  #      hostPort hairpin, where the return-path SNAT discards the source IP
+  #      before the collector sees it — measured with this rule FIRST: it
+  #      matched no pod, short-circuited the association, and left this
+  #      processor fully inert on the app-OTLP path. That is why the
+  #      recommended pattern stamps rather than trusting the connection.
+  #
+  # A sender that neither stamps nor arrives with a surviving source IP
+  # lands UNENRICHED: no k8s.* attributes, empty nearby-join keys, and no
+  # error anywhere — stamping is what guarantees identity, connection
+  # association is best-effort behind any NAT.
+  #
+  # `extract.metadata` is exactly the set ingest has columns for
+  # (`internal/mapping/mapping.go`: k8s.namespace.name, k8s.pod.name,
+  # k8s.container.name from the log path, k8s.node.name); labels and owner
+  # references are deliberately not extracted — they would land in the
+  # attributes Map and cost a wider RBAC (replicasets) for data nothing
+  # reads.
+  k8s_attributes:
+    auth_type: serviceAccount
+    pod_association:
+      - sources:
+          - from: resource_attribute
+            name: k8s.pod.name
+          - from: resource_attribute
+            name: k8s.namespace.name
+      - sources:
+          - from: connection
+    extract:
+      metadata:
+        - k8s.pod.name
+        - k8s.namespace.name
+        - k8s.node.name
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT:-http://ingest:4318}"
+    headers:
+      # Phase-1 bearer key (D4), taken from the collector's own env (D39
+      # rider): the same wire format apps use, so ingest treats the
+      # collector as any other authenticated client. Production supplies
+      # this via a values file or a mounted secret — never a committed
+      # literal.
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+extensions:
+  # Explicit 0.0.0.0: the default (localhost:13133) only answers loopback
+  # connections, which a kubelet probe against the pod IP does not use.
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+  # Checkpoints each tailed file's read offset to disk so a restart resumes
+  # instead of re-shipping from the top (T1 review escalation). The
+  # directory must be writable and must survive the collector's own
+  # restarts — a scratch emptyDir does not — so it is env-supplied rather
+  # than baked in here, the same mechanism as the exclusion above.
+  # `create_directory: true` because the first boot's volume is empty.
+  file_storage:
+    directory: ${env:OBSTACK_COLLECTOR_STORAGE_DIR:-/var/lib/obstack-collector}
+    create_directory: true
+
+service:
+  extensions: [health_check, file_storage]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [k8s_attributes, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp, file_log]
+      processors: [k8s_attributes, batch]
+      exporters: [otlp_http]
+    # No `k8s_attributes` here, unlike the two above: kubeletstats reads pod
+    # identity out of the kubelet's own summary API, so namespace, pod and
+    # container names are already on the resource before any processor runs —
+    # a pod-association lookup would be asking the API server for what the
+    # node just handed over.
+    metrics:
+      receivers: [kubelet_stats]
+      processors: [filter/k8s, resource/k8s, batch]
+      exporters: [otlp_http]

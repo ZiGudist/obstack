@@ -1,0 +1,33 @@
+# Used by ../test.sh only. It changes the certificate issuer, the host ports,
+# the fixed container name, and adds a Postgres that stands in for Neon.
+services:
+  postgres:
+    image: postgres:17.11
+    environment:
+      POSTGRES_USER: obstack
+      POSTGRES_DB: obstack
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD}
+    networks: [edge]
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "obstack", "-d", "obstack"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  ingest:
+    container_name: ${COMPOSE_PROJECT_NAME}-ingest
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  caddy:
+    environment:
+      CADDY_GLOBAL_OPTIONS: |
+        local_certs
+        skip_install_trust
+    ports: !override
+      - "127.0.0.1:${TEST_HTTP_PORT}:80"
+      - "127.0.0.1:${TEST_HTTPS_PORT}:443"
+
+volumes:
+  postgres-data:

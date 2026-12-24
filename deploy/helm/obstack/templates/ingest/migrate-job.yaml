@@ -1,0 +1,117 @@
+# PR #4's design (deploy/compose/README.md:147-186), one runner per upgrade —
+# split by `.Release.IsInstall` per advisor ruling (c) on the T4
+# chart-structure escalation (README.md has the full story). One template,
+# two renderings, the same pod spec either way:
+#
+# - INSTALL: a normal, revision-named Job. ClickHouse
+#   (templates/clickhouse/statefulset.yaml) is a normal resource too, created
+#   in the very same batch — Helm enforces no ordering between them at all on
+#   a fresh install, so the initContainer below is what makes ClickHouse
+#   actually reachable before `/ingest migrate` runs, the same role
+#   compose's `depends_on: condition: service_healthy` plays for the ingest
+#   container. The ingest Deployment waits behind the SAME init container
+#   (one define, two includes — see initContainers below), and its
+#   verify-and-refuse boot check (OBSTACK_MIGRATE_ON_BOOT=false —
+#   templates/ingest/deployment.yaml) still refuses loudly if it reaches a
+#   ClickHouse this Job has not migrated yet.
+#   `ttlSecondsAfterFinished` cleans the completed Job up — a
+#   hook-delete-policy only applies to hooks, which this rendering is not.
+# - UPGRADE (the `else` branch): a `pre-upgrade` hook, because the ordering
+#   guarantee is both meaningful and actually deliverable here — ClickHouse
+#   has been running since install, so there is no cold-start race to design
+#   around, and "migrate finishes before the upgraded ingest replicas roll"
+#   is a real Helm hook doing real work: Helm creates and waits for
+#   `pre-upgrade` hook Jobs before touching any of the release's normal
+#   resources. Revision-named, so no run ever collides with a predecessor;
+#   `before-hook-creation` clears any leftover of the same name anyway, and
+#   `hook-succeeded` drops the Job once it passes, so a FAILED Job is left
+#   behind for `kubectl logs`/`describe` rather than silently swept.
+#
+# Either way: exactly one process applies the schema per revision, and
+# serving pods only ever verify (deploy/compose/README.md's "Exactly one
+# migration runner per upgrade" — unchanged by any of this).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "obstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  {{- if not .Release.IsInstall }}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  {{- end }}
+spec:
+  backoffLimit: 1
+  # Sized for a genuinely fresh cluster, which is the case the done-check
+  # names: a node that has never run this chart has to pull
+  # clickhouse/clickhouse-server (~250 MB) before ClickHouse can start, and
+  # that pull is minutes, not seconds, on a cold cache — measured at 7m28s
+  # on this chart's own re-probe cluster. The initContainer's poll budget
+  # (420 × 2s = 840s) and this deadline are sized off that measurement, not
+  # a guess; a budget that only fits a warm node turns the first install on
+  # a new machine into a failed release. `helm --timeout` is the caller's
+  # own, shorter-if-they-say-so bound on the same wait; this is only the
+  # backstop that keeps a truly wedged Job from running forever.
+  activeDeadlineSeconds: 900
+  {{- if .Release.IsInstall }}
+  # Not a hook-delete-policy — this Job isn't a hook on install — so this is
+  # what keeps a completed install's Job from lingering forever.
+  ttlSecondsAfterFinished: 600
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: obstack
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      initContainers:
+        # ONE definition, TWO includes (obstack.waitForClickhouse,
+        # _helpers.tpl — K1): this Job and the ingest Deployment wait behind
+        # byte-identical init containers, so the poll budget cannot drift
+        # between them. Here it keeps `backoffLimit` a signal about migrate
+        # actually FAILING, never about how slow a cold image pull was; the
+        # same principle now covers ingest, whose restarts mean a schema
+        # refusal or a defect, never pull speed. On upgrade ClickHouse is
+        # already serving and the first probe exits immediately.
+        {{- include "obstack.waitForClickhouse" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ .Values.ingest.image }}
+          imagePullPolicy: {{ .Values.ingest.pullPolicy }}
+          command: ["/ingest", "migrate"]
+          env:
+            # CLICKHOUSE_DSN only — deliberately not the Postgres DSN, and
+            # not the listen addresses either. A one-shot DDL runner for one
+            # store carries the credentials of that store and nothing else,
+            # rather than satisfying validators it never consults
+            # (config.LoadDSN's own doc comment; deploy/compose/README.md).
+            #
+            # D275: branches on clickhouse.existingSecret, the same rule the
+            # StatefulSet's own env already follows (templates/clickhouse/
+            # statefulset.yaml). existingSecret set — a brought Secret is read
+            # through secretKeyRef, so its value never touches this render;
+            # ingest folds the two envs into one DSN itself
+            # (config.InjectDSNPassword). Unset — this chart's own Secret, and
+            # the password renders straight into the DSN literal, matching
+            # what the StatefulSet was just told to run with in the very same
+            # batch (there is no rotation-timing helper here any more —
+            # _helpers.tpl's comment on the deleted
+            # obstack.migrate.clickhousePassword explains why one no longer
+            # exists).
+            {{- if .Values.clickhouse.existingSecret }}
+            - name: CLICKHOUSE_DSN
+              value: clickhouse://obstack_ingest@{{ .Release.Name }}-clickhouse:9000/obstack
+            - name: OBSTACK_CLICKHOUSE_DSN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "obstack.clickhouse.secretName" . }}
+                  key: clickhouse-ingest-password
+            {{- else }}
+            - name: CLICKHOUSE_DSN
+              value: clickhouse://obstack_ingest:{{ .Values.clickhouse.ingestPassword }}@{{ .Release.Name }}-clickhouse:9000/obstack
+            {{- end }}

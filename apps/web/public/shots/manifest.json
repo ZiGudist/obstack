@@ -1,0 +1,34 @@
+[
+  {
+    "file": "connections.png",
+    "sha256": "34c44d8aed7ef760902460f3fbed8cf365a858fddc22baea093103b9275bebfd",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-23T14:25:48.126Z",
+    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+  },
+  {
+    "file": "dashboard-widgets.png",
+    "sha256": "f3dc1f0ac09aa260bbc2f18a4746408c044044160e7f5380a76613726d17cdb2",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-23T14:25:48.126Z",
+    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+  },
+  {
+    "file": "logs-explorer.png",
+    "sha256": "ed97780cdbb335ccf41f356ab306927a1ca715aef50c43b0b594b038e9aad0b4",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-23T14:25:48.126Z",
+    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+  },
+  {
+    "file": "trace-pipeline.png",
+    "sha256": "a5747f540d16a2f55fbf9fd3a869b4133747932b2a86ba953110dc28f1ed4752",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-23T14:25:48.126Z",
+    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+  }
+]

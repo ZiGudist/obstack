@@ -1,0 +1,119 @@
+export const frontmatter = {
+  title: "Install with one command",
+  description: "Run obstack on your own machine with Docker: install, first trace, backups, upgrade and uninstall.",
+};
+
+# Self-host obstack
+
+obstack is free to run yourself, with no plans, no quotas and nothing to buy. You need Docker with Compose 2.24 or newer, and about
+3 GB of free memory.
+
+## Install
+
+```bash
+git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
+```
+
+This writes new random passwords to `obstack/deploy/self-host/.env`, builds the images
+from source and starts them. The first build takes a few minutes. Then open
+`http://localhost:3000` and sign up.
+
+Every command below runs in the folder that holds `.env`: `obstack/deploy/self-host`.
+
+## Your first trace
+
+Open **Quickstart** in the menu and press **Issue a key**. The page shows how to
+connect your app, and waits for its first trace. To check the install before you touch
+your app, send one by hand:
+
+```bash
+KEY=ok_live_...   # the key you just issued
+hex() { od -An -N$1 -tx1 /dev/urandom | tr -d ' \n'; }
+curl http://localhost:4318/v1/traces \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeSpans":[{"spans":[{"traceId":"'$(hex 16)'","spanId":"'$(hex 8)'","name":"my first trace","kind":2,"startTimeUnixNano":"'$(date +%s)'000000000","endTimeUnixNano":"'$(date +%s)'500000000"}]}]}]}'
+```
+
+It appears under **Traces** within a few seconds.
+
+## Settings
+
+Settings are in `.env`. After an edit, run `./install.sh` again.
+
+| Setting | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | your own key turns on [Explain](/docs/explain), incident analysis and [the agent](/docs/agent). Without one they say so and answer nothing |
+| `OBSTACK_RETENTION_DAYS` | days of telemetry to keep, 1 to 90 |
+| `OBSTACK_WEB_PORT`, `OBSTACK_OTLP_HTTP_PORT`, `OBSTACK_OTLP_GRPC_PORT` | the ports, if 3000, 4318 or 4317 is taken |
+| `OBSTACK_BIND` | `127.0.0.1` is this machine only. `0.0.0.0` lets other machines in |
+| `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com` |
+
+Before you let other machines in, put a proxy with HTTPS in front, because passwords
+and keys would otherwise cross the network in the clear. Anyone who can open the app
+can sign up. They get a workspace of their own and do not see yours.
+
+## Where the data is
+
+Accounts and settings are in Postgres, and telemetry is in ClickHouse. If you send
+little data and want one container fewer, choose Postgres alone. Use this
+instead of the install command above:
+
+```bash
+git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh --store postgres
+```
+
+It gets slow with millions of spans and takes OTLP over HTTP only. Nothing moves the data
+from one to the other later.
+
+## Back up
+
+```bash
+mkdir -p backups
+docker compose exec -T postgres pg_dump -U obstack -Fc obstack > backups/postgres.dump
+docker compose exec -T clickhouse clickhouse-client --query "BACKUP DATABASE obstack TO Disk('backups', 'clickhouse.zip')"
+docker compose cp clickhouse:/var/lib/clickhouse-backups/clickhouse.zip backups/
+docker compose exec -T clickhouse rm /var/lib/clickhouse-backups/clickhouse.zip
+cp .env backups/env
+```
+
+Copy the three files to another machine. They hold your data and your passwords. With
+Postgres alone, leave out the `clickhouse` lines here and under Restore.
+
+## Restore
+
+This **replaces everything** in the install. On a new machine, copy `backups/env` to
+`.env` before you run `./install.sh`, then:
+
+```bash
+docker compose stop web ingest
+docker compose exec -T postgres pg_restore -U obstack -d obstack --clean --if-exists < backups/postgres.dump
+docker compose cp backups/clickhouse.zip clickhouse:/var/lib/clickhouse-backups/
+docker compose exec -T clickhouse chown clickhouse:clickhouse /var/lib/clickhouse-backups/clickhouse.zip
+docker compose exec -T clickhouse clickhouse-client --query "DROP DATABASE obstack SYNC"
+docker compose exec -T clickhouse clickhouse-client --query "RESTORE DATABASE obstack FROM Disk('backups', 'clickhouse.zip')"
+docker compose up -d --wait
+```
+
+## Upgrade
+
+Back up first. Then:
+
+```bash
+git pull
+./install.sh
+```
+
+It keeps your settings, passwords and data. Changes to the databases are not undone, so
+the way back to an older release is to restore the backup.
+
+## Stop and uninstall
+
+`docker compose down` stops obstack and keeps the data. `./install.sh` starts it again.
+
+This **deletes the data** and the images:
+
+```bash
+docker compose down -v --rmi all
+```
+
+Then delete the folder.

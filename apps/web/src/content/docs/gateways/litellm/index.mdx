@@ -1,0 +1,98 @@
+export const frontmatter = {
+  title: "LiteLLM",
+  description: "Send LiteLLM's traces to obstack from the proxy or the Python library: the settings, what you see, how cost is read, and the limits.",
+};
+
+# LiteLLM
+
+LiteLLM can send an OpenTelemetry trace of every call it handles. This works for
+the LiteLLM proxy and for the `litellm` Python library. Checked with LiteLLM
+1.115.0.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both. LiteLLM sends to that address, so it must be reachable from
+where LiteLLM runs.
+
+1. Set these environment variables for the LiteLLM process:
+
+   ```sh
+   export OTEL_EXPORTER=otlp_http
+   export OTEL_ENDPOINT="<your ingest address>/v1/traces"
+   export OTEL_HEADERS="Authorization=Bearer <your obstack API key>"
+   export USE_OTEL_LITELLM_REQUEST_SPAN=true
+   ```
+
+   **Write a normal space after `Bearer`.** LiteLLM does not decode `%20`. With
+   `%20` obstack refuses every export as an unknown key.
+
+2. Turn the callback on. For the proxy, in `config.yaml`:
+
+   ```yaml
+   litellm_settings:
+     callbacks: ["otel"]
+   ```
+
+   For the library, in your code:
+
+   ```python
+   import litellm
+
+   litellm.callbacks = ["otel"]
+   ```
+
+3. For the proxy, set one more variable, so that it reports the real model:
+
+   ```sh
+   export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
+   ```
+
+Do not leave out `USE_OTEL_LITELLM_REQUEST_SPAN`. Without it, LiteLLM can write its
+calls onto the span around them. When your app makes two calls inside one span,
+only the last one is left, and obstack never receives the first.
+
+## What you see
+
+Each call is one model call in obstack, with the model, tokens, cost, prompt and
+answer. The steps around it, such as routing and key checks, have no tokens or
+cost.
+
+**A retry or a fallback shows each try.** A failed try is a model call with an error
+and no tokens. The try that answered has the tokens and the cost, so they count
+once.
+
+**The model is the real one, not your alias.** Without the setting in step 3, the
+proxy reports the `model_name` from your `config.yaml` as the model that answered.
+obstack leaves that name out and shows the model LiteLLM called. For Azure that is
+the deployment name.
+
+LiteLLM also sends who made the call: the key's alias, the user's id and email, and
+the caller's IP address. You find them in the call's attributes. To keep prompts and
+answers out, set `turn_off_message_logging: true` under `litellm_settings`.
+
+## How cost is read
+
+obstack shows the cost LiteLLM worked out, including prices you set in LiteLLM
+yourself. When LiteLLM has no price for a model it reports 0, and obstack then
+estimates the cost from its own price list. A model that neither knows stays
+unpriced.
+
+An answer from LiteLLM's cache costs 0. The costs page lists a call with tokens and
+no cost as unpriced, so it lists these too.
+
+## Use one source
+
+If your app also traces its own model calls, for example with an OpenAI
+instrumentation pointed at the proxy, each call arrives twice: once from your app
+and once from LiteLLM. obstack cannot tell that they are the same call, so tokens
+and cost are doubled. Keep one of them.
+
+The same goes for a gateway behind LiteLLM. If LiteLLM calls OpenRouter and
+[OpenRouter Broadcast](/docs/gateways/openrouter) is on, turn one of the two off.
+
+## Limits
+
+- LiteLLM's newer tracing, `LITELLM_OTEL_V2=true`, has not been tested.
+- Streamed answers, and calls through LiteLLM's Anthropic and Responses routes, have
+  not been tested.

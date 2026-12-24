@@ -1,0 +1,137 @@
+import type { InboxItem } from "./agent-types";
+import type { IncidentRow } from "./incident-types";
+import type { Issue } from "./issues-types";
+import type { Layer } from "./types";
+
+/**
+ * What the agent-led home says before anybody asks. It is worked out from rows
+ * by the rules below and never by a model, so it costs no run, it is there with
+ * no model connected, and it cannot say something the data does not.
+ */
+
+export type HomeLayer = Exclude<Layer, "other">;
+export const HOME_LAYERS: readonly HomeLayer[] = ["api", "agent", "tool", "llm", "infra"];
+
+export interface LayerHealth {
+  layer: HomeLayer;
+  /** Failed steps recorded in the last hour. */
+  errors: number;
+  /** The newest kind of failure there: where its label leads. */
+  href: string | null;
+}
+
+export interface HomeLead {
+  state: "alert" | "incident" | "errors" | "quiet" | "empty";
+  headline: string;
+  detail: string;
+  /** The agent's own investigation of it, opened in place. */
+  threadId: string | null;
+  /** What pressing the main button asks the agent. */
+  question: string | null;
+  link: { href: string; label: string } | null;
+}
+
+export interface HomeHealth {
+  layers: LayerHealth[];
+  lead: HomeLead;
+  /** What there is to say once the alert in `lead` has been set aside. */
+  next: HomeLead | null;
+}
+
+export interface HomeFacts {
+  inbox: Pick<InboxItem, "id" | "title" | "detail" | "severity" | "at" | "isNew" | "thread">[];
+  incidents: Pick<IncidentRow, "id" | "title" | "status" | "severity" | "summary" | "startedAt">[];
+  issues: Issue[];
+  /** The list was cut short, so a count from it is a floor. */
+  issuesCut: boolean;
+  /** Requests in the last six hours. */
+  requests: number;
+  nowMs: number;
+}
+
+const DAY = 86_400_000;
+const lastHour = (issue: Issue) => issue.spark.at(-1) ?? 0;
+const sentence = (text: string) => (text === "" || /[.!?]$/.test(text) ? text : `${text}.`);
+const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+export function homeHealth(facts: HomeFacts): HomeHealth {
+  const lead = homeLead(facts);
+  return { layers: layerHealth(facts.issues), lead, next: lead.state === "alert" ? homeLead({ ...facts, inbox: [] }) : null };
+}
+
+/** How much of a layer turns red: one error shows, a hundred cover most of it. */
+export function sickShare(errors: number): number {
+  return errors <= 0 ? 0 : Math.min(1, 0.08 + 0.27 * Math.log10(errors));
+}
+
+export function layerHealth(issues: Issue[]): LayerHealth[] {
+  return HOME_LAYERS.map((layer) => {
+    const here = issues.filter((issue) => issue.layer === layer && lastHour(issue) > 0);
+    const newest = here.toSorted((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))[0];
+    return { layer, errors: here.reduce((sum, issue) => sum + lastHour(issue), 0), href: newest ? `/app/traces/${newest.exampleTraceId}` : null };
+  });
+}
+
+/** One thing to lead with: an alert not seen yet, an open incident, fresh errors, or nothing. */
+export function homeLead({ inbox, incidents, issues, issuesCut, requests, nowMs }: HomeFacts): HomeLead {
+  const alert = inbox
+    .filter((item) => item.isNew && item.severity !== "info" && nowMs - Date.parse(item.at) < DAY)
+    .toSorted((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical") || b.at.localeCompare(a.at))[0];
+  if (alert) {
+    const { thread } = alert;
+    const done = thread?.outcome && thread.outcome !== "running";
+    return {
+      state: "alert",
+      headline: sentence(alert.title),
+      detail: thread ? (done ? thread.finding || "The agent could not finish looking into it." : "The agent is looking into it now.") : sentence(alert.detail),
+      threadId: thread?.id ?? null,
+      question: thread ? null : `Look into this alert: ${alert.title}. What is wrong, and what should I do first?`,
+      link: { href: "/app/alerts", label: "Alerts" },
+    };
+  }
+
+  const incident = incidents.filter((row) => row.status === "ongoing").toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  if (incident) {
+    return {
+      state: "incident",
+      headline: sentence(incident.title),
+      detail: sentence(incident.summary) || "This incident is still open.",
+      threadId: null,
+      question: `Where does the incident "${incident.title}" stand, and what should happen next?`,
+      link: { href: `/app/incidents/${incident.id}`, label: "Open the incident" },
+    };
+  }
+
+  const fresh = issues.filter((issue) => lastHour(issue) > 0).toSorted((a, b) => lastHour(b) - lastHour(a));
+  if (fresh.length > 0) {
+    const total = fresh.reduce((sum, issue) => sum + lastHour(issue), 0);
+    const [top] = fresh;
+    return {
+      state: "errors",
+      headline: `${issuesCut ? "At least " : ""}${count(total, "error")} in the last hour.`,
+      detail: `${fresh.length === 1 ? "It is" : "Mostly"} “${top.title}” in ${top.service}.`,
+      threadId: null,
+      question: `Why is "${top.title}" happening in ${top.service}, and how do I fix it?`,
+      link: { href: `/app/traces/${top.exampleTraceId}`, label: "Open the newest one" },
+    };
+  }
+
+  if (requests === 0) {
+    return {
+      state: "empty",
+      headline: "Nothing has arrived.",
+      detail: "No request was recorded in the last 6 hours. Once your app sends its traces, this is where you hear about them.",
+      threadId: null,
+      question: null,
+      link: { href: "/app/onboarding", label: "Connect your app" },
+    };
+  }
+  return {
+    state: "quiet",
+    headline: issuesCut ? "No alert is waiting." : "All quiet.",
+    detail: `${count(requests, "request")} in the last 6 hours, ${issuesCut ? "" : "no errors in the last hour, "}and no alert you have not seen.`,
+    threadId: null,
+    question: null,
+    link: null,
+  };
+}

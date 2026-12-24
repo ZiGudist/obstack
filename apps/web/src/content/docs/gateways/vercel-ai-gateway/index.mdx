@@ -1,0 +1,66 @@
+export const frontmatter = {
+  title: "Vercel AI Gateway",
+  description: "Send AI Gateway traces to obstack with a trace drain: the settings, what you see, how cost is read, and the limits.",
+};
+
+# Vercel AI Gateway
+
+Vercel can send a trace of every AI Gateway request to an outside address. This is
+called a trace drain. You set it up once in Vercel, and your code does not change.
+
+**Status, stated plainly.** obstack's side is tested against the format in
+Vercel's documentation. It has not been checked with a live Vercel account yet.
+
+## Before you start
+
+- Trace drains need a **Pro or Enterprise** Vercel plan. Vercel charges for each
+  trace and for the data it sends.
+- You need an obstack API key and the HTTP address of your ingest. The in-app
+  quickstart shows both. Vercel calls that address from the internet, so it must
+  be a public `https` address.
+
+## Set it up
+
+1. In Vercel, open **Team Settings → Drains** and click **Add Drain**.
+2. Choose the **AI Gateway** data, then **Custom Endpoint**.
+3. **Endpoint:** your ingest address with `/v1/traces` at the end.
+4. **Format:** choose **Protobuf**. The JSON example in Vercel's documentation
+   writes one field in a way OpenTelemetry does not allow, and obstack refuses it.
+5. **Custom Headers:** one line, with your key in it.
+
+   ```
+   Authorization: Bearer <your obstack API key>
+   ```
+
+6. Click **Create Drain**. Vercel tests the address first.
+
+This is a different drain from the one for [Vercel logs](/docs/connectors/vercel-log-drains),
+which has its own address.
+
+## What you see
+
+Each request is one model call in obstack, with the model, tokens and cost.
+Routing, fallback models and provider tries are steps under it. They have no
+tokens or cost, so a fallback is not counted as a second call.
+
+**There is no prompt or answer text.** Vercel leaves it out of these traces.
+
+## How cost is read
+
+obstack shows what Vercel says it charged, when that is in US dollars. On **your
+own provider key** Vercel charges little or nothing, and your provider bills the
+tokens. obstack then shows the provider's list price, which Vercel sends as well.
+A price you negotiated with the provider is not in it.
+
+## Use one source
+
+If your app already traces its model calls, for example with the AI SDK's
+telemetry, each call arrives twice: once from your app and once from the gateway.
+obstack cannot tell that they are the same call, so tokens and cost are doubled.
+Keep one of them.
+
+- **The trace drain** has the real charge and shows every provider that was tried.
+- **Your app's own tracing** has the prompt and answer, and puts the call inside
+  the request that made it. obstack then estimates the cost from the tokens. It
+  leaves names ending in `-fast`, `-ultrafast` or `-batch` unpriced, because
+  Vercel sells them at a different price.

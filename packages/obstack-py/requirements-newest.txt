@@ -1,0 +1,12 @@
+# The other end of the ranges: installed over requirements-dev.txt for a second run
+# of the same suite. Anthropic's SDK traces itself from 1.14.0 and OpenTelemetry
+# renamed its logging modules in 1.46, so the older versions alone would not notice
+# a call counted twice or an import that is about to disappear.
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation==0.67b2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-logging==0.67b2
+
+openai==3.76.1
+anthropic==2.25.0

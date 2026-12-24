@@ -1,0 +1,242 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "claude-code" } },
+     { "key": "service.version", "value": { "stringValue": "2.1.352" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "com.anthropic.claude_code.tracing",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "e73e65a177f0a0d0",
+       "parentSpanId": "ecdec92dd72db4a3",
+       "name": "claude_code.tool.blocked_on_user",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973273000000",
+       "endTimeUnixNano": "1798056973277677542",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "tool.blocked_on_user" } },
+        { "key": "tool_name", "value": { "stringValue": "Bash" } },
+        { "key": "tool_name_safe", "value": { "stringValue": "Bash" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "tool_use_id", "value": { "stringValue": "toolu_1" } },
+        { "key": "gen_ai.tool.call.id", "value": { "stringValue": "toolu_1" } },
+        { "key": "duration_ms", "value": { "intValue": 5 } },
+        { "key": "decision", "value": { "stringValue": "accept" } },
+        { "key": "source", "value": { "stringValue": "config" } }
+       ]
+      },
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "55af80f83dcd4567",
+       "parentSpanId": "8bc7edc5423c88a5",
+       "name": "claude_code.llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973255000000",
+       "endTimeUnixNano": "1798056973281187125",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "llm_request.context", "value": { "stringValue": "interaction" } },
+        { "key": "speed", "value": { "stringValue": "normal" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "query_source", "value": { "stringValue": "sdk" } },
+        { "key": "query_source_safe", "value": { "stringValue": "sdk" } },
+        { "key": "tools_count", "value": { "intValue": 12 } },
+        { "key": "new_context_message_count", "value": { "intValue": 1 } },
+        { "key": "new_context", "value": { "stringValue": "[USER]\nWeather in Cairo?" } },
+        { "key": "duration_ms", "value": { "intValue": 24 } },
+        { "key": "input_tokens", "value": { "intValue": 100 } },
+        { "key": "output_tokens", "value": { "intValue": 20 } },
+        { "key": "cache_read_tokens", "value": { "intValue": 2000 } },
+        { "key": "cache_creation_tokens", "value": { "intValue": 1000 } },
+        { "key": "success", "value": { "boolValue": true } },
+        { "key": "attempt", "value": { "intValue": 1 } },
+        { "key": "response.has_tool_call", "value": { "boolValue": true } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "msg_1" } },
+        { "key": "ttft_ms", "value": { "intValue": 8 } },
+        { "key": "first_content_ms", "value": { "intValue": 9 } },
+        { "key": "stop_reason", "value": { "stringValue": "tool_use" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "tool_use"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.request.max_tokens", "value": { "intValue": 32000 } },
+        { "key": "gen_ai.request.stream", "value": { "boolValue": true } },
+        { "key": "gen_ai.response.time_to_first_chunk", "value": { "doubleValue": 0.01 } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": 3100 } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": 20 } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": 2000 } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": 1000 } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.00165 } }
+       ]
+      },
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "4c317e5fb9749965",
+       "parentSpanId": "ecdec92dd72db4a3",
+       "name": "claude_code.tool.execution",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973278000000",
+       "endTimeUnixNano": "1798056973314776958",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "tool.execution" } },
+        { "key": "tool_name", "value": { "stringValue": "Bash" } },
+        { "key": "tool_name_safe", "value": { "stringValue": "Bash" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "tool_use_id", "value": { "stringValue": "toolu_1" } },
+        { "key": "gen_ai.tool.call.id", "value": { "stringValue": "toolu_1" } },
+        { "key": "duration_ms", "value": { "intValue": 37 } },
+        { "key": "success", "value": { "boolValue": true } }
+       ]
+      },
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "ecdec92dd72db4a3",
+       "parentSpanId": "8bc7edc5423c88a5",
+       "name": "claude_code.tool",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973273000000",
+       "endTimeUnixNano": "1798056973314585916",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "tool" } },
+        { "key": "tool_name", "value": { "stringValue": "Bash" } },
+        { "key": "tool_name_safe", "value": { "stringValue": "Bash" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "execute_tool" } },
+        { "key": "gen_ai.tool.name", "value": { "stringValue": "Bash" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "tool_use_id", "value": { "stringValue": "toolu_1" } },
+        { "key": "gen_ai.tool.call.id", "value": { "stringValue": "toolu_1" } },
+        { "key": "tool_input", "value": { "stringValue": "[TOOL INPUT: Bash]\n{\"command\":\"echo 21\",\"description\":\"Read the temperature\"}" } },
+        { "key": "duration_ms", "value": { "intValue": 42 } },
+        { "key": "gen_ai.tool.type", "value": { "stringValue": "function" } }
+       ]
+      },
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "33e082f1ddce7f26",
+       "parentSpanId": "8bc7edc5423c88a5",
+       "name": "claude_code.llm_request",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973319000000",
+       "endTimeUnixNano": "1798056973322591167",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "llm_request" } },
+        { "key": "model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "llm_request.context", "value": { "stringValue": "interaction" } },
+        { "key": "speed", "value": { "stringValue": "normal" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "query_source", "value": { "stringValue": "sdk" } },
+        { "key": "query_source_safe", "value": { "stringValue": "sdk" } },
+        { "key": "tools_count", "value": { "intValue": 12 } },
+        { "key": "new_context_message_count", "value": { "intValue": 1 } },
+        { "key": "new_context", "value": { "stringValue": "[TOOL RESULT: toolu_1]\n21" } },
+        { "key": "duration_ms", "value": { "intValue": 3 } },
+        { "key": "input_tokens", "value": { "intValue": 150 } },
+        { "key": "output_tokens", "value": { "intValue": 30 } },
+        { "key": "cache_read_tokens", "value": { "intValue": 2000 } },
+        { "key": "cache_creation_tokens", "value": { "intValue": 1000 } },
+        { "key": "success", "value": { "boolValue": true } },
+        { "key": "attempt", "value": { "intValue": 1 } },
+        { "key": "response.has_tool_call", "value": { "boolValue": false } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "msg_1" } },
+        { "key": "ttft_ms", "value": { "intValue": 2 } },
+        { "key": "first_content_ms", "value": { "intValue": 2 } },
+        { "key": "response.model_output", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "stop_reason", "value": { "stringValue": "end_turn" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "end_turn"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.request.max_tokens", "value": { "intValue": 32000 } },
+        { "key": "gen_ai.request.stream", "value": { "boolValue": true } },
+        { "key": "gen_ai.response.time_to_first_chunk", "value": { "doubleValue": 0.002 } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": 3150 } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": 30 } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": 2000 } },
+        { "key": "gen_ai.usage.cache_write.input_tokens", "value": { "intValue": 1000 } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "cost_usd", "value": { "doubleValue": 0.00175 } }
+       ]
+      },
+      {
+       "traceId": "75c1f3f474710e55557b2b05cee70e46",
+       "spanId": "8bc7edc5423c88a5",
+       "name": "claude_code.interaction",
+       "kind": 1,
+       "startTimeUnixNano": "1798056973209000000",
+       "endTimeUnixNano": "1798056973326432334",
+       "status": {
+        "code": 0
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "span.type", "value": { "stringValue": "interaction" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "invoke_agent" } },
+        { "key": "gen_ai.conversation.id", "value": { "stringValue": "6ebd9e9c-bacb-4d5e-9100-e227b314c73a" } },
+        { "key": "user_prompt", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "user_prompt_length", "value": { "intValue": 17 } },
+        { "key": "interaction.sequence", "value": { "intValue": 1 } },
+        { "key": "parent.source", "value": { "stringValue": "none" } },
+        { "key": "queued_sends", "value": { "intValue": 0 } },
+        { "key": "new_context", "value": { "stringValue": "[USER PROMPT]\nWeather in Cairo?" } },
+        { "key": "interaction.duration_ms", "value": { "intValue": 117 } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

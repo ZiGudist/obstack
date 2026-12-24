@@ -1,0 +1,166 @@
+"""One call to a provider is one model call in obstack, whoever else traces it.
+
+Anthropic's SDK creates OpenTelemetry spans of its own from 1.14.0, for every
+application with a tracer provider, and `init()` gives it one. Each test runs a
+whole application and counts what reached the endpoint the way ingest counts it:
+any library's span about a model call is a model call, with its own cost.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import anthropic
+import fake_provider
+import pytest
+from otlp_receiver import Received, Span, receiver
+
+APP = Path(__file__).with_name("model_call_app.py")
+
+TRACES_ITSELF = hasattr(anthropic.Anthropic, "open_telemetry")
+
+needs_self_tracing = pytest.mark.skipif(
+    not TRACES_ITSELF, reason="this anthropic version has no spans of its own"
+)
+
+RECORDED = [
+    "anthropic_sync",
+    "anthropic_async",
+    "anthropic_raw",
+    "anthropic_async_raw",
+    "openai_sync",
+    "openai_async",
+    "openai_raw",
+]
+
+STREAMED_BY_ANTHROPIC = [
+    "anthropic_stream",
+    "anthropic_async_stream",
+    "anthropic_stream_helper",
+    "anthropic_unread",
+]
+
+
+@pytest.mark.parametrize("call", RECORDED)
+def test_a_call_is_one_model_call(provider_url: str, call: str) -> None:
+    received = _run(provider_url, call)
+
+    span = _only(received.model_calls)
+    assert span.scope == "obstack"
+    _has_tokens(span, call)
+    assert span.attributes["gen_ai.completion"] == _answer(call)
+    assert span.parent_id == _agent(received).span_id
+
+
+@pytest.mark.parametrize("option", ["client-first", "client-options", "client-off"])
+@needs_self_tracing
+def test_it_holds_however_the_client_was_built(provider_url: str, option: str) -> None:
+    """Before `init()`, and with options that make it ignore the environment."""
+    received = _run(provider_url, "anthropic_sync", option)
+
+    assert _only(received.model_calls).scope == "obstack"
+
+
+@pytest.mark.parametrize("call", STREAMED_BY_ANTHROPIC)
+def test_a_streamed_anthropic_call_is_left_to_anthropic(
+    provider_url: str, call: str
+) -> None:
+    """obstack records no streamed call. Anthropic does, so its span has to live."""
+    received = _run(provider_url, call)
+
+    if not TRACES_ITSELF:
+        assert received.model_calls == []
+        return
+    span = _only(received.model_calls)
+    assert span.scope == "com.anthropic.sdk.python"
+    # The one answer Anthropic does not look into is a body the application reads.
+    if call != "anthropic_unread":
+        _has_tokens(span, call)
+
+
+def test_a_streamed_openai_call_is_not_recorded(provider_url: str) -> None:
+    assert _run(provider_url, "openai_stream").model_calls == []
+
+
+def test_turning_anthropic_s_spans_off_leaves_obstack_s(provider_url: str) -> None:
+    received = _run(provider_url, "anthropic_sync", ANTHROPIC_OPEN_TELEMETRY="false")
+
+    assert _only(received.model_calls).scope == "obstack"
+
+
+@needs_self_tracing
+def test_asking_for_anthropic_s_spans_by_name_gives_them_the_call(
+    provider_url: str,
+) -> None:
+    received = _run(provider_url, "anthropic_sync", ANTHROPIC_OPEN_TELEMETRY="true")
+
+    span = _only(received.model_calls)
+    assert span.scope == "com.anthropic.sdk.python"
+    _has_tokens(span, "anthropic_sync")
+
+
+def test_asking_for_spans_the_client_does_not_make_still_records_the_call(
+    provider_url: str,
+) -> None:
+    """An older version, or a client that was told otherwise."""
+    option = ["client-off"] if TRACES_ITSELF else []
+    received = _run(
+        provider_url, "anthropic_sync", *option, ANTHROPIC_OPEN_TELEMETRY="true"
+    )
+
+    assert _only(received.model_calls).scope == "obstack"
+
+
+def _run(provider_url: str, call: str, *options: str, **env: str) -> Received:
+    clean = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("OTEL_", "ANTHROPIC_", "OPENAI_"))
+    }
+    with receiver() as received:
+        result = subprocess.run(
+            # Clients warn about an older model name; that is not what is judged here.
+            [
+                *(sys.executable, "-W", "ignore::DeprecationWarning", str(APP)),
+                *(provider_url, call, *options),
+            ],
+            env={**clean, "OTEL_EXPORTER_OTLP_ENDPOINT": received.url, **env},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == _answer(call)
+    # Nothing is wrong, so nothing is said.
+    assert result.stderr == ""
+    return received
+
+
+def _answer(call: str) -> str:
+    if call.startswith("anthropic"):
+        return fake_provider.ANTHROPIC_ANSWER
+    return fake_provider.OPENAI_ANSWER
+
+
+def _only(calls: list[Span]) -> Span:
+    assert len(calls) == 1, f"one call was made, obstack got {calls}"
+    return calls[0]
+
+
+def _agent(received: Received) -> Span:
+    return next(s for s in received.spans if "obstack.agent.step" in s.attributes)
+
+
+def _has_tokens(span: Span, call: str) -> None:
+    expected = (
+        (fake_provider.ANTHROPIC_INPUT_TOKENS, fake_provider.ANTHROPIC_OUTPUT_TOKENS)
+        if call.startswith("anthropic")
+        else (fake_provider.OPENAI_INPUT_TOKENS, fake_provider.OPENAI_OUTPUT_TOKENS)
+    )
+    assert expected == (
+        span.attributes["gen_ai.usage.input_tokens"],
+        span.attributes["gen_ai.usage.output_tokens"],
+    )

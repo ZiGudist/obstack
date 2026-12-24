@@ -1,0 +1,22 @@
+<!--
+  Which user may connect from where. This merges over obstack-users.xml in the
+  image, which sets passwords and grants but lets both users in from anywhere.
+  `default` is not here because that file already pins it to loopback.
+
+  Caddy is only on the read network, so nothing that arrives through the public
+  name can be obstack_ingest or default, whatever password it carries.
+-->
+<clickhouse>
+    <users>
+        <obstack_web>
+            <networks replace="replace">
+                <ip from_env="OBSTACK_READ_SUBNET"/>
+            </networks>
+        </obstack_web>
+        <obstack_ingest>
+            <networks replace="replace">
+                <ip from_env="OBSTACK_WRITE_SUBNET"/>
+            </networks>
+        </obstack_ingest>
+    </users>
+</clickhouse>

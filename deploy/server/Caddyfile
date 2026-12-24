@@ -1,0 +1,44 @@
+{
+	admin off
+	servers {
+		# No HTTP/3: only TCP 443 is published.
+		protocols h1 h2
+	}
+	# Empty in production. The test sets `local_certs`; see README.md for
+	# rehearsing with Let's Encrypt's staging service.
+	{$CADDY_GLOBAL_OPTIONS}
+}
+
+{$OBSTACK_INGEST_HOST} {
+	reverse_proxy ingest:4318
+}
+
+# Only the two requests @clickhouse/client makes get through. Everything else,
+# including ClickHouse's own pages (/play, /dashboard, ...), is a 404.
+{$OBSTACK_CLICKHOUSE_HOST} {
+	@query {
+		method POST
+		path /
+	}
+	handle @query {
+		# The matcher also accepts spellings such as /play/.. so send a plain /.
+		rewrite * /
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy clickhouse:8123
+	}
+
+	@ping {
+		method GET
+		path /ping
+	}
+	handle @ping {
+		rewrite * /ping
+		reverse_proxy clickhouse:8123
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,210 @@
+export const frontmatter = {
+  title: "What obstack does not do",
+  description: "The twenty-six absences, written down so you do not have to discover them.",
+};
+
+# What obstack does not do
+
+Everything on this page is a real gap. It is here so you can plan around it
+instead of finding it in production.
+
+## The SDKs
+
+{/* D259 */}
+
+**There is no logging-framework bridge in obstack-js:** it registers an
+OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
+`winston`, so ordinary log calls are not captured.
+
+{/* D259 */}
+
+**Streaming calls are not instrumented on any of the three libraries** — no span
+at all for `openai`'s `stream: true`, Anthropic's `messages.stream()` or `ai`'s
+`streamText`, because the token counts arrive inside the stream and a span
+reporting zero of them would be priced at $0.
+
+{/* D308 */}
+
+**The OpenAI Responses API is covered only through `responses.create()` and the
+`responses.parse()` that dispatches into it:** `responses.stream()`,
+`client.beta.responses`, `responses.compact()` and
+`responses.retrieve(id, { stream: true })` are not covered, and below `openai`
+4.87 the Responses module does not exist at all.
+
+{/* D302 */}
+
+**Register obstack-js or `@ai-sdk/otel`, not both.** Both emit an llm span for
+the same `ai` 7 model call, so registering them together doubles the llm layer
+of every trace and the cost column with it; obstack-js has no way to detect the
+other and stand down.
+
+{/* D316 */}
+
+**If a future `openai` release keeps its raw response where the instrumentation
+cannot read it, that call's span carries its request attributes only** — no
+completion and no token counts. The span is never withheld, and obstack says so
+through `diag`.
+
+{/* D87 */}
+
+**obstack-py instruments the chat-completions API and FastAPI, and nothing
+else:** the Responses API is not covered on Python, and any web framework other
+than FastAPI needs the stock OpenTelemetry instrumentation for it.
+
+{/* D78 */}
+
+**`traceAgent` and `traceTool` — and their Python decorators — capture no
+arguments and no return values.** What flows through an agent step is arbitrary
+application data, and sending it to a telemetry backend is not a decision the
+SDK makes for you.
+
+## Connectors
+
+{/* D101/D208 */}
+
+**The Vercel and CloudWatch receivers are built and CI-exercised but marked
+coming soon**, because the hosted endpoint a drain or a subscription filter
+would point at is not public until launch — self-hosters can use both today,
+against their own ingest.
+
+{/* D254 */}
+
+**Log-drain and CloudWatch records carry no trace context of their own** — apart
+from the measured Vercel tracing fields — and obstack invents none: nothing is
+parsed out of message text to manufacture a correlation.
+
+{/* D264b */}
+
+**Ingest receives OTLP, those two integration routes and the change-event
+route (`POST /v1/changes`), and nothing else:** there is no Pub/Sub or Event
+Hub receiver, no Heroku, Fly or Railway drain, no syslog listener, and no Loki
+or Elasticsearch compatibility endpoint.
+
+{/* S7.2 packet, scope fence */}
+
+**Change tracking is one generic route and one documented GitHub Actions
+step.** There is no connector catalog of deploy providers, no polling of a
+provider's API, no feature-flag SDK, and no manual entry — a change event is
+something a system reports, with an ingest key, or it is not recorded.
+
+{/* D264a */}
+
+**There is no agent skill and no CLI** — the MCP endpoint is the one vehicle
+for reaching your telemetry from outside the product's own surfaces (S8.1):
+read-only, opened with a `read` or `setup` key from Settings → API keys,
+answering with the workspace that key belongs to and nothing else, and it
+records no call log. No skill file and no command-line tool ship; the setup
+prompt tells your agent what to write, and the agent writes it.
+
+## The product
+
+{/* D264c, rewritten by D465, then by S7.2 (D503) — the sample-data list is one panel */}
+
+**The overview's top-failing table renders sample data** — every other surface
+reads the signed-in workspace; dashboards persist since S6.3, and the services
+page's recent-deploys panel reads the workspace's own deploy events since S7.2.
+
+{/* D461 */}
+
+**obstack does not guess a price** — a model with no row in its price table or
+your workspace's `pricing_overrides` is counted as unpriced on the cost page,
+never as $0.
+
+{/* M6, as it stands after S7.4 */}
+
+**There are no on-call rotations** — that surface renders sample data, and the
+public status page is deliberately not fed by SLOs or by incidents. Incidents
+are per-workspace objects a person opens — by hand or by promoting an alert
+event — and closes (S7.4); each one's timeline is stitched at read time from
+the workspace's own alert events, change events and error traces inside its
+window, and its root-cause analysis is an Explain run on the same monthly
+allowance. There is no auto-detected incident, no metrics leg on the timeline,
+and the analysis is not stored — it is re-run, and re-metered, each time it is
+asked for. SLOs are computed over the workspace's own traces (S7.3):
+availability or latency, scoped by service, against a target over a 7- or
+30-day window, with the error budget consumed. There is no custom SLI query,
+no route-level scope and no burn-rate alerting — an SLO says healthy, at risk
+or breached, and notifies on the change. Alerts evaluate the workspace's own
+telemetry (S7.1), change tracking records what its systems post (S7.2), and
+issues group its own error spans (S6.2).
+
+{/* M7 */}
+
+**There are no evals, no security redaction, no pipelines, no audit log, no SSO
+and no SOC 2** — the same applies: what you see on those surfaces is sample data.
+
+**[The agent](/docs/agent) changes nothing by itself.** It reads, and it suggests
+an incident or an alert rule that a person opens or dismisses. It does not
+restart a service, roll back a deploy or edit code, and a spoken yes creates
+nothing. It talks through your browser while obstack is open, so it cannot call
+you or wake you. It does not patrol: it starts when somebody asks or when an
+alert fires while somebody has obstack open, and it does not run at all on a
+deployment with no AI model connected.
+
+{/* D226/D163 */}
+
+**Exactly two plans exist, `free` and `pro`:** there is no Scale tier, no
+per-event overage and no seat count in the catalog.
+
+{/* D273 */}
+{/* D273 as ruled said "or polls"; the quickstart polls (POLL_MS) — manager-ratified 2026-08-30 */}
+
+**Nothing tails or streams.** No data surface updates by itself; refreshing is a
+button you press. There are two exceptions. The quickstart's first-trace panel
+polls a status route until your first trace links and then stops. The bell asks
+once a minute whether an alert has fired and whether the agent has looked into
+it.
+
+{/* D714 — no email transport anywhere (U4), so there is no link anyone could deliver */}
+
+**There is no password reset.** obstack sends no email, so a forgotten
+password has no reset link; a password you still know is changed on the
+account page, and nobody — not an organization owner, and not an operator
+through the product — can reset another account's.
+
+{/* D709/D714 */}
+
+**Email addresses are never verified**, at signup or on change: the address
+you type is the address the account has, and an invitation is matched against
+it as typed, ignoring case.
+
+{/* D714 */}
+
+**There is no account deletion and no organization deletion in the product**,
+no way to rename an organization, and no member removal or role change.
+
+{/* D153 */}
+
+**Expired invitations are never reaped.** The rows stay in the table and are
+filtered out of the pending list; an expired invitation grants nothing and its
+link cannot be used.
+
+## Operations
+
+{/* D294 */}
+
+**Retention is enforced by a daily sweep with a stated bound:** past roughly a
+hundred million past-cutoff rows in one workspace a delete statement cannot
+finish, and the sweep fails it loudly, counts it, moves to the next workspace,
+and retries tomorrow — that workspace over-retains until the 90-day table TTL
+takes the rows.
+
+{/* D292 */}
+
+**Deleted telemetry is gone from every product read the moment the statement
+returns, but disk shrinks only at merge** — the space is not reclaimed
+synchronously.
+
+{/* D256 */}
+
+**obstack runs no uptime monitor of its own.** The status page links an
+external monitor when the operator of a deployment configures one
+(`OBSTACK_STATUS_MONITOR_URL`, baked at build time); otherwise it says the
+deployment publishes none. It never shows uptime numbers nothing measured.
+
+{/* D284 */}
+
+**Managed Postgres is verified in kind only.** The chart's managed-Postgres path
+has been exercised against an out-of-release Postgres simulating a brought DSN;
+verification against a real managed provider — TLS and `sslmode`, provider auth
+— has not been done.

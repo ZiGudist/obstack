@@ -1,0 +1,190 @@
+@import "tailwindcss";
+@import "./glass.css";
+@import "./lead.css";
+@import "./doorway.css";
+
+@theme {
+  /* night water: the app is the same ocean as the landing page, after dark */
+  --color-bg: #080a1f;
+  --color-surface: #0d1030;
+  --color-raised: #13173f;
+  --color-overlay: #1c2154;
+  --color-line: #252b63;
+  --color-line-strong: #3b4389;
+  --color-ink: #f3f2ff;
+  --color-mid: #b3b8e0;
+  --color-faint: #8a91c4;
+
+  /* layer spectrum: the product's semantic palette, and the landing's five seas */
+  --color-api: #6cb4ff;
+  --color-agent: #b693ff;
+  --color-tool: #ffb43f;
+  --color-llm: #ff74b1;
+  --color-infra: #3de6a0;
+  --color-err: #ff6b52;
+  --color-warn: #ffd34d;
+  --color-ok: #3de6a0;
+
+  --font-display: var(--font-anybody);
+  --font-sans: var(--font-instrument);
+  --font-mono: var(--font-martian);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-api) 30%, transparent);
+}
+
+/* Martian Mono is wide by nature; ids and numbers in dense UI use its narrow cut. */
+.font-mono {
+  font-variation-settings: "wdth" 75;
+  letter-spacing: -0.01em;
+}
+
+/*
+ * Display type under pressure. `--w` is the width axis: 150 at the surface, 50 on
+ * the seabed. Set it on the element or any parent.
+ */
+.pressure,
+.font-display {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" var(--w, 108);
+}
+
+/* SVG text names the family without the class, so it would fall back to the wide cut */
+svg text[font-family*="mono"],
+svg text[style*="mono"],
+.recharts-text,
+.recharts-label {
+  font-variation-settings: "wdth" 75;
+}
+
+/* page titles: the surface end of the scale, wide and heavy */
+main h1.font-display {
+  --w: 124;
+  font-weight: 800;
+  line-height: 1.15;
+}
+main h1.font-display.text-\[19px\] {
+  font-size: 1.5rem;
+}
+
+/* dense-UI scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* span bar entrance used by trace waterfalls */
+@keyframes span-in {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+.span-in {
+  transform-origin: left;
+  animation: span-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fade-up {
+  animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+@keyframes log-stream {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+/* the mark's bells, swimming: each one draws in and lets go, top to bottom */
+@keyframes bell-beat {
+  0%,
+  60%,
+  100% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.8, 1.14);
+  }
+}
+.bell-beat {
+  animation: bell-beat 2.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bell-beat {
+    animation: none;
+  }
+}
+
+/* service-map edge flow animation */
+@keyframes dash-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.edge-flow {
+  stroke-dasharray: 4 7;
+  animation: dash-flow 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .span-in,
+  .fade-up,
+  .pulse-dot {
+    animation: none;
+  }
+}
+
+/* focus visibility on dark */
+:focus-visible {
+  outline: 2px solid var(--color-api);
+  outline-offset: 2px; /* and it follows the shape of whatever has focus */
+}

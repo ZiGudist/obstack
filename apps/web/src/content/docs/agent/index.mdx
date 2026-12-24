@@ -1,0 +1,114 @@
+export const frontmatter = {
+  title: "The agent",
+  description: "How to talk to obstack's agent, what it reads and suggests, when it starts by itself, and where your voice and your data go.",
+};
+
+# The agent
+
+Ask in plain words what is wrong. The agent reads your workspace's traces, logs,
+metrics, recurring errors, alerts, incidents, changes, SLOs and service map,
+shows what it read beside its answer, and works through the problem with you.
+
+## Two ways to use obstack
+
+Switch between them in the menu under your initials. The choice is kept in this
+browser.
+
+**Agent-led.** The home page tells you the one thing that matters now: a new
+alert, an open incident, the errors of the last hour, or that nothing is wrong.
+The creature beside the words is your system, with one part for each layer: API,
+agent, tools, LLM and infrastructure. The more errors a layer had in the last
+hour, the more of it is red. The bar at the bottom is on every page. Talk or type
+into it, or open a page from its menus. What the agent finds appears beside the
+page you are on.
+
+**Dashboard.** The menu is on the left, the overview comes first, and the agent
+is behind the button in the corner.
+
+Every page is in both. A workspace starts agent-led when an AI model is
+connected, and on the dashboard when none is.
+
+## Talking to it
+
+This is part of the agent-led view. Hold the space bar on the home page, or hold
+the microphone in the bar on any page, and let go to send. You can also press the
+microphone once and pause when you are done.
+Talk again while it is speaking and it stops to listen. The speaker button turns
+its voice off, and typing does everything that talking does.
+
+It says what it is reading, then the start of its answer. The rest is on the
+screen. While obstack is open it also says when an alert fires. Browsers hold
+back sound until you have clicked something on the page.
+
+Name a page, as in "show me costs", and it opens. That does not use a run.
+
+**A spoken yes creates nothing.** To open an incident or add an alert rule you
+press the button.
+
+**Your browser does the listening and the speaking.** obstack receives the words,
+as if you had typed them, and never the sound. Some browsers, Chrome among them,
+can send the sound to their maker to turn it into words. Where a browser offers
+to do that on your device, obstack asks for it. Answers are read by a voice on
+your device when there is one; with any other voice the browser may send the
+words away to be read. A browser that cannot listen says so, and you type.
+
+## When it starts
+
+**When somebody asks.** An answer keeps running while you move between pages. It
+stops when you press stop or close the tab.
+
+**When an alert fires.** The agent looks into the alert and leaves what it found
+in the bell and on its own page, where everyone in the workspace can read it. The
+check for new alerts runs once a minute while somebody has obstack open. With
+nobody signed in, an alert waits until somebody is, for up to 24 hours. Your
+notification channel is separate and does not wait.
+
+It looks into the same rule or objective at most once every six hours, and it
+stops looking into alerts by itself once half of the month's runs are used, so
+that people can still ask. You can switch this off on the agent's page.
+
+## What it can and cannot do
+
+It can suggest an incident or an alert rule. You see a card, and nothing is
+created until a person presses the button on it.
+
+It cannot restart a service, roll back a deploy or edit code, and it has not seen
+your code. When the fix belongs there, it writes down what to change and how to
+check it, for you or for your coding agent.
+
+A link in an answer is kept only when it points at something the agent read. Any
+other link is removed before you see it. An answer can still be wrong, so the
+evidence beside it is drawn from your data and never from the answer.
+
+## What is sent to the AI provider
+
+Your question, the earlier messages in that conversation, and the results of what
+the agent read to answer it. That includes trace and span names, error messages,
+service and pod names, metric values and **log lines as your apps wrote them**.
+
+**The prompts and completions of your traced LLM calls are never sent.** Neither
+is anything from another workspace.
+
+On Anthropic's own endpoint the default model is Claude Opus 5.6, which requires
+Anthropic to keep requests for 30 days. If Anthropic's safety checks decline a
+request, it may be retried on another Claude model.
+
+## Runs and limits
+
+One question is one run, and so is one alert the agent looks into. They count
+against the same monthly allowance as [Explain](/docs/explain#runs-are-metered).
+
+One answer reads for at most 12 rounds and 4 minutes. A conversation you start is
+private to you. A conversation is kept for as long as your plan keeps data,
+counted from its last question.
+
+## Connecting a model on a self-hosted deployment
+
+The agent uses the key and endpoint that Explain uses: set
+`OBSTACK_EXPLAIN_MODE=anthropic` and `ANTHROPIC_API_KEY` on the web workload, then
+restart it. `OBSTACK_AGENT_MODEL` picks another model for the agent alone. An
+endpoint of your own is set up as on [the Explain page](/docs/explain#configuring-it-on-a-self-hosted-deployment).
+
+With no model connected, or with `OBSTACK_EXPLAIN_MODE=fake`, the agent's page says
+so and answers nothing. The hosted obstack runs in fake mode today, so its agent
+is not connected yet.

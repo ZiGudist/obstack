@@ -1,0 +1,80 @@
+export const frontmatter = {
+  title: "Quickstart",
+  description: "Get a key, send a trace, read it back.",
+};
+
+import { QuickstartSnippets } from "@/components/docs/QuickstartSnippets";
+
+# Quickstart
+
+Three steps: get a key, send a trace, look at it. If you do not have an obstack
+running yet, [install one](/docs/self-hosting/install) first. It is one command.
+
+Would you rather have it done for you? Paste
+[one prompt into your coding agent](/docs/coding-agents).
+
+## Sign up and get a key
+
+Open your obstack at `/signup` and create an account. Signing up creates your
+organization and your workspace; every record you send afterwards is written
+into that workspace and no other.
+
+An API key is what a client sends as `Authorization: Bearer <token>`, and it
+names the workspace every record in that request is written into. Keys are rows
+in Postgres, issued in the product: press **Issue a key** on `/app/onboarding`
+or in **Settings → API keys**.
+
+Only the hash is stored, so a key is shown once at issue time and is not
+recoverable from the database afterwards. Copy it out of the page while it is on
+screen; reloading cannot bring it back. Ingest caches key lookups for 30 seconds,
+positive and negative, which is also how long a revoked key can keep working.
+
+The [development stack](/docs/self-hosting/docker-compose) also accepts a public key,
+`ok_dev_local`, for the workspace `ws_demo`. It is printed in the repository, so an
+install made with the one command revokes it.
+
+## Send your first trace
+
+Pick the one that matches your app. `<OBSTACK_API_KEY>` is the slot your key
+goes in; the in-app quickstart pastes the key you just issued into these
+snippets for you.
+
+<QuickstartSnippets />
+
+## What you should see
+
+Open `/app/traces` and click the newest trace. A four-layer trace is the thing
+obstack is built to render:
+
+```
+POST /chat                  api    from your web framework's instrumentation
+└─ agent.answer_question    agent  obstack.agent.step="answer_question"
+   ├─ tool.knowledge_lookup tool   obstack.tool.name="knowledge_lookup"
+   └─ chat gpt-4o-mini      llm    gen_ai.* attributes
+```
+
+The `api` and `llm` rows are automatic. An agent framework often reports the
+`agent` and `tool` rows itself; for an agent loop of your own, you
+[start those spans yourself](/docs/sdks/bring-your-own-otel#what-the-four-layers-need).
+On the LLM span you should see the model, the token counts and a cost obstack
+computed at ingest from the tokens and the model — your app sends no price. The
+prompt and the answer are there if your setup sends them: the Python snippet above
+leaves them out until you change it.
+
+The quickstart page in the app waits for that first trace and links it when it
+lands. It polls a status route every 5 seconds and stops when the trace is
+linkable; nothing on any obstack surface tails or streams, so a page that looks
+stale gets refreshed by a button, not by waiting.
+
+If nothing arrives:
+
+- **Check the key.** A wrong or revoked key is refused at ingest, and the
+  refusal can lag a rotation by up to 30 seconds because of the lookup cache.
+- **Check the header encoding.** The bearer header is URL-encoded on purpose —
+  an OpenTelemetry SDK drops a header value containing a raw space.
+- **Check the setup file runs first.** Libraries are patched as they are
+  imported, so an entry point that imports its framework or model library before
+  it gets an incomplete trace and no error.
+- **Check what is actually instrumented.** The snippets cover FastAPI with the
+  OpenAI client, and Node with the AI SDK 7. obstack's own SDKs do not record
+  streamed calls — see [what obstack does not do](/docs/what-obstack-does-not-do).

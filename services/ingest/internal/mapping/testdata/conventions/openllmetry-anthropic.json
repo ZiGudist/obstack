@@ -1,0 +1,95 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "telemetry.sdk.language", "value": { "stringValue": "python" } },
+     { "key": "telemetry.sdk.name", "value": { "stringValue": "opentelemetry" } },
+     { "key": "telemetry.sdk.version", "value": { "stringValue": "1.46.2" } },
+     { "key": "service.name", "value": { "stringValue": "weather-agent" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "com.anthropic.sdk.python",
+      "version": "2.25.0"
+     },
+     "spans": [
+      {
+       "traceId": "60b5e8f2031edc9539e95729ab363a80",
+       "spanId": "e030b62b1704a82f",
+       "name": "anthropic.messages.create",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798056631683272000",
+       "endTimeUnixNano": "1798056631688224000",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.request.max_tokens", "value": { "intValue": "100" } },
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/messages" } },
+        { "key": "http.response.status_code", "value": { "intValue": "200" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "msg_1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.anthropic",
+      "version": "0.64.2"
+     },
+     "spans": [
+      {
+       "traceId": "8e8df3af52d0e1ef9ae4c6c148bada0e",
+       "spanId": "a9a7a13d2a5fac30",
+       "name": "anthropic.chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798056631682713000",
+       "endTimeUnixNano": "1798056631689898000",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.request.max_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.system_instructions", "value": { "stringValue": "[{\"type\": \"text\", \"content\": \"Be brief.\"}]" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo?\"}]}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude-haiku-4-5" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "msg_1" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "0" } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

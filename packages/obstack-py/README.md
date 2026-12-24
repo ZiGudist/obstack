@@ -1,0 +1,209 @@
+# obstack-py
+
+Agent observability in two lines. `obstack.init()` sets up OpenTelemetry from the
+standard `OTEL_*` environment and turns on what produces an
+[obstack](https://obstack.dev) trace: an API span from your web framework, an LLM
+span from your provider client with the prompt, completion, tokens and model on
+it, and agent and tool spans from two decorators.
+
+It is thin over the stock OpenTelemetry Python SDK: standard OTLP on the wire,
+nothing proprietary. It works against obstack, against an OpenTelemetry
+Collector, or against any other OTLP endpoint you point it at.
+
+[Documentation](https://obstack.dev/docs/sdks/python) ·
+[Get an API key](https://app.obstack.dev/signup)
+
+## Install
+
+```bash
+pip install 'obstack-py[fastapi]'
+```
+
+It installs as `obstack-py` and imports as `obstack`. It needs Python 3.10 or
+newer. The first real release is 0.1.0; if pip gives you 0.0.1, an empty package
+that held the name, that release is not out yet.
+
+The quotes are for zsh, which reads `[fastapi]` as a pattern. The `[fastapi]`
+extra adds the stock FastAPI instrumentation, which produces the API span; FastAPI
+itself you install as usual. Leave the extra off if you don't use FastAPI;
+everything else still works.
+
+## Use
+
+```python
+import obstack
+
+obstack.init()
+```
+
+Those two lines go **first, above every other import in your entry-point
+module**. `init()` replaces `fastapi.FastAPI`, so a module that already ran
+`from fastapi import FastAPI` holds the original class, and the app it builds has
+no API spans. Nothing errors when that happens.
+
+Your linter wants imports at the top of the file, so say why they are not:
+
+```python
+import obstack
+
+obstack.init()  # first: everything imported below is instrumented, not before
+
+from fastapi import FastAPI  # noqa: E402
+from openai import AsyncOpenAI  # noqa: E402
+
+app = FastAPI()
+client = AsyncOpenAI()
+
+
+@obstack.trace_tool
+async def knowledge_lookup(question: str) -> list[str]:
+    return ["Refunds take five working days."]
+
+
+@obstack.trace_agent
+async def answer_question(question: str) -> str:
+    facts = await knowledge_lookup(question)
+    completion = await client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": f"{facts}\n\n{question}"}],
+    )
+    return completion.choices[0].message.content
+
+
+@app.get("/answer")
+async def answer(question: str) -> str:
+    return await answer_question(question)
+```
+
+One request to that app produces:
+
+```
+GET /answer                 api    from the FastAPI instrumentation
+└─ agent.answer_question    agent  obstack.agent.step="answer_question"
+   ├─ tool.knowledge_lookup tool   obstack.tool.name="knowledge_lookup"
+   └─ chat gpt-4o-mini      llm    gen_ai.* attributes
+```
+
+Both decorators take an optional name, `@obstack.trace_agent("plan")`, and default
+to the function's own name. Both work on `def` and `async def`. Neither records
+arguments or return values: those are your customers' data, and sending them
+somewhere is not this SDK's decision.
+
+`init()` returns a handle with `shutdown()`, which sends what is still waiting.
+OpenTelemetry does that at exit too; call it yourself in a short-lived process or
+a worker that is being stopped.
+
+## What is instrumented
+
+Exactly this, and nothing else:
+
+| | Covered | Not covered |
+|---|---|---|
+| OpenAI, `openai` 1.0 and newer | `chat.completions.create`, sync and async | streaming (`stream=True`), the Responses API |
+| Anthropic, `anthropic` 0.30 and newer | `messages.create`, sync and async | streaming (`stream=True`, `messages.stream()`), see below |
+| API layer | FastAPI, with the `[fastapi]` extra | every other framework: use the stock OpenTelemetry instrumentation for it |
+| Logs | what reaches the root logger, tied to the active span | loggers with `propagate = False` |
+
+The tests drive the real client libraries against a local server, at both ends:
+`openai` 1.0.0 and 3.76.1, `anthropic` 0.30.0 and 2.25.0.
+
+**obstack does not record streamed calls.** A streamed answer is read after the
+call returns, so a span closed around the call would have no token counts and
+would be priced at zero.
+
+**Anthropic's own spans.** From version 1.14, `anthropic` creates OpenTelemetry
+spans itself once tracing is set up. obstack keeps one model call per real call:
+
+- For the calls in the table, obstack's span is the one you get. It carries the
+  prompt and the answer; Anthropic's doesn't by default.
+- For streamed calls, you get Anthropic's own span, with the tokens and without
+  the prompt and the answer.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Streamed calls
+  then have none.
+- `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
+  every call.
+
+## GenAI attributes
+
+| Attribute | Value |
+|-----------|-------|
+| `gen_ai.system` | `openai` or `anthropic` |
+| `gen_ai.request.model` | the model you asked for |
+| `gen_ai.response.model` | the model the provider answered with |
+| `gen_ai.prompt` | the request's messages array, as JSON |
+| `gen_ai.completion` | the assistant's text |
+| `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` | the provider's counts; the input holds cached tokens too, which Anthropic itself counts apart |
+| `gen_ai.usage.cache_read.input_tokens` / `gen_ai.usage.cache_creation.input_tokens` | how much of the input came from the provider's cache, and how much was written to it, when the provider says |
+| `gen_ai.response.finish_reasons` | an array of one, in the provider's own words |
+
+**The whole prompt and the whole completion are sent.** There is no switch to
+turn that off. If your prompts must not leave your systems, don't call `init()`
+in that process.
+
+No cost is sent. obstack works it out from the tokens and the model.
+
+## Your logging stays yours
+
+`init()` adds no handler to your loggers and changes no level. Your warnings reach
+the terminal as before, and `logging.basicConfig()` works before or after
+`init()`. Records are exported at the level your loggers let through, which is
+`WARNING` until you set another.
+
+## When something is wrong
+
+A broken telemetry setup never breaks the application:
+
+- `init()` doesn't raise. If it can't start, it warns once and the app runs
+  without telemetry.
+- When telemetry can't be delivered, one line says why, once for each problem:
+
+  ```
+  obstack: telemetry is not arriving: https://ingest.obstack.dev refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
+  ```
+
+  It goes through the `obstack` logger, and never contains your key.
+- An export timeout that can't work, such as zero, is named in a warning and
+  replaced with 10 seconds.
+- Your functions run whether or not a span could be started. Your exceptions come
+  through as they were, recorded on the span.
+
+## Environment
+
+All of it is standard OpenTelemetry. There is no obstack-specific variable, so if
+you outgrow `init()` and write your own OpenTelemetry setup, you keep every
+setting.
+
+| Variable | Purpose |
+|----------|---------|
+| `OTEL_SERVICE_NAME` | service name on every span and log |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP/HTTP base URL, e.g. `http://127.0.0.1:4318` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer%20<key>` — **URL-encoded**, so the space is %20 |
+| `OTEL_SEMCONV_STABILITY_OPT_IN` | `init()` defaults it to `http`, so FastAPI emits the stable `http.request.method` rather than the legacy `http.method`; the api layer does not depend on it, since `http.route` classifies the span in either mode |
+| `OTEL_BSP_SCHEDULE_DELAY` / `OTEL_BLRP_SCHEDULE_DELAY` | export interval, ms |
+
+For obstack's cloud the endpoint is `https://ingest.obstack.dev`. For one on your
+own machine:
+
+```bash
+export OTEL_SERVICE_NAME=my-agent
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>
+uvicorn main:app --port 8000
+```
+
+## From a copy of the repository
+
+To run a version that is not released, install from the root of the obstack
+repository:
+
+```bash
+pip install './packages/obstack-py[fastapi]'
+```
+
+`CONTRIBUTING.md` there says how to run the tests.
+
+## Licence
+
+Apache-2.0. Putting this package in your own application, open or closed, puts
+your code under no other licence.

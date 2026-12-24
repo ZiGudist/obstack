@@ -1,0 +1,73 @@
+DRAFT - NOT YET CHECKED BY A LAWYER. This text may change before the first
+paid feature ships.
+
+obstack Commercial Licence
+
+Copyright (c) 2026 Ziad Ahmed Ahmed Abdelsalam ("we", "us")
+
+1. What this covers
+
+This licence covers every file in a directory named "ee" anywhere in the
+obstack repository, and everything below such a directory. We call these files
+the Paid Features. It does not cover the rest of the repository, which has its
+own licences (see LICENSING.md), or third-party files that carry their own
+licence.
+
+2. What you may do without paying
+
+You may, free of charge:
+
+  - read the Paid Features;
+  - copy, run and change them to develop and test software;
+  - share copies, changed or not, for those same purposes, as long as you do
+    not charge for them and this licence goes with them.
+
+3. Production use
+
+You need a paid obstack subscription, or a written agreement with us, before
+you use the Paid Features in production. Production means any use other than
+development and testing: for example, serving real users, handling real data,
+or running part of a business. A subscription or agreement covers only the
+use, the size and the period it names.
+
+4. What you may not do
+
+Unless we agree in writing, you may not:
+
+  - sell, rent or sublicense the Paid Features, alone or as part of something
+    else;
+  - offer them to other people as a hosted or managed service, whether or not
+    you charge for it;
+  - remove or change the copyright and licence notices in them.
+
+A subscription does not lift these limits.
+
+5. Changes you make
+
+You keep the copyright in the changes you write. Your changed copy still
+contains our work, so this licence applies to it too, including the rule about
+production use.
+
+6. The rest of obstack
+
+Nothing here takes away a right you have under the GNU AGPL, the Apache
+License or any other licence that covers a different part of the repository.
+
+7. What we keep
+
+We keep every right this licence does not give you. It gives you no right to
+use our names or logos.
+
+8. When this licence ends
+
+If you break this licence, your rights under it end. They come back if you put
+the problem right within 30 days of first hearing about it from us. When they
+end for good, stop using the Paid Features and delete your copies.
+
+9. No warranty, no liability
+
+The Paid Features come as they are, without a warranty of any kind, express or
+implied, including that they are fit for a purpose, work without faults or do
+not infringe anyone's rights. As far as the law allows, we are not liable for
+any loss or damage that comes from them or from this licence. A written
+agreement with us may say otherwise for its own customer.

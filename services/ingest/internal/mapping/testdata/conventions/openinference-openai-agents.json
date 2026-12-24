@@ -1,0 +1,195 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "telemetry.sdk.language", "value": { "stringValue": "python" } },
+     { "key": "telemetry.sdk.name", "value": { "stringValue": "opentelemetry" } },
+     { "key": "telemetry.sdk.version", "value": { "stringValue": "1.46.2" } },
+     { "key": "service.name", "value": { "stringValue": "weather-agent" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "openinference.instrumentation.openai_agents",
+      "version": "2.9.4"
+     },
+     "spans": [
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "b1d763b3088f3589",
+       "parentSpanId": "a0000ba77446dfa2",
+       "name": "response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546027489024",
+       "endTimeUnixNano": "1798056546140093184",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.content", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "input.value", "value": { "stringValue": "[{\"content\": \"Weather in Cairo?\", \"role\": \"user\"}]" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "20" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "100" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "120" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "0" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "0" } },
+        { "key": "llm.token_count.completion_details.reasoning", "value": { "intValue": "0" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.tool_calls.0.tool_call.id", "value": { "stringValue": "call_1" } },
+        { "key": "llm.output_messages.0.message.tool_calls.0.tool_call.function.name", "value": { "stringValue": "get_weather" } },
+        { "key": "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments", "value": { "stringValue": "{\"city\":\"Cairo\"}" } },
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.content", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "stop" } },
+        { "key": "output.value", "value": { "stringValue": "{\"id\":\"resp_1\",\"access_programs\":null,\"created_at\":1798056546.0,\"error\":null,\"incomplete_details\":null,\"instructions\":\"Be brief.\",\"metadata\":{},\"model\":\"gpt-4o-mini-2024-07-18\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"city\\\":\\\"Cairo\\\"}\",\"call_id\":\"call_1\",\"name\":\"get_weather\",\"type\":\"function_call\",\"id\":\"fc_1\",\"async_\":null,\"caller\":null,\"namespace\":null,\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[{\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"title\":\"City\",\"type\":\"string\"}},\"required\":[\"city\"],\"title\":\"get_weather_args\",\"type\":\"object\",\"additionalProperties\":false},\"strict\":true,\"type\":\"function\",\"allowed_callers\":null,...[trimmed]" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "ab20811ddd211c86",
+       "parentSpanId": "a0000ba77446dfa2",
+       "name": "get_weather",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546152115968",
+       "endTimeUnixNano": "1798056546152954112",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "tool.name", "value": { "stringValue": "get_weather" } },
+        { "key": "input.value", "value": { "stringValue": "{\"city\":\"Cairo\"}" } },
+        { "key": "output.value", "value": { "stringValue": "21 degrees, sunny" } },
+        { "key": "tool.description", "value": { "stringValue": "Get the weather in a city." } },
+        { "key": "tool.parameters", "value": { "stringValue": "{\"properties\": {\"city\": {\"title\": \"City\", \"type\": \"string\"}}, \"required\": [\"city\"], \"title\": \"get_weather_args\", \"type\": \"object\", \"additionalProperties\": false}" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "TOOL" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "a0000ba77446dfa2",
+       "parentSpanId": "d43bf754973bb7bd",
+       "name": "turn",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546026326784",
+       "endTimeUnixNano": "1798056546153219840",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "openinference.span.kind", "value": { "stringValue": "CHAIN" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "05394f2947c7e0ae",
+       "parentSpanId": "f3d4c5bcef1728d1",
+       "name": "response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546153846016",
+       "endTimeUnixNano": "1798056546155576064",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "llm.input_messages.1.message.role", "value": { "stringValue": "user" } },
+        { "key": "llm.input_messages.1.message.content", "value": { "stringValue": "Weather in Cairo?" } },
+        { "key": "llm.input_messages.2.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.input_messages.2.message.tool_calls.0.tool_call.id", "value": { "stringValue": "call_1" } },
+        { "key": "llm.input_messages.2.message.tool_calls.0.tool_call.function.name", "value": { "stringValue": "get_weather" } },
+        { "key": "llm.input_messages.2.message.tool_calls.0.tool_call.function.arguments", "value": { "stringValue": "{\"city\":\"Cairo\"}" } },
+        { "key": "llm.input_messages.3.message.role", "value": { "stringValue": "tool" } },
+        { "key": "llm.input_messages.3.message.tool_call_id", "value": { "stringValue": "call_1" } },
+        { "key": "llm.input_messages.3.message.content", "value": { "stringValue": "21 degrees, sunny" } },
+        { "key": "input.value", "value": { "stringValue": "[{\"content\": \"Weather in Cairo?\", \"role\": \"user\"}, {\"arguments\": \"{\\\"city\\\":\\\"Cairo\\\"}\", \"call_id\": \"call_1\", \"name\": \"get_weather\", \"type\": \"function_call\", \"id\": \"fc_1\", \"status\": \"completed\"}, {\"call_id\": \"call_1\", \"output\": \"21 degrees, sunny\", \"type\": \"function_call_output\"}]" } },
+        { "key": "llm.token_count.completion", "value": { "intValue": "30" } },
+        { "key": "llm.token_count.prompt", "value": { "intValue": "150" } },
+        { "key": "llm.token_count.total", "value": { "intValue": "180" } },
+        { "key": "llm.token_count.prompt_details.cache_read", "value": { "intValue": "0" } },
+        { "key": "llm.token_count.prompt_details.cache_write", "value": { "intValue": "0" } },
+        { "key": "llm.token_count.completion_details.reasoning", "value": { "intValue": "0" } },
+        { "key": "llm.output_messages.0.message.role", "value": { "stringValue": "assistant" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.type", "value": { "stringValue": "text" } },
+        { "key": "llm.output_messages.0.message.contents.0.message_content.text", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.output_messages.0.message.content", "value": { "stringValue": "It is 21 degrees and sunny in Cairo." } },
+        { "key": "llm.input_messages.0.message.role", "value": { "stringValue": "system" } },
+        { "key": "llm.input_messages.0.message.content", "value": { "stringValue": "Be brief." } },
+        { "key": "llm.finish_reason", "value": { "stringValue": "stop" } },
+        { "key": "output.value", "value": { "stringValue": "{\"id\":\"resp_2\",\"access_programs\":null,\"created_at\":1798056546.0,\"error\":null,\"incomplete_details\":null,\"instructions\":\"Be brief.\",\"metadata\":{},\"model\":\"gpt-4o-mini-2024-07-18\",\"object\":\"response\",\"output\":[{\"id\":\"msg_1\",\"content\":[{\"annotations\":[],\"text\":\"It is 21 degrees and sunny in Cairo.\",\"type\":\"output_text\",\"logprobs\":null}],\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\",\"phase\":null}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[{\"name\":\"get_weather\",\"parameters\":{\"properties\":{\"city\":{\"title\":\"City\",\"type\":\"string\"}},\"required\":[\"city\"],\"title\":\"get_weather_args\",\"type\":\"object\",\"additionalProperties\":false},\"strict\":true,\"type\":\"function\",\"a...[trimmed]" } },
+        { "key": "llm.system", "value": { "stringValue": "openai" } },
+        { "key": "llm.model_name", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "LLM" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "f3d4c5bcef1728d1",
+       "parentSpanId": "d43bf754973bb7bd",
+       "name": "turn",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546153315072",
+       "endTimeUnixNano": "1798056546156276992",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "openinference.span.kind", "value": { "stringValue": "CHAIN" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "d43bf754973bb7bd",
+       "parentSpanId": "73fecbe4f14e6092",
+       "name": "weather_agent",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546026266112",
+       "endTimeUnixNano": "1798056546156379904",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "graph.node.id", "value": { "stringValue": "weather_agent" } },
+        { "key": "agent.name", "value": { "stringValue": "weather_agent" } },
+        { "key": "openinference.span.kind", "value": { "stringValue": "AGENT" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "73fecbe4f14e6092",
+       "parentSpanId": "1ec200de9d9c8b13",
+       "name": "Agent workflow",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546025979136",
+       "endTimeUnixNano": "1798056546156424960",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "openinference.span.kind", "value": { "stringValue": "CHAIN" } }
+       ]
+      },
+      {
+       "traceId": "c7fb0f13542339030e6d72b4bb3ad8d0",
+       "spanId": "1ec200de9d9c8b13",
+       "name": "Agent workflow",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798056546025922000",
+       "endTimeUnixNano": "1798056546156455000",
+       "status": {
+        "code": "STATUS_CODE_OK"
+       },
+       "attributes": [
+        { "key": "openinference.span.kind", "value": { "stringValue": "AGENT" } }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

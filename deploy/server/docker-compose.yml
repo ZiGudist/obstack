@@ -1,0 +1,123 @@
+# obstack's ClickHouse and ingest on one x86-64 Linux server, behind Caddy.
+# README.md is the runbook; test.sh proves every claim made in these comments.
+#
+# Each pair of services shares exactly ONE network, so an address says who is
+# calling. ClickHouse uses that to decide which user may connect from where
+# (clickhouse/users.xml):
+#
+#   edge   caddy + ingest       the only network with a route to the internet
+#   read   caddy + clickhouse   only obstack_web is accepted from here
+#   write  ingest + clickhouse  only obstack_ingest is accepted from here
+name: obstack-server
+
+# Used twice each: as the network's subnet and in ClickHouse's allow-list.
+# Override only if they collide with a network the server is already on.
+x-read-subnet: &read-subnet ${OBSTACK_READ_SUBNET:-10.213.71.0/28}
+x-write-subnet: &write-subnet ${OBSTACK_WRITE_SUBNET:-10.213.71.16/28}
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  clickhouse:
+    <<: *defaults
+    # clickhouse-server 26.3.17.110 plus obstack's users file, built by CI from
+    # deploy/clickhouse/Dockerfile. Published for amd64 only.
+    image: ghcr.io/zigudist/obstack-clickhouse:sha-81f289b1b3913d9d774ac58fc20be2bb4d616fd5@sha256:518d5f2cb47859492add6e30e24f5f6d0c69793239cb3ceefb9f4c013cfd00df
+    platform: linux/amd64
+    environment:
+      # `:?` stops Compose on an empty value: ClickHouse would accept an empty
+      # password. Never set CLICKHOUSE_USER or CLICKHOUSE_PASSWORD here; the
+      # image would then create a superuser that can connect from anywhere.
+      OBSTACK_CLICKHOUSE_INGEST_PASSWORD: ${OBSTACK_CLICKHOUSE_INGEST_PASSWORD:?set it in .env}
+      OBSTACK_CLICKHOUSE_WEB_PASSWORD: ${OBSTACK_CLICKHOUSE_WEB_PASSWORD:?set it in .env}
+      OBSTACK_READ_SUBNET: *read-subnet
+      OBSTACK_WRITE_SUBNET: *write-subnet
+    networks: [read, write]
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ${OBSTACK_BACKUP_DIR:-./backups}:/var/lib/clickhouse-backups
+      - ./clickhouse/config.xml:/etc/clickhouse-server/config.d/zz-obstack-server.xml:ro
+      # zz-: must merge after the image's own obstack-users.xml.
+      - ./clickhouse/users.xml:/etc/clickhouse-server/users.d/zz-obstack-server.xml:ro
+    # ClickHouse sizes itself from this limit (clickhouse/config.xml).
+    mem_limit: ${OBSTACK_CLICKHOUSE_MEMORY:-2560m}
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    stop_grace_period: 45s
+
+  ingest:
+    <<: *defaults
+    image: ghcr.io/zigudist/obstack-ingest:sha-81f289b1b3913d9d774ac58fc20be2bb4d616fd5@sha256:148d3e7393e5e5f590af1920b33a43848a778924ece6e9074540c7b95613c685
+    platform: linux/amd64
+    # Ingest applies both databases' migrations at boot, without a lock, so
+    # there must be exactly one. A fixed name makes Compose refuse to scale it.
+    container_name: obstack-server-ingest
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    environment:
+      CLICKHOUSE_DSN: clickhouse://obstack_ingest@clickhouse:9000/obstack
+      OBSTACK_CLICKHOUSE_DSN_PASSWORD: ${OBSTACK_CLICKHOUSE_INGEST_PASSWORD:?set it in .env}
+      # Neon's DIRECT connection string (no -pooler in the host name).
+      OBSTACK_POSTGRES_DSN: ${OBSTACK_POSTGRES_DSN:?set it in .env}
+      OBSTACK_VERCEL_DRAIN_SECRET: ${OBSTACK_VERCEL_DRAIN_SECRET:-}
+      GOMEMLIMIT: 400MiB
+      # Never add OBSTACK_NOTIFIER_ALLOW_PRIVATE: it lets alert webhooks reach
+      # private addresses, which on a cloud server include its metadata service.
+    networks: [edge, write]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/ingest", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    stop_grace_period: 45s
+
+  caddy:
+    <<: *defaults
+    image: caddy:2.11.9
+    depends_on:
+      clickhouse: { condition: service_healthy }
+      ingest: { condition: service_healthy }
+    environment:
+      OBSTACK_INGEST_HOST: ${OBSTACK_INGEST_HOST:-ingest.obstack.dev}
+      OBSTACK_CLICKHOUSE_HOST: ${OBSTACK_CLICKHOUSE_HOST:-clickhouse.obstack.dev}
+      CADDY_GLOBAL_OPTIONS: ${CADDY_GLOBAL_OPTIONS:-}
+    networks: [edge, read]
+    # The only published ports in this file. Docker's published ports bypass
+    # ufw, so do not add ClickHouse's or ingest's here "just for debugging".
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates; losing it means asking for new ones
+      - caddy-config:/config
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  edge:
+  read:
+    internal: true
+    ipam: { config: [{ subnet: *read-subnet }] }
+  write:
+    internal: true
+    ipam: { config: [{ subnet: *write-subnet }] }
+
+volumes:
+  clickhouse-data:
+  caddy-data:
+  caddy-config:

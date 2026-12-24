@@ -1,0 +1,180 @@
+name: go
+
+on:
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: go-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/ingest
+
+jobs:
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    # Bounds a required check: without it a wedged step holds the PR for the
+    # 360-minute GitHub default. Green is ~50s.
+    timeout-minutes: 15
+
+    # Postgres is a service container where ClickHouse is not, and the
+    # difference is the mount: ClickHouse needs deploy/compose's users.d, which
+    # a service container starting before checkout cannot see, while Postgres
+    # needs nothing but environment. The fixing values are the ones
+    # internal/pgmigrate documents its `docker run` with, down to the exact
+    # image pin — image, role, password, database, port; the test's default DSN
+    # is exactly this container.
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: obstack
+          POSTGRES_PASSWORD: obstack_postgres_dev
+          POSTGRES_DB: obstack
+        ports:
+          - 5432:5432
+        # -h 127.0.0.1 forces the TCP path, exactly as the compose service's
+        # healthcheck does and for the same reason: the image's entrypoint runs
+        # its initdb phase against a temporary server bound to the unix socket
+        # only, so a socket-based pg_isready reports ready while the database is
+        # still being created. The tests connect over TCP, and a connection
+        # refused there is a skip — which this job then fails on.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U obstack -d obstack"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      # K1: ClickHouse comes up via the same compose service local dev uses —
+      # one definition of the D11 users (deploy/compose/clickhouse/users.d),
+      # not a service container (those start before checkout and cannot mount
+      # users.d) and not a hand-rolled `docker run`. `--wait` uses the
+      # service's own healthcheck as the readiness gate.
+      - name: Start ClickHouse (deploy/compose)
+        working-directory: ${{ github.workspace }}
+        run: docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 120 clickhouse
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: services/ingest/go.mod
+          cache-dependency-path: services/ingest/go.sum
+
+      - name: gofmt
+        run: |
+          fmt_out="$(gofmt -l .)"
+          if [ -n "$fmt_out" ]; then
+            echo "gofmt found unformatted files:"
+            echo "$fmt_out"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # D36 skip trap: DSNs for the two D11 users (obstack_ingest write,
+      # obstack_web readonly=2) point at the compose ClickHouse above, and the
+      # Postgres one at the service container, so the writer, both migrators,
+      # and both migrate subcommands' integration tests run instead of
+      # skipping. The ClickHouse credentials are the dev defaults already
+      # declared in deploy/compose/docker-compose.yml, reused here rather than
+      # copied into a second config artifact.
+      #
+      # K4: `go test -v` output is scanned for "--- SKIP"; any match fails the
+      # job even if the tests themselves passed. No allowlist entries today —
+      # a future legitimate skip is added here as a reviewed exception, not
+      # absorbed silently.
+      #
+      # `-count=1` is load-bearing, not a habit: actions/setup-go restores
+      # GOCACHE across runs, and Go replays a cached package result (including
+      # its "--- PASS" lines) whenever the test binary and the env vars the
+      # tests read are unchanged. A change to the compose ClickHouse or its
+      # users.d would leave both unchanged, so the integration tests would
+      # report PASS from cache without ever contacting the server — green
+      # while proving nothing, which is exactly what D36 forbids.
+      - name: go test
+        env:
+          OBSTACK_TEST_CLICKHOUSE_DSN: clickhouse://obstack_ingest:obstack_ingest_dev@127.0.0.1:9000/obstack
+          OBSTACK_TEST_CLICKHOUSE_READONLY_DSN: clickhouse://obstack_web:obstack_web_dev@127.0.0.1:9000/obstack
+          OBSTACK_TEST_POSTGRES_DSN: postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack
+        run: |
+          set +e
+          go test -v -count=1 ./... 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          set -e
+
+          # Skip allowlist (K4): empty today. Add "TestName" entries here,
+          # with a comment naming the reviewed reason, before adding a skip
+          # to any *_test.go file — an unlisted skip must fail this job.
+          allowed_skips=()
+
+          fail=0
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            name=$(printf '%s' "$line" | awk '{print $3}')
+            listed=0
+            for a in "${allowed_skips[@]:-}"; do
+              [ "$a" = "$name" ] && listed=1
+            done
+            if [ "$listed" -eq 0 ]; then
+              echo "::error::unexpected test skip, not on the allowlist: $line"
+              fail=1
+            fi
+          done < <(grep -- '--- SKIP' test-output.log || true)
+
+          if [ "$fail" -eq 1 ]; then
+            exit 1
+          fi
+
+          exit "$status"
+
+      # The other telemetry store: the same tests again with the telemetry in
+      # Postgres, and with ClickHouse stopped, because a service in this mode must
+      # not need one. The packages are the ones that seed telemetry, found by the
+      # helper they seed it with.
+      #
+      # The skips have to be exactly these four, all of ClickHouse's own: its batch
+      # writer, and the three tests of its migrator. One more or one fewer fails.
+      - name: go test, telemetry in Postgres (no ClickHouse)
+        env:
+          OBSTACK_TEST_TELEMETRY_STORE: postgres
+          OBSTACK_TEST_POSTGRES_DSN: postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack
+        run: |
+          set -o pipefail # GitHub's default shell is `bash -e`, where tee would hide a failure
+          docker compose -f ../../deploy/compose/docker-compose.yml stop clickhouse
+
+          mapfile -t packages < <(grep -rl 'internal/telemetrytest"' --include='*_test.go' . | xargs -n1 dirname | sort -u)
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "::error::found no package that seeds telemetry, so this step would prove nothing"
+            exit 1
+          fi
+          go test -v -count=1 "${packages[@]}" 2>&1 | tee test-output.log
+
+          expected=$(sort <<'EOF'
+          TestEnsureSchemaAcceptsCurrentSchema
+          TestEnsureSchemaRefusesWhenPending
+          TestRunMigrateAppliesSchema
+          TestWriteFailureIsCountedNotReturned
+          EOF
+          )
+          skipped=$(grep -- '--- SKIP' test-output.log | awk '{print $3}' | sort || true)
+          if [ "$skipped" != "$expected" ]; then
+            echo "::error::the skipped tests are not the four this run allows"
+            diff <(echo "$expected") <(echo "$skipped") || true
+            exit 1
+          fi
+
+      - name: Stop ClickHouse (deploy/compose)
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: docker compose -f deploy/compose/docker-compose.yml down -v

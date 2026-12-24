@@ -1,0 +1,546 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "litellm" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "fastapi"
+     },
+     "spans": [
+      {
+       "traceId": "b33b4cd32bfecadb288265f180ad7f3d",
+       "spanId": "c169f991afe6c378",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060938874480597",
+       "endTimeUnixNano": "1798060939051210232",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "d0103a77c68f9a63d934aa3bb7a0a4c6",
+       "spanId": "b1c4956fe2265fff",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939051519816",
+       "endTimeUnixNano": "1798060939298574137",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "6896d032474a44c34a7ff7ab090c509f",
+       "spanId": "f2b5114ea6d5a5ef",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939299893349",
+       "endTimeUnixNano": "1798060939327579381",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "7c522516194141a1b67d953049d94ed9",
+       "spanId": "fbf572f2b22d39ff",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939329085385",
+       "endTimeUnixNano": "1798060939338039867",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "7b3746c49201918c1eebaa936a5983a8",
+       "spanId": "55a73b97f4afb279",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939339353412",
+       "endTimeUnixNano": "1798060939391251091",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "11575f3fdb7cd55d20541280401eb20f",
+       "spanId": "101e727097b74537",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939392506761",
+       "endTimeUnixNano": "1798060941656339089",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c3bae65184b0c217e0e72018a666052e",
+       "spanId": "a07ec979f2f43029",
+       "name": "POST /chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060941658313470",
+       "endTimeUnixNano": "1798060941671744380",
+       "attributes": [
+        { "key": "http.request.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {}
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "litellm" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "litellm"
+     },
+     "spans": [
+      {
+       "traceId": "b33b4cd32bfecadb288265f180ad7f3d",
+       "spanId": "1f1b9aaa87de0775",
+       "parentSpanId": "2871e503c5cd8ca3",
+       "name": "chat gpt-4o-mini",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939025760768",
+       "endTimeUnixNano": "1798060939045047040",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "b33b4cd32bfecadb288265f180ad7f3d",
+       "spanId": "2871e503c5cd8ca3",
+       "parentSpanId": "a7524de3bcc47f25",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060938881516032",
+       "endTimeUnixNano": "1798060939045047040",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 159.40403938293457 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d0103a77c68f9a63d934aa3bb7a0a4c6",
+       "spanId": "54e66108e9262ea2",
+       "parentSpanId": "207b40c282174f6b",
+       "name": "chat us.anthropic.claude-haiku-4-5-20251001-v1:0",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939057616896",
+       "endTimeUnixNano": "1798060939294606080",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "claude" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.00011 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.00010999999999999999 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "bedrock" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-368dbf71-2256-47c6-977e-042e5d0471b2" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "d0103a77c68f9a63d934aa3bb7a0a4c6",
+       "spanId": "207b40c282174f6b",
+       "parentSpanId": "7f693caef424604b",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939051731968",
+       "endTimeUnixNano": "1798060939294606080",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 241.41788482666016 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6896d032474a44c34a7ff7ab090c509f",
+       "spanId": "e052ff6de90e64a7",
+       "parentSpanId": "6a3671644cd22f53",
+       "name": "chat dep-chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939306797056",
+       "endTimeUnixNano": "1798060939324093952",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "azure" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "azure/dep-chat" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 9.999999999999999e-06 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 8e-06 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "dep-chat" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "azure" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4.1-nano-2025-04-14" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "6896d032474a44c34a7ff7ab090c509f",
+       "spanId": "6a3671644cd22f53",
+       "parentSpanId": "96e93bb36f2f531e",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939300286976",
+       "endTimeUnixNano": "1798060939324093952",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 7.814884185791016 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "7c522516194141a1b67d953049d94ed9",
+       "spanId": "8833f838e52c38bd",
+       "parentSpanId": "68b984e32d223c76",
+       "name": "chat house-model",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939333017088",
+       "endTimeUnixNano": "1798060939334994944",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "house" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/house-model" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "house-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "house-model" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "7c522516194141a1b67d953049d94ed9",
+       "spanId": "68b984e32d223c76",
+       "parentSpanId": "38ed24b34e0476a9",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939329314048",
+       "endTimeUnixNano": "1798060939334994944",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 4.7550201416015625 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "7b3746c49201918c1eebaa936a5983a8",
+       "spanId": "d62ed7e4151adcf4",
+       "parentSpanId": "9e498e568b7c4d2e",
+       "name": "chat openai/gpt-4o-mini",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939343481088",
+       "endTimeUnixNano": "1798060939387731968",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "router" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openrouter/openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openrouter" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "7b3746c49201918c1eebaa936a5983a8",
+       "spanId": "9e498e568b7c4d2e",
+       "parentSpanId": "7d51e3849852eef9",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939339570944",
+       "endTimeUnixNano": "1798060939387731968",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 4.904985427856445 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "11575f3fdb7cd55d20541280401eb20f",
+       "spanId": "8f83c85bf97dc198",
+       "parentSpanId": "b844b0dadcf5f2a7",
+       "name": "chat FAIL-model",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060939400496128",
+       "endTimeUnixNano": "1798060939445882112",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "broken" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "FAIL-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "de0b919e-7b57-4910-a352-daa86d9db67c" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "litellm.usage.provider_status", "value": { "stringValue": "unknown" } },
+        { "key": "litellm.usage.estimated_input_tokens", "value": { "intValue": "19" } },
+        { "key": "error.code", "value": { "stringValue": "500" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no" } },
+        { "key": "error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "message": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no",
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "11575f3fdb7cd55d20541280401eb20f",
+       "spanId": "1b31dde58d3d0029",
+       "parentSpanId": "b844b0dadcf5f2a7",
+       "name": "chat FAIL-model",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060940572521984",
+       "endTimeUnixNano": "1798060940580189952",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "broken" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "FAIL-model" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "de0b919e-7b57-4910-a352-daa86d9db67c" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "litellm.usage.provider_status", "value": { "stringValue": "unknown" } },
+        { "key": "litellm.usage.estimated_input_tokens", "value": { "intValue": "19" } },
+        { "key": "error.code", "value": { "stringValue": "500" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no" } },
+        { "key": "error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "message": "litellm.InternalServerError: InternalServerError: OpenAIException - stub says no",
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "11575f3fdb7cd55d20541280401eb20f",
+       "spanId": "4b8c4ea93b6ce563",
+       "parentSpanId": "b844b0dadcf5f2a7",
+       "name": "chat gpt-4o-mini",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060941645648128",
+       "endTimeUnixNano": "1798060941652061952",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? now\"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "11575f3fdb7cd55d20541280401eb20f",
+       "spanId": "b844b0dadcf5f2a7",
+       "parentSpanId": "7f1c715ac9e44f47",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060939392730112",
+       "endTimeUnixNano": "1798060941652061952",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.preprocessing.duration_ms", "value": { "doubleValue": 8.93092155456543 } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "c3bae65184b0c217e0e72018a666052e",
+       "spanId": "c62f8d144e20a7ec",
+       "parentSpanId": "0d7924e79e46fe82",
+       "name": "chat gpt-4o-mini",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798060941663211008",
+       "endTimeUnixNano": "1798060941663474944",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } },
+        { "key": "litellm.model_group", "value": { "stringValue": "chat" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.cost.input_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.output_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.total_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.tool_usage_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "gen_ai.cost.original_cost", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": true } },
+        { "key": "litellm.saved_cache_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "llm.request.type", "value": { "stringValue": "acompletion" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-1" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"system\", \"parts\": [{\"type\": \"text\", \"content\": \"Be brief.\"}]}, {\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Weather in Cairo? \"}]}]" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It is 21 degrees and sunny in Cairo.\"}], \"finish_reason\": \"stop\"}]" } },
+        { "key": "gen_ai.response.finish_reasons", "value": { "stringValue": "[\"stop\"]" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      },
+      {
+       "traceId": "c3bae65184b0c217e0e72018a666052e",
+       "spanId": "0d7924e79e46fe82",
+       "parentSpanId": "9d14e6654ac6f76f",
+       "name": "Received Proxy Server Request",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798060941658638848",
+       "endTimeUnixNano": "1798060941663474944",
+       "attributes": [
+        { "key": "http.route", "value": { "stringValue": "/chat/completions" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_OK"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

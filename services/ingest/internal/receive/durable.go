@@ -28,27 +28,31 @@ import (
 // writes the counts with the rows (CountsUsage); for the other they go into the
 // Meter afterwards, for Settle to flush.
 
-func (s *Server) storeTraces(ctx context.Context, identity auth.Identity, td ptrace.Traces) error {
+func (s *Server) storeTraces(ctx context.Context, identity auth.Identity, td ptrace.Traces) (rejected mapping.Rejected, err error) {
 	shed := 0
 	if s.overQuota(identity.WorkspaceID) {
 		shed = s.sampleTraces(td)
 	}
-	accepted := td.SpanCount()
-	if accepted == 0 {
+	spans := td.SpanCount()
+	if spans == 0 {
 		s.countDrop(identity, dropQuota, shed) // no rows for it to be stored with
-		return nil
+		return rejected, nil
 	}
 	usage := usageOf(identity)
-	usage.Spans, usage.DroppedQuota = int64(accepted), int64(shed)
-	if err := s.cfg.Durable.StoreTraces(ctx, identity.WorkspaceID, td, usage); err != nil {
-		return err
+	usage.Spans, usage.DroppedQuota = int64(spans), int64(shed)
+	rejected, err = s.cfg.Durable.StoreTraces(ctx, identity.WorkspaceID, td, usage)
+	if err != nil {
+		return rejected, err
 	}
-	metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalTraces).Add(float64(accepted))
 	s.countStoredDrop(identity, dropQuota, shed)
-	if !s.cfg.Durable.CountsUsage() {
-		s.meterAccepted(identity, int64(accepted), 0)
+	s.countStoredDrop(identity, dropUnstorable, rejected.Unstorable())
+	if accepted := spans - rejected.Total(); accepted > 0 {
+		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalTraces).Add(float64(accepted))
+		if !s.cfg.Durable.CountsUsage() {
+			s.meterAccepted(identity, int64(accepted), 0)
+		}
 	}
-	return nil
+	return rejected, nil
 }
 
 func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.Logs) error {
@@ -74,23 +78,26 @@ func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.
 	return nil
 }
 
-func (s *Server) storeMetrics(ctx context.Context, identity auth.Identity, md pmetric.Metrics) error {
-	accepted := md.DataPointCount()
-	if accepted == 0 {
-		return nil
+func (s *Server) storeMetrics(ctx context.Context, identity auth.Identity, md pmetric.Metrics) (rejected mapping.Rejected, err error) {
+	points := md.DataPointCount()
+	if points == 0 {
+		return rejected, nil
 	}
 	usage := usageOf(identity)
-	usage.Points = int64(accepted)
-	cardinalityDrops, err := s.cfg.Durable.StoreMetrics(ctx, identity.WorkspaceID, md, usage)
+	usage.Points = int64(points)
+	rejected, err = s.cfg.Durable.StoreMetrics(ctx, identity.WorkspaceID, md, usage)
 	if err != nil {
-		return err
+		return rejected, err
 	}
-	metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalMetrics).Add(float64(accepted))
-	s.countStoredDrop(identity, dropCardinality, cardinalityDrops)
-	if !s.cfg.Durable.CountsUsage() {
-		s.meterAcceptedMetrics(identity, int64(accepted))
+	s.countStoredDrop(identity, dropCardinality, rejected.NewSeries.Count)
+	s.countStoredDrop(identity, dropUnstorable, rejected.Unstorable())
+	if accepted := points - rejected.Total(); accepted > 0 {
+		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalMetrics).Add(float64(accepted))
+		if !s.cfg.Durable.CountsUsage() {
+			s.meterAcceptedMetrics(identity, int64(accepted))
+		}
 	}
-	return nil
+	return rejected, nil
 }
 
 func usageOf(identity auth.Identity) metering.Usage {

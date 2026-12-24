@@ -2,10 +2,10 @@ package mapping_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -46,7 +46,7 @@ func onlyRow(t *testing.T, td ptrace.Traces) mapping.SpanRow {
 
 func onlyRowPriced(t *testing.T, td ptrace.Traces, prices *pricing.Table) mapping.SpanRow {
 	t.Helper()
-	rows := mapping.SpanRows(workspaceID, td, prices)
+	rows, _ := mapping.SpanRows(workspaceID, td, prices)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -326,9 +326,6 @@ func TestRootSpanHasEmptyParent(t *testing.T) {
 }
 
 func TestUnmappableSpansAreDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
 	td := ptrace.NewTraces()
 	spans := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans()
 
@@ -350,12 +347,12 @@ func TestUnmappableSpansAreDroppedAndCounted(t *testing.T) {
 	good.SetName("keeper")
 	good.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
 
-	rows := mapping.SpanRows(workspaceID, td, pricing.Default)
+	rows, rejected := mapping.SpanRows(workspaceID, td, pricing.Default)
 	if len(rows) != 1 || rows[0].Name != "keeper" {
 		t.Fatalf("got %d rows, want the one mappable span", len(rows))
 	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 3 {
-		t.Errorf("mapping drop delta = %v, want 3", delta)
+	if rejected.Total() != 3 || !strings.HasPrefix(rejected.Message(), "Spans rejected. 3 (first span:") {
+		t.Errorf("rejected %d, %q; want 3 spans", rejected.Total(), rejected.Message())
 	}
 }
 
@@ -411,6 +408,27 @@ func TestLogTimestampFallsBackToObserved(t *testing.T) {
 	}
 	if rows[0].TraceID != "" {
 		t.Errorf("trace_id = %q, want empty for a log with no span context", rows[0].TraceID)
+	}
+}
+
+// A record with neither time is not a reason to lose it: it is stored at the time
+// it arrived, which one export's records share.
+func TestLogWithoutAnyTimestampIsStoredAtArrival(t *testing.T) {
+	ld := plog.NewLogs()
+	records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	records.AppendEmpty().Body().SetStr("first")
+	records.AppendEmpty().Body().SetStr("second")
+
+	before := time.Now()
+	rows := mapping.LogRows(workspaceID, ld)
+	after := time.Now()
+
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want both records", len(rows))
+	}
+	if at := rows[0].Timestamp; at.Before(before) || at.After(after) || !rows[1].Timestamp.Equal(at) {
+		t.Errorf("timestamps = %s and %s, want one arrival time between %s and %s",
+			at, rows[1].Timestamp, before, after)
 	}
 }
 
@@ -512,21 +530,5 @@ func TestLogRecordWithoutContentAttributesLeavesPromptCompletionEmpty(t *testing
 	}
 	if rows[0].Prompt != "" || rows[0].Completion != "" {
 		t.Errorf("prompt/completion = %q/%q, want both empty", rows[0].Prompt, rows[0].Completion)
-	}
-}
-
-func TestUntimedLogIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
-	ld := plog.NewLogs()
-	record := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
-	record.Body().SetStr("when did this happen?")
-
-	if rows := mapping.LogRows(workspaceID, ld); len(rows) != 0 {
-		t.Fatalf("got %d rows, want 0", len(rows))
-	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 1 {
-		t.Errorf("mapping drop delta = %v, want 1", delta)
 	}
 }

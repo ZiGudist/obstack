@@ -62,6 +62,7 @@ const BODY_PINS: Record<string, string> = {
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
   "2026-12-24-three-looks",
+  "2026-12-24-no-silent-drops",
   "2026-12-24-more-connectors",
   "2026-12-24-logs-say-their-service",
   "2026-09-21-account-page-and-workspace-switcher",
@@ -179,14 +180,6 @@ test("D323: the four migrated bodies are byte-equal to the text they were migrat
   }
 });
 
-/** Every ordering of a list — 8 entries is 40320 of them, which is the point. */
-function permutations<T>(items: readonly T[]): T[][] {
-  if (items.length <= 1) return [[...items]];
-  return items.flatMap((item, i) =>
-    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
-  );
-}
-
 test("D323: the page renders newest first, and the manifest is not what orders it", () => {
   // The dates come from the files, so this is the real corpus being sorted,
   // not a fixture: `sortNewestFirst` is what `loadChangelog` calls.
@@ -209,20 +202,23 @@ test("D323: the page renders newest first, and the manifest is not what orders i
   const sameDay = RENDER_ORDER.filter((slug) => slug.startsWith("2026-08-20"));
   assert.equal(sameDay.length, 2, "the same-date tie-break is no longer exercised by the corpus");
 
-  // EVERY input order, not one. Sorting the reversed input was vacuous: the
+  // Every pair, in both orders. Sorting the reversed input was vacuous: the
   // directory listing is slug-ascending, so its reverse IS the render order
   // already, and a comparator that returned 0 for every pair would have passed
-  // it on a stable sort. The 40320 orderings of eight entries have
-  // no such hiding place — the same answer from all of them is what "total
-  // order" means.
-  const orderings = permutations(dated);
-  assert.equal(orderings.length, 40320, "eight entries have 40320 orderings — the corpus changed size");
-  for (const ordering of orderings) {
-    assert.deepEqual(
-      sortNewestFirst(ordering).map((e) => e.slug),
-      RENDER_ORDER,
-      `the sort depends on its input order: ${ordering.map((e) => e.slug).join(", ")} came out wrong`,
-    );
+  // it on a stable sort. A sort asks its comparator about two entries at a time,
+  // so one that answers every pair as the page wants, whichever comes first,
+  // gives this order from every input order. (Trying those one by one stops
+  // being possible at ten entries, which have 3.6 million.)
+  const place = (e: { slug: string }) => RENDER_ORDER.indexOf(e.slug);
+  for (const a of dated) {
+    for (const b of dated) {
+      if (a === b) continue;
+      assert.deepEqual(
+        sortNewestFirst([a, b]).map((e) => e.slug),
+        (place(a) < place(b) ? [a, b] : [b, a]).map((e) => e.slug),
+        `the sort depends on its input order: ${a.slug}, ${b.slug} came out wrong`,
+      );
+    }
   }
 
   // And the manifest is deliberately NOT in render order: if it were, a broken

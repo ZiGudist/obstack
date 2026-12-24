@@ -69,12 +69,9 @@ After a few minutes, open **Explore** and pick `render.service.memory.usage`.
 Each metric names its service, instance, project and environment. Render's
 [reference](https://render.com/docs/metrics-streams-reference) lists them all.
 
-Two things to know:
-
-- **Counters show as running totals.** Requests, CPU time and network bytes climb
-  and never fall until Render resets them. An alert on such a number cannot
-  tell a bad minute from an old one.
-- **`render.service.cpu.limit` shows 0.** Render labels it as a running total.
+**Counters show as running totals.** Requests, CPU time and network bytes climb
+and never fall until Render resets them. An alert on such a number cannot tell a
+bad minute from an old one.
 
 ## 3. Log stream
 

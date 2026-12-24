@@ -20,10 +20,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
+	"github.com/ZiGudist/obstack/services/ingest/internal/write"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
@@ -361,6 +364,209 @@ func TestServerlessStoresBeforeItAnswers(t *testing.T) {
 	// Billed usage: the one span and the three logs. Metrics are never billed.
 	if spans, logs, _ := e.usage(t); spans != 1 || logs != 3 {
 		t.Errorf("ledger = %d spans, %d logs; want 1 and 3", spans, logs)
+	}
+}
+
+// A log with no time on it is stored at the time it arrived, and billed, on every
+// route that makes logs.
+func TestServerlessKeepsLogsWithoutATimestamp(t *testing.T) {
+	e := startServerless(t)
+	before := time.Now()
+
+	for path, body := range map[string]string{
+		"/v1/logs":                    `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"m"}}]}]}]}`,
+		"/v1/integrations/vercel":     `[{"id":"1","projectId":"p","message":"m","level":"info"}]`,
+		"/v1/integrations/cloudwatch": `{"messageType":"DATA_MESSAGE","logGroup":"/aws/lambda/x","logEvents":[{"id":"1","message":"m"}]}`,
+	} {
+		rowsBefore := e.rows(t, "logs")
+		if resp := e.post(t, path, body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200", path, resp.StatusCode)
+		}
+		if got := e.rows(t, "logs") - rowsBefore; got != 1 {
+			t.Errorf("%s: %d new rows, want 1", path, got)
+		}
+	}
+
+	var arrived uint64
+	e.store.Read(t, "SELECT count() FROM obstack.logs WHERE workspace_id = ? AND toUnixTimestamp64Nano(timestamp) BETWEEN ? AND ?",
+		"SELECT count(*) FROM telemetry.logs WHERE workspace_id = $1 AND timestamp BETWEEN $2 AND $3",
+		[]any{e.workspace, before.UnixNano(), time.Now().UnixNano()}, &arrived)
+	if arrived != 3 {
+		t.Errorf("%d rows carry a time between the first request and now, want 3", arrived)
+	}
+	if _, logs, accepted := e.usage(t); logs != 3 || accepted != 3 {
+		t.Errorf("ledger = %d logs, accepted = %d; want 3 and 3", logs, accepted)
+	}
+}
+
+// partialSuccess reads what a metrics response says was rejected.
+func partialSuccess(t *testing.T, resp *http.Response) (rejected int64, message string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: any other tells the sender that nothing was stored", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := pmetricotlp.NewExportResponse()
+	if err := export.UnmarshalJSON(body); err != nil {
+		t.Fatalf("response %q: %v", body, err)
+	}
+	return export.PartialSuccess().RejectedDataPoints(), export.PartialSuccess().ErrorMessage()
+}
+
+// dropped reads what the key's health says was refused: by the series cap, and
+// because it cannot be stored.
+func (e *slsEnv) dropped(t *testing.T) (cardinality, unsupported int64) {
+	t.Helper()
+	if err := e.pg.QueryRow(context.Background(),
+		`SELECT coalesce(sum(dropped_cardinality), 0)::bigint, coalesce(sum(dropped_unsupported), 0)::bigint
+		   FROM api_key_health WHERE key_id = $1`, e.keyID).Scan(&cardinality, &unsupported); err != nil {
+		t.Fatalf("read key health: %v", err)
+	}
+	return cardinality, unsupported
+}
+
+// At the series cap a new series is rejected, and the answer says so. The series
+// that are already there go on as before.
+func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
+	e := startServerless(t)
+
+	// All but one of the series the cap allows.
+	const others = write.DefaultSeriesCap - 1
+	var err error
+	if e.store.PG != nil {
+		_, err = e.store.PG.Exec(context.Background(), `
+			INSERT INTO telemetry.metric_series (workspace_id, series_hash, name, type, unit, service, attributes, last_seen)
+			SELECT $1, n, 'sls.other', 'gauge', '', '', '{}', $2 FROM generate_series(1, $3) AS n`,
+			e.workspace, time.Now().UnixNano(), others)
+	} else {
+		err = e.store.CH.Exec(context.Background(), `
+			INSERT INTO obstack.metric_series (workspace_id, series_hash, name, type, first_seen, last_seen)
+			SELECT ?, number + 1, 'sls.other', 'gauge', now(), now() FROM numbers(?)`, e.workspace, others)
+	}
+	if err != nil {
+		t.Fatalf("fill the cap: %v", err)
+	}
+	// sls.gauge is the last one.
+	if rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", gaugeJSON(time.Now()))); rejected != 0 || message != "" {
+		t.Fatalf("below the cap: rejected %d (%q), want nothing", rejected, message)
+	}
+
+	_, _, acceptedBefore := e.usage(t)
+	rowsBefore := e.rows(t, "metric_points")
+
+	two := strings.Replace(gaugeJSON(time.Now()), `"metrics":[`, `"metrics":[{"name":"sls.new","gauge":{"dataPoints":[
+		{"timeUnixNano":"1","asDouble":1},{"timeUnixNano":"1","asDouble":2}]}},`, 1)
+	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", two))
+	if rejected != 2 {
+		t.Errorf("rejected = %d, want the new series' 2 points", rejected)
+	}
+	for _, want := range []string{"25000 active series", `"sls.new"`} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to name %s", message, want)
+		}
+	}
+	if got := e.rows(t, "metric_points") - rowsBefore; got != 1 {
+		t.Errorf("%d new rows, want the 1 of the series that is active", got)
+	}
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
+		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
+	}
+	if got, _ := e.dropped(t); got != 2 {
+		t.Errorf("dropped_cardinality = %d, want 2", got)
+	}
+}
+
+// A summary has no column to go to. The export's other metrics are stored, and the
+// answer says what was not.
+func TestServerlessSaysThatSummariesAreNotStored(t *testing.T) {
+	e := startServerless(t)
+	_, _, acceptedBefore := e.usage(t)
+
+	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", strings.Replace(gaugeJSON(time.Now()), `"metrics":[`,
+		`"metrics":[{"name":"router.service","summary":{"dataPoints":[{"count":"2","sum":3},{"count":"1","sum":1}]}},`, 1)))
+	if rejected != 2 {
+		t.Errorf("rejected = %d, want the summary's 2 points", rejected)
+	}
+	if !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "summaries") {
+		t.Errorf("message = %q, want it to name the metric and the reason", message)
+	}
+	if got := e.rows(t, "metric_points"); got != 1 {
+		t.Errorf("%d rows, want the gauge's 1", got)
+	}
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
+		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
+	}
+
+	// Nothing of this export is stored, and it is a success all the same: an
+	// exporter must not send it again.
+	if rejected, _ := partialSuccess(t, e.post(t, "/v1/metrics",
+		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","summary":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
+		t.Errorf("an export of a summary alone: rejected = %d, want 1", rejected)
+	}
+	// It shows in the key's health, or a key that sends nothing else would look like
+	// one that nobody uses.
+	if _, unsupported := e.dropped(t); unsupported != 3 {
+		t.Errorf("dropped_unsupported = %d, want all 3 points", unsupported)
+	}
+}
+
+// A span that nothing could find again is not stored. The rest of its export is,
+// and the answer says what was not. It is not billed.
+func TestServerlessSaysWhichSpansAreNotStored(t *testing.T) {
+	e := startServerless(t)
+	spansBefore, _, acceptedBefore := e.usage(t)
+
+	resp := e.post(t, "/v1/traces", strings.Replace(traceJSON(time.Now()), `"spans":[`, `"spans":[
+		{"name":"no ids","startTimeUnixNano":"1794196035000000000"},
+		{"name":"no start","traceId":"0af7651916cd43dd8448eb211c80319c","spanId":"b7ad6b7169203331"},`, 1))
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := ptraceotlp.NewExportResponse()
+	if err := export.UnmarshalJSON(body); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("answer = %d %q (%v), want a 200 with an export response", resp.StatusCode, body, err)
+	}
+	if got := export.PartialSuccess(); got.RejectedSpans() != 2 || !strings.Contains(got.ErrorMessage(), `"no ids"`) {
+		t.Errorf("rejected %d, %q; want 2, and the first span's name", got.RejectedSpans(), got.ErrorMessage())
+	}
+	if got := e.rows(t, "spans"); got != 1 {
+		t.Errorf("%d rows, want the 1 whole span", got)
+	}
+	if spans, _, accepted := e.usage(t); spans-spansBefore != 1 || accepted-acceptedBefore != 1 {
+		t.Errorf("billed %d spans and accepted %d, want 1 of each", spans-spansBefore, accepted-acceptedBefore)
+	}
+	if _, unsupported := e.dropped(t); unsupported != 2 {
+		t.Errorf("dropped_unsupported = %d, want the 2 spans", unsupported)
+	}
+}
+
+// A queue that goes from 10 to 4 is stored as 10 and 4, in the columns that charts
+// and alerts read for a gauge.
+func TestServerlessStoresTheLevelOfAnUpDownCounter(t *testing.T) {
+	e := startServerless(t)
+	minute := time.Now().Add(-10 * time.Minute).Truncate(time.Minute)
+	for i, length := range []int{10, 4} {
+		body := strings.Replace(counterJSON(minute.Add(-time.Hour), minute.Add(time.Duration(i+1)*time.Second), length),
+			`"isMonotonic":true`, `"isMonotonic":false`, 1)
+		if rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", body)); rejected != 0 {
+			t.Fatalf("length %d: rejected %d (%q)", length, rejected, message)
+		}
+	}
+
+	var kind string
+	var low, high, average, last float64
+	e.store.Read(t, `
+		SELECT toString(type), min(gauge_min), max(gauge_max), avgMerge(gauge_avg), argMaxMerge(gauge_last)
+		FROM obstack.metric_points_1m WHERE workspace_id = ? AND name = 'sls.counter' GROUP BY type`, `
+		SELECT type::text, gauge_min, gauge_max, sum_delta / points, gauge_last
+		FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		WHERE workspace_id = $1 AND name = 'sls.counter'`, []any{e.workspace}, &kind, &low, &high, &average, &last)
+	if kind != "gauge" || low != 4 || high != 10 || average != 7 || last != 4 {
+		t.Errorf("stored a %s with min %v, max %v, avg %v, last %v; want a gauge with 4, 10, 7, 4", kind, low, high, average, last)
 	}
 }
 

@@ -15,6 +15,7 @@ a placeholder that never leaves this machine.
 
 from __future__ import annotations
 
+import itertools
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,8 @@ OPENAI_ANSWER = "The p99 tracks the vector-store lookup inside the agent step."
 OPENAI_INPUT_TOKENS = 11
 OPENAI_OUTPUT_TOKENS = 7
 OPENAI_FINISH_REASON = "stop"
+# The same answer in the pieces a stream sends it in.
+STREAMED_TEXT = (OPENAI_ANSWER[:20], OPENAI_ANSWER[20:])
 
 ANTHROPIC_MODEL = "claude-sonnet-4-5-20250929"
 ANTHROPIC_ANSWER = "The payments API started returning 502s after the last deploy."
@@ -47,6 +50,19 @@ CACHE_WRITE_1H_TOKENS = 50
 # Ask for this model and the endpoint answers 500, so the client raises the way
 # a real outage makes it raise.
 FAILING_MODEL = "boom"
+
+# The Responses API only. A turn that is one tool call and no text, a call that was
+# asked to run in the background, one 500 before the answer, and a stream that
+# breaks off: with an event that says why, and without a word.
+TOOL_MODEL = "tool"
+BACKGROUND_MODEL = "background"
+FLAKY_MODEL = "flaky"
+ERROR_EVENT_MODEL = "error-event"
+CUT_MODEL = "cut"
+STREAM_ERROR = "the model stopped answering"
+
+# How many requests asked for FLAKY_MODEL so far.
+_flaky_requests = itertools.count(1)
 
 
 def _openai_body() -> dict[str, Any]:
@@ -109,6 +125,144 @@ def _openai_stream() -> bytes:
     lines = [f"data: {json.dumps(chunk)}\n\n" for chunk in chunks]
     lines.append("data: [DONE]\n\n")
     return "".join(lines).encode()
+
+
+def _response_body(model: str) -> dict[str, Any]:
+    """What the Responses API answers with, and what its streams end with."""
+    message = {
+        "id": "msg_obstack_fake",
+        "type": "message",
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": OPENAI_ANSWER, "annotations": []}],
+    }
+    tool_call = {
+        "id": "fc_obstack_fake",
+        "type": "function_call",
+        "call_id": "call_obstack_fake",
+        "name": "look_up",
+        "arguments": '{"what":"p99"}',
+        "status": "completed",
+    }
+    body: dict[str, Any] = {
+        "id": "resp_obstack_fake",
+        "object": "response",
+        "created_at": 1700000000,
+        "status": "completed",
+        "error": None,
+        "incomplete_details": None,
+        "instructions": None,
+        "metadata": {},
+        "model": OPENAI_MODEL,
+        "output": [tool_call if model == TOOL_MODEL else message],
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+        "usage": {
+            "input_tokens": OPENAI_INPUT_TOKENS,
+            "output_tokens": OPENAI_OUTPUT_TOKENS,
+            "output_tokens_details": {"reasoning_tokens": 3},
+            "total_tokens": OPENAI_INPUT_TOKENS + OPENAI_OUTPUT_TOKENS,
+        },
+    }
+    if model == CACHED_MODEL:
+        body["usage"]["input_tokens"] += CACHE_READ_TOKENS + CACHE_WRITE_TOKENS
+        body["usage"]["input_tokens_details"] = {
+            "cached_tokens": CACHE_READ_TOKENS,
+            "cache_write_tokens": CACHE_WRITE_TOKENS,
+        }
+    if model == BACKGROUND_MODEL:
+        body.update(status="queued", output=[], usage=None)
+    return body
+
+
+def _response_stream(model: str) -> bytes:
+    """The same answer as server-sent events, in the order OpenAI sends them."""
+    final = _response_body(model)
+    opening = {**final, "status": "in_progress", "output": [], "usage": None}
+    item = final["output"][0]
+    events: list[dict[str, Any]] = [
+        {"type": "response.created", "response": opening},
+        {"type": "response.in_progress", "response": opening},
+    ]
+    if model == TOOL_MODEL:
+        where = {"item_id": item["id"], "output_index": 0}
+        events += [
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {**item, "arguments": "", "status": "in_progress"},
+            },
+            {
+                "type": "response.function_call_arguments.delta",
+                **where,
+                "delta": item["arguments"],
+            },
+            {
+                "type": "response.function_call_arguments.done",
+                **where,
+                "name": item["name"],
+                "arguments": item["arguments"],
+            },
+        ]
+    else:
+        where = {"item_id": item["id"], "output_index": 0, "content_index": 0}
+        part = item["content"][0]
+        events += [
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {**item, "content": [], "status": "in_progress"},
+            },
+            {
+                "type": "response.content_part.added",
+                **where,
+                "part": {**part, "text": ""},
+            },
+            *(
+                {
+                    "type": "response.output_text.delta",
+                    **where,
+                    "delta": text,
+                    "logprobs": [],
+                }
+                for text in STREAMED_TEXT
+            ),
+        ]
+        if model == CUT_MODEL:
+            return _events(events)
+        if model == ERROR_EVENT_MODEL:
+            events.append(
+                {
+                    "type": "error",
+                    "code": "server_error",
+                    "message": STREAM_ERROR,
+                    "param": None,
+                }
+            )
+            return _events(events)
+        events += [
+            {
+                "type": "response.output_text.done",
+                **where,
+                "text": part["text"],
+                "logprobs": [],
+            },
+            {"type": "response.content_part.done", **where, "part": part},
+        ]
+    events += [
+        {"type": "response.output_item.done", "output_index": 0, "item": item},
+        {"type": "response.completed", "response": final},
+    ]
+    return _events(events)
+
+
+def _events(events: list[dict[str, Any]]) -> bytes:
+    return "".join(
+        f"event: {event['type']}\ndata: "
+        f"{json.dumps({**event, 'sequence_number': number})}\n\n"
+        for number, event in enumerate(events)
+    ).encode()
 
 
 def _anthropic_body() -> dict[str, Any]:
@@ -174,14 +328,24 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length) or b"{}")
         cached = request.get("model") == CACHED_MODEL
+        flaky = request.get("model") == FLAKY_MODEL and next(_flaky_requests) % 2
 
-        if request.get("model") == FAILING_MODEL:
+        if request.get("model") == FAILING_MODEL or flaky:
             self._send(500, b'{"error":{"message":"the model is on fire"}}')
         elif self.path == "/v1/chat/completions" and request.get("stream"):
             self._send(200, _openai_stream(), content_type="text/event-stream")
         elif self.path == "/v1/chat/completions":
             body = _openai_cached_body() if cached else _openai_body()
             self._send(200, json.dumps(body).encode())
+        elif self.path == "/v1/responses" and request.get("stream"):
+            self._send(
+                200,
+                _response_stream(request.get("model")),
+                content_type="text/event-stream",
+                cut=request.get("model") == CUT_MODEL,
+            )
+        elif self.path == "/v1/responses":
+            self._send(200, json.dumps(_response_body(request.get("model"))).encode())
         elif self.path == "/v1/messages" and request.get("stream"):
             self._send(200, _anthropic_stream(), content_type="text/event-stream")
         elif self.path == "/v1/messages":
@@ -191,21 +355,32 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, b'{"error":{"message":"no such route"}}')
 
     def _send(
-        self, status: int, body: bytes, content_type: str = "application/json"
+        self,
+        status: int,
+        body: bytes,
+        content_type: str = "application/json",
+        cut: bool = False,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        # More than there is, so the client sees the connection close on it.
+        self.send_header("Content-Length", str(len(body) + cut))
         self.end_headers()
         self.wfile.write(body)
+        self.close_connection = cut
 
     def log_message(self, *args: Any) -> None:
         """Silence the per-request line stdlib prints to stderr."""
 
 
+class _Server(ThreadingHTTPServer):
+    def handle_error(self, *args: Any) -> None:
+        """Say nothing: clients that hang up are what some of the tests are about."""
+
+
 def serve() -> Iterator[str]:
     """Run the endpoint on a free port and yield its base URL."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    server = _Server(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

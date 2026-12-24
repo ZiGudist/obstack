@@ -119,11 +119,13 @@ func (d *Direct) Reconnect() {
 func (d *Direct) CountsUsage() bool { return false }
 
 // StoreTraces maps a decoded trace export and returns once its rows are in
-// ClickHouse, or with the reason they are not.
-func (d *Direct) StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, _ metering.Usage) error {
+// ClickHouse, or with the reason they are not. rejected is the spans that have no
+// row, and means nothing when err is not nil.
+func (d *Direct) StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, _ metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return store(ctx, d, insertSpanRows, mapping.SpanRows(workspaceID, td, d.prices(workspaceID)))
+	rows, rejected := mapping.SpanRows(workspaceID, td, d.prices(workspaceID))
+	return rejected, store(ctx, d, insertSpanRows, rows)
 }
 
 // StoreLogs is StoreTraces for a decoded log export.
@@ -133,12 +135,11 @@ func (d *Direct) StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs
 	return store(ctx, d, insertLogRows, mapping.LogRows(workspaceID, ld))
 }
 
-// StoreMetrics is StoreTraces for a decoded metrics export. cardinalityDrops is
-// what ConsumeMetrics reports, and means nothing when err is not nil.
-func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, _ metering.Usage) (cardinalityDrops int, err error) {
+// StoreMetrics is StoreTraces for a decoded metrics export.
+func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, _ metering.Usage) (rejected mapping.Rejected, err error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ int) error {
+	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ mapping.Rejected) error {
 		return store(ctx, d, insertMetricRows, rows)
 	})
 }

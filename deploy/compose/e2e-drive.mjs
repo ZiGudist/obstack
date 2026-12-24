@@ -162,7 +162,7 @@
  * assertion, whose store S3.1 deleted outright.
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -178,6 +178,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { Client as McpClient, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -464,6 +465,22 @@ function launch(command, args, { cwd, logPath }) {
   child.unref();
   return child;
 }
+/**
+ * Runs a command to its end and answers like `spawnSync`, which must not be used
+ * here: it stops this whole process, and a server closes a connection that was
+ * idle for some seconds (six for `next start`). This process can't notice that
+ * while it is stopped, so the next request went out on a closed connection and
+ * the drive ended with "fetch failed" whenever a command took that long.
+ */
+async function runToEnd(command, args, options) {
+  const child = spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  const ended = new Promise((done) => {
+    child.on("error", (error) => done({ status: null, error }));
+    child.on("close", (status) => done({ status }));
+  });
+  const [stdout, stderr, { status, error }] = await Promise.all([text(child.stdout), text(child.stderr), ended]);
+  return { status, stdout, stderr: error ? `${stderr}${error.message}` : stderr };
+}
 const launched = [];
 const sockets = [];
 function stopAll() {
@@ -484,6 +501,17 @@ function stopAll() {
     } catch {
       /* already gone */
     }
+  }
+}
+
+/** Node says only "fetch failed". Which request that was, and why, is in here. */
+async function fetch(url, init) {
+  try {
+    return await globalThis.fetch(url, init);
+  } catch (error) {
+    const { origin, pathname } = new URL(url);
+    const why = error.cause ? `${error.cause.code ?? error.cause.name}: ${error.cause.message}` : error.message;
+    throw new Error(`fetch failed: ${init?.method ?? "GET"} ${origin}${pathname} — ${why}`, { cause: error });
   }
 }
 
@@ -1192,10 +1220,9 @@ console.log(`   clickhouse answers · ingest healthy (so both migration sets are
 const appLog = join(OUT, "app.log");
 try {
   step("building and serving the production build (same env for both)");
-  const build = spawnSync("npx", ["next", "build"], {
+  const build = await runToEnd("npx", ["next", "build"], {
     cwd: join(repoRoot, "apps/web"),
     env: appEnv,
-    encoding: "utf8",
   });
   writeFileSync(join(OUT, "build.log"), `${build.stdout ?? ""}${build.stderr ?? ""}`);
   must(build.status === 0, `next build failed — see ${OUT}/build.log`);
@@ -1257,19 +1284,19 @@ try {
   step("seeding alice's real workspace (the one seeding definition, D115)");
   /** Each actor's rows carry their own content label — same shape, different
    * words, one definition (D135). The artifact is named for the actor. */
-  function seed(browser) {
+  async function seed(browser) {
     const { workspaceId } = browser;
     const { label } = browser.actor;
-    const run = spawnSync(
+    const run = await runToEnd(
       "node",
       [join(composeDir, "exit-seed.mjs"), "--workspace", workspaceId, "--label", label],
-      { cwd: repoRoot, env: { ...process.env, CLICKHOUSE_URL: CH }, encoding: "utf8" },
+      { cwd: repoRoot, env: { ...process.env, CLICKHOUSE_URL: CH } },
     );
     writeFileSync(join(OUT, `seed-${browser.label}.json`), `${run.stdout ?? ""}${run.stderr ?? ""}`);
     must(run.status === 0, `exit-seed.mjs failed for ${workspaceId}: ${run.stderr}`);
     console.log(`   ${run.stdout.trim().split("\n").join("\n   ")}`);
   }
-  seed(alice);
+  await seed(alice);
   const a = await denominators(alice.workspaceId);
   console.log(
     `   counted in clickhouse: traces=${a.total} phantom=${a.phantoms} service[exit-agent]=${a.serviceTotal} ` +
@@ -1649,7 +1676,7 @@ try {
 
   // ------------------------------------------------------ both seeded
   step("seeding bob's workspace — same shape, same ids, different words");
-  seed(bob);
+  await seed(bob);
   const b = await denominators(bob.workspaceId);
   const both = await chCount(
     `SELECT countDistinct(trace_id) FROM obstack.trace_summaries ` +
@@ -2144,10 +2171,9 @@ try {
   // doc comment stays true), the drive does.
   catalogBefore = await pgOne(`SELECT event_quota, explain_quota FROM plans WHERE id = 'free'`);
   must(catalogBefore, "the plans catalog holds no free row to lower — the migrations did not run");
-  const quotaSeed = spawnSync("node", [join(composeDir, "exit-seed.mjs"), "--lower-free-quota"], {
+  const quotaSeed = await runToEnd("node", [join(composeDir, "exit-seed.mjs"), "--lower-free-quota"], {
     cwd: repoRoot,
     env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN },
-    encoding: "utf8",
   });
   writeFileSync(join(OUT, "seed-quota.json"), `${quotaSeed.stdout ?? ""}${quotaSeed.stderr ?? ""}`);
   must(quotaSeed.status === 0, `exit-seed.mjs --lower-free-quota failed: ${quotaSeed.stderr}`);
@@ -2493,16 +2519,33 @@ try {
   // One flush past the last export, so the health row and the ledger both hold
   // everything this step sent before either is compared with a screen.
   await sleep(FLUSH_MS + 2_000);
-  ledger = await ledgerOf(alice.workspaceId);
   // BY KEY, not by workspace: alice holds two keys now — the quickstart's, which
   // carried the attribution trace, and this one — and a health claim that read
   // whichever row came back first would be a claim about neither.
-  const health = await pgOne(
-    `SELECT h.accepted, h.dropped_decode, h.dropped_unsupported, h.dropped_quota, h.last_event_at
-       FROM api_key_health h JOIN api_keys k ON k.id = h.key_id
-      WHERE h.workspace_id = $1 AND k.prefix = $2`,
-    [alice.workspaceId, prefix],
-  );
+  const healthOfKey = () =>
+    pgOne(
+      `SELECT h.accepted, h.dropped_decode, h.dropped_unsupported, h.dropped_quota, h.last_event_at
+         FROM api_key_health h JOIN api_keys k ON k.id = h.key_id
+        WHERE h.workspace_id = $1 AND k.prefix = $2`,
+      [alice.workspaceId, prefix],
+    );
+  // The flush is DUE by now, and on a busy machine it may still be writing: it
+  // gives Postgres ten seconds (`flushTimeout`) and tries again on the next tick.
+  // So a count that is short is asked for again, up to a deadline. The sleep above
+  // stays, because it is what gives a count that is too HIGH the time to show.
+  const meteredDeadline = Date.now() + 30_000;
+  ledger = await ledgerOf(alice.workspaceId);
+  let health = await healthOfKey();
+  while (
+    (ledger.events < EXPECTED_ACCEPTED ||
+      Number(health?.accepted ?? 0) < METERED_ACCEPTED ||
+      Number(health?.dropped_quota ?? 0) < EXPECTED_QUOTA_DROPS) &&
+    Date.now() < meteredDeadline
+  ) {
+    await sleep(500);
+    ledger = await ledgerOf(alice.workspaceId);
+    health = await healthOfKey();
+  }
   check(
     `the ledger holds exactly what ingest accepted — ${FILL_EVENTS} under quota, the surviving trace and the ` +
       `attribution trace's ${FIRST_SPANS}, and none of what it shed`,
@@ -2614,7 +2657,7 @@ try {
   const acceptedBeforeMetricLegs = await acceptedOnTheirKeys();
 
   step("alice's metrics go in the FRONT DOOR: three OTLP temperaments on the real /v1/metrics (D370)");
-  const metricsSeed = spawnSync(
+  const metricsSeed = await runToEnd(
     "node",
     [
       join(composeDir, "exit-seed.mjs"),
@@ -2631,7 +2674,6 @@ try {
       // command line to every process on the box, and the hygiene step at the
       // end asserts this token reached nothing this run printed or wrote.
       env: { ...process.env, SEED_METRICS_TOKEN: firstToken, INGEST_OTLP },
-      encoding: "utf8",
     },
   );
   writeFileSync(join(OUT, "seed-metrics-alice.json"), `${metricsSeed.stdout ?? ""}${metricsSeed.stderr ?? ""}`);
@@ -2664,13 +2706,12 @@ try {
    * No `--label` — nothing this leg sends is content (D467).
    */
   step("alice's cluster goes in the same FRONT DOOR: two nodes, five pods, one of them already stale (D467)");
-  const k8sSeed = spawnSync(
+  const k8sSeed = await runToEnd(
     "node",
     [join(composeDir, "exit-seed.mjs"), "--leg", "k8s", "--workspace", alice.workspaceId],
     {
       cwd: repoRoot,
       env: { ...process.env, SEED_METRICS_TOKEN: firstToken, INGEST_OTLP },
-      encoding: "utf8",
     },
   );
   writeFileSync(join(OUT, "seed-k8s-alice.json"), `${k8sSeed.stdout ?? ""}${k8sSeed.stderr ?? ""}`);
@@ -2807,8 +2848,8 @@ try {
    * every one of them is re-stated here so the transcript carries the claim
    * and not merely somebody else's exit code (which is also asserted).
    */
-  function metricsChecks(actor, answering, extra = []) {
-    const run = spawnSync(
+  async function metricsChecks(actor, answering, extra = []) {
+    const run = await runToEnd(
       "npx",
       [
         "tsx",
@@ -2821,7 +2862,7 @@ try {
         JSON.stringify(metricsSent.expectations),
         ...extra,
       ],
-      { cwd: repoRoot, env: appEnv, encoding: "utf8" },
+      { cwd: repoRoot, env: appEnv },
     );
     writeFileSync(
       join(OUT, `metrics-checks-${actor.label}.json`),
@@ -2844,11 +2885,11 @@ try {
     );
     return claims;
   }
-  metricsChecks(alice, metricsSent.expectations.map((e) => `${e.name}:${e.type}`));
+  await metricsChecks(alice, metricsSent.expectations.map((e) => `${e.name}:${e.type}`));
   // The tenancy half, asked of the OTHER stranger with ALICE's expectations:
   // bob sent no metrics at all, so his catalog naming any of hers would be the
   // discovery path reading across the boundary (D142).
-  metricsChecks(bob, ["tenancy"], ["--absent"]);
+  await metricsChecks(bob, ["tenancy"], ["--absent"]);
 
   step("/app/explore is live-wired: it renders the metric that arrived, with no SAMPLE badge (D21/D367)");
   const explore = await pageFor(
@@ -3105,7 +3146,7 @@ try {
     acceptedBefore - acceptedBeforeMetricLegs === expectedMetricPoints,
     `moved by ${acceptedBefore - acceptedBeforeMetricLegs} after ${(Date.now() - (settleDeadline - 30_000)) / 1000}s`,
   );
-  const dashboardSeed = spawnSync(
+  const dashboardSeed = await runToEnd(
     "node",
     [
       join(composeDir, "exit-seed.mjs"),
@@ -3116,7 +3157,7 @@ try {
       "--label",
       ACTORS.alice.label,
     ],
-    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN }, encoding: "utf8" },
+    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN } },
   );
   writeFileSync(join(OUT, "seed-dashboards-alice.json"), `${dashboardSeed.stdout ?? ""}${dashboardSeed.stderr ?? ""}`);
   must(dashboardSeed.status === 0, `exit-seed.mjs --leg dashboards failed: ${dashboardSeed.stderr}`);
@@ -3290,7 +3331,7 @@ try {
   await new Promise((ready) => receiver.listen(0, "0.0.0.0", ready));
   const hookTarget = `http://host.docker.internal:${receiver.address().port}/hook`;
 
-  const alertSeed = spawnSync(
+  const alertSeed = await runToEnd(
     "node",
     [
       join(composeDir, "exit-seed.mjs"),
@@ -3303,7 +3344,7 @@ try {
       "--target",
       hookTarget,
     ],
-    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN }, encoding: "utf8" },
+    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN } },
   );
   writeFileSync(join(OUT, "seed-alerts-alice.json"), `${alertSeed.stdout ?? ""}${alertSeed.stderr ?? ""}`);
   must(alertSeed.status === 0, `exit-seed.mjs --leg alerts failed: ${alertSeed.stderr}`);
@@ -3422,10 +3463,9 @@ try {
   // The key rides in the child's ENVIRONMENT, into an Authorization header,
   // and into nothing the child prints: curl -fsS writes the answer alone.
   const runRecipe = () =>
-    spawnSync("bash", ["-euo", "pipefail", "-c", recipeScript], {
+    runToEnd("bash", ["-euo", "pipefail", "-c", recipeScript], {
       cwd: repoRoot,
       env: { ...process.env, ...githubEnv, OBSTACK_INGEST_URL: INGEST_OTLP, OBSTACK_API_KEY: firstToken },
-      encoding: "utf8",
     });
   const postChange = async (token, body) => {
     const res = await fetch(`${INGEST_OTLP}/v1/changes`, {
@@ -3445,8 +3485,8 @@ try {
    * step never runs, nothing is posted — must fail the page and answer checks
    * below and never this leg's own preconditions. */
   if (!process.env.RED_WITHHOLD_CHANGES) {
-    firstRun = runRecipe();
-    secondRun = runRecipe();
+    firstRun = await runRecipe();
+    secondRun = await runRecipe();
     flagPost = await postChange(firstToken, {
       kind: "flag",
       title: flagTitle,
@@ -3564,17 +3604,17 @@ try {
   await new Promise((ready) => sloReceiver.listen(0, "0.0.0.0", ready));
   const sloHookTarget = `http://host.docker.internal:${sloReceiver.address().port}/slo`;
 
-  const sloSeed = spawnSync(
+  const sloSeed = await runToEnd(
     "node",
     [join(composeDir, "exit-seed.mjs"), "--leg", "slos", "--workspace", alice.workspaceId, "--label", ACTORS.alice.label, "--target", sloHookTarget],
-    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN }, encoding: "utf8" },
+    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN } },
   );
   writeFileSync(join(OUT, "seed-slos-alice.json"), `${sloSeed.stdout ?? ""}${sloSeed.stderr ?? ""}`);
   must(sloSeed.status === 0, `exit-seed.mjs --leg slos (alice) failed: ${sloSeed.stderr}`);
-  const bobSloSeed = spawnSync(
+  const bobSloSeed = await runToEnd(
     "node",
     [join(composeDir, "exit-seed.mjs"), "--leg", "slos", "--workspace", bob.workspaceId, "--label", ACTORS.bob.label],
-    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN }, encoding: "utf8" },
+    { cwd: repoRoot, env: { ...process.env, OBSTACK_POSTGRES_DSN: PG_DSN } },
   );
   writeFileSync(join(OUT, "seed-slos-bob.json"), `${bobSloSeed.stdout ?? ""}${bobSloSeed.stderr ?? ""}`);
   must(bobSloSeed.status === 0, `exit-seed.mjs --leg slos (bob) failed: ${bobSloSeed.stderr}`);

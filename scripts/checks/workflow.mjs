@@ -71,11 +71,21 @@ const ACTIONS = {
     },
   },
 
-  // The version decides which kind and kubectl are used, and the box has those of v1.14.0.
+  // The version decides which kind and kubectl are used, and the box has those of v1.14.0. The two
+  // limits are longer than the action's (one and four minutes), because boxes share a computer: past
+  // the first, kind goes on with a cluster that isn't ready, and past the second it gives up.
   "helm/kind-action": {
     version: "v1.14.0",
     with: ["cluster_name"],
-    script: (input) => `kind create cluster --name ${quote(input.cluster_name)} --wait 60s`,
+    script: (input) => `kind create cluster --name ${quote(input.cluster_name)} --wait 5m --config - <<'END'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      timeoutForControlPlane: 10m0s
+END`,
   },
 
   // A builder of its own, as on GitHub, so that a later `docker buildx prune` empties this one only.

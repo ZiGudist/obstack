@@ -160,9 +160,8 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
 		s.countDrop(identity, dropDecode, 1)
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "payload is over the 16MiB limit")
+		if message, ok := tooLarge(err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
 			return
 		}
 		writeJSONError(w, http.StatusBadRequest, "unreadable request body")
@@ -182,6 +181,10 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 	body, err := decompressBody(raw, r.Header.Get("Content-Encoding"))
 	if err != nil {
 		s.countDrop(identity, dropDecode, 1)
+		if message, ok := tooLarge(err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, message)
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "unreadable request body")
 		return
 	}
@@ -195,7 +198,7 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ld, skipped := vercelLogsToPdata(entries)
+	ld := vercelLogsToPdata(entries)
 	if ld.LogRecordCount() > 0 {
 		if err := s.consumeLogs(auth.ContextWithIdentity(r.Context(), identity),
 			identity.WorkspaceID, plogotlp.NewExportRequestFromLogs(ld)); err != nil {
@@ -204,10 +207,6 @@ func (s *Server) vercelHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// An entry with no usable timestamp cannot be a row; it is a drop like any
-	// other rather than a silent omission. Counted after the consume so that a
-	// delivery the sender has to repeat is not counted twice.
-	s.countDrop(identity, dropDecode, skipped)
 
 	// 200 fast, and never a status that depends on ClickHouse: Vercel marks a
 	// drain as errored after ~80% failures, and enqueue is what this endpoint
@@ -236,7 +235,7 @@ func decompressBody(raw []byte, contentEncoding string) ([]byte, error) {
 		return nil, err
 	}
 	if len(body) > maxRequestBytes {
-		return nil, errors.New("decompressed payload is over the 16MiB limit")
+		return nil, errInflatedTooLarge
 	}
 	return body, nil
 }
@@ -286,12 +285,11 @@ func decodeVercelLogs(body []byte) ([]vercelLog, error) {
 	return entries, nil
 }
 
-// vercelLogsToPdata maps entries to log records, reporting how many were
-// unmappable. One resource for the batch would be wrong — a delivery can span
-// deployments — so records group by the resource identity the entry carries.
-func vercelLogsToPdata(entries []vercelLog) (plog.Logs, int) {
+// vercelLogsToPdata maps entries to log records. One resource for the batch
+// would be wrong — a delivery can span deployments — so records group by the
+// resource identity the entry carries.
+func vercelLogsToPdata(entries []vercelLog) plog.Logs {
 	ld := plog.NewLogs()
-	skipped := 0
 
 	// The resource identity is built from fields that identify a deployment,
 	// never from the optional display name (D295): keying on `projectName`
@@ -301,14 +299,6 @@ func vercelLogsToPdata(entries []vercelLog) (plog.Logs, int) {
 	scopes := map[resourceKey]plog.LogRecordSlice{}
 
 	for _, entry := range entries {
-		if entry.Timestamp <= 0 {
-			// Without a time the row would partition into 1970 and never be
-			// found — the same refusal internal/mapping makes for OTLP records
-			// with no timestamp.
-			skipped++
-			continue
-		}
-
 		// A custom environment ("staging") is delivered beside the built-in one it
 		// runs as ("preview"), and it is the name the team knows.
 		environment := firstNonEmpty(entry.CustomEnv, entry.Environment)
@@ -344,10 +334,7 @@ func vercelLogsToPdata(entries []vercelLog) (plog.Logs, int) {
 		}
 
 		record := records.AppendEmpty()
-		// The vendor's timestamps are unix milliseconds.
-		ts := time.UnixMilli(entry.Timestamp).UTC()
-		record.SetTimestamp(pcommon.NewTimestampFromTime(ts))
-		record.SetObservedTimestamp(pcommon.NewTimestampFromTime(ts))
+		setUnixMilli(record, entry.Timestamp)
 
 		severityText, severityNumber := vercelSeverity(entry.Level)
 		record.SetSeverityText(severityText)
@@ -385,7 +372,19 @@ func vercelLogsToPdata(entries []vercelLog) (plog.Logs, int) {
 			firstNonEmpty(entry.SpanID, entry.SpanIDDot))
 	}
 
-	return ld, skipped
+	return ld
+}
+
+// setUnixMilli puts a vendor's time, in unix milliseconds, on a record. One that
+// came without a time goes on without one: internal/mapping stores it at the time
+// it arrived.
+func setUnixMilli(record plog.LogRecord, ms int64) {
+	if ms <= 0 {
+		return
+	}
+	ts := pcommon.NewTimestampFromTime(time.UnixMilli(ms))
+	record.SetTimestamp(ts)
+	record.SetObservedTimestamp(ts)
 }
 
 // vercelSeverity maps the vendor's four levels onto the OTel severity numbers.

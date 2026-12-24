@@ -63,10 +63,10 @@ class Obstack:
     def shutdown(self) -> None:
         """Flush and stop both pipelines.
 
-        The stock providers already flush at exit, so this is for processes that
-        want the last request's telemetry gone before they return — a test, a
-        short-lived job, a worker being drained. Calling it on a handle whose
-        init() failed does nothing.
+        The stock providers already flush at exit, and init() has them flush on
+        SIGTERM, so this is for processes that want the last request's telemetry
+        gone before they return — a test, a short-lived job, a worker being
+        drained. Calling it on a handle whose init() failed does nothing.
         """
         for provider in self._providers:
             try:
@@ -105,6 +105,7 @@ def _configure() -> Obstack:
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
     from ._failures import hide_headers, watch
+    from ._sigterm import send_on_sigterm
 
     os.environ.setdefault(_SEMCONV_OPT_IN, "http")
     hide_headers()
@@ -126,6 +127,9 @@ def _configure() -> Obstack:
     _try("the OpenAI instrumentation", _instrument_openai, tracer_provider)
     _try("the Anthropic instrumentation", _instrument_anthropic, tracer_provider)
     _try("the FastAPI instrumentation", _instrument_fastapi, tracer_provider)
+
+    providers = [p for p in (tracer_provider, logger_provider) if p is not None]
+    _try("sending on SIGTERM", send_on_sigterm, [p.force_flush for p in providers])
 
     return Obstack(tracer_provider, logger_provider)
 

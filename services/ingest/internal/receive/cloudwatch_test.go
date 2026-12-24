@@ -106,7 +106,9 @@ func TestCloudWatchRefusesMalformedPayload(t *testing.T) {
 	}
 }
 
-func TestCloudWatchSkipsTimestamplessEvents(t *testing.T) {
+// An event with no usable timestamp is handed on without one, for the mapping to
+// store at the time it arrived.
+func TestCloudWatchKeepsTimestamplessEvents(t *testing.T) {
 	srv, rec := startServer(t)
 	resp := post(t, srv, httpRequest{
 		path:        cloudWatchPath,
@@ -120,8 +122,14 @@ func TestCloudWatchSkipsTimestamplessEvents(t *testing.T) {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 	records := drainRecords(t, rec)
-	if len(records) != 1 {
-		t.Fatalf("consumed %d records, want only the timestamped one", len(records))
+	if len(records) != 2 {
+		t.Fatalf("consumed %d records, want both", len(records))
+	}
+	if records[0].body != "no time" || records[0].timestamp != 0 {
+		t.Errorf("first record = %q at %v, want the event with no time, without a timestamp", records[0].body, records[0].timestamp)
+	}
+	if got := records[1].timestamp.AsTime().UnixMilli(); got != 1432826855000 {
+		t.Errorf("second record's time = %d, want its own", got)
 	}
 	if records[0].serviceName != "checkout" {
 		t.Errorf("service.name = %q, want the lambda's name from the log group", records[0].serviceName)

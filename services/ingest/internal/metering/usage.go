@@ -17,7 +17,7 @@ type Usage struct {
 	Spans, Logs int64 // accepted, and billed
 	Points      int64 // metric points accepted; never billed (D368)
 
-	DroppedQuota, DroppedCardinality int64
+	DroppedUnsupported, DroppedQuota, DroppedCardinality int64
 }
 
 // Queue adds the counts to b as the UPSERTs a Meter's flush would write.
@@ -29,6 +29,7 @@ func (u Usage) Queue(b *pgx.Batch) {
 	m := newMeter(nil) // for its buckets and its rules about blank ids
 	m.RecordAccepted(u.WorkspaceID, u.KeyID, u.Spans, u.Logs)
 	m.RecordAcceptedMetrics(u.WorkspaceID, u.KeyID, u.Points)
+	m.RecordDropped(u.WorkspaceID, u.KeyID, DropUnsupported, u.DroppedUnsupported)
 	m.RecordDropped(u.WorkspaceID, u.KeyID, DropQuota, u.DroppedQuota)
 	m.RecordDropped(u.WorkspaceID, u.KeyID, DropCardinality, u.DroppedCardinality)
 	m.take().upserts(func(_, sql string, args ...any) error { //nolint:errcheck // queueing cannot fail

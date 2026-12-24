@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
 // poisonCodec is the decoder that a poison payload would produce: it panics on
@@ -166,13 +167,18 @@ type countingConsumer struct {
 	traces atomic.Int64
 }
 
-func (c *countingConsumer) ConsumeTraces(context.Context, string, ptrace.Traces) { c.traces.Add(1) }
-func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs)       {}
+func (c *countingConsumer) ConsumeTraces(context.Context, string, ptrace.Traces) mapping.Rejected {
+	c.traces.Add(1)
+	return mapping.Rejected{}
+}
+func (c *countingConsumer) ConsumeLogs(context.Context, string, plog.Logs) {}
 
 // ConsumeMetrics only needs to exist for this codec harness — it never sends
 // metrics — so there is nothing to count and nothing to drop.
-func (c *countingConsumer) ConsumeMetrics(context.Context, string, pmetric.Metrics) int { return 0 }
-func (c *countingConsumer) count() int64                                                { return c.traces.Load() }
+func (c *countingConsumer) ConsumeMetrics(context.Context, string, pmetric.Metrics) mapping.Rejected {
+	return mapping.Rejected{}
+}
+func (c *countingConsumer) count() int64 { return c.traces.Load() }
 
 func codecTraceFixture() ptrace.Traces {
 	td := ptrace.NewTraces()

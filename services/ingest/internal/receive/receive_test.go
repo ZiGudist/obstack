@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"hash/fnv"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/changes"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -55,18 +58,19 @@ type recorder struct {
 	metrics    []pmetric.Metrics
 	workspaces []string
 
-	// metricDrops is what ConsumeMetrics reports back across the Consumer
+	// rejected is what ConsumeMetrics reports back across the Consumer
 	// boundary — standing in for the SeriesCache's D376 admission decision the
 	// real Writer would make — so metrics_test.go can drive the cardinality
 	// countDrop proof without a real cache or ClickHouse.
-	metricDrops int
+	rejected mapping.Rejected
 }
 
-func (r *recorder) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.Traces) {
+func (r *recorder) ConsumeTraces(_ context.Context, workspaceID string, td ptrace.Traces) mapping.Rejected {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.traces = append(r.traces, td)
 	r.workspaces = append(r.workspaces, workspaceID)
+	return r.rejected
 }
 
 func (r *recorder) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs) {
@@ -76,12 +80,12 @@ func (r *recorder) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Lo
 	r.workspaces = append(r.workspaces, workspaceID)
 }
 
-func (r *recorder) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) (cardinalityDrops int) {
+func (r *recorder) ConsumeMetrics(_ context.Context, workspaceID string, md pmetric.Metrics) mapping.Rejected {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.metrics = append(r.metrics, md)
 	r.workspaces = append(r.workspaces, workspaceID)
-	return r.metricDrops
+	return r.rejected
 }
 
 func (r *recorder) counts() (traces, logs int) {
@@ -258,7 +262,7 @@ func (m *fakeMeter) droppedRecords(t *testing.T, reason metering.DropReason) int
 // record, so the recovery paths on both transports can be exercised.
 type panicker struct{}
 
-func (panicker) ConsumeTraces(context.Context, string, ptrace.Traces) {
+func (panicker) ConsumeTraces(context.Context, string, ptrace.Traces) mapping.Rejected {
 	panic("consumer exploded on traces")
 }
 
@@ -266,7 +270,7 @@ func (panicker) ConsumeLogs(context.Context, string, plog.Logs) {
 	panic("consumer exploded on logs")
 }
 
-func (panicker) ConsumeMetrics(context.Context, string, pmetric.Metrics) int {
+func (panicker) ConsumeMetrics(context.Context, string, pmetric.Metrics) mapping.Rejected {
 	panic("consumer exploded on metrics")
 }
 
@@ -682,5 +686,57 @@ func TestGRPCInheritsQuotaSampling(t *testing.T) {
 
 	if got := rec.consumedSpans(); !slices.Equal(got, []string{"00000000000000000000000000000001"}) {
 		t.Fatalf("gRPC spans through = %v, want only the surviving trace", got)
+	}
+}
+
+// Spans that are not stored are reported on both transports, and are neither
+// counted as accepted nor billed.
+func TestRejectedSpansAreAPartialSuccess(t *testing.T) {
+	meter := &fakeMeter{}
+	srv := start(t, serverOptions{meter: meter, consumer: &recorder{
+		rejected: mapping.Rejected{Spans: mapping.RejectedRecords{Count: 1, First: "op"}},
+	}})
+	accepted := metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalTraces)
+	before := testutil.ToFloat64(accepted)
+
+	td := traceFixture()
+	td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().AppendEmpty().SetName("op")
+	stored := td.SpanCount() - 1
+	req := ptraceotlp.NewExportRequestFromTraces(td)
+	check := func(name string, resp ptraceotlp.ExportResponse) {
+		t.Helper()
+		got := resp.PartialSuccess()
+		if got.RejectedSpans() != 1 || !strings.HasPrefix(got.ErrorMessage(), `Spans rejected. 1 (first span: "op"): each lacks a trace id`) {
+			t.Errorf("%s: rejected %d, %q", name, got.RejectedSpans(), got.ErrorMessage())
+		}
+	}
+
+	httpResp := post(t, srv, httpRequest{
+		path: "/v1/traces", contentType: contentTypeProto, body: mustMarshal(t, req.MarshalProto), bearer: "Bearer " + testKey,
+	})
+	raw, err := io.ReadAll(httpResp.Body)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	resp := ptraceotlp.NewExportResponse()
+	if err := resp.UnmarshalProto(raw); err != nil || httpResp.StatusCode != http.StatusOK {
+		t.Fatalf("answer = %d %q (%v), want a 200 with an export response", httpResp.StatusCode, raw, err)
+	}
+	check("http", resp)
+
+	ctx, cancel := exportContext(t, "Bearer "+testKey)
+	defer cancel()
+	resp, err = ptraceotlp.NewGRPCClient(dial(t, srv)).Export(ctx, req)
+	if err != nil {
+		t.Fatalf("grpc export: %v", err)
+	}
+	check("grpc", resp)
+
+	if delta := testutil.ToFloat64(accepted) - before; int(delta) != 2*stored {
+		t.Errorf("accepted_total moved by %v, want %d", delta, 2*stored)
+	}
+	want := acceptedCall{workspaceID, keyID, int64(stored), 0}
+	if len(meter.accepted) != 2 || meter.accepted[0] != want || meter.accepted[1] != want {
+		t.Errorf("metered %v, want %v twice", meter.accepted, want)
 	}
 }

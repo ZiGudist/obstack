@@ -94,9 +94,10 @@ processors:
     detectors: [env]
 
   # Brokers, partitions, replicas, in-sync replicas and group members are current
-  # levels, but they leave the receiver typed as cumulative sums. Ingest would
-  # store their change: a cluster with three healthy brokers would read 0.
-  # `cumulative_to_delta` skips sums that can go down, so it does not help.
+  # levels, but they leave the receiver typed as cumulative sums that can go down.
+  # Older versions of obstack store the change of these: a cluster with three
+  # healthy brokers would read 0. `cumulative_to_delta` skips them, so it does not
+  # help.
   transform/levels:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false

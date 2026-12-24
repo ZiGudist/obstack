@@ -982,13 +982,14 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
           <Stat label="receive-path errors" value={ingest.receiveErrors} warn />
           {limited && <Stat label="sampled out (quota)" value={ingest.droppedQuota} warn />}
         </div>
-        {/* The basis and the staleness in one sentence (D162): these are drops
-            counted where a request is decoded, so a failure further in — a
-            write that could not be enqueued — is not among them, and the whole
-            row set is as old as the last metering flush. */}
+        {/* The basis and the staleness in one sentence (D162): these are requests
+            that could not be read and records that cannot be stored, both refused
+            in the answer to the sender, so a failure further in — a write that
+            could not be enqueued — is not among them, and the whole row set is as
+            old as the last metering flush. */}
         <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
           {ingest.asOf
-            ? `receive-path errors, as of ${ingest.asOf} — write-path failures are not counted here`
+            ? `receive-path errors, as of ${ingest.asOf} — requests obstack could not read and records it cannot store; write-path failures are not counted here`
             : "no events on any key yet — these counts start with the first accepted record"}
         </p>
 

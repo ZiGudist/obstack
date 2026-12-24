@@ -6,16 +6,19 @@ import { postgresTelemetry } from "@/server/telemetry-store";
 // the auth stack (see `dataForSession`).
 import type { SessionContext } from "@/server/session";
 import { NOW } from "@/mock/generate";
-import { streamLogs } from "@/mock/logstream";
+import { streamLogDetail, streamLogs } from "@/mock/logstream";
 import { statCards, timeseries } from "@/mock/metrics";
 import { allTraces, getTrace as getMockTrace } from "@/mock/traces";
 import { DEFAULT_LOG_SEVERITY, SEVERITY_ORDER } from "@/lib/logs-filter";
 import {
   DEFAULT_LOG_RANGE_MS,
   capLogRows,
+  optionNames,
+  queryLogLine,
   queryLogSearch,
   type LogFilter,
   type LogLine,
+  type LogLineMatches,
   type LogSearchResult,
 } from "@/server/queries/logs";
 import {
@@ -41,7 +44,7 @@ export type {
 } from "@/server/queries/overview";
 export type { TraceFilter, TraceSearchResult } from "@/server/queries/traces";
 export { DEFAULT_TRACE_RANGE_MS, TRACE_PAGE_SIZE } from "@/server/queries/traces";
-export type { LogFilter, LogLine, LogSearchResult } from "@/server/queries/logs";
+export type { LogFilter, LogLine, LogLineMatches, LogSearchResult } from "@/server/queries/logs";
 export { DEFAULT_LOG_RANGE_MS, LOG_SEARCH_CAP } from "@/server/queries/logs";
 // The logs URL vocabulary is NOT re-exported: it lives in `@/lib/logs-filter`
 // (D65), which the page and the bar import directly — a facade passthrough
@@ -177,8 +180,8 @@ export function mockLogMatches(line: LogLine, q: string): boolean {
 }
 
 /**
- * Mock `/app/logs` search over an explicit line list: filter, cap, pod options
- * — the same `LogSearchResult` shape `queryLogSearch` answers. The list is a
+ * Mock `/app/logs` search over an explicit line list: filter, cap, options —
+ * the same `LogSearchResult` shape `queryLogSearch` answers. The list is a
  * parameter so tests can drive fixtures the mock stream does not contain;
  * `searchLogs` below always passes `streamLogs`, which `mock/logstream.ts`
  * already sorts newest-first, so the rendered order matches live's
@@ -196,6 +199,7 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
   const matched = inWindow.filter(
     (line) =>
       SEVERITY_ORDER.indexOf(line.severity) >= minRank &&
+      (!filter.service || line.service === filter.service) &&
       (!filter.pod || line.pod === filter.pod) &&
       (!filter.onTraceOnly || Boolean(line.traceId)) &&
       mockLogMatches(line, filter.q ?? ""),
@@ -204,7 +208,8 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
     ...capLogRows(matched),
     // Same rule as live: the window and the carrier state decide the options,
     // never the other filters.
-    pods: [...new Set(inWindow.filter((line) => line.pod).map((line) => line.pod))].sort(),
+    services: optionNames(inWindow.map((line) => line.service)),
+    pods: optionNames(inWindow.map((line) => line.pod)),
     nowMs: NOW,
   };
 }
@@ -224,8 +229,10 @@ export interface WorkspaceData {
   /** the traces-list read (D44): one page plus the exact filtered total */
   searchTraces(filter?: TraceFilter): Promise<TraceSearchResult>;
   getOverview(range?: OverviewRange): Promise<Overview>;
-  /** the `/app/logs` read: one capped window plus its pod options (D44/D48) */
+  /** the `/app/logs` read: one capped window plus its filter options (D44/D48) */
   searchLogs(filter?: LogFilter): Promise<LogSearchResult>;
+  /** one of its lines, whole; undefined when this workspace has none by that id */
+  getLogLine(id: string): Promise<LogLineMatches | undefined>;
 }
 
 /**
@@ -248,6 +255,10 @@ const MOCK_DATA: WorkspaceData = {
   async searchLogs(filter = {}) {
     return mockSearchLogs(streamLogs, filter);
   },
+  async getLogLine(id) {
+    const line = streamLogDetail(id);
+    return line && { lines: [{ ...line, copies: 1 }], total: 1 };
+  },
 };
 
 /**
@@ -268,6 +279,7 @@ export function dataForWorkspace(workspaceId: string): WorkspaceData {
     searchTraces: (filter = {}) => queryTraceSearch(ch, filter),
     getOverview: (range = "6h") => queryOverview(ch, range),
     searchLogs: (filter = {}) => queryLogSearch(ch, filter),
+    getLogLine: (id) => queryLogLine(ch, id),
   };
 }
 

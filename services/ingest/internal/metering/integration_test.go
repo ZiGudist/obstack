@@ -312,7 +312,7 @@ func TestUsageWritesTheRowsAFlushWould(t *testing.T) {
 			t.Fatalf("usage batch: %v", err)
 		}
 	}
-	u := Usage{WorkspaceID: "ws_alice", KeyID: "key_alice", Spans: 3, Logs: 2, Points: 4, DroppedQuota: 5, DroppedCardinality: 6}
+	u := Usage{WorkspaceID: "ws_alice", KeyID: "key_alice", Spans: 3, Logs: 2, Points: 4, DroppedUnsupported: 7, DroppedQuota: 5, DroppedCardinality: 6}
 	send(u)
 	send(u)
 	// A key that is not known is not a row that can be written; the bill still is.
@@ -322,8 +322,8 @@ func TestUsageWritesTheRowsAFlushWould(t *testing.T) {
 		t.Errorf("ledger = %d spans / %d logs, want 7/4: metric points are not billed", spans, logs)
 	}
 	h := healthRow(ctx, t, dsn, "key_alice")
-	if h.accepted != 18 || h.droppedQuota != 10 || h.droppedCardinality != 12 || h.droppedDecode != 0 || h.droppedUnsupported != 0 {
-		t.Errorf("health = %+v, want accepted 18, dropped_quota 10, dropped_cardinality 12", h)
+	if h.accepted != 18 || h.droppedQuota != 10 || h.droppedCardinality != 12 || h.droppedDecode != 0 || h.droppedUnsupported != 14 {
+		t.Errorf("health = %+v, want accepted 18, dropped_unsupported 14, dropped_quota 10, dropped_cardinality 12", h)
 	}
 	if h.lastEventAt == nil {
 		t.Error("last_event_at is NULL after accepted records")

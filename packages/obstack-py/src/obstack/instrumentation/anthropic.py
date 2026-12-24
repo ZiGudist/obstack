@@ -1,14 +1,16 @@
 """Anthropic messages instrumentation.
 
-The same shape as the OpenAI module, over `create` and `stream` of `Messages` and
-`AsyncMessages`. Two differences are Anthropic's, not obstack's: the
+The same shape as the OpenAI module, over `create`, `parse` and `stream` of `Messages`
+and `AsyncMessages`, of the beta API as well. Each of the three sends a request of its
+own. The rest gets its messages through them: the tool runner, and the threads of
+newer versions. Two differences are Anthropic's, not obstack's: the
 response body is a list of typed content blocks rather than a single string, and
 the stop reason is called `stop_reason` — passed through verbatim into the
 `gen_ai.response.finish_reasons` array, because normalising provider vocabularies
 into a common one would be inventing a fact the provider never stated.
 
 A streamed message is recorded either way. `create(stream=True)` returns the stream;
-`client.messages.stream(...)` returns a manager, which makes the call when the
+`messages.stream(...)` returns a manager, which makes the call when the
 application enters it, so that is where the span begins.
 
 Anthropic's SDK traces itself since 1.14.0, so on those versions a call obstack
@@ -18,6 +20,7 @@ adding one to the calls recorded here.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 from types import SimpleNamespace
@@ -35,8 +38,23 @@ from . import _genai, _self_tracing
 
 _log = logging.getLogger(__name__)
 
-_MODULE = "anthropic.resources.messages"
+# Where there is a `Messages` and an `AsyncMessages`. The beta API is there since 0.36,
+# its `stream` since 0.43, its `parse` since 0.73 and the other `parse` since 0.77.
+# Bedrock and Vertex have a class of their own for the beta API, with the methods of
+# the first one copied into it, so that patching that one does not reach them.
+_MODULES = (
+    "anthropic.resources.messages",
+    "anthropic.resources.beta.messages",
+    "anthropic.lib.bedrock._beta_messages",
+    "anthropic.lib.vertex._beta_messages",
+)
+
+# What `stream()` returns, for a client and for an async one.
 _STREAMING_MODULE = "anthropic.lib.streaming"
+_MANAGERS = (
+    ("MessageStreamManager", "AsyncMessageStreamManager"),
+    ("BetaMessageStreamManager", "BetaAsyncMessageStreamManager"),
+)
 
 # Where a manager keeps what the application passed to `stream()`.
 _ASKED = "_obstack_asked"
@@ -57,32 +75,51 @@ class AnthropicInstrumentor(BaseInstrumentor):
         self._provider = kwargs.get("tracer_provider") or get_tracer_provider()
         _self_tracing.yield_to_obstack(self._provider)
         tracer = get_tracer(TRACER_NAME, __version__, tracer_provider=self._provider)
-        wrap_function_wrapper(_MODULE, "Messages.create", _wrapper(tracer))
-        wrap_function_wrapper(_MODULE, "AsyncMessages.create", _awrapper(tracer))
-        wrap_function_wrapper(_MODULE, "Messages.stream", _remember)
-        wrap_function_wrapper(_MODULE, "AsyncMessages.stream", _remember)
-        wrap_function_wrapper(
-            _STREAMING_MODULE, "MessageStreamManager.__enter__", _enter_wrapper(tracer)
-        )
-        wrap_function_wrapper(
-            _STREAMING_MODULE,
-            "AsyncMessageStreamManager.__aenter__",
-            _aenter_wrapper(tracer),
-        )
+        for messages, async_messages, names in _messages():
+            for name in names:
+                sync = _remember if name == "stream" else _wrapper(tracer)
+                wrap_function_wrapper(messages, name, sync)
+                asynchronous = _remember if name == "stream" else _awrapper(tracer)
+                wrap_function_wrapper(async_messages, name, asynchronous)
+        for manager, async_manager in _managers():
+            wrap_function_wrapper(manager, "__enter__", _enter_wrapper(tracer))
+            wrap_function_wrapper(async_manager, "__aenter__", _aenter_wrapper(tracer))
 
     def _uninstrument(self, **kwargs: Any) -> None:
-        from anthropic.lib.streaming import (
-            AsyncMessageStreamManager,
-            MessageStreamManager,
-        )
-        from anthropic.resources.messages import AsyncMessages, Messages
-
-        for name in ("create", "stream"):
-            unwrap(Messages, name)
-            unwrap(AsyncMessages, name)
-        unwrap(MessageStreamManager, "__enter__")
-        unwrap(AsyncMessageStreamManager, "__aenter__")
+        for messages, async_messages, names in _messages():
+            for name in names:
+                unwrap(messages, name)
+                unwrap(async_messages, name)
+        for manager, async_manager in _managers():
+            unwrap(manager, "__enter__")
+            unwrap(async_manager, "__aenter__")
         _self_tracing.restore(self._provider)
+
+
+def _messages() -> list[tuple[type, type, list[str]]]:
+    """The classes that make a call in this version, each with its methods that do.
+
+    A list, so that every copy is made before the first original is patched.
+    """
+    found = []
+    for module in _MODULES:
+        try:
+            of = importlib.import_module(module)
+            messages, async_messages = of.Messages, of.AsyncMessages
+        except (ImportError, AttributeError):
+            continue
+        names = [n for n in ("create", "parse", "stream") if hasattr(messages, n)]
+        found.append((messages, async_messages, names))
+    return found
+
+
+def _managers() -> list[tuple[type, type]]:
+    streaming = importlib.import_module(_STREAMING_MODULE)
+    return [
+        (getattr(streaming, name), getattr(streaming, async_name))
+        for name, async_name in _MANAGERS
+        if hasattr(streaming, name)
+    ]
 
 
 def _wrapper(tracer: Tracer) -> Callable[..., Any]:
@@ -217,6 +254,10 @@ class _Events:
     def __call__(self, event: Any) -> _genai.Event:
         if event.type == "content_block_start":
             block = event.content_block
+            if block.type == "fallback":
+                # The model that was asked declined, and this one answers.
+                to = _genai.field(_genai.field(block, "to"), "model")
+                self._model = to or self._model
             # The name of a tool, or reasoning, which can be unreadable `data`.
             output = any(getattr(block, name, None) for name in _OUTPUT)
             text = block.text if block.type == "text" else ""

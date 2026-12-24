@@ -80,6 +80,18 @@ SEARCH_MODEL = "search"
 FOUND_TOKENS = 400
 FOUND_CACHED_TOKENS = 300
 
+# Blocks beside the text: the model's reasoning, tools that ran at the provider, a
+# summary of what came before, and one that no version of the client knows.
+BLOCKS_MODEL = "blocks"
+# The model that was asked declines, and another one answers.
+FALLBACK_MODEL = "fallback"
+FALLBACK_ANSWERED_BY = "claude-obstack-fallback"
+# It asks for a tool once, and answers when it has the result.
+TOOL_RUN_MODEL = "tool-run"
+
+# The model of every request, in the order they came.
+requested: list[str] = []
+
 # How many requests asked for FLAKY_MODEL so far.
 _flaky_requests = itertools.count(1)
 
@@ -307,6 +319,40 @@ def _events(events: list[dict[str, Any]]) -> bytes:
     ).encode()
 
 
+_BLOCKS: list[dict[str, Any]] = [
+    {"type": "thinking", "thinking": "Hm.", "signature": "obstack-fake"},
+    {"type": "redacted_thinking", "data": "obstack-fake"},
+    {
+        "type": "server_tool_use",
+        "id": "srvtoolu_obstack_fake",
+        "name": "bash_code_execution",
+        "input": {"command": "date"},
+    },
+    {
+        "type": "bash_code_execution_tool_result",
+        "tool_use_id": "srvtoolu_obstack_fake",
+        "content": {
+            "type": "bash_code_execution_result",
+            "stdout": "today",
+            "stderr": "",
+            "return_code": 0,
+            "content": [],
+        },
+    },
+    {"type": "container_upload", "file_id": "file_obstack_fake"},
+    {"type": "compaction", "content": "They talked about p99."},
+    {"type": "hologram", "text": None, "shape": {"sides": 3}},
+]
+
+
+_FALLBACK: dict[str, Any] = {
+    "type": "fallback",
+    "from": {"model": ANTHROPIC_MODEL},
+    "to": {"model": FALLBACK_ANSWERED_BY},
+    "trigger": {"type": "refusal", "category": None},
+}
+
+
 def _anthropic_body(model: str) -> dict[str, Any]:
     content: dict[str, Any] = {"type": "text", "text": ANTHROPIC_ANSWER}
     if model == TOOL_MODEL:
@@ -316,6 +362,8 @@ def _anthropic_body(model: str) -> dict[str, Any]:
             "name": "look_up",
             "input": {"what": "p99"},
         }
+    if model == JSON_MODEL:
+        content["text"] = JSON_ANSWER
     search = {
         "type": "server_tool_use",
         "id": "srvtoolu_obstack_fake",
@@ -327,7 +375,12 @@ def _anthropic_body(model: str) -> dict[str, Any]:
         "type": "message",
         "role": "assistant",
         "model": ANTHROPIC_MODEL,
-        "content": [search, content] if model == SEARCH_MODEL else [content],
+        "content": [
+            *([search] if model == SEARCH_MODEL else []),
+            *(_BLOCKS if model == BLOCKS_MODEL else []),
+            *([_FALLBACK] if model == FALLBACK_MODEL else []),
+            content,
+        ],
         "stop_reason": "tool_use" if model == TOOL_MODEL else ANTHROPIC_STOP_REASON,
         "stop_sequence": None,
         "usage": {
@@ -335,6 +388,8 @@ def _anthropic_body(model: str) -> dict[str, Any]:
             "output_tokens": ANTHROPIC_OUTPUT_TOKENS,
         },
     }
+    if model == FALLBACK_MODEL:
+        body["model"] = FALLBACK_ANSWERED_BY
     if model in (CACHED_MODEL, SEARCH_MODEL):
         body["usage"].update(
             cache_read_input_tokens=CACHE_READ_TOKENS,
@@ -357,7 +412,7 @@ def _anthropic_stream(model: str) -> bytes:
     final = _anthropic_body(model)
     *searches, content = final["content"]
     index = len(searches)
-    opening = {**final, "content": [], "stop_reason": None}
+    opening = {**final, "content": [], "stop_reason": None, "model": ANTHROPIC_MODEL}
     before = _anthropic_body(CACHED_MODEL if model == SEARCH_MODEL else model)
     # The output count here is no count yet.
     opening["usage"] = {**before["usage"], "output_tokens": 1}
@@ -376,13 +431,13 @@ def _anthropic_stream(model: str) -> bytes:
         empty = {**content, "text": ""}
         deltas = [
             {"type": "text_delta", "text": text}
-            for text in (ANTHROPIC_ANSWER[:20], ANTHROPIC_ANSWER[20:])
+            for text in (content["text"][:20], content["text"][20:])
         ]
     events: list[dict[str, Any]] = [
         {"type": "message_start", "message": opening},
         *(
-            {"type": f"content_block_{edge}", "index": 0, "content_block": search}
-            for search in searches
+            {"type": f"content_block_{edge}", "index": at, "content_block": search}
+            for at, search in enumerate(searches)
             for edge in ("start", "stop")
         ),
         {"type": "content_block_start", "index": index, "content_block": empty},
@@ -416,6 +471,12 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length) or b"{}")
         model = request.get("model")
+        requested.append(model)
+        # The beta API is the same address with `?beta=true`.
+        self.path = self.path.partition("?")[0]
+        if model == TOOL_RUN_MODEL:
+            has_result = "tool_result" in json.dumps(request["messages"])
+            model = ANTHROPIC_MODEL if has_result else TOOL_MODEL
         flaky = model == FLAKY_MODEL and next(_flaky_requests) % 2
 
         if model == FAILING_MODEL or flaky:

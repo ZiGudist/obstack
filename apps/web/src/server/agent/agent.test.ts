@@ -91,6 +91,15 @@ test("prompts and completions never reach the model, from any tool", async () =>
   assert.doesNotMatch(JSON.stringify(tracePanel(trace)), new RegExp(SECRET));
 });
 
+test("a trace too long to read keeps its failed span, and the cut is stated", async () => {
+  const steps = Array.from({ length: 180 }, (_, i) => span({ id: `step${i}`, parentId: "s1", startMs: i, attrs: { note: "n".repeat(280) } }));
+  const long = { ...trace, spans: [span({}), ...steps, span({ id: "cause", parentId: "step179", startMs: 200, status: "error", statusMessage: "disk full" })] };
+  const { text } = await runTool("get_trace", { id: TRACE_ID }, { ...ctx, data: { ...ctx.data, getTrace: async () => long } });
+  assert.ok(text.length <= 40_000, String(text.length));
+  assert.match(text, /spans \(\d+ of 182, truncated, no failed left out\)/);
+  assert.match(text, /\n {6}cause .* error "disk full"/);
+});
+
 test("the history only ever grows, and the model's own blocks go back unchanged", async () => {
   const model = scripted(use("query_traces", {}, "a"), use("get_trace", { id: TRACE_ID }, "b"), say("done"));
   const { record } = await run(model);
@@ -250,6 +259,8 @@ test("without a model there is no agent, in Explain's fake mode too, and the scr
 test("a scripted answer says no AI model wrote it", async () => {
   const { record } = await run(fakeAgent, "Why did the last run fail?");
   assert.ok(record.answer.startsWith(SCRIPTED_NOTICE));
+  assert.match(record.answer, /It broke in the \*\*llm\*\* layer, at `api\/generate`/, "the failed span is found where it stands, under its parent");
+  assert.match(record.answer, /The error it recorded: `rate limited`/);
   assert.match(record.answer, new RegExp(`/app/traces/${TRACE_ID}`));
   assert.doesNotMatch(record.answer, /0{32}/);
 });

@@ -1,6 +1,6 @@
 import type { AgentPanel, PanelSpan } from "./agent-types";
-import { spanTree } from "./span-tree";
-import type { Span, Trace } from "./types";
+import { shownRows, spanTree } from "./span-tree";
+import type { Trace } from "./types";
 
 /** The evidence helpers both the server and the demo build panels with. */
 
@@ -17,17 +17,6 @@ const MAX_SPANS = 60;
 
 /** The trace as a tree, keeping every failed span and the path down to it when there are too many to draw. */
 export function tracePanel(trace: Trace): AgentPanel {
-  const byId = new Map(trace.spans.map((span) => [span.id, span]));
-  const rows = spanTree(trace.spans);
-
-  const keep = new Set<string>();
-  for (const span of trace.spans.filter((s) => s.status === "error")) {
-    for (let at: Span | undefined = span; at && !keep.has(at.id) && keep.size < MAX_SPANS; at = byId.get(at.parentId ?? "")) {
-      keep.add(at.id);
-    }
-  }
-  for (const { span } of rows) if (keep.size < MAX_SPANS) keep.add(span.id);
-
   return {
     kind: "trace",
     key: `trace:${trace.id}`,
@@ -36,21 +25,19 @@ export function tracePanel(trace: Trace): AgentPanel {
     durationMs: trace.durationMs,
     status: trace.status,
     spanCount: trace.spanCount,
-    spans: rows
-      .filter(({ span }) => keep.has(span.id))
-      .map(
-        ({ span, depth, top }): PanelSpan => ({
-          id: span.id,
-          name: clip(span.name, 120),
-          service: span.service,
-          layer: span.layer,
-          depth,
-          startMs: span.startMs,
-          durationMs: span.durationMs,
-          status: span.status,
-          ...(top ? { top } : {}),
-          ...(span.statusMessage ? { statusMessage: clip(span.statusMessage, MAX_STRING) } : {}),
-        }),
-      ),
+    spans: shownRows(spanTree(trace.spans), MAX_SPANS).map(
+      ({ span, depth, top }): PanelSpan => ({
+        id: span.id,
+        name: clip(span.name, 120),
+        service: span.service,
+        layer: span.layer,
+        depth,
+        startMs: span.startMs,
+        durationMs: span.durationMs,
+        status: span.status,
+        ...(top ? { top } : {}),
+        ...(span.statusMessage ? { statusMessage: clip(span.statusMessage, MAX_STRING) } : {}),
+      }),
+    ),
   };
 }

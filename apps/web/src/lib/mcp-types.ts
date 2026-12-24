@@ -113,7 +113,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "get_trace",
     kind: "read",
     description:
-      "One trace by id: spans across the api, agent, tool and llm layers, prompts and completions, tokens, cost, correlated logs and Kubernetes events. A token count or a cost that is not there was not reported or is not known: it is not 0",
+      "One trace by id: spans across the api, agent, tool and llm layers, prompts and completions, tokens, cost, correlated logs and Kubernetes events. A token count or a cost that is not there was not reported or is not known: it is not 0. parentId names the span above; parentNotReceived lists the spans whose parent never arrived, so what called them is not known",
     example: 'get_trace({ id: "a3f8c1d92b6e407f" })',
   },
   {

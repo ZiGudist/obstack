@@ -132,7 +132,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     layer: "agent",
     detail: (a) => String(a.id ?? "").slice(0, 12),
     panel: (result) => tracePanel(result as Trace),
-    text: (result) => clip(describeTrace(result as Trace), 40_000),
+    text: (result) => clip(describeTrace(result as Trace, 40_000), 40_000),
   },
   search_logs: {
     label: "Searched logs",

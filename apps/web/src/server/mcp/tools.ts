@@ -16,6 +16,7 @@ import {
   type McpSetupTarget,
   type McpToolName,
 } from "@/lib/mcp-types";
+import { spanTree } from "@/lib/span-tree";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
 import { KEY_NAME_MAX, issueApiKey, parseKeyName } from "@/server/api-keys";
@@ -107,7 +108,9 @@ const getTrace: ToolDefinition<{ id: string }> = {
   handler: ({ id }, ctx) =>
     guard("get_trace", "the trace store", async () => {
       const trace = await ctx.data.getTrace(id);
-      return trace ? ok(asObject(trace)) : refusal(noSuch("trace"));
+      if (!trace) return refusal(noSuch("trace"));
+      const cutOff = spanTree(trace.spans).filter((row) => row.top === "orphan").map((row) => row.span.id);
+      return ok(asObject(cutOff.length ? { ...trace, parentNotReceived: cutOff } : trace));
     }),
 };
 

@@ -77,12 +77,19 @@ func (e *Evaluator) TickRules(ctx context.Context) error {
 	unread, err := e.evaluateDue(ctx, cronClaimSQL, cronBudget)
 	err = tickError("alert rules", unread, err)
 
-	left := cronBudget - tickBudget(time.Since(start))
-	if left <= 0 { // zero would be no limit at all
+	budget := logBudgetAfter(time.Since(start))
+	if budget == noBudget {
 		return errors.Join(err, errors.New("the other alert rules left no time for those on log lines"))
 	}
-	unread, logsErr := e.evaluateDue(ctx, cronClaimLogsSQL, min(logBudget, left))
+	unread, logsErr := e.evaluateDue(ctx, cronClaimLogsSQL, budget)
 	return errors.Join(err, tickError("alert rules on log lines", unread, logsErr))
+}
+
+// logBudgetAfter is what a tick that has run for spent can give the rules on log
+// lines. noBudget is the answer when nothing is left, and never one to run with:
+// to evaluateDue it means no limit at all.
+func logBudgetAfter(spent time.Duration) tickBudget {
+	return max(noBudget, min(logBudget, cronBudget-tickBudget(spent)))
 }
 
 // TickSLOs is TickRules for SLOs. A measured SLO is due again five minutes

@@ -420,6 +420,19 @@ func TestAWebhookSaysWhatALogRuleWatches(t *testing.T) {
 	}
 }
 
+func TestLogRulesStayInsideTheTickBudget(t *testing.T) {
+	for spent, want := range map[time.Duration]time.Duration{
+		0:                20 * time.Second,
+		35 * time.Second: 15 * time.Second,
+		50 * time.Second: 0,
+		70 * time.Second: 0,
+	} {
+		if got := time.Duration(logBudgetAfter(spent)); got != want {
+			t.Errorf("after %v the rules on log lines get %v, want %v", spent, got, want)
+		}
+	}
+}
+
 // Cron comes a few seconds into a minute, and a claim that compares with now()
 // would skip every other one of them.
 func TestCronClaimsWhatIsDueThisMinute(t *testing.T) {

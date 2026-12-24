@@ -199,7 +199,7 @@ not send logs themselves, or each line arrives twice.
 ## A collector, if you need one
 
 Most projects do not. Add one if an app can only send over gRPC, which obstack's
-cloud does not take, or if it cannot send its counters as deltas.
+cloud does not take.
 
 1. Add a service from the image `otel/opentelemetry-collector-contrib:0.158.0`.
    Name it `obstack-collector`. Give it one replica and no public domain.

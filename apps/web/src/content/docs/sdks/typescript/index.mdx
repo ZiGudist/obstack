@@ -30,22 +30,22 @@ unhelpful git error 128.
 ## The two lines
 
 ```ts
+// telemetry.ts
 import { init } from "obstack-js";
 init();
 ```
 
-`init()` must run **before** the libraries it instruments are imported —
-`openai`, `@anthropic-ai/sdk` and `node:http` are patched as they are required,
-and a module loaded earlier keeps its unpatched copy. In practice that means
-these two lines are the first thing your entry point does.
+Give them a file of their own, and import it before everything else. That is right
+in ES modules and in CommonJS, which differ in how much the order matters: see
+[Module systems](#module-systems).
 
 Then wrap the steps worth seeing:
 
 ```ts
-import { init, traceAgent, traceTool } from "obstack-js";
-init();
+import "./telemetry.js"; // first
+import OpenAI from "openai";
+import { traceAgent, traceTool } from "obstack-js";
 
-const OpenAI = require("openai").OpenAI;      // after init()
 const openai = new OpenAI();
 
 export async function answer(question: string) {
@@ -202,6 +202,8 @@ A broken telemetry endpoint never breaks the application.
 - When telemetry can't be delivered, because the address doesn't answer or the
   key is refused, one line on the console says so, once for each problem and
   without the key.
+- In CommonJS, when a client was loaded before `init()`, one line on the console
+  says that its calls are not recorded unless you pass it to `wrap()`.
 - obstack reads a copy of each response, so `.asResponse()` and
   `.withResponse()` work as they do without it.
 - `traceAgent` / `traceTool` call your function directly if a span cannot be
@@ -237,7 +239,52 @@ and 6 keep the counts `ai` gave them.
 
 ## Module systems
 
-The build is CommonJS, and CJS is what the patching is verified against.
-In a native ES module, calls to `openai` and `@anthropic-ai/sdk` get no span from
-obstack. `traceAgent`, `traceTool` and the Vercel-AI path patch nothing and work
-under ESM either way.
+ES modules and CommonJS give the same spans. They differ in when `init()` has to run:
+
+- **ES modules** (`"type": "module"`, or `.mjs`): before the first call. It may stand
+  below the imports, and a client that exists already is recorded too. To do that,
+  `init()` loads the clients you have installed. If you load the file with a flag, use
+  `--import`, not `--require`.
+- **CommonJS** (`require()`, and TypeScript's `import` when it compiles to CommonJS):
+  before `openai`, `@anthropic-ai/sdk` and `node:http` are loaded. If one of the two
+  clients was loaded earlier, one line on the console says so.
+
+`traceAgent`, `traceTool` and the Vercel AI SDK don't depend on the order in either.
+
+| ES modules on | Calls to `openai` and `@anthropic-ai/sdk` |
+| --- | --- |
+| Node 20.19, 22.12 or newer | recorded; tested on 20.19, 22, 24 and 26 |
+| `tsx`, and Node running TypeScript itself | recorded |
+| Older Node 20 and 22 | recorded, except in the first moment after `init()` |
+| A bundle with the packages outside | recorded; tested with esbuild |
+| A bundle with the client inside | recorded with `wrap()` only |
+| Bun, Deno | not tested |
+
+### When `init()` doesn't find your client
+
+Pass the client to `wrap()`, before `init()` or after it. You get the same client back,
+and each call is recorded once, also when `init()` had found it.
+
+```ts
+import { wrap } from "obstack-js";
+
+const openai = wrap(new OpenAI());
+```
+
+You need it in these cases. Only the CommonJS case above prints a warning.
+
+- **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is inside
+  the bundle. Or keep the packages outside: with esbuild that is `--packages=external`.
+  An ES module bundle that has obstack-js inside stops with
+  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+- **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on Node
+  20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack doesn't
+  load it for you.
+- **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
+  first moment after `init()`.
+- **A second copy of a client in ES modules**, nested in another package. `init()` finds
+  the one that your entry point, the working directory or obstack-js itself would import.
+
+`wrap()` is for these two clients only. In ES modules, a request you make with
+`import { get } from "node:http"` has no client span. With `import http from "node:http"`
+and `http.get` it has.

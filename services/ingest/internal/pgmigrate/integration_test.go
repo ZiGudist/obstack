@@ -20,8 +20,9 @@ import (
 // about the fake, and the properties under test — transactional DDL, a unique
 // version key, a foreign key that cascades — are the server's, not ours.
 //
-// The default is the compose stack from deploy/compose. Without it, one
-// container is enough and is what CI runs too:
+// OBSTACK_TEST_POSTGRES_DSN names it. There is no default: a usual port can be
+// another program's database. The compose stack from deploy/compose will do, and
+// so will one container, which is what CI runs too:
 //
 //	docker run --rm -d --name obstack-pgmigrate-test \
 //	  -e POSTGRES_USER=obstack -e POSTGRES_PASSWORD=obstack_postgres_dev \
@@ -29,20 +30,17 @@ import (
 //
 // Fixing values: image postgres:17.11 (the exact pin compose and the chart use),
 // role/password/database obstack/obstack_postgres_dev/obstack, published on
-// 127.0.0.1:5432 — which together are the default DSN below.
-const defaultDSN = "postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack"
+// 127.0.0.1:5432 — which together are
+// postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack.
+func testDSN() string { return os.Getenv("OBSTACK_TEST_POSTGRES_DSN") }
 
-func testDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_POSTGRES_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultDSN
-}
-
-// requirePostgres skips rather than fails when no server is reachable: a laptop
+// requirePostgres skips rather than fails when no server is named or reachable: a laptop
 // without the compose stack up should not report a broken migrator.
 func requirePostgres(t *testing.T) context.Context {
 	t.Helper()
+	if testDSN() == "" {
+		t.Skip("OBSTACK_TEST_POSTGRES_DSN is not set; it names the Postgres that these tests may use")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)

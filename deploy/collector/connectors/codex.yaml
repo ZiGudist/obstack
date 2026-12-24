@@ -81,8 +81,8 @@ processors:
     metric_statements:
       - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
 
-  # Codex 0.153.4 sends deltas already, and those pass through untouched. Hosted
-  # obstack cannot take cumulative counters, so a later version must not send any.
+  # Codex 0.153.4 sends deltas already, and those pass through untouched. Should a
+  # later version send running totals, they become deltas here.
   # `max_staleness: 0`: the default one hour can send a whole total a second time.
   cumulative_to_delta:
     max_staleness: 0

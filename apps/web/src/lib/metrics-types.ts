@@ -83,3 +83,9 @@ export interface MetricSeriesResult {
   series: MetricSeries[];
   totalGroups: number;
 }
+
+/** The values one attribute had on a metric in the last day: the ten with the most data, and whether there were `more`. */
+export interface AttributeValues {
+  values: string[];
+  more: boolean;
+}

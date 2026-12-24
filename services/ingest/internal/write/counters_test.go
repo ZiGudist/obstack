@@ -1,0 +1,420 @@
+package write
+
+import (
+	"context"
+	"math/rand/v2"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
+	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
+)
+
+// These tests are about running totals when Postgres is the store and several
+// instances write to it, as on a serverless platform. Each instance is a writer on
+// a pool of its own, so the only thing two of them share is the database.
+
+func newInstance(t *testing.T) *Postgres {
+	t.Helper()
+	cfg, err := pgxpool.ParseConfig(telemetrytest.PostgresDSN())
+	if err != nil {
+		t.Fatalf("parse Postgres test DSN: %v", err)
+	}
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe // as in lazyPostgres
+	cfg.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("open postgres: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return NewPostgres(pool, Config{})
+}
+
+// total is what a process has counted since it started: a sum, and a histogram
+// with the bounds 1 and 2.
+type total struct {
+	sum     float64
+	buckets [3]uint64
+	hSum    float64
+}
+
+func (t total) count() uint64 { return t.buckets[0] + t.buckets[1] + t.buckets[2] }
+
+func (t total) plus(o total) total {
+	t.sum += o.sum
+	t.hSum += o.hSum
+	for i := range t.buckets {
+		t.buckets[i] += o.buckets[i]
+	}
+	return t
+}
+
+// export is the total as an OpenTelemetry SDK with default settings sends it.
+func (t total) export(start, at time.Time) pmetric.Metrics {
+	md := pmetric.NewMetrics()
+	metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+
+	sum := metrics.AppendEmpty()
+	sum.SetName("c.requests")
+	s := sum.SetEmptySum()
+	s.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	s.SetIsMonotonic(true)
+	dp := s.DataPoints().AppendEmpty()
+	dp.SetDoubleValue(t.sum)
+	stamp(dp, start, at)
+
+	hist := metrics.AppendEmpty()
+	hist.SetName("c.duration")
+	h := hist.SetEmptyHistogram()
+	h.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	hdp := h.DataPoints().AppendEmpty()
+	hdp.ExplicitBounds().FromRaw([]float64{1, 2})
+	hdp.BucketCounts().FromRaw(t.buckets[:])
+	hdp.SetSum(t.hSum)
+	hdp.SetCount(t.count())
+	stamp(hdp, start, at)
+	return md
+}
+
+func stamp(dp interface {
+	SetStartTimestamp(pcommon.Timestamp)
+	SetTimestamp(pcommon.Timestamp)
+}, start, at time.Time) {
+	if !start.IsZero() {
+		dp.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
+	}
+	dp.SetTimestamp(pcommon.NewTimestampFromTime(at))
+}
+
+// counted is the growth that is stored for a workspace.
+func counted(t *testing.T, store *telemetrytest.Store, workspaceID string) (got total) {
+	t.Helper()
+	var buckets []float64
+	var count float64
+	if err := store.PG.QueryRow(context.Background(), `
+		SELECT coalesce(sum(sum_delta) FILTER (WHERE name = 'c.requests'), 0),
+		       coalesce(sum(h_sum), 0), coalesce(sum(h_count), 0),
+		       coalesce(telemetry.sum_counts(hist_counts) FILTER (WHERE name = 'c.duration'), '{}')
+		  FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		 WHERE workspace_id = $1`, workspaceID).Scan(&got.sum, &got.hSum, &count, &buckets); err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	for i, n := range buckets {
+		got.buckets[i] = uint64(n)
+	}
+	if uint64(count) != got.count() {
+		t.Errorf("h_count is %v, and the buckets hold %d", count, got.count())
+	}
+	return got
+}
+
+// The stored sum is what the counters really grew by, whichever instance an export
+// reaches and in whatever order: across a restart of the sender, a second copy of
+// it that sends under the same name, exports that arrive twice, and a restart of
+// every instance.
+func TestCountersAddUpAcrossInstances(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return // ClickHouse has one writer, which keeps the totals in memory
+	}
+	store := telemetrytest.Open(t)
+	ctx := context.Background()
+	rng := rand.New(rand.NewPCG(1, 2))
+	now := time.Now().UTC()
+
+	type sent struct {
+		workspace string
+		md        pmetric.Metrics
+	}
+	var exports []sent
+	want := map[string]total{}
+	for range 2 {
+		workspace := newWorkspace(t, store)
+		for _, start := range []time.Time{
+			now.Add(-4 * time.Minute),  // a process
+			now.Add(-3 * time.Minute),  // its second copy, which overlaps with it
+			now.Add(-90 * time.Second), // the process after a restart
+		} {
+			var so total
+			for i := range 12 {
+				so = so.plus(total{
+					sum:     float64(rng.IntN(100)),
+					buckets: [3]uint64{rng.Uint64N(9), rng.Uint64N(9), rng.Uint64N(9)},
+					hSum:    float64(rng.IntN(50)),
+				})
+				e := sent{workspace, so.export(start, start.Add(time.Duration(i+1)*7*time.Second))}
+				exports = append(exports, e)
+				if rng.IntN(4) == 0 {
+					exports = append(exports, e)
+				}
+			}
+			want[workspace] = want[workspace].plus(so)
+		}
+	}
+	rng.Shuffle(len(exports), func(i, j int) { exports[i], exports[j] = exports[j], exports[i] })
+
+	for _, half := range [][]sent{exports[:len(exports)/2], exports[len(exports)/2:]} {
+		instances := []*Postgres{newInstance(t), newInstance(t), newInstance(t), newInstance(t)}
+		var sending sync.WaitGroup
+		for i, e := range half {
+			sending.Go(func() {
+				if _, err := instances[i%len(instances)].StoreMetrics(ctx, e.workspace, e.md, metering.Usage{}); err != nil {
+					t.Errorf("store: %v", err)
+				}
+			})
+		}
+		sending.Wait()
+	}
+
+	for workspace, want := range want {
+		if got := counted(t, store, workspace); got != want {
+			t.Errorf("%s: stored %+v, want %+v", workspace, got, want)
+		}
+	}
+}
+
+// One counter, each of whose exports reaches another instance than the one before.
+func TestCounterRulesAcrossInstances(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := telemetrytest.Open(t)
+	instances := []*Postgres{newInstance(t), newInstance(t), newInstance(t)}
+	now := time.Now().UTC()
+	at := func(second int) time.Time { return now.Add(time.Duration(second) * time.Second) }
+	yesterday := now.Add(-24 * time.Hour)
+
+	type point struct {
+		start, at time.Time
+		value     uint64
+	}
+	for _, tc := range []struct {
+		name   string
+		points []point
+		want   uint64
+	}{
+		{"a new process counts from its start", []point{
+			{at(0), at(1), 5}, {at(0), at(2), 12},
+		}, 12},
+		{"what was counted before obstack knew the process is not new", []point{
+			{yesterday, at(1), 1000}, {yesterday, at(2), 1004}, {yesterday, at(3), 1009},
+		}, 9},
+		{"a restart that names its new start", []point{
+			{yesterday, at(1), 1000}, {yesterday, at(2), 1004}, {at(3), at(4), 1500}, {at(3), at(5), 1501},
+		}, 1505},
+		{"a restart that does not", []point{
+			{yesterday, at(1), 1000}, {yesterday, at(2), 1004}, {yesterday, at(3), 3}, {yesterday, at(4), 5},
+		}, 9},
+		{"an export that arrives late, and one that arrives twice", []point{
+			{at(0), at(1), 5}, {at(0), at(3), 12}, {at(0), at(2), 8}, {at(0), at(3), 12}, {at(0), at(4), 13},
+		}, 13},
+		{"the last export of a process that the next one overtook", []point{
+			{at(0), at(1), 5}, {at(3), at(4), 2}, {at(0), at(2), 9}, {at(3), at(5), 4},
+		}, 13},
+		{"a sender that names no start", []point{
+			{time.Time{}, at(1), 100}, {time.Time{}, at(2), 107}, {time.Time{}, at(3), 2},
+		}, 9},
+		{"a start that is the time of the first point, which says that nobody knows", []point{
+			{at(1), at(1), 100}, {at(1), at(2), 107}, {at(1), at(3), 110}, {at(9), at(9), 130}, {at(9), at(10), 131},
+		}, 31},
+		{"a start that is always the time of the point", []point{
+			{at(1), at(1), 100}, {at(2), at(2), 107}, {at(3), at(3), 110},
+		}, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workspace := newWorkspace(t, store)
+			for i, p := range tc.points {
+				so := total{sum: float64(p.value), buckets: [3]uint64{0, p.value, 0}, hSum: float64(2 * p.value)}
+				if _, err := instances[i%len(instances)].StoreMetrics(context.Background(), workspace, so.export(p.start, p.at), metering.Usage{}); err != nil {
+					t.Fatalf("point %d: %v", i, err)
+				}
+			}
+			want := total{sum: float64(tc.want), buckets: [3]uint64{0, tc.want, 0}, hSum: float64(2 * tc.want)}
+			if got := counted(t, store, workspace); got != want {
+				t.Errorf("stored %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// levels is an export without a running total: a gauge, and a sum and a histogram
+// that say what changed.
+func levels(at time.Time) pmetric.Metrics {
+	md := total{sum: 1, buckets: [3]uint64{1, 1, 1}, hSum: 3}.export(at.Add(-time.Minute), at)
+	metrics := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	metrics.At(0).Sum().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	metrics.At(1).Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	gaugeMetric("c.level", 1, at).ResourceMetrics().MoveAndAppendTo(md.ResourceMetrics())
+	return md
+}
+
+func countersOf(t *testing.T, store *telemetrytest.Store, workspaceID string) (locks, baselines int) {
+	t.Helper()
+	if err := store.PG.QueryRow(context.Background(), `
+		SELECT (SELECT count(*) FROM telemetry.counter_workspaces WHERE workspace_id = $1),
+		       (SELECT count(*) FROM telemetry.counter_baselines WHERE workspace_id = $1)`, workspaceID).Scan(&locks, &baselines); err != nil {
+		t.Fatalf("count the counter rows: %v", err)
+	}
+	return locks, baselines
+}
+
+// While one instance is storing the totals of a workspace, only the totals of that
+// workspace wait, and then they go by what it stored.
+func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := telemetrytest.Open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	busy, other := newWorkspace(t, store), newWorkspace(t, store)
+	w := newInstance(t)
+	send := func(ctx context.Context, workspaceID string, md pmetric.Metrics) error {
+		_, err := w.StoreMetrics(ctx, workspaceID, md, metering.Usage{})
+		return err
+	}
+	now := time.Now().UTC()
+	if err := send(ctx, busy, total{sum: 5}.export(now, now.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another instance has stored a total of 8, and has not committed yet.
+	tx, err := store.PG.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background()) //nolint:errcheck // committed below
+	for _, sql := range []string{
+		"SELECT 1 FROM telemetry.counter_workspaces WHERE workspace_id = $1 FOR UPDATE",
+		"UPDATE telemetry.counter_baselines SET value = 8 WHERE workspace_id = $1 AND buckets IS NULL",
+	} {
+		if _, err := tx.Exec(ctx, sql, busy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Asked of the server, because a pooler tells its clients another number.
+	var holder int
+	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	waiting := make(chan error, 1)
+	go func() { waiting <- send(ctx, busy, total{sum: 12}.export(now, now.Add(2*time.Second))) }()
+	for blocked := false; !blocked; time.Sleep(5 * time.Millisecond) {
+		if err := store.PG.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid)))`,
+			holder).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := send(ctx, busy, levels(now)); err != nil {
+		t.Errorf("gauges and deltas of the same workspace: %v", err)
+	}
+	if err := send(ctx, other, total{sum: 1}.export(now, now.Add(time.Second))); err != nil {
+		t.Errorf("totals of another workspace: %v", err)
+	}
+	select {
+	case err := <-waiting:
+		t.Fatalf("the workspace's next total did not wait: %v", err)
+	default:
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waiting; err != nil {
+		t.Fatalf("the workspace's next total: %v", err)
+	}
+	if got := counted(t, store, busy).sum; got != 5+1+(12-8) {
+		t.Errorf("stored %v, want 10: 5, the delta of 1, and what 12 is more than 8", got)
+	}
+}
+
+// Whoever sends no running total has nothing to do with any of this.
+func TestLevelsAndDeltasKeepNoCounters(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := telemetrytest.Open(t)
+	workspaceID := newWorkspace(t, store)
+	if _, err := newInstance(t).StoreMetrics(context.Background(), workspaceID, levels(time.Now()), metering.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := counted(t, store, workspaceID).sum; got != 1 {
+		t.Errorf("stored %v, want 1", got)
+	}
+	if locks, baselines := countersOf(t, store, workspaceID); locks != 0 || baselines != 0 {
+		t.Errorf("%d lock rows and %d baselines, want none", locks, baselines)
+	}
+}
+
+// An export that was not stored has moved no baseline, so its retry counts it, and
+// only once however often it comes.
+func TestCounterRetryAfterARollback(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := telemetrytest.Open(t)
+	workspaceID := newWorkspace(t, store)
+	cache := mapping.NewSeriesCache(DefaultSeriesCap)
+	cache.KeepTotals = true
+	now := time.Now().UTC()
+	send := func(second int, value float64, with ...func(*pgx.Batch)) error {
+		rows, _ := mapping.MetricRows(workspaceID, total{sum: value}.export(now, now.Add(time.Duration(second)*time.Second)), cache)
+		return pgtelemetry.StoreTotals(context.Background(), store.PG, workspaceID, rows, with...)
+	}
+	fail := func(b *pgx.Batch) { b.Queue("SELECT 1 / 0") }
+
+	for _, tc := range []struct {
+		second int
+		value  float64
+		with   []func(*pgx.Batch)
+		want   float64
+	}{
+		{1, 5, []func(*pgx.Batch){fail}, 0},
+		{1, 5, nil, 5},
+		{2, 9, []func(*pgx.Batch){fail}, 5},
+		{2, 9, nil, 9},
+		{2, 9, nil, 9},
+	} {
+		if err := send(tc.second, tc.value, tc.with...); (err != nil) != (tc.with != nil) {
+			t.Fatalf("store %v: %v", tc.value, err)
+		}
+		if got := counted(t, store, workspaceID).sum; got != tc.want {
+			t.Errorf("after %v (failing: %v) %v is stored, want %v", tc.value, tc.with != nil, got, tc.want)
+		}
+	}
+}
+
+// The cap and its answer are the same for totals: what is refused has no baseline.
+func TestCountersPastTheSeriesCap(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := telemetrytest.Open(t)
+	workspaceID := newWorkspace(t, store)
+	now := time.Now().UTC()
+	for second := 1; second <= 2; second++ {
+		w := NewPostgres(newInstance(t).pool, Config{SeriesCap: 1})
+		rejected, err := w.StoreMetrics(context.Background(), workspaceID,
+			total{sum: 5, buckets: [3]uint64{1, 0, 0}}.export(now, now.Add(time.Duration(second)*time.Second)), metering.Usage{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rejected.NewSeries.Count != 1 || rejected.Total() != 1 {
+			t.Errorf("export %d: rejected %+v, want the histogram for the cap", second, rejected)
+		}
+	}
+	if got, want := counted(t, store, workspaceID), (total{sum: 5}); got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+	if _, baselines := countersOf(t, store, workspaceID); baselines != 1 {
+		t.Errorf("%d baselines, want 1", baselines)
+	}
+}

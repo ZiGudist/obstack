@@ -24,27 +24,22 @@ It needs Node 20 or newer. The first real release is 0.1.0; if npm gives you
 ## The two lines
 
 ```ts
+// telemetry.ts
 import { init } from "obstack-js";
 init();
 ```
 
-`init()` must run **before** the libraries it instruments are loaded. `openai`,
-`@anthropic-ai/sdk` and `node:http` are patched as they are required, and a
-module loaded earlier keeps its unpatched copy. So these two lines are the first
-thing your entry point does.
-
-**This needs CommonJS.** Patching works on `require()`, which is also what
-TypeScript's `import` becomes when it compiles to CommonJS. In a native ES module
-(`"type": "module"`, or `.mjs`), calls to `openai` and `@anthropic-ai/sdk` get no
-span from obstack. `traceAgent`, `traceTool` and the Vercel AI SDK work in both.
+Give them a file of their own, and import it before everything else. That is right
+in ES modules and in CommonJS, which differ in how much the order matters; see
+[ES modules and CommonJS](#es-modules-and-commonjs).
 
 Then wrap the steps worth seeing:
 
 ```ts
-import { init, traceAgent, traceTool } from "obstack-js";
-init();
+import "./telemetry.js"; // first
+import OpenAI from "openai";
+import { traceAgent, traceTool } from "obstack-js";
 
-const { OpenAI } = require("openai") as typeof import("openai"); // after init()
 const openai = new OpenAI();
 
 const lookup = (question: string) => ["Refunds take five working days."];
@@ -69,6 +64,50 @@ GET                          api    from instrumentation-http (http.request.meth
    ├─ tool.knowledge_lookup  tool   obstack.tool.name="knowledge_lookup"
    └─ chat gpt-4o-mini       llm    gen_ai.* attributes
 ```
+
+## ES modules and CommonJS
+
+- **ES modules** (`"type": "module"`, or `.mjs`): `init()` has to run before the
+  first call. It may stand below the imports, and a client that exists already is
+  recorded too. To do that, `init()` loads the clients you have installed. If you
+  load the file with a flag, use `--import`, not `--require`.
+- **CommonJS** (`require()`, and TypeScript's `import` when it compiles to
+  CommonJS): `init()` has to run before `openai`, `@anthropic-ai/sdk` and
+  `node:http` are loaded. If one of the two clients was loaded earlier, one line on
+  the console says so.
+
+Tested on Node 20.19, 22, 24 and 26, with `tsx`, and with Node running TypeScript
+itself. Bun and Deno are not tested.
+
+### When `init()` doesn't find your client
+
+Pass the client to `wrap()`, before `init()` or after it. You get the same client
+back, and each call is recorded once, also when `init()` had found it.
+
+```ts
+import { wrap } from "obstack-js";
+
+const openai = wrap(new OpenAI());
+```
+
+You need it in these cases. Only the CommonJS case above prints a warning.
+
+- **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is
+  inside the bundle. Or keep the packages outside: with esbuild that is
+  `--packages=external`. An ES module bundle that has obstack-js inside stops with
+  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+- **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on
+  Node 20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack
+  doesn't load it for you.
+- **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
+  first moment after `init()`.
+- **A second copy of a client in ES modules**, nested in another package. `init()`
+  finds the one that your entry point, the working directory or obstack-js itself
+  would import.
+
+`wrap()` is for these two clients only. In ES modules, a request you make with
+`import { get } from "node:http"` has no client span. With
+`import http from "node:http"` and `http.get` it has.
 
 ## Configuration
 
@@ -202,6 +241,13 @@ A broken telemetry setup never breaks the application:
 
   ```
   obstack: telemetry is not arriving: https://ingest.obstack.dev refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
+  ```
+
+- In CommonJS, a client that was loaded before `init()` is not recorded. One line
+  on the console says so:
+
+  ```
+  obstack: calls to openai are not recorded unless you pass the client to wrap(), because init() ran after the import. To record them all, call init() in a file of its own, and import that file first.
   ```
 
 - `traceAgent` and `traceTool` run your function whether or not a span could be

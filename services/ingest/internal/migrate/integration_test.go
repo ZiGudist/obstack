@@ -13,26 +13,22 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/migrations"
 )
 
-// These tests run against a real ClickHouse — the compose stack from
-// deploy/compose by default, overridable for CI, the same way the writer's do.
-// Pending is a claim about what the server has recorded, and a fake server would
-// only be a claim about the fake.
-const defaultDSN = "clickhouse://obstack_ingest:obstack_ingest_dev@127.0.0.1:9000/obstack"
+// These tests run against a real ClickHouse, the one the environment names, the
+// same way the writer's do. There is no default: a usual port can be another
+// program's database. Pending is a claim about what the server has recorded, and a
+// fake server would only be a claim about the fake.
+func testDSN() string { return os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN") }
 
-func testDSN() string {
-	if dsn := os.Getenv("OBSTACK_TEST_CLICKHOUSE_DSN"); dsn != "" {
-		return dsn
-	}
-	return defaultDSN
-}
-
-// requireClickHouse skips rather than fails when no server is reachable: a
+// requireClickHouse skips rather than fails when no server is named or reachable: a
 // laptop without the compose stack up should not report a broken migrator. It
 // pings `default`, not the DSN's database, for the same reason Run connects
 // there — on a fresh volume obstack does not exist yet, and a probe that asked
 // for it would skip precisely the case the migrator exists to handle.
 func requireClickHouse(t *testing.T) context.Context {
 	t.Helper()
+	if testDSN() == "" {
+		t.Skip("OBSTACK_TEST_CLICKHOUSE_DSN is not set; it names the ClickHouse that these tests may use")
+	}
 
 	opts, err := clickhouse.ParseDSN(testDSN())
 	if err != nil {

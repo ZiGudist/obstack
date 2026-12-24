@@ -41,8 +41,8 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OBSTACK_API_KEY"
 - **Keep the traces lines.** The Traces, Costs, Users and Issues pages read
   traces only.
 - **Write a normal space after `Bearer`.** Claude Code does not decode `%20`.
-- **Keep `delta`.** It is Claude Code's default, and hosted obstack cannot add up
-  cumulative counters.
+- **Keep `delta`.** It is Claude Code's default, and it saves obstack from
+  comparing each export with the one before.
 
 A project's `.claude/settings.json` cannot turn this on: Claude Code ignores
 these variables there.

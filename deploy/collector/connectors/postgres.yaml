@@ -86,13 +86,11 @@ processors:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false
 
-  # obstack's hosted ingest runs as several short-lived copies and cannot take
-  # the difference of a running total itself, so it is taken here.
-  #
-  # `initial_value: drop` keeps the first reading as the starting point only. The
-  # receiver stamps every counter with the time the COLLECTOR started, so the
-  # default (`auto`) takes everything Postgres counted since its last statistics
-  # reset for new activity, and sends it as one spike at every start.
+  # The difference of the running totals has to be taken here. The receiver stamps
+  # every counter with the time the COLLECTOR started, so obstack would take
+  # everything Postgres counted since its last statistics reset for new activity,
+  # one spike at every start. The default of this processor (`auto`) does the same;
+  # `initial_value: drop` keeps the first reading as the starting point only.
   #
   # `max_staleness: 0` keeps the last value for as long as the collector runs.
   # The default forgets it after an hour in which Postgres could not be read.

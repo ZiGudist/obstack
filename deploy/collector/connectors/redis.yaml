@@ -76,8 +76,10 @@ processors:
     metric_statements:
       - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and (metric.is_monotonic == false or metric.name == "redis.uptime")
 
-  # obstack's hosted ingest runs as several short-lived copies and cannot take
-  # the difference of a running total itself, so it is taken here.
+  # The difference of the running totals is taken here, because the receiver works
+  # out when Redis started from its uptime in whole seconds, once per start of this
+  # collector. That gives another moment each time, which obstack would take for
+  # another Redis.
   #
   # `max_staleness: 0` keeps the last value for as long as the collector runs.
   # The default forgets it after an hour without a scrape. If Redis had

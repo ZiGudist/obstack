@@ -72,7 +72,7 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
   }
 });
 
-test("an address or a saved view from before the service filter means what it meant", () => {
+test("an address or a stored view from before the service filter means what it meant", () => {
   const search = "q=pool+exhausted&sev=warn&pod=gateway-1&onTrace=1&range=24h";
   const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", onTrace: true, range: "24h" };
   assert.deepEqual(parseLogsUrl(Object.fromEntries(new URLSearchParams(search))), before);

@@ -114,9 +114,10 @@ servers together, and the data has stopped only when none of them reports.
   Explore can show one alone.
 - **The logs link appears only for lines that carry the same `host.name`.** This collector
   sends no logs.
-- **No processes.** It says that memory is short, not which program took it.
-- **No log files.** For containers, see
+- **No processes, and no Docker containers.** It says that memory is short, not which
+  program or container took it. The logs of the containers do arrive, with
   [Collect Docker container logs](/docs/guides/docker-logs).
+- **No log files** of the server itself.
 - **Not Windows or macOS.** The receiver can do it, this file was not tried there.
 
 ## Next

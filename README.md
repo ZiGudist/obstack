@@ -4,10 +4,27 @@
 
 [Website](https://obstack.dev) · [Docs](https://obstack.dev/docs) · [Discord](https://discord.gg/A6WyXkgyWp)
 
-obstack is observability for AI software: it joins your API calls, agent steps,
-tool calls, LLM calls and infrastructure into one trace. When something fails,
-you can follow it from the request to the prompt to the pod in one place,
-instead of matching timestamps across tools.
+obstack is open-source observability for infrastructure and AI agents. It keeps
+the logs, metrics and traces of your servers, containers and clusters, and it
+joins your API calls, agent steps, tool calls, LLM calls and pods into one trace.
+When something fails, you can follow it from the request to the prompt to the pod
+in one place, instead of matching timestamps across tools.
+
+You can use either half without the other:
+
+| If you run servers, containers or a cluster | If you build with AI agents |
+|---|---|
+| **Infrastructure**: Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
+| **Logs** of every container, searched by text, service and level | **Prompts and answers**, where your setup sends them |
+| **Metrics** of clusters, Linux servers, Redis, PostgreSQL, MongoDB and Kafka, in charts and dashboards | **Tokens and cost** for each call, model and service |
+| **Service map** and service pages, drawn from your traces | **Issues**: failed runs with the same shape, grouped |
+| **Alerts** to Slack or a webhook, on a threshold or when data stops | **MCP**: your coding agent reads the same data |
+
+To start with infrastructure, follow the guide for
+[a Kubernetes cluster](https://obstack.dev/docs/guides/monitor-kubernetes),
+[Docker container logs](https://obstack.dev/docs/guides/docker-logs) or
+[a Linux server](https://obstack.dev/docs/guides/linux-server). Each one adds a
+collector next to what you run and leaves your apps as they are.
 
 ![An obstack trace: one request drawn as a waterfall of API, tool, agent and LLM steps, with the pods they ran on underneath](apps/web/public/shots/trace-pipeline.png)
 
@@ -63,7 +80,8 @@ npm run dev
 
 Open <http://localhost:3000/app>. For a good first trace, open
 <http://localhost:3000/app/traces/a3f8c1d92b6e407f>: a pod runs out of memory
-and cuts an LLM answer short.
+and cuts an LLM answer short. For the servers, open
+<http://localhost:3000/app/infra>.
 
 ## Add an SDK
 

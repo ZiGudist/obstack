@@ -29,7 +29,7 @@ export interface Heard {
    *  no completion, the text of the events is that. */
   readonly answer?: LlmResponse | undefined;
   /** Why there will be no answer, when the provider says so in an event. */
-  readonly error?: string;
+  readonly error?: unknown;
 }
 
 /** Reads the events of one stream in turn, and may remember the earlier ones. */

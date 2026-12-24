@@ -140,7 +140,8 @@ async function start(
   for (const [name, alias] of Object.entries(installed)) {
     const link = path.join(home, "node_modules", name);
     mkdirSync(path.dirname(link), { recursive: true });
-    symlinkSync(path.dirname(require.resolve(alias)), link, "junction");
+    const main = path.dirname(require.resolve(alias));
+    symlinkSync(path.basename(main) === "dist" ? path.dirname(main) : main, link, "junction");
   }
   cpSync(path.join(__dirname, "testing", "client-calls.mjs"), path.join(home, "client-calls.mjs"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(home, name), source);
@@ -374,6 +375,48 @@ describe("openai 4 chooses its fetch while it loads", { concurrency: 4 }, () => 
     };
     assert.deepEqual(recordedCalls(await record(files, { installed })), PLAIN);
   });
+});
+
+describe("streamText is recorded, whichever way the application loads it", { concurrency: 4 }, () => {
+  const model = `{
+    specificationVersion: "v3", provider: "openai.chat", modelId: "model", supportedUrls: {},
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "1" });
+          controller.enqueue({ type: "text-delta", id: "1", delta: "${ANSWER}" });
+          controller.enqueue({ type: "text-end", id: "1" });
+          controller.enqueue({
+            type: "finish",
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: { inputTokens: { total: 31 }, outputTokens: { total: 6 } },
+          });
+          controller.close();
+        },
+      }),
+    }),
+  }`;
+  const calls = `[() => streamText({ model: ${model}, prompt: "Where do I start?", experimental_telemetry: { isEnabled: true } }).text]`;
+  const applications: Record<string, string> = {
+    "app.mjs": `import { streamText } from "ai"; ${IMPORT_REST} obstack.init(); await run(obstack, ${calls});`,
+    "app.cjs": `
+      const { streamText } = require("ai");
+      const obstack = require("obstack-js");
+      obstack.init();
+      import("./client-calls.mjs").then(({ run }) => run(obstack, ${calls}));`,
+  };
+  for (const ai of ["ai", "ai7"]) {
+    for (const [entry, app] of Object.entries(applications)) {
+      test(`${ai} in ${entry}`, async () => {
+        const { answers, spans } = await record({ [entry]: app }, { entry, installed: { ai } });
+        assert.deepEqual(answers, [ANSWER]);
+        const [span, ...more] = modelCalls(spans);
+        assert.deepEqual(more, []);
+        assert.equal(span!.attributes[D8.completion], ANSWER);
+        assert.equal(span!.attributes[D8.timeToFirstChunk], "measured");
+      });
+    }
+  }
 });
 
 test("an ES module without the clients runs as before", async () => {

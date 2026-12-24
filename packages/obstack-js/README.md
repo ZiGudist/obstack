@@ -154,8 +154,8 @@ are your customers' data, and sending them somewhere is not this SDK's decision.
 | `openai` `>=4.85 <8` | `chat.completions.create`; streaming too, with `stream: true` or `chat.completions.stream()`, see below for the token counts | `openai` below 4.85 |
 | `openai` `>=4.87 <8` | `responses.create`, and `responses.parse()` through it; streaming too, with `stream: true` or `responses.stream()` | `beta.responses`, `responses.compact()`, `responses.retrieve(id, { stream: true })` |
 | `@anthropic-ai/sdk` `>=0.50 <2` | `messages.create`; streaming too, with `stream: true` or `messages.stream()` | `beta.messages`, see below |
-| `ai` (Vercel AI SDK) `>=5 <7` | `generateText`, with `experimental_telemetry: { isEnabled: true }` on the call | `streamText` |
-| `ai` (Vercel AI SDK) `>=7 <8` | `generateText`, with no option | `streamText` |
+| `ai` (Vercel AI SDK) `>=5 <7` | `generateText`, `streamText`, `streamObject` and the agent classes, with `experimental_telemetry: { isEnabled: true }` on the call | the prompt and the answer of `generateObject` |
+| `ai` (Vercel AI SDK) `>=7 <8` | `generateText`, `streamText` and the agent classes, with no option | `generateObject`, `streamObject` |
 | `node:http` / `node:https` | server and client spans, always | — |
 
 The package declares these as optional peers: `@anthropic-ai/sdk >=0.50 <2`,
@@ -163,7 +163,7 @@ The package declares these as optional peers: `@anthropic-ai/sdk >=0.50 <2`,
 drive the real libraries against a local server: `openai` 4.87.0 and 7.8,
 `@anthropic-ai/sdk` 0.117, 0.137.0 and 1.25.0, `ai` 6.0 and 7.0.85.
 
-**Streamed calls are recorded too**, with `openai` and `@anthropic-ai/sdk`. The span
+**Streamed calls are recorded too**, with `openai`, `@anthropic-ai/sdk` and `ai`. The span
 ends when the stream does. It holds what the span of a plain call holds, as far as the
 provider sends it, and the seconds until the model said something, as
 `gen_ai.response.time_to_first_chunk`:
@@ -195,7 +195,23 @@ while.
 **A stream you read yourself**, through `.asResponse()`, has a span with what you asked
 and nothing of the answer.
 
-**`streamText` of the Vercel AI SDK is not recorded**, on any version of `ai`.
+**With the Vercel AI SDK**, a run with tools has one span for each step. `@ai-sdk/openai` asks for the
+token counts itself. `@ai-sdk/openai-compatible` does so only with `includeUsage: true`.
+What happens when a reader leaves depends on the version:
+
+- To stop the model when a reader leaves, pass a signal: in a route handler, that is
+  `abortSignal: req.signal`. The span then says `interrupted`.
+- Without a signal, `ai` 5 and 6 read the answer to its end themselves, so the span has
+  its counts. `ai` 7 stops asking for more, and the span says `interrupted` once Node
+  frees the stream.
+- On `ai` 5 and 6, an answer that your app didn't read to its end has no text in its span.
+  obstack can't see there whether the call has `recordOutputs: false`, so it leaves the
+  text out.
+
+**`generateObject`** has its model and its counts on `ai` 5 and 6, without the prompt and
+the answer. On `ai` 7, `generateObject` and `streamObject` call the model where no
+integration hears it, and have no span. `generateText` and `streamText` with
+`Output.object()` are recorded on all three.
 
 **Anthropic's own spans.** From version 0.134, `@anthropic-ai/sdk` creates
 OpenTelemetry spans itself once tracing is set up. obstack keeps one model call
@@ -249,8 +265,10 @@ await generateText({ model, prompt, telemetry: { isEnabled: false } }); // not r
 ## Prompts and completions
 
 **The whole prompt and the whole completion are sent**, as `gen_ai.prompt` and
-`gen_ai.completion`. There is no switch to turn that off. If your prompts must
-not leave your systems, don't call `init()` in that process.
+`gen_ai.completion`. obstack has no switch to turn that off. If your prompts must
+not leave your systems, don't call `init()` in that process. The switches of the Vercel
+AI SDK work: `recordInputs: false` and `recordOutputs: false`, in the telemetry options
+of a call, keep the prompt and the answer out of its span.
 
 No cost is sent. obstack works it out from the tokens and the model. A count that the
 provider didn't send is left out, and not sent as 0.

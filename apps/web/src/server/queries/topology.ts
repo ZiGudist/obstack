@@ -206,8 +206,8 @@ WITH call AS MATERIALIZED (
                 (count(*) FILTER (WHERE c.status_code = 'error'))::int            AS error_calls,
                 percentile_cont(0.95) WITHIN GROUP (ORDER BY c.duration_ns) / 1e6 AS p95_ms
             FROM call AS c
-            FULL JOIN call AS p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id
-            WHERE coalesce(c.service, '') != '' AND coalesce(c.service != p.service, true)
+            FULL JOIN call AS p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id AND p.service = c.service
+            WHERE coalesce(c.service, '') != '' AND p.span_id IS NULL
             GROUP BY GROUPING SETS ((c.peer_system, c.peer_name), (c.peer_system, c.peer_name, c.service))
         `)}`;
 
@@ -300,7 +300,7 @@ export async function queryTopology(ch: ScopedClickHouse): Promise<Topology> {
     summed.set(key, edge);
   }
   const edges: TopologyEdge[] = [...summed.values()]
-    .sort((a, b) => b.calls - a.calls)
+    .sort((a, b) => b.calls - a.calls || a.from.localeCompare(b.from) || a.to.localeCompare(b.to))
     .map(({ from, to, calls, errors }) => ({
       from,
       to,

@@ -368,9 +368,12 @@ test("what the services call that is not a service", async (t) => {
       span("worker", "old", "", "redis cache", { start_time: minutesAgo(25 * 60) }),
       // The same id in another trace, where `w` is a call.
       span("web", "w", "", "kafka orders", { trace_id: other }),
+      // Sent again, as a retry does. The query below it is still one.
+      span("web", "w", "", "kafka orders", { trace_id: other }),
+      span("worker", "k4", "w", "postgresql shop@db", { trace_id: other }),
       // The same ids elsewhere, where `w` is a call. That makes nothing of ours part of it.
-      span("theirs", "w", "", "redis theirs", { workspace_id: other }),
-      span("theirs", "x", "w", "redis inner", { workspace_id: other }),
+      span("web", "w", "", "redis theirs", { workspace_id: other }),
+      span("web", "x", "w", "redis inner", { workspace_id: other }),
       span("web", "w5", "", "api shop.example.com", { workspace_id: other }),
     ],
   });
@@ -381,21 +384,21 @@ test("what the services call that is not a service", async (t) => {
     Object.fromEntries(map.peers.map((p) => [`${p.system} ${p.name}`, [said(p), ...p.calledBy.map((c) => `${c.service}: ${said(c)}`)]])),
     {
       "postgresql shop@db": [
-        "3 calls, 33% errors, p95 48",
+        "4 calls, 25% errors, p95 47",
+        "worker: 2 calls, 50% errors, p95 29",
         "billing: 1 calls, 0% errors, p95 50",
         "web: 1 calls, 0% errors, p95 10",
-        "worker: 1 calls, 100% errors, p95 30",
       ],
       "api ": ["1 calls, 0% errors, p95 10", "worker: 1 calls, 0% errors, p95 10"],
-      "kafka orders": ["2 calls, 0% errors, p95 10", "web: 2 calls, 0% errors, p95 10"],
+      "kafka orders": ["3 calls, 0% errors, p95 10", "web: 3 calls, 0% errors, p95 10"],
       "llm anthropic": ["1 calls, 0% errors, p95 10", "web: 1 calls, 0% errors, p95 10"],
     },
   );
-  assert.equal(map.peers[0].callsPerMin, 3 / WINDOW_MINUTES);
+  assert.equal(map.peers[0].callsPerMin, 4 / WINDOW_MINUTES);
   assert.equal(map.totalPeers, 4);
   assert.deepEqual(
     map.edges.map((e) => [e.from, e.to, e.calls]).sort(),
-    [["web", "billing", 2], ["web", "worker", 1]],
+    [["web", "billing", 2], ["web", "worker", 3]],
   );
 
   const theirs = await queryTopology(forWorkspace(other));

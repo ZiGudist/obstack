@@ -1087,7 +1087,7 @@ test("(e) every link on the three public pages leads somewhere that exists", () 
           `${name} links to ${href} and nothing on that page carries the id`,
         );
       } else {
-        assert.ok(href.startsWith("/"), `${name} links to ${href} — the public pages have no external links`);
+        assert.ok(href.startsWith("/"), `${name} links to ${href} — the only external links are the two in lib/community`);
         assert.ok(resolves(href), `${name} links to ${href}, which is not a route in this build`);
       }
     }

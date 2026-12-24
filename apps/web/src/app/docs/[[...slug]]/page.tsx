@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { DocsPage } from "@/components/docs/DocsPage";
 import { docsStaticParams } from "@/lib/docs/docs";
@@ -74,13 +75,17 @@ export default async function PublicDocsPage({
               docs
             </Link>
           </div>
-          <Link
-            href="/app"
-            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
-            style={{ background: "var(--color-ink)" }}
-          >
-            Open the app <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex items-center gap-2">
+            {/* A phone has no room for these here. They are in the footer. */}
+            <CommunityLinks className="text-mid max-sm:hidden" />
+            <Link
+              href="/app"
+              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
+              style={{ background: "var(--color-ink)" }}
+            >
+              Open the app <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -91,6 +96,7 @@ export default async function PublicDocsPage({
       <footer className="border-t border-line">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-8">
           <Wordmark />
+          <CommunityLinks className="text-mid" />
           <p className="font-mono text-[11px] text-faint">© 2026 obstack</p>
         </div>
       </footer>

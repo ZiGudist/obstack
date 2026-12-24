@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { formatEntryDate, type ChangelogKind } from "@/lib/docs/changelog";
 import { loadChangelog } from "@/lib/docs/changelog-load";
@@ -50,13 +51,17 @@ export default async function ChangelogPage() {
             `/login` and a signed-in one lands in their own workspace. This page
             is the same bytes in both, so the label has to be true in both.
           */}
-          <Link
-            href="/app"
-            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
-            style={{ background: "var(--color-ink)" }}
-          >
-            Open the app <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex items-center gap-2">
+            {/* A phone has no room for these here. They are in the footer. */}
+            <CommunityLinks className="text-mid max-sm:hidden" />
+            <Link
+              href="/app"
+              className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
+              style={{ background: "var(--color-ink)" }}
+            >
+              Open the app <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -105,6 +110,7 @@ export default async function ChangelogPage() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-8">
           <Wordmark />
+          <CommunityLinks className="text-mid" />
           <p className="font-mono text-[11px] text-faint">© 2026 obstack</p>
         </div>
       </footer>

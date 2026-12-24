@@ -1,0 +1,114 @@
+# obstack-collector — the OpenAI Codex connector.
+#
+# A configuration over the unmodified upstream image
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/connectors/codex/index.mdx.
+#
+# Codex can export straight to obstack. This sits in between because of what
+# Codex 0.153.4 sends when it does:
+#
+#   * Every tool result carries the full command and its output, whatever
+#     log_user_prompt says. Both are removed here, and so is the user's email.
+#   * Every log record has an empty body, so the Logs page shows blank lines. The
+#     event's name becomes the body.
+#   * One prompt that ran two commands made 765 spans, nearly all of them Codex's
+#     own internals. One span per turn is kept. It is the only one that has both
+#     the model and the tokens.
+#
+# Set OBSTACK_INGEST_ENDPOINT and OBSTACK_COLLECTOR_API_KEY in the environment.
+# OTEL_RESOURCE_ATTRIBUTES is optional, for labels such as team.id.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        # Inside a container. Publish it on 127.0.0.1, or put it behind TLS and
+        # your own authentication: this receiver asks nobody for a key.
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+
+  # Adds what the operator states in OTEL_RESOURCE_ATTRIBUTES. Only the `env`
+  # detector: the others describe the machine this collector runs on. Codex names
+  # its own service, and that name stays.
+  resource_detection:
+    detectors: [env]
+    override: false
+
+  filter/codex:
+    error_mode: ignore
+    traces:
+      span:
+        - attributes["codex.turn.token_usage.total_tokens"] == nil
+    logs:
+      log_record:
+        - severity_number < SEVERITY_NUMBER_INFO
+        - attributes["event.name"] == "codex.startup_phase"
+
+  transform/codex:
+    error_mode: ignore
+    trace_statements:
+      - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
+      # obstack prices cached input at its own rate only for a source it knows, and
+      # it does not know Codex's. These spans now follow obstack's own convention,
+      # where the input count includes the cached tokens, as Codex's does.
+      - set(scope.name, "obstack")
+      # The turn's parents were dropped above.
+      - set(span.parent_span_id, SpanID(0x0000000000000000))
+      - set(span.attributes["gen_ai.operation.name"], "chat")
+      - set(span.attributes["gen_ai.provider.name"], "openai")
+      - set(span.attributes["gen_ai.request.model"], span.attributes["model"])
+      - set(span.attributes["gen_ai.usage.input_tokens"], span.attributes["codex.turn.token_usage.input_tokens"])
+      - set(span.attributes["gen_ai.usage.output_tokens"], span.attributes["codex.turn.token_usage.output_tokens"])
+      - set(span.attributes["gen_ai.usage.cache_read.input_tokens"], span.attributes["codex.turn.token_usage.cached_input_tokens"])
+      - set(span.attributes["gen_ai.usage.cache_write.input_tokens"], span.attributes["codex.turn.token_usage.cache_write_input_tokens"])
+    log_statements:
+      - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
+      # Take a line out to keep that field.
+      - delete_key(log.attributes, "arguments")
+      - delete_key(log.attributes, "output")
+      - delete_key(log.attributes, "user.email")
+      - set(log.body, log.attributes["event.name"]) where log.attributes["event.name"] != nil
+      - set(log.body, Concat([log.attributes["event.name"], log.attributes["tool_name"]], " ")) where log.attributes["tool_name"] != nil
+      - set(log.body, Concat([log.attributes["event.name"], log.attributes["event.kind"]], " ")) where log.attributes["event.kind"] != nil
+      - 'set(log.body, Concat([log.body, log.attributes["error.message"]], ": ")) where log.attributes["error.message"] != nil'
+      # Codex sends every event as INFO, failures too.
+      - set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.attributes["success"] == false or log.attributes["success"] == "false" or log.attributes["error.message"] != nil
+      - set(log.severity_text, "ERROR") where log.severity_number == SEVERITY_NUMBER_ERROR
+    metric_statements:
+      - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
+
+  # Codex 0.153.4 sends deltas already, and those pass through untouched. Hosted
+  # obstack cannot take cumulative counters, so a later version must not send any.
+  # `max_staleness: 0`: the default one hour can send a whole total a second time.
+  cumulative_to_delta:
+    max_staleness: 0
+
+  # The hosted endpoint takes 4.5 MB per request.
+  batch:
+    send_batch_size: 500
+    send_batch_max_size: 1000
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, filter/codex, transform/codex, batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, filter/codex, transform/codex, batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, transform/codex, cumulative_to_delta, batch]
+      exporters: [otlp_http]

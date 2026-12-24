@@ -142,19 +142,20 @@ const ANTHROPIC_SHAPE: LlmShape = {
   response(value: unknown, request: LlmRequest): LlmResponse | undefined {
     const body = asRecord(value);
     if (!body) return undefined;
-    const usage = asRecord(body.usage);
-    const input = reportedCount(usage?.input_tokens);
+    const parts = billedParts(asRecord(body.usage));
+    const count = (name: string) => total(parts.map((part) => reportedCount(part[name])));
+    const input = count("input_tokens");
     const cached = {
-      read: reportedCount(usage?.cache_read_input_tokens),
-      created: reportedCount(usage?.cache_creation_input_tokens),
-      createdForAnHour: writtenForAnHour(usage),
+      read: count("cache_read_input_tokens"),
+      created: count("cache_creation_input_tokens"),
+      createdForAnHour: total(parts.map(writtenForAnHour)),
     };
     return {
       model: typeof body.model === "string" ? body.model : request.model,
       completion: textOf(body.content),
       // Anthropic counts the cached tokens beside input_tokens, not in it.
       inputTokens: input === undefined ? undefined : input + (cached.read ?? 0) + (cached.created ?? 0),
-      outputTokens: reportedCount(usage?.output_tokens),
+      outputTokens: count("output_tokens"),
       cached,
       // stop_reason passed verbatim (D82) — "end_turn", "max_tokens", …
       finishReason: typeof body.stop_reason === "string" ? body.stop_reason : "",
@@ -184,13 +185,14 @@ const ANTHROPIC_SHAPE: LlmShape = {
           const message = asRecord(event.message);
           model = message?.model;
           // Not the output count: this early it is a placeholder.
-          usage = { ...asRecord(message?.usage), output_tokens: undefined };
+          usage = { ...asRecord(message?.usage), output_tokens: undefined, iterations: undefined };
           return { answer: answer() };
         }
         case "message_delta": {
           const ended = asRecord(event.usage);
           const written = usage.cache_creation_input_tokens;
           for (const name of TOTALS) if (reportedCount(ended?.[name]) !== undefined) usage[name] = ended![name];
+          usage.iterations = ended?.iterations;
           // More was written, and nothing says for how long.
           if (usage.cache_creation_input_tokens !== written) usage.cache_creation = undefined;
           return { answer: answer(asRecord(event.delta)?.stop_reason) };
@@ -204,6 +206,23 @@ const ANTHROPIC_SHAPE: LlmShape = {
 /** The counts of the event that ends a message. The input has grown when a web search
  *  found something, for example. Each is the total so far and replaces the earlier one. */
 const TOTALS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
+
+/**
+ * Where the counts of a call are: the message's, and those of a compaction.
+ *
+ * When Anthropic sums up a long conversation within a call, it bills that to the call
+ * and leaves it out of the message's counts. It leaves out what an advisor took as
+ * well, but that is another model, with another price.
+ */
+function billedParts(usage: Record<string, unknown> = {}): Record<string, unknown>[] {
+  const iterations = Array.isArray(usage.iterations) ? usage.iterations : [];
+  return [usage, ...iterations.filter((part) => asRecord(part)?.type === "compaction")];
+}
+
+/** Undefined when there is nothing to add up, which is not the same as 0. */
+function total(counts: (number | undefined)[]): number | undefined {
+  return counts.reduce((sum, count) => (count === undefined ? sum : (sum ?? 0) + count), undefined);
+}
 
 /**
  * A Message's content is a list of blocks; only the text ones are what a person

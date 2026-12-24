@@ -108,7 +108,11 @@ WHERE workspace_id = {workspace_id:String}
   AND bucket >= now() - INTERVAL {window_hours:UInt32} HOUR
 GROUP BY name, series_hash`;
 
-/** On Postgres the newest minute of each series is one step into the primary key. */
+/**
+ * On Postgres the newest minute of each series is one step into the primary key.
+ * Its points are looked up series by series here and below, never joined:
+ * `metrics.ts` says why.
+ */
 const FRESH_SERIES_SQL_PG = `
 SELECT
     name,
@@ -132,15 +136,23 @@ const CONTAINER_WINDOW_SQL_PG = `
 SELECT
     name,
     attributes,
-    max(gauge_max)           AS peak,
-    min(bucket) / 1000000000 AS first_bucket_s,
-    max(bucket) / 1000000000 AS last_bucket_s
+    peak,
+    first_bucket_s,
+    last_bucket_s
 FROM telemetry.metric_series AS series
-JOIN telemetry.metric_points_1m USING (workspace_id, series_hash)
+CROSS JOIN LATERAL (
+    SELECT
+        max(gauge_max)           AS peak,
+        min(bucket) / 1000000000 AS first_bucket_s,
+        max(bucket) / 1000000000 AS last_bucket_s
+    FROM telemetry.metric_points_1m
+    WHERE workspace_id = series.workspace_id
+      AND series_hash = series.series_hash
+      AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+) AS seen
 WHERE workspace_id = {workspace_id:String}
   AND name = ANY ({names:Array(String)})
-  AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-GROUP BY series.workspace_id, series.series_hash`;
+  AND peak IS NOT NULL`;
 
 /**
  * One row per host and per node that sent anything in the last days, from the

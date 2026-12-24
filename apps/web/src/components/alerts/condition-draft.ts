@@ -98,12 +98,40 @@ export function conditionFrom(draft: ConditionDraft): unknown {
   };
 }
 
+/**
+ * What the filters do, or why there is nothing to pick, for the draft as it
+ * stands. `catalog` is null while it is being read.
+ */
+export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null, failed: boolean): string {
+  const metric = draft.metric.trim();
+  if (failed) return "The attributes could not be read. Filters that are set stay as they are.";
+  if (metric === "") return "Name the metric first, then pick what to watch in it.";
+  if (catalog === null) return "Reading the attributes of this metric.";
+
+  const arrived = catalog.filter((m) => m.name === metric);
+  const entry = arrived.find((m) => m.type === draft.metricType);
+  if (!entry) {
+    return arrived.length > 0
+      ? `${metric} arrives as a ${arrived.map((m) => m.type).join(" and a ")}, not as a ${draft.metricType}.`
+      : `No ${draft.metricType} called ${metric} has arrived, so there are no attributes to pick from yet.`;
+  }
+  const strange = draft.filters.find((f) => f.key !== "" && f.value !== "" && !entry.attrKeys.includes(f.key));
+  if (strange) return `${metric} has no attribute ${strange.key}, so this rule matches nothing.`;
+  if (draft.filters.length > 0) return "The rule watches only the data that matches every filter.";
+  if (entry.attrKeys.length === 0) return "This metric has no attributes to filter by.";
+  return draft.onNoData === "alert me"
+    ? "Without a filter, the rule watches every series of the metric together, and the data has stopped only when all of them stop."
+    : "Without a filter, the rule watches every series of the metric together.";
+}
+
 /** What the choice means, in the form, for the draft as it stands. */
 export function noDataHint(draft: ConditionDraft): string {
   if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
   const starts =
-    draft.source === "metric"
-      ? "the metric has arrived twice in 24 hours, so a wrong name never alerts"
-      : "traces have arrived twice in 24 hours";
+    draft.source === "trace"
+      ? "traces have arrived twice in 24 hours"
+      : draft.filters.length > 0
+        ? "data that matches the filters has arrived twice in 24 hours, so a wrong name or value never alerts"
+        : "the metric has arrived twice in 24 hours, so a wrong name never alerts";
   return `Alerts when nothing arrives for ${draft.window}, or for longer if longer gaps are usual. It starts once ${starts}. If the data stops every night, it alerts then too.`;
 }

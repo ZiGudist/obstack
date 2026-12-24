@@ -9,8 +9,9 @@ import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
 import type { AgentModel, ModelBlock, ModelRequest } from "./model";
 import { getAgentModel } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
+import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
-import { AGENT_TOOLS, forModel } from "./tools";
+import { AGENT_TOOLS, forModel, runTool } from "./tools";
 
 const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
 const SECRET = "the customer's own words";
@@ -115,6 +116,28 @@ test("a proposal that could not be approved is refused while the model can still
   const { proposed } = await run(model);
   assert.equal(proposed.length, 0);
   assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /not in the future.*"is_error":true/);
+});
+
+test("a proposed alert rule keeps its filters and what it does when the data stops", async () => {
+  const channel = { id: "chn_1", name: "ops", kind: "webhook", target: "https://example.test/x", enabled: true, created_at: new Date(0) };
+  const withChannel = { ...ctx, query: async () => [channel] } as unknown as McpContext;
+  const shared = { window: "5m", op: ">", threshold: 100 };
+  for (const condition of [
+    { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
+    { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: {} },
+    { source: "trace", signal: "error_rate_pct", service: "checkout", ...shared, onNoData: "alert" },
+  ]) {
+    const { proposal, text } = await runTool("propose_alert_rule", { name: "Queue", severity: "warning", condition }, withChannel);
+    assert.ok(proposal?.kind === "alert_rule", text);
+    assert.deepEqual(proposal.input.condition, condition);
+  }
+});
+
+test("what an alert says reaches the model without a claim that it was measured", () => {
+  const detail = "No data arrived for worker.queue.depth in the last 7m.";
+  const asked = alertQuestion({ title: "Queue: no data", detail, severity: "warning", at: "2026-12-23T10:00:00Z" });
+  assert.match(asked, /^Detail: No data arrived/m);
+  assert.doesNotMatch(asked, /measured/i);
 });
 
 test("the agent has no tool that changes anything or shows a credential", async () => {

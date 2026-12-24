@@ -39,7 +39,7 @@ export function alertQuestion(alert: Pick<InboxItem, "title" | "detail" | "sever
     "If this deserves an incident and none is open for it, propose one.",
     "",
     `Alert: ${alert.title}`,
-    `Measured: ${alert.detail || "no detail recorded"}`,
+    `Detail: ${alert.detail || "no detail recorded"}`,
     `Severity: ${alert.severity}`,
     `Fired at: ${alert.at}`,
   ].join("\n");

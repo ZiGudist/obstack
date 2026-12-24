@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { clip, MAX_STRING, tracePanel } from "@/lib/agent-panels";
 import type { AgentPanel, AgentProposalInput, AgentStep } from "@/lib/agent-types";
-import { ALERT_OPS, ALERT_WINDOWS, TRACE_SIGNALS, validateAlertCondition, type AlertEventRow } from "@/lib/alert-types";
+import { ALERT_OPS, ALERT_WINDOWS, ON_NO_DATA_ALERT, TRACE_SIGNALS, validateAlertCondition, type AlertEventRow } from "@/lib/alert-types";
 import type { ChangeEventRow } from "@/lib/change-types";
 import { fmtCost, fmtMs } from "@/lib/format";
 import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/lib/incident-types";
@@ -246,6 +246,10 @@ const proposeIncident = z.object({
 
 const window = z.enum(ALERT_WINDOWS as unknown as [string, ...string[]]);
 const op = z.enum(ALERT_OPS as unknown as [string, ...string[]]);
+const onNoData = z
+  .literal(ON_NO_DATA_ALERT)
+  .optional()
+  .describe("also fire when the data stops arriving; leave out to stay silent then");
 const proposeAlertRule = z.object({
   name: z.string().trim().min(1).max(120),
   severity: z.enum(["critical", "warning", "info"]),
@@ -257,6 +261,7 @@ const proposeAlertRule = z.object({
       window,
       op,
       threshold: z.number(),
+      onNoData,
     }),
     z.object({
       source: z.literal("metric"),
@@ -267,6 +272,7 @@ const proposeAlertRule = z.object({
       op,
       threshold: z.number(),
       filters: z.record(z.string(), z.string()).describe("attribute equals value; {} for the whole metric"),
+      onNoData,
     }),
   ]),
   channelId: z.string().optional().describe("where it notifies; leave out unless you were told which channel to use"),

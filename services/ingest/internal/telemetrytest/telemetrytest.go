@@ -187,7 +187,7 @@ func (s *Store) Forget(t *testing.T, workspaceID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if s.PG != nil {
-			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_series"} {
+			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_series", "counter_baselines", "counter_workspaces"} {
 				if _, err := s.PG.Exec(ctx, "DELETE FROM telemetry."+table+" WHERE workspace_id = $1", workspaceID); err != nil {
 					t.Logf("cleanup of %s for %s: %v", table, workspaceID, err)
 				}

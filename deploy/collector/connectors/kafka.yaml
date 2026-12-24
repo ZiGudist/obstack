@@ -104,10 +104,10 @@ processors:
 
   # At this version it has nothing to convert: the receiver sends no counter that
   # only goes up, and offsets already arrive as gauges. It stands here so that a
-  # counter added by a later image is stored correctly instead of being handed to
-  # ingest as a running total. `initial_value: drop` takes the first reading as the
-  # starting point instead of sending everything before it as new, and
-  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  # counter added by a later image does not count everything before the collector's
+  # start as new. `initial_value: drop` takes the first reading as the starting
+  # point, and `max_staleness: 0` keeps the last value for as long as the collector
+  # runs.
   cumulative_to_delta:
     initial_value: drop
     max_staleness: 0

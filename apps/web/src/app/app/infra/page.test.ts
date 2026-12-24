@@ -93,12 +93,12 @@ test("D459: the four states are on the live surface with their exact sentences",
   // (a) neither leg — the empty state, its doc link, and no table at all.
   assert.ok(
     LIVE.includes(
-      "No cluster metrics yet. The obstack-collector chart ships node and pod metrics from chart 0.6.0 — install or upgrade it, and this page fills in from the kubelet and the cluster API.",
+      "No cluster metrics yet. Add one file to your cluster, and a minute later its nodes and pods are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.",
     ),
     "the D459(a) empty-state sentence is not on the live surface, verbatim",
   );
-  assert.ok(LIVE.includes('href="/app/docs/self-hosting/helm-chart"'));
-  assert.match(LIVE, />\s*Helm chart docs\s*<\/Link>/, "the D459(a) link text is not \"Helm chart docs\"");
+  assert.ok(LIVE.includes('href="/app/docs/guides/monitor-kubernetes"'));
+  assert.match(LIVE, />\s*How to monitor a Kubernetes cluster\s*<\/Link>/, "the D459(a) link does not say where it goes");
   assert.match(
     LIVE,
     /if \(!hasKubeletMetrics && !hasClusterMetrics\) \{[\s\S]*?\n  \}/,
@@ -115,7 +115,7 @@ test("D459: the four states are on the live surface with their exact sentences",
   // NAMING the leg that is missing (D13).
   assert.ok(
     LIVE.includes(
-      "Readiness, pod phase, restarts, requests and limits come from the cluster collector (collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.",
+      "Readiness, pod phase, restarts, requests and limits come from the cluster collector (the obstack-cluster deployment; in the Helm chart, collector.cluster.enabled), which is off or not yet reporting — those cells show — until it does.",
     ),
     "the D459(b) kubelet-only note is not on the live surface, verbatim",
   );
@@ -190,17 +190,19 @@ test("D458: the recs panel states its basis, its three sentences and its per-sta
   // The three sentences, with R and H rounded as ruled.
   assert.ok(
     LIVE.includes(
-      "return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${hours}h — near its limit`;",
+      "return `${target} peaked at ${pct}% of its ${fmtCores(r.limit)} CPU limit over the last ${span} — near its limit`;",
     ),
   );
   assert.ok(
     LIVE.includes(
-      "return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${hours}h — ${verdict}`;",
+      "return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;",
     ),
   );
   assert.ok(LIVE.includes('r.kind === "memory-limit-oversized" ? "the limit is oversized" : "near its limit"'));
   assert.ok(LIVE.includes("const pct = Math.round(r.ratio * 100);"));
-  assert.ok(LIVE.includes("const hours = Math.round(r.observedHours);"));
+  assert.ok(LIVE.includes("const span = observedSpan(r.observedHours);"));
+  // Under an hour it is minutes: a container seen for ten of them read "over the last 0h".
+  assert.ok(LIVE.includes("if (hours >= 1) return `${Math.round(hours)}h`;"));
 });
 
 test("D362: the live infra surface carries no price and no sample mark", () => {

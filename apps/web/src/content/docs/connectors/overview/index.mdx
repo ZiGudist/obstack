@@ -24,7 +24,7 @@ soon**.
 | Connector | What it does |
 |---|---|
 | OpenTelemetry (OTLP) | Any OTel SDK or collector. Point your exporter at ingest: three `OTEL_*` variables and no code change. |
-| Kubernetes | The chart brings up a self-contained obstack on your cluster, with a collector DaemonSet that tails every container and attaches pod, namespace and container identity. |
+| [Kubernetes](/docs/guides/monitor-kubernetes) | One file for a cluster you already have. It sends nodes, pods, restarts, limits, events and container logs to the workspace you read the card in. |
 | Docker | One collector container that tails other containers' Docker logs and ships them as OTLP. |
 | [Redis](/docs/connectors/redis) | One small container reads your Redis server's own statistics every 30 seconds and sends them to obstack as metrics. |
 | [PostgreSQL](/docs/connectors/postgres) | One small container reads your Postgres server's own statistics every minute and sends them to obstack as metrics. |
@@ -34,22 +34,20 @@ soon**.
 | [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
 | [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
 
-To watch a cluster or a machine you already have, from an obstack that runs somewhere
-else, follow a guide: [a Kubernetes cluster](/docs/guides/monitor-kubernetes),
-[Docker containers](/docs/guides/docker-logs),
-[a Linux server](/docs/guides/linux-server) or
-[your Prometheus exporters](/docs/guides/prometheus-exporters).
+Two more guides are for machines without Kubernetes: [Docker
+containers](/docs/guides/docker-logs) and [a Linux server](/docs/guides/linux-server).
+A third brings in what you already measure: [your Prometheus
+exporters](/docs/guides/prometheus-exporters).
 
 The OTLP card is the one that matters most: anything that speaks OTLP is already
 a connector. Your own ingest listens on both OTLP protocols, gRPC and HTTP. The
 hosted service takes HTTP only. The
 [quickstart](/docs/quickstart#send-your-first-trace) has the exact export.
 
-The Kubernetes card installs the [Helm chart](/docs/self-hosting/helm-chart),
-which brings up its **own** ingest, ClickHouse and Postgres — the telemetry it
-collects lands in *that* stack, not in the workspace you were reading the card
-from. Connecting an external cluster to a different deployment's ingest needs a
-network-reachable endpoint, which is what the chart's ingest Ingress is for.
+The Kubernetes card adds a collector to a cluster, and nothing else. To run all of
+obstack inside a cluster, install the [Helm chart](/docs/self-hosting/helm-chart)
+instead: it brings its own ingest, ClickHouse and Postgres, and this collector with
+them. Do not send both to one workspace, or everything arrives twice.
 
 The Docker card is not a bare `docker compose --profile collector up`: the
 collector's log include and exclude patterns are keyed by container ID, and the

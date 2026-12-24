@@ -26,6 +26,7 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { Dashboard } from "@/lib/dashboard-types";
+import { fmtTick, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
@@ -247,7 +248,7 @@ export function ExploreLive({
               }`}
             >
               <span className="truncate">{m.name}</span>
-              <span className="shrink-0 font-mono text-[9.5px] text-faint">{m.unit || m.type}</span>
+              <span className="shrink-0 font-mono text-[9.5px] text-faint">{unitLabel(m.unit) || m.type}</span>
             </button>
           ))}
         </div>
@@ -260,7 +261,7 @@ export function ExploreLive({
           <div>
             <h1 className="font-display text-[19px] font-semibold text-ink">{query.metric}</h1>
             <p className="mt-0.5 font-mono text-[11px] text-faint">
-              {selected.unit || selected.type} · last seen {selected.lastSeen}
+              {unitLabel(selected.unit) || selected.type} · last seen {selected.lastSeen}
             </p>
           </div>
           <button
@@ -309,9 +310,10 @@ export function ExploreLive({
                 tick={TICK_STYLE}
                 tickLine={false}
                 axisLine={false}
-                width={56}
+                tickFormatter={(v: number) => fmtTick(v, selected.unit)}
+                width={66}
                 label={{
-                  value: selected.unit,
+                  value: unitLabel(selected.unit),
                   angle: -90,
                   position: "insideLeft",
                   fill: "var(--color-faint)",

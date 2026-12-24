@@ -1,6 +1,10 @@
 package alerting
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
 
 // Hermetic half of T4 (the metrics.test.ts / retention_test.go posture):
 // nothing here needs a server. The state machine and the eval legs are proven
@@ -114,9 +118,33 @@ func TestFormatObservedValueCarriesTheUnit(t *testing.T) {
 		{20, "", "20"},
 		{93.456, "%", "93.46%"},
 		{0, "ms", "0ms"},
+		{8, "{restart}", "8"},
+		{8, "{request}/s", "8/s"},
 	} {
 		if got := formatObserved(tc.value, tc.unit); got != tc.want {
 			t.Errorf("formatObserved(%v, %q) = %q, want %q", tc.value, tc.unit, got, tc.want)
+		}
+	}
+}
+
+// The app shows the same units, and reads the same file (format.test.ts).
+func TestUnitSuffixLeavesOutWhatIsNotAUnit(t *testing.T) {
+	raw, err := os.ReadFile("testdata/unit-fixtures.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures struct {
+		Cases []struct{ Unit, Shown string }
+	}
+	if err := json.Unmarshal(raw, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixtures.Cases) == 0 {
+		t.Fatal("the shared fixture has no cases")
+	}
+	for _, tc := range fixtures.Cases {
+		if got := unitSuffix(tc.Unit); got != tc.Shown {
+			t.Errorf("unitSuffix(%q) = %q, want %q", tc.Unit, got, tc.Shown)
 		}
 	}
 }

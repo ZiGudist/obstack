@@ -150,6 +150,10 @@ func TestHistogramDeltas(t *testing.T) {
 		{start, []uint64{1, 9}, 31, []uint64{1, 9}, 31},       // the bounds changed
 		{later, []uint64{5, 9}, 40, []uint64{5, 9}, 40},       // a new process
 		{later, []uint64{6, 9}, 41, []uint64{1, 0}, 1},
+		// Some exporters leave empty buckets out, so one appears with its first value.
+		{later, []uint64{6, 1, 9}, 44, []uint64{0, 1, 0}, 3},
+		{later, []uint64{8, 1, 0, 2, 9}, 60, []uint64{2, 0, 0, 2, 0}, 16},
+		{later, []uint64{8, 1, 0, 1, 1, 9}, 60, []uint64{8, 1, 0, 1, 1, 9}, 60}, // the 2 fits nowhere
 	} {
 		total := func(counts []uint64) (n uint64) {
 			for _, c := range counts {

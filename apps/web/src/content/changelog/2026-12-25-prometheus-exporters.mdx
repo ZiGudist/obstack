@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Bring your Prometheus exporters in",
+};
+
+A new guide in the documentation has one collector file that scrapes the exporters you already have, at addresses you list and on pods in Kubernetes with the usual `prometheus.io/scrape` annotation, and sends them to obstack once a minute. It says how each type of metric arrives, how to leave out what you do not look at, how many series an exporter makes, and how to get an alert when one stops. Exporters use no events of your plan, because metrics are not events. One count was wrong and is now right: some exporters, such as the one for Redis, list a bucket of a histogram only when something is in it, and each new bucket had obstack count the whole total once more. What was stored before stays as it was.

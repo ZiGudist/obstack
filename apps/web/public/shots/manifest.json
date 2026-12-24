@@ -1,34 +1,98 @@
 [
   {
-    "file": "connections.png",
-    "sha256": "34c44d8aed7ef760902460f3fbed8cf365a858fddc22baea093103b9275bebfd",
+    "file": "connections-light.png",
+    "sha256": "d5c7bbce24a3eaa839a96299e64083788dc58cf61bb6ba2492b381560352b859",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-23T14:25:48.126Z",
-    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "connections-ocean.png",
+    "sha256": "f0ce9d83558f7b8285fca26b57f46a49e1d31ab487212871afae95ec1ffed2b7",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "connections.png",
+    "sha256": "4c08b0fadc360da3376d0cb4da62093a13461d9d0dcbbe362590024e76f53d6d",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "dashboard-widgets-light.png",
+    "sha256": "212214a65373598bf8a50f4d933a4da2ba466d078739003b1dec383fdc02ee25",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "dashboard-widgets-ocean.png",
+    "sha256": "719e143fa14b0e39f9b0b75fc7eda25b89409a3b5c2e8205bf2032e2e4d0e149",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
   },
   {
     "file": "dashboard-widgets.png",
-    "sha256": "f3dc1f0ac09aa260bbc2f18a4746408c044044160e7f5380a76613726d17cdb2",
+    "sha256": "71099fd3a6a4cd2f10c8ae60ef30762dbf588a1f74ba4205d27fe5276d90ed1c",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-23T14:25:48.126Z",
-    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "logs-explorer-light.png",
+    "sha256": "97eb28f4f7ff889f38042dbe2b9d26359d5596552e6876914237e3027f775e8b",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "logs-explorer-ocean.png",
+    "sha256": "5524eb9eaf26077ac7c9b8f61a21d0049c3d0fe12868e17884b0f90a2dc9c98c",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
   },
   {
     "file": "logs-explorer.png",
-    "sha256": "ed97780cdbb335ccf41f356ab306927a1ca715aef50c43b0b594b038e9aad0b4",
+    "sha256": "f65a5f25f7373c850e8c225d4b6e8d6a421c078a9bd2b2ed829fabc198b2f205",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-23T14:25:48.126Z",
-    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "trace-pipeline-light.png",
+    "sha256": "84de770c8ac2c91859e87ad3f14c9598c315038aac7f0423a0d46e5f29f8c70f",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "trace-pipeline-ocean.png",
+    "sha256": "0b654b745f5aa6b9e7becb261a23001fc82ac43415488d5b240045202ca1bff9",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
   },
   {
     "file": "trace-pipeline.png",
-    "sha256": "a5747f540d16a2f55fbf9fd3a869b4133747932b2a86ba953110dc28f1ed4752",
+    "sha256": "f8c33dba1c506658aff7d6ea98b50be98502fda46edf2451f80bae6e6be9ea04",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-23T14:25:48.126Z",
-    "commit": "2239ba8a5ba5dd6eb4e8c6e29f1798690a8beb39"
+    "capturedAt": "2026-12-24T16:24:56.470Z",
+    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
   }
 ]

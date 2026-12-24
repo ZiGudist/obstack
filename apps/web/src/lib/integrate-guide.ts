@@ -105,7 +105,7 @@ OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 - Node: also \`OTEL_LOG_LEVEL=error\`. Without it Node says nothing when an export is refused.
 - The endpoint has no path. The exporter adds \`/v1/traces\` itself.
 - \`%20\` is a space. The exporters decode it, and some drop a header that has a real space.
-- \`delta\` sends what changed. With ClickHouse and several receivers, obstack counts running totals wrongly.
+- \`delta\` sends what changed. Running totals work too; obstack then has to look up the total before each one.
 - ${grpc ? `gRPC is at \`${grpc}\`, but the recipes here use HTTP.` : "This obstack has no gRPC address. Use HTTP."}
 
 If git does not ignore the real env file, add it to \`.gitignore\`. If git already tracks

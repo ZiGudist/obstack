@@ -236,8 +236,8 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
       <p className="mt-2 max-w-prose font-mono text-[10.5px] leading-relaxed text-faint">
         Built from the traces this workspace sent — no manual config. An edge is drawn only when
         BOTH spans are stored, so a service that sends no telemetry between two of these draws
-        nothing at all. &ldquo;entry&rdquo; = the service has a span with no parent in this store.
-        A node links to its traces.
+        nothing at all. &ldquo;entry&rdquo; = a trace starts in this service, as far as its spans
+        arrived. A node links to its traces.
       </p>
     </div>
   );

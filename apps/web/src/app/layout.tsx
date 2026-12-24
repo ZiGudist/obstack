@@ -30,7 +30,7 @@ const mono = Martian_Mono({
 export const metadata: Metadata = {
   title: "obstack — every layer, one trace",
   description:
-    "Observability for AI software. obstack joins your API, agents, LLM calls, and infrastructure into a single correlated trace.",
+    "Observability for infrastructure and AI agents. Logs, metrics, traces and alerts for your servers, joined with your agents and LLM calls in one trace.",
 };
 
 export default function RootLayout({

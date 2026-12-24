@@ -1,0 +1,132 @@
+export const frontmatter = {
+  title: "Collect Docker container logs",
+  searchTitle: "How to collect and search Docker container logs",
+  description: "One container reads the logs of all the others on the machine and sends them to a place where you can search them.",
+};
+
+# How to collect and search Docker container logs
+
+Docker writes what each container prints to a file on the machine. Run one
+OpenTelemetry Collector beside your containers, let it read those files, and send
+them to a place that keeps and searches them. Your containers do not change, and the
+collector does not need the Docker socket.
+
+**Status.** Tested with Docker Engine 28 on Linux.
+
+## Why `docker logs` is not enough
+
+| With `docker logs` | With the logs in one place |
+|---|---|
+| one container at a time | all of them in one list |
+| gone when the container is removed | kept after the container is gone |
+| you sign in to the machine | you open a page |
+| no limit on the file, unless you set one | the file can stay small |
+
+## What you need
+
+- A Linux machine with Docker, and root on it.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## 1. Let Docker write the container's name
+
+By default the file says which container wrote it only by its id. Tell Docker to add
+the name, and to keep the files small while you are there. Put this in
+`/etc/docker/daemon.json`, or add the lines to what is in it:
+
+```json
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3", "tag": "{{.Name}}" }
+}
+```
+
+Then restart Docker. **This stops your containers for a moment** and starts those with
+a restart policy again:
+
+```sh
+sudo systemctl restart docker
+```
+
+Docker uses the new settings for containers that are **created** from now on. With
+Compose, `docker compose up -d --force-recreate` creates them again. A container that
+you leave alone is still collected, under the first 12 characters of its id.
+
+## 2. Start the collector
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+export OTEL_RESOURCE_ATTRIBUTES="host.name=$(hostname)"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/docker-logs.yaml
+
+docker run -d --name obstack-docker-logs --restart unless-stopped \
+  --user 0:0 --log-driver local \
+  -v "$PWD/docker-logs.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
+  -v obstack-docker-logs:/var/lib/otelcol \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+- `--user 0:0`, because the log files belong to root. They are mounted read-only.
+- `--log-driver local` keeps the collector from reading its own log.
+- The named volume keeps how far each file was read. After a restart it goes on from
+  there.
+
+Run one of these on each machine, and only one.
+
+## 3. Check that it worked
+
+Open **Logs**. Your containers are in the **service** list by name. If nothing
+arrives, read `docker logs obstack-docker-logs`:
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the obstack API key |
+| `failed to make an HTTP request` | the address of the ingest |
+| `permission denied` | `--user 0:0` is missing |
+| nothing about your files | your containers use another log driver. `docker info` shows the default one, and `docker inspect` the one of a container |
+
+## Search
+
+- **Text**: any part of a line.
+- **Service**: the container's name.
+- **Level**: read from the line where the line states one, such as `level=error`,
+  `"level":"error"` or `ERROR`. All others are kept as info.
+- **Time**: the last hour, 6 hours or 24 hours.
+
+Save a search as a view to open it again. Click a line to see all of it, with the
+machine and the stream it came from.
+
+## Keep a container out
+
+Start it with `--log-driver local`. `docker logs` still works, and the collector does
+not see it. On the hosted service every log line is an event, and the
+[free plan](/docs/billing-and-plans) has 50,000 a month, so a noisy container is worth
+leaving out.
+
+## Before you do this in production
+
+- **Lines are sent as they are.** Take passwords and personal data out in the app that
+  writes them.
+- **Compose sets logging per service too.** If a service has its own `logging:` block,
+  put the `tag` in there.
+
+## What it does not do
+
+- **It is not live.** Lines arrive in batches, seconds after they were written, and
+  you reload to see them.
+- **No alert on a line of text.** Alerts are made on metrics and on traces.
+- **No old lines.** It starts with what is written after you install it.
+- **No joined stack traces.** Each line is one log line, so a stack trace is many.
+- **No processor or memory of each container.** For the machine as a whole, see
+  [Monitor a Linux server](/docs/guides/linux-server).
+
+## Next
+
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes), where the pod's name
+  comes with every line
+- [How long logs are kept](/docs/retention)

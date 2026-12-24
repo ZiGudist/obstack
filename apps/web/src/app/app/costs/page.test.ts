@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { costCell, knownCost } from "@/lib/llm-labels";
 import { resolvedImports } from "@/test-utils/import-specifiers";
 
 // run with: npm test --workspace apps/web
@@ -146,19 +147,24 @@ test("D461: the unpriced sentence and the zero-calls empty state are frozen and 
 const FLAT = LIVE.replace(/\s+/g, " ");
 
 test("D461: an unknown cost is read from the counts, not inferred from a zero cost", () => {
-  assert.ok(
-    FLAT.includes(
-      'if (unknown === 0) return cost(of); return unknown === of.calls && of.costUsd === 0 ? "—" : `${fmtCost(of.costUsd)} (${unknown.toLocaleString("en-US")} unknown)`;',
-    ),
-    "a row without one known cost must render —, and a mixed row its known sum plus (N unknown)",
-  );
+  const calls = 3;
+  assert.equal(costCell(0, { callsWithoutCost: 3 }, calls), "—", "a row without one known cost must render —");
+  assert.equal(costCell(0.25, { callsWithoutCost: 2 }, calls), "$0.25 (2 unknown)", "a mixed row its known sum plus (N unknown)");
+  assert.equal(costCell(0, { freeCalls: 3 }, calls), "$0.00", "$0.00 may be printed for calls ingest marked as free");
+  for (const text of [costCell(0, { freeCalls: 2, callsWithoutCost: 1 }, calls), knownCost(0, { freeCalls: 2, callsWithoutCost: 1 })]) {
+    assert.doesNotMatch(text, /\$0\.00/, "and never beside one whose cost is unknown");
+  }
   assert.ok(FLAT.includes("const unknownCalls = (of: Spend) => of.uncountedCalls + of.unpricedCalls;"), "both reasons count as unknown");
-  assert.ok(FLAT.includes("{costCell(m)}") && FLAT.includes("{costCell(s)}"), "both tables say what their sum leaves out");
   assert.ok(
-    FLAT.includes('of.costUsd === 0 && of.freeCalls > 0 && unknownCalls(of) === 0 ? "$0.00" : fmtCost(of.costUsd)'),
-    "$0.00 may be printed for calls ingest marked as free, and never beside one whose cost is unknown",
+    FLAT.includes("const missing = (of: Spend) => ({ callsWithoutCost: unknownCalls(of), freeCalls: of.freeCalls });"),
+    "the cells get both counts",
   );
-  assert.equal(FLAT.split('"$0.00"').length, 2, "$0.00 is printed in one place, behind that condition");
+  assert.ok(
+    FLAT.includes("{costCell(m.costUsd, missing(m), m.calls)}") && FLAT.includes("{costCell(s.costUsd, missing(s), s.calls)}"),
+    "both tables say what their sum leaves out",
+  );
+  assert.ok(FLAT.includes("value={knownCost(totals.costUsd, missing(totals))}"), "the total goes through the same rule");
+  assert.ok(!FLAT.includes('"$0.00"'), "the page prints no $0.00 of its own");
   const statAt = FLAT.indexOf('<Stat label="calls · cost unknown" value={unknownCalls(totals)');
   assert.ok(statAt > 0, "the 'calls · cost unknown' stat card is missing");
   assert.ok(

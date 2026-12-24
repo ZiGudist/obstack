@@ -2,7 +2,6 @@ package mapping
 
 import (
 	"math"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -74,6 +73,8 @@ func TestCounterDeltas(t *testing.T) {
 	}{
 		{"several exports of a process in one, out of order",
 			[]MetricRow{totalRow(start, at(3), 12), totalRow(start, at(1), 5), totalRow(start, at(2), 7)}, []float64{5, 5, 2}},
+		{"a total below the one before began again",
+			[]MetricRow{totalRow(start, at(1), 100), totalRow(start, at(2), 40), totalRow(start, at(3), 55)}, []float64{100, 40, 15}},
 		{"other rows are left alone, and in their place",
 			[]MetricRow{{SeriesHash: 9, Value: 40}, totalRow(start, at(1), 5), {SeriesHash: 1, Value: 2}, totalRow(start, at(1), 5)}, []float64{40, 5, 2}},
 		{"a value that is no number spoils its own point only",
@@ -128,48 +129,43 @@ func TestCounterFromTheFuture(t *testing.T) {
 	}
 }
 
-// In the order in which one receiver sees them, both homes of the delta rules store
-// the same, but for the first point of a process: only this one can know that it is
-// the first.
-func TestCountersAgreeWithTheSeriesCache(t *testing.T) {
+// A histogram's buckets, sum and count grow together. If any of them cannot have
+// grown from the point before, all of the point is growth.
+func TestHistogramDeltas(t *testing.T) {
 	start := counterTime(time.Hour)
 	later := start.Add(30 * time.Minute)
-	type snapshot struct {
+	c := counters()
+	for i, tc := range []struct {
 		start  time.Time
 		counts []uint64
 		sum    float64
-	}
-	cache, c := NewSeriesCache(10), counters()
-	for i, s := range []snapshot{
-		{start, []uint64{1, 2, 3}, 10},
-		{start, []uint64{2, 2, 4}, 14},
-		{start, []uint64{2, 2, 4}, 14},
-		{start, []uint64{1, 9, 9}, 30}, // a bucket went down
-		{start, []uint64{1, 9}, 31},    // the bounds changed
-		{later, []uint64{5, 9}, 40},    // a new process
-		{later, []uint64{6, 9}, 41},
+
+		want    []uint64
+		wantSum float64
+	}{
+		{start, []uint64{1, 2, 3}, 10, []uint64{1, 2, 3}, 10},
+		{start, []uint64{2, 2, 4}, 14, []uint64{1, 0, 1}, 4},
+		{start, []uint64{2, 2, 4}, 14, []uint64{0, 0, 0}, 0},
+		{start, []uint64{1, 9, 9}, 30, []uint64{1, 9, 9}, 30}, // a bucket went down
+		{start, []uint64{1, 9}, 31, []uint64{1, 9}, 31},       // the bounds changed
+		{later, []uint64{5, 9}, 40, []uint64{5, 9}, 40},       // a new process
+		{later, []uint64{6, 9}, 41, []uint64{1, 0}, 1},
 	} {
-		at := start.Add(time.Duration(i+1) * 5 * time.Minute)
-		if s.start.Equal(later) {
-			at = at.Add(30 * time.Minute)
-		}
-		var count uint64
-		for _, n := range s.counts {
-			count += n
-		}
-		counts, sum, n, emit, _ := cache.deltaHistogram("ws", 1, s.start, at, s.counts, s.sum, count)
-		rows, _ := c.Deltas([]MetricRow{{
-			Type: MetricTypeHistogram, SeriesHash: 1, Cumulative: true, StartTime: s.start, Timestamp: at,
-			BucketCounts: s.counts, HSum: s.sum, HCount: count,
-		}})
-		if i == 0 {
-			if emit || len(rows) != 1 {
-				t.Fatalf("first point: the cache stores it %v, the store has %d rows; want false and 1", emit, len(rows))
+		total := func(counts []uint64) (n uint64) {
+			for _, c := range counts {
+				n += c
 			}
-			continue
+			return n
 		}
-		if got := rows[0]; !reflect.DeepEqual(got.BucketCounts, counts) || got.HSum != sum || got.HCount != n {
-			t.Errorf("point %d: %v %v %v, and the cache says %v %v %v", i, got.BucketCounts, got.HSum, got.HCount, counts, sum, n)
+		rows, _ := c.Deltas([]MetricRow{{
+			Type: MetricTypeHistogram, SeriesHash: 1, Cumulative: true, StartTime: tc.start, Timestamp: later.Add(time.Duration(i+1) * time.Minute),
+			BucketCounts: tc.counts, HSum: tc.sum, HCount: total(tc.counts),
+		}})
+		if len(rows) != 1 {
+			t.Fatalf("point %d: %d rows, want 1", i, len(rows))
+		}
+		if got := rows[0]; !slices.Equal(got.BucketCounts, tc.want) || got.HSum != tc.wantSum || got.HCount != total(tc.want) {
+			t.Errorf("point %d: %v, sum %v, count %d; want %v, sum %v", i, got.BucketCounts, got.HSum, got.HCount, tc.want, tc.wantSum)
 		}
 	}
 }

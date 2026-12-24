@@ -99,7 +99,15 @@ export interface Explanation {
   suggestion: string;
 }
 
-export interface Trace {
+/** The model calls that a sum of tokens or cost leaves out, or counts in part. Each is omitted when there are none. */
+export interface MissingCalls {
+  callsWithoutTokens?: number;
+  callsWithoutCost?: number;
+  /** calls with a known price of 0; only next to sums that come without their spans */
+  freeCalls?: number;
+}
+
+export interface Trace extends MissingCalls {
   id: string;
   rootName: string;
   method: string;
@@ -110,9 +118,6 @@ export interface Trace {
   spanCount: number;
   totalTokens: number;
   costUsd: number;
-  /** how many model calls the two totals above leave out, or count in part; omitted when none, and on lists, which do not know */
-  callsWithoutTokens?: number;
-  callsWithoutCost?: number;
   services: string[];
   models: string[];
   spans: Span[];

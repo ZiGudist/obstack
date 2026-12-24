@@ -31,11 +31,15 @@ export function llmsTxt(sections: readonly LlmsSection[]): string {
   return [
     "# obstack",
     "",
-    "> Open-source observability for AI software. obstack joins API calls, agent steps, tool calls, LLM calls and " +
-      "infrastructure into one trace, built on OpenTelemetry.",
+    "> Open-source observability for infrastructure and AI agents. obstack keeps the logs, metrics and traces of " +
+      "servers, containers and Kubernetes clusters, and joins API calls, agent steps, tool calls, LLM calls and pods " +
+      "into one trace. Built on OpenTelemetry.",
     "",
     "- It takes standard OpenTelemetry (OTLP) traces, logs and metrics. An app that already sends OpenTelemetry needs " +
       "three settings and no code change.",
+    "- For infrastructure, with no AI involved: nodes, pods, restarts and limits of a Kubernetes cluster, container " +
+      "logs, metrics of Linux servers, Redis, PostgreSQL, MongoDB and Kafka, a service map drawn from traces, " +
+      "dashboards, and alerts to Slack or a webhook on a threshold or when data stops.",
     "- It stores prompts, completions, tokens and cost on the same trace as the request, the agent's steps, the pod it " +
       "ran on and that request's container logs.",
     "- It serves a read-only MCP endpoint, so a coding agent can read the traces.",

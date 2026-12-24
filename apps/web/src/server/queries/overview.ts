@@ -1,6 +1,9 @@
 import "server-only";
-import { fmtCost, fmtMs } from "@/lib/format";
+import { fmtMs } from "@/lib/format";
+import { knownCost } from "@/lib/llm-labels";
+import type { MissingCalls } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { missingInWindow } from "@/server/queries/missing-calls";
 import { forStore } from "@/server/telemetry-store";
 
 export type OverviewRange = "1h" | "6h" | "24h";
@@ -20,6 +23,8 @@ export interface OverviewPoint {
 export interface OverviewStat {
   label: string;
   value: string;
+  /** What the value leaves out. */
+  note?: string;
   delta: string;
   good: boolean;
 }
@@ -27,6 +32,8 @@ export interface OverviewStat {
 export interface Overview {
   points: OverviewPoint[];
   stats: OverviewStat[];
+  /** Calls behind the token bars whose sender did not report all of their tokens; omitted when none. */
+  callsWithoutTokens?: number;
 }
 
 const RANGES: Record<OverviewRange, { hours: number; bucketMinutes: number }> = {
@@ -172,7 +179,7 @@ function ptChange(
   };
 }
 
-function toStats(row: StatsRow, range: OverviewRange): OverviewStat[] {
+function toStats(row: StatsRow, missing: MissingCalls, range: OverviewRange): OverviewStat[] {
   const requests = Number(row.requests);
   const prevRequests = Number(row.prev_requests);
   const errorRate = requests === 0 ? 0 : (Number(row.error_traces) / requests) * 100;
@@ -196,7 +203,8 @@ function toStats(row: StatsRow, range: OverviewRange): OverviewStat[] {
     },
     {
       label: `LLM cost · ${range}`,
-      value: fmtCost(row.cost_usd),
+      value: knownCost(row.cost_usd, missing),
+      ...(missing.callsWithoutCost ? { note: `(${missing.callsWithoutCost.toLocaleString("en-US")} unknown)` } : {}),
       ...pctChange(row.cost_usd, row.prev_cost_usd, true),
     },
   ];
@@ -208,7 +216,7 @@ export async function queryOverview(
   range: OverviewRange,
 ): Promise<Overview> {
   const { hours, bucketMinutes } = RANGES[range];
-  const [pointRows, statsRows] = await Promise.all([
+  const [pointRows, statsRows, missing] = await Promise.all([
     ch.queryRows<PointRow>(forStore(POINTS_SQL, POINTS_SQL_PG), {
       window_hours: hours,
       bucket_minutes: bucketMinutes,
@@ -218,6 +226,7 @@ export async function queryOverview(
       window_hours: hours * 2,
       hours,
     }),
+    missingInWindow(ch, hours),
   ]);
 
   return {
@@ -230,6 +239,7 @@ export async function queryOverview(
       tokens: Number(row.tokens),
       costUsd: row.cost_usd,
     })),
-    stats: toStats(statsRows[0], range),
+    stats: toStats(statsRows[0], missing, range),
+    ...(missing.callsWithoutTokens ? { callsWithoutTokens: missing.callsWithoutTokens } : {}),
   };
 }

@@ -9,8 +9,9 @@ import {
   type ServiceList,
   type ServiceRow,
 } from "@/lib/services-types";
-import type { Layer } from "@/lib/types";
+import type { Layer, MissingCalls } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { missingByService } from "@/server/queries/missing-calls";
 import { withRoots } from "@/server/queries/trace-roots";
 import { forStore } from "@/server/telemetry-store";
 
@@ -265,7 +266,7 @@ const asLayer = (raw: string): Layer =>
 /** Error spans ÷ spans × 100 — the one definition, stated on every surface that renders it. */
 const errorPct = (errors: number, spans: number): number => (spans === 0 ? 0 : (errors / spans) * 100);
 
-function toRow(row: RowSql): ServiceRow {
+function toRow(row: RowSql, missing: MissingCalls | undefined): ServiceRow {
   const spans = Number(row.spans);
   return {
     name: row.name,
@@ -278,6 +279,7 @@ function toRow(row: RowSql): ServiceRow {
     p50Ms: row.p50_ms,
     p95Ms: row.p95_ms,
     costUsd: row.cost_usd,
+    ...missing,
     models: row.models,
     lastSeenAt: row.last_seen_iso,
   };
@@ -285,13 +287,16 @@ function toRow(row: RowSql): ServiceRow {
 
 /** The catalog: the top `SERVICE_CAP` services by span volume, plus the true total behind the cap. */
 export async function listServices(ch: ScopedClickHouse): Promise<ServiceList> {
-  const rows = await ch.queryRows<ListRowSql>(forStore(LIST_SQL, LIST_SQL_PG), {
-    window_hours: WINDOW_HOURS,
-    layer_order: layerOrder,
-    cap: SERVICE_CAP,
-  });
+  const [rows, missing] = await Promise.all([
+    ch.queryRows<ListRowSql>(forStore(LIST_SQL, LIST_SQL_PG), {
+      window_hours: WINDOW_HOURS,
+      layer_order: layerOrder,
+      cap: SERVICE_CAP,
+    }),
+    missingByService(ch, WINDOW_HOURS),
+  ]);
   return {
-    rows: rows.map(toRow),
+    rows: rows.map((row) => toRow(row, missing.get(row.name))),
     // Every row carries the same window-function total; no rows means no
     // services, which is the only case where the total is not on a row.
     totalServices: rows.length === 0 ? 0 : Number(rows[0].total_services),
@@ -303,12 +308,12 @@ export async function listServices(ch: ScopedClickHouse): Promise<ServiceList> {
  * the window — an unknown name and a silent one are the same answer here, and
  * the page states it as such rather than inventing an empty scorecard.
  *
- * Three reads in parallel (the `connections/page.tsx:50` idiom): the two extra
- * reads a `null` result throws away cost one round trip, and the common case —
+ * Four reads in parallel (the `connections/page.tsx:50` idiom): the extra reads
+ * a `null` result throws away cost one round trip, and the common case —
  * a service that exists — pays for one instead of two.
  */
 export async function getService(ch: ScopedClickHouse, name: string): Promise<ServiceDetail | null> {
-  const [rows, spanNames, errorTraces] = await Promise.all([
+  const [rows, spanNames, errorTraces, missing] = await Promise.all([
     ch.queryRows<RowSql>(forStore(DETAIL_ROW_SQL, DETAIL_ROW_SQL_PG), {
       window_hours: WINDOW_HOURS,
       layer_order: layerOrder,
@@ -324,12 +329,13 @@ export async function getService(ch: ScopedClickHouse, name: string): Promise<Se
       service: name,
       cap: RECENT_ERROR_TRACE_CAP,
     }),
+    missingByService(ch, WINDOW_HOURS, name),
   ]);
   if (rows.length === 0) return null;
   const namedErrorTraces = await withRoots(ch, errorTraces);
 
   return {
-    ...toRow(rows[0]),
+    ...toRow(rows[0], missing.get(name)),
     topSpanNames: spanNames.map((row) => {
       const count = Number(row.spans);
       return { name: row.name, count, errorPct: errorPct(Number(row.errors), count) };

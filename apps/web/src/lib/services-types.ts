@@ -1,4 +1,4 @@
-import type { Layer } from "./types";
+import type { Layer, MissingCalls } from "./types";
 
 /**
  * The trace-derived service contract (D397, location per D366).
@@ -35,7 +35,7 @@ export const TOP_SPAN_NAME_CAP = 10;
 export const RECENT_ERROR_TRACE_CAP = 10;
 
 /** One row of the trace-derived catalog. */
-export interface ServiceRow {
+export interface ServiceRow extends MissingCalls {
   /** `spans.service` — the identity, and the URL segment of the detail page. */
   name: string;
   /** The layer most of this service's spans carry; ties by `layerOrder` (D396). */

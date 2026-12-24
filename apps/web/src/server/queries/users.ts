@@ -8,7 +8,17 @@ import {
   type UserRisk,
 } from "@/lib/users-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { topSpansInWindow, topSpansInWindowPg } from "@/server/queries/trace-roots";
 import { forStore } from "@/server/telemetry-store";
+
+/**
+ * What is read of each request, the same from a root and from a top span: the two
+ * are one list, column by column.
+ */
+const REQUEST = `trace_id, name, start_time, duration_ns, status_code,
+        if(attributes['enduser.id'] != '', attributes['enduser.id'], attributes['user.id']) AS identity`;
+const REQUEST_PG = `trace_id, name, start_time, duration_ns, status_code,
+        coalesce(nullif(attributes ->> 'enduser.id', ''), attributes ->> 'user.id') COLLATE pg_c_utf8 AS identity`;
 
 /**
  * `listImpactedUsers` (D398, frozen). Identity is `attributes['enduser.id']`,
@@ -17,8 +27,9 @@ import { forStore } from "@/server/telemetry-store";
  * (D11): there is no caller input anywhere in this statement that could name
  * a different key.
  *
- * The inner subquery restricts to ROOT spans (`parent_span_id = ''`) in the
- * last `WINDOW_HOURS` and computes `identity` once per row; the outer query
+ * The inner subquery is one row a request in the last `WINDOW_HOURS`: every ROOT
+ * span (`parent_span_id = ''`), and for a trace whose caller sent nothing, its
+ * top span (`trace-roots.ts`). It computes `identity` once per row; the outer query
  * drops the empty-identity rows (no SDK-supplied id at all) and aggregates.
  * `slow` compares `duration_ns` against `SLOW_NS` (2s) — bound as a parameter
  * since it is a real value, unlike the fixed window (D394: no range argument,
@@ -46,13 +57,12 @@ SELECT
     formatDateTime(maxIf(start_time, status_code = 'error'), '%Y-%m-%dT%H:%i:%SZ', 'UTC') AS last_failure_at,
     toString(count() OVER ())                                  AS total_users
 FROM (
-    SELECT
-        trace_id, name, start_time, duration_ns, status_code,
-        if(attributes['enduser.id'] != '', attributes['enduser.id'], attributes['user.id']) AS identity
+    SELECT ${REQUEST}
     FROM obstack.spans
     WHERE workspace_id = {workspace_id:String}
       AND parent_span_id = ''
       AND start_time >= now() - INTERVAL ${WINDOW_HOURS} HOUR
+    UNION ALL${topSpansInWindow(REQUEST, WINDOW_HOURS)}
 )
 WHERE identity != ''
 GROUP BY identity
@@ -71,14 +81,13 @@ SELECT
                        'YYYY-MM-DD"T"HH24:MI:SS"Z"')              AS last_failure_at,
     (count(*) OVER ())::text                                      AS total_users
 FROM (
-    SELECT
-        trace_id, name, start_time, duration_ns, status_code,
-        coalesce(nullif(attributes ->> 'enduser.id', ''), attributes ->> 'user.id') COLLATE pg_c_utf8 AS identity
+    SELECT ${REQUEST_PG}
     FROM telemetry.spans
     WHERE workspace_id = {workspace_id:String}
       AND parent_span_id = ''
       AND start_time >= telemetry.seconds_ago(${WINDOW_HOURS} * 3600)
-) AS roots
+    UNION ALL${topSpansInWindowPg(REQUEST_PG, WINDOW_HOURS)}
+) AS requests
 WHERE identity != ''
 GROUP BY identity
 ORDER BY count(*) DESC, identity

@@ -33,7 +33,7 @@ export interface TopologyNode {
   /** error spans ÷ spans × 100. */
   errorPct: number;
   p95Ms: number;
-  /** At least one span with no parent in this store — traffic enters here. */
+  /** At least one trace starts here: with its root, or with its top span when the caller sent nothing. */
   isEntry: boolean;
 }
 

@@ -103,9 +103,9 @@ Exactly this, and nothing else:
 
 | | Covered | Not covered |
 |---|---|---|
-| OpenAI | `chat.completions.create`, sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.parse` and `chat.completions.retrieve` |
+| OpenAI | `chat.completions.create` and `chat.completions.parse` (`beta.chat.completions.parse` before 1.92), sync and async; streaming too, with `stream=True` or `chat.completions.stream()`, see below for the token counts | every other way to get a chat completion, such as `chat.completions.retrieve` |
 | OpenAI's Responses API, from `openai` 1.66 | `responses.create` and `responses.parse`, sync and async; streaming too, with `stream=True` or `responses.stream()` | every other way to get a response, such as `responses.retrieve`, `responses.compact` and WebSockets |
-| Anthropic | `messages.create`, sync and async; streaming too, with `stream=True` or `messages.stream()` | every other way to get a message, such as `client.beta.messages` |
+| Anthropic | `messages.create` and `messages.parse`, sync and async; streaming too, with `stream=True` or `messages.stream()`; the same on `client.beta.messages`, and so every request of its tool runner | every other way to get a message, such as `messages.batches` |
 | api layer | FastAPI, via the `[fastapi]` extra | every other framework — bring the stock OpenTelemetry instrumentation for it |
 | logs | what reaches the root logger, correlated with the active span | loggers with `propagate = False` |
 
@@ -143,15 +143,20 @@ stream it from the start.
 with `stream=True`. Get the events from `response.parse()`: when you read the lines or
 the bytes, the span has what you asked and nothing of the answer.
 
+**When Anthropic sums up a long conversation** within a call, which it calls
+compaction, the tokens of that are in the span's counts. What its advisor tool takes is
+not: that is another model, with another price.
+
 **Anthropic's own spans.** From version 1.14, Anthropic's SDK creates OpenTelemetry
 spans itself once tracing is set up. obstack keeps one model call per real call:
 
 - For the calls in the table, obstack's span is the one you get. It carries the
   prompt and the answer; Anthropic's doesn't by default.
-- For the others, such as those of `client.beta.messages`, you get Anthropic's own
-  span, with the tokens and without the prompt and the answer.
-- `ANTHROPIC_OPEN_TELEMETRY=false` turns Anthropic's spans off. Those other calls
-  then have none.
+- For an answer you read yourself, you get Anthropic's own span, without the prompt,
+  the answer and the token counts.
+- With the tool runner, you also get Anthropic's spans for the run and for each tool.
+  Neither counts as a model call.
+- `ANTHROPIC_OPEN_TELEMETRY=false` turns all of Anthropic's spans off.
 - `ANTHROPIC_OPEN_TELEMETRY=true` makes Anthropic's span the one you get for
   every call.
 
@@ -161,6 +166,10 @@ Docker, Kubernetes and most hosts stop a process with SIGTERM, which ends Python
 without running anything that runs at exit. So `init()` sets a handler that sends
 what is waiting, for 3 seconds at most. Then the process ends the way it would have:
 the handler you had set runs, or the signal kills it with its usual exit status.
+
+When the signal kills it, a streamed call that is still open is sent too, with what had
+arrived and the finish reason `interrupted`. A handler of yours may still read the
+stream to its end, so then the span waits for that, or for the process to exit.
 
 - A handler you set after `init()` replaces this one. Let yours end with
   `sys.exit()`, or call `shutdown()` in it.

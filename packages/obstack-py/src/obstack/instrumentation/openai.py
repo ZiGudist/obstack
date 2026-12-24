@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib.util
 from dataclasses import replace
+from types import ModuleType
 from typing import Any, Callable, Collection
 
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
@@ -41,6 +42,9 @@ from . import _genai
 # the client instantiates, so patching them covers every openai client in the
 # process regardless of how it was constructed.
 _MODULE = "openai.resources.chat.completions"
+
+# Where `parse` was from openai 1.40 until 1.92 moved it to the module above.
+_BETA_MODULE = "openai.resources.beta.chat.completions"
 
 # Absent before openai 1.66. `create` is what `responses.stream()` calls as well;
 # `parse` sends its own request.
@@ -67,6 +71,10 @@ class OpenAIInstrumentor(BaseInstrumentor):
         )
         wrap_function_wrapper(_MODULE, "Completions.create", _wrapper(tracer))
         wrap_function_wrapper(_MODULE, "AsyncCompletions.create", _awrapper(tracer))
+        parse = _module_with_parse()
+        if parse is not None:
+            wrap_function_wrapper(parse, "Completions.parse", _wrapper(tracer))
+            wrap_function_wrapper(parse, "AsyncCompletions.parse", _awrapper(tracer))
         if _has_responses():
             for name in ("create", "parse"):
                 wrap_function_wrapper(
@@ -83,12 +91,33 @@ class OpenAIInstrumentor(BaseInstrumentor):
 
         unwrap(Completions, "create")
         unwrap(AsyncCompletions, "create")
+        parse = _module_with_parse()
+        if parse is not None:
+            unwrap(parse.Completions, "parse")
+            unwrap(parse.AsyncCompletions, "parse")
         if _has_responses():
             from openai.resources.responses import AsyncResponses, Responses
 
             for name in ("create", "parse"):
                 unwrap(Responses, name)
                 unwrap(AsyncResponses, name)
+
+
+def _module_with_parse() -> ModuleType | None:
+    """The module whose `parse` sends its own request, if this version has one.
+
+    Before openai 1.50 it called `create`, which has the span already. Then it got a
+    raw response, and with that a request of its own.
+    """
+    for name in (_MODULE, _BETA_MODULE):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        if hasattr(module.Completions, "parse"):
+            own = hasattr(module.Completions, "with_raw_response")
+            return module if own else None
+    return None
 
 
 def _has_responses() -> bool:

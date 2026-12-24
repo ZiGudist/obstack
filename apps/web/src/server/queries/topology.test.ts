@@ -45,6 +45,7 @@ function recorder(rowsFor: (sql: string) => unknown[]): { ch: ScopedClickHouse; 
 }
 
 const isEdgeSql = (sql: string) => sql.includes("INNER JOIN");
+const isEntrySql = (sql: string) => sql.includes("SELECT DISTINCT");
 
 const nodeRow = (over: Record<string, unknown> = {}) => ({
   service: "gateway",
@@ -57,11 +58,11 @@ const nodeRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-test("both reads are scoped, bounded to the one 24h window, and name no workspace of their own", async () => {
+test("every read is scoped, bounded to the one 24h window, and name no workspace of their own", async () => {
   const { ch, calls } = recorder(() => []);
   await queryTopology(ch);
 
-  assert.equal(calls.length, 2, "the map is two reads: nodes and edges");
+  assert.equal(calls.length, 3, "the map is three reads: nodes, edges and entries");
   for (const call of calls) {
     assert.ok(call.sql.includes("{workspace_id:"), "a statement carried no workspace placeholder");
     assert.ok(
@@ -108,6 +109,19 @@ test("D403: BOTH sides of the self-join carry the workspace predicate", async ()
   );
 });
 
+test("every side of the entry read is scoped and bounded, and its services are entries too", async () => {
+  const { ch, calls } = recorder((sql) =>
+    isEntrySql(sql) ? [{ service: "web" }, { service: "beyond-the-cap" }] : isEdgeSql(sql) ? [] : [nodeRow({ service: "web", is_entry: 0 }), nodeRow({ service: "db", is_entry: 0 })],
+  );
+  const { nodes } = await queryTopology(ch);
+  assert.deepEqual(nodes.map((n) => [n.service, n.isEntry]), [["web", true], ["db", false]]);
+  const { sql } = calls.find((c) => isEntrySql(c.sql))!;
+  const reads = (sql.match(/FROM obstack\./g) ?? []).length;
+  assert.equal(reads, 4);
+  assert.equal((sql.match(/\{workspace_id:/g) ?? []).length, reads);
+  assert.equal((sql.match(/now\(\) - toIntervalHour\(\{window_hours:UInt32\}\)/g) ?? []).length, 6, "both span reads, and each summaries read twice");
+});
+
 test("the node read caps at NODE_CAP by span count and asks the engine for the pre-cap total", async () => {
   const { ch, calls } = recorder(() => []);
   await queryTopology(ch);
@@ -133,7 +147,7 @@ test("rows map to the contract exactly: rates over the window, the child's error
       : [
           nodeRow({ service: "gateway", spans: "1440", error_spans: "144", p95_ms: 328, is_entry: 1 }),
           nodeRow({ service: "agent", spans: "720", error_spans: "0", p95_ms: 40, is_entry: 0, layer: "agent" }),
-        ],
+        ].filter(() => !isEntrySql(sql)),
   );
 
   const topology = await queryTopology(ch);

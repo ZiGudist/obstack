@@ -1,5 +1,29 @@
 [
   {
+    "file": "alerts-light.png",
+    "sha256": "24485b067883fddf71265c73bf2bdec966923a960ca776f5b4b2607bbe455081",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "alerts-ocean.png",
+    "sha256": "de4646540a10f45c60997bfaccc93856df6e30a844e2f50abecbba3adf158d4c",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "alerts.png",
+    "sha256": "327c74908b07d5f126d4a1cc3866f5d26051480d5d6c6c31a293bda6281c08f9",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
     "file": "connections-light.png",
     "sha256": "d5c7bbce24a3eaa839a96299e64083788dc58cf61bb6ba2492b381560352b859",
     "width": 1440,
@@ -22,6 +46,30 @@
     "height": 900,
     "capturedAt": "2026-12-24T16:24:56.470Z",
     "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "container-logs-light.png",
+    "sha256": "c66bbe89ad24e5cecaeb1de1235ad48caf34119c7c60848cb9128a7a83eb5eef",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "container-logs-ocean.png",
+    "sha256": "26b1f4e9b481b5890130baa64ed96e6b70ffb2a647fb68cfb09fc878e02393ae",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "container-logs.png",
+    "sha256": "ceb1e3a27284a19fe3957e279fc14be2d688573f474f8a8a2e2d18e42c04099f",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
   },
   {
     "file": "dashboard-widgets-light.png",
@@ -48,6 +96,30 @@
     "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
   },
   {
+    "file": "infrastructure-light.png",
+    "sha256": "602d6faa613ba1642f6f0e8991587c496d55b748cc6ace25ab299fafb7a71c5f",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "infrastructure-ocean.png",
+    "sha256": "90ef13a007f5abaacc039361fdff746cb039a79d95fb95d284837fbba2cbf780",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "infrastructure.png",
+    "sha256": "079526e28db78d3906d6dfba137b72951c258d78806ef2fabf5ff4c0d641617a",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
     "file": "logs-explorer-light.png",
     "sha256": "97eb28f4f7ff889f38042dbe2b9d26359d5596552e6876914237e3027f775e8b",
     "width": 1440,
@@ -70,6 +142,30 @@
     "height": 900,
     "capturedAt": "2026-12-24T16:24:56.470Z",
     "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+  },
+  {
+    "file": "metrics-light.png",
+    "sha256": "cae724ee4aa8b4c352b9a237232bd10e217b3b0af6b95a4dce2765cf74684184",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "metrics-ocean.png",
+    "sha256": "40daea94e1a1a7c5892f4da6a438405dc0dbeb003f47fd6ddca9442d6e940a38",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
+  },
+  {
+    "file": "metrics.png",
+    "sha256": "7a9d25bfc0c8a72011067f776d62d18ecbf2b0d597d70ce2dced0398e36bccfa",
+    "width": 1440,
+    "height": 900,
+    "capturedAt": "2026-12-24T20:15:03.000Z",
+    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
   },
   {
     "file": "trace-pipeline-light.png",

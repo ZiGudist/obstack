@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import fake_provider
 import openai
+import pydantic
 import pytest
 from opentelemetry.trace import SpanKind, StatusCode
 
@@ -106,9 +108,153 @@ def test_provider_failure_reaches_the_caller_and_the_span(client, spans) -> None
     assert "gen_ai.completion" not in span.attributes
 
 
+class Cause(pydantic.BaseModel):
+    cause: str
+
+
+# `parse` was in beta before openai 1.92, and is not there at all before 1.40.
+WHERE = pytest.mark.parametrize("where", ["chat", "beta.chat"])
+
+
+def _parser(client: Any, where: str) -> Any:
+    for name in [*where.split("."), "completions"]:
+        client = getattr(client, name, None)
+    if not hasattr(client, "parse"):
+        pytest.skip(f"openai {openai.__version__} has no {where}.completions.parse")
+    return client
+
+
+def _is_create(completions: Any) -> bool:
+    """Whether `parse` calls `create`, whose span then says nothing of the parsing."""
+    return not hasattr(completions, "with_raw_response")
+
+
+@WHERE
+@pytest.mark.parametrize("raw", [False, True])
+def test_parse_gives_the_span_that_create_gives(where, raw, client, spans) -> None:
+    asked = {"model": fake_provider.JSON_MODEL, "messages": MESSAGES}
+    completions = _parser(client, where)
+    client.chat.completions.create(**asked)
+    expected = dict(_one_span(spans).attributes)
+    spans.clear()
+
+    if raw:
+        if _is_create(completions):
+            pytest.skip(f"openai {openai.__version__} has no raw response for parse")
+        completions = completions.with_raw_response
+    answer = completions.parse(**asked, response_format=Cause)
+
+    span = _one_span(spans)
+    assert span.name == f"chat {fake_provider.JSON_MODEL}"
+    assert span.kind is SpanKind.CLIENT
+    assert dict(span.attributes) == expected
+    assert span.attributes["gen_ai.completion"] == fake_provider.JSON_ANSWER
+    if raw:
+        answer = answer.parse()
+    assert answer.choices[0].message.parsed == Cause(cause="the vector store")
+    assert len(spans.get_finished_spans()) == 1
+
+
+@WHERE
+def test_async_parse_gives_the_same_span(where, async_client, spans) -> None:
+    completions = _parser(async_client, where)
+
+    async def call():
+        async with async_client:
+            return await completions.parse(
+                model=fake_provider.JSON_MODEL,
+                messages=MESSAGES,
+                response_format=Cause,
+            )
+
+    answer = asyncio.run(call())
+    assert answer.choices[0].message.parsed == Cause(cause="the vector store")
+    assert dict(_one_span(spans).attributes) == {
+        **EXPECTED_ATTRIBUTES,
+        "gen_ai.request.model": fake_provider.JSON_MODEL,
+        "gen_ai.completion": fake_provider.JSON_ANSWER,
+    }
+
+
+@WHERE
+@pytest.mark.parametrize("is_async", [False, True])
+def test_an_answer_too_long_to_parse_is_an_error_with_its_tokens(
+    where, is_async, client, async_client, spans
+) -> None:
+    """The client raises, and the provider has charged for it."""
+    asked = {"model": fake_provider.LONG_MODEL, "messages": MESSAGES}
+    completions = _parser(async_client if is_async else client, where)
+
+    async def call():
+        async with async_client:
+            return await completions.parse(**asked, response_format=Cause)
+
+    with pytest.raises(openai.LengthFinishReasonError) as raised:
+        if is_async:
+            asyncio.run(call())
+        else:
+            completions.parse(**asked, response_format=Cause)
+
+    span = _one_span(spans)
+    if not _is_create(completions):
+        assert span.status.status_code is StatusCode.ERROR
+        assert [event.name for event in span.events] == ["exception"]
+    # Some versions do not hand the answer over.
+    if hasattr(raised.value, "completion") or _is_create(completions):
+        assert dict(span.attributes) == {
+            **EXPECTED_ATTRIBUTES,
+            "gen_ai.request.model": fake_provider.LONG_MODEL,
+            "gen_ai.response.finish_reasons": ("length",),
+        }
+
+
+@WHERE
+def test_an_answer_that_is_not_what_was_asked_for_is_an_error(
+    where, client, spans
+) -> None:
+    completions = _parser(client, where)
+    with pytest.raises(pydantic.ValidationError):
+        completions.parse(
+            model=fake_provider.OPENAI_MODEL, messages=MESSAGES, response_format=Cause
+        )
+
+    failed = _one_span(spans).status.status_code is StatusCode.ERROR
+    assert failed is not _is_create(completions)
+
+
+@WHERE
+@pytest.mark.parametrize(
+    "model", [fake_provider.LONG_MODEL, fake_provider.OPENAI_MODEL]
+)
+def test_a_raw_response_nobody_can_parse_is_an_error_too(
+    where, model, client, spans, caplog
+) -> None:
+    completions = _parser(client, where)
+    if _is_create(completions):
+        pytest.skip(f"openai {openai.__version__} has no raw response for parse")
+
+    answer = completions.with_raw_response.parse(
+        model=model, messages=MESSAGES, response_format=Cause
+    )
+    with pytest.raises((openai.LengthFinishReasonError, pydantic.ValidationError)):
+        answer.parse()
+
+    span = _one_span(spans)
+    assert span.status.status_code is StatusCode.ERROR
+    if model == fake_provider.LONG_MODEL:
+        output = span.attributes["gen_ai.usage.output_tokens"]
+        assert output == fake_provider.OPENAI_OUTPUT_TOKENS
+    # The application hears of it from the client, once.
+    assert caplog.records == []
+
+
 def test_uninstrument_removes_the_span(client, spans) -> None:
     OpenAIInstrumentor().uninstrument()
-    client.chat.completions.create(model=fake_provider.OPENAI_MODEL, messages=MESSAGES)
+    asked = {"model": fake_provider.OPENAI_MODEL, "messages": MESSAGES}
+    client.chat.completions.create(**asked)
+    for where in (client.chat, getattr(getattr(client, "beta", None), "chat", None)):
+        if hasattr(getattr(where, "completions", None), "parse"):
+            where.completions.parse(**asked)
     assert spans.get_finished_spans() == ()
 
 

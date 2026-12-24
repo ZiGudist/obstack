@@ -102,7 +102,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 	if cfg.PostgresTelemetry {
 		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys)})
 	} else {
-		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys)})
+		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), Pool: pool})
 		if err != nil {
 			return err
 		}
@@ -298,13 +298,14 @@ func (g *resumeGuard) leave() {
 //
 // A failure is not the request's failure: the rows are stored, and a retryable
 // answer would have the sender store them twice. The counts stay in memory for the
-// next flush, and are lost if the platform drops the instance before there is one,
-// an undercount in the customer's favour. Meter.Flush counts the failure.
+// next flush, unless Postgres may have them already, and are lost if the platform
+// drops the instance before there is one. Either is an undercount in the customer's
+// favour. Meter.Flush counts the failure.
 func settle(ctx context.Context, meter *metering.Meter) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	if err := meter.Flush(ctx); err != nil {
-		slog.Error("usage counts not written; keeping them for the next flush", "error", err)
+		slog.Error("usage counts not written", "error", err)
 	}
 }
 

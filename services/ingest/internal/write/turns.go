@@ -20,11 +20,10 @@ const seriesRefresh = time.Minute
 // turn that cumulative points need to become deltas.
 //
 // Exports carrying cumulative points take turns per workspace, because each one
-// needs the baselines the one before it settled on. Those of ClickHouse are in the
-// cache here. Those of Postgres are in the database, with a lock that all instances
-// share; there the turn only keeps a burst of one workspace from waiting for that
-// lock on every connection of the pool. Exports that carry only gauges or deltas
-// need no turn past the cap count and run concurrently.
+// needs the baselines the one before it settled on. Those are in Postgres, with a
+// lock that all instances share; the turn here only keeps a burst of one workspace
+// from waiting for that lock on every connection of the pool. Exports that carry
+// only gauges or deltas need no turn past the cap count and run concurrently.
 type metricTurns struct {
 	cache        *mapping.SeriesCache
 	activeSeries func(ctx context.Context, workspaceID string) ([]uint64, error)
@@ -33,9 +32,9 @@ type metricTurns struct {
 	series map[string]*workspaceSeries
 }
 
-// workspaceSeries is one workspace's metric turn. Holding turn means owning the
-// workspace's cumulative baselines (mapping.HeldMetricRows), and holding seeding
-// means owning seededAt. They are two so that a gauge never waits for a counter.
+// workspaceSeries is one workspace's metric turn. An export with running totals
+// holds turn, and holding seeding means owning seededAt. They are two so that a
+// gauge never waits for a counter.
 type workspaceSeries struct {
 	turn     chan struct{}
 	seeding  chan struct{}
@@ -65,22 +64,15 @@ func (m *metricTurns) store(ctx context.Context, workspaceID string, md pmetric.
 		return rejected, err
 	}
 
-	if !mapping.HasCumulative(md) {
-		rows, rejected := mapping.MetricRows(workspaceID, md, m.cache)
-		return rejected, insert(ctx, rows, rejected)
+	rows, rejected := mapping.MetricRows(workspaceID, md, m.cache)
+	if mapping.HasTotals(rows) {
+		release, err := take(ctx, ws.turn)
+		if err != nil {
+			return rejected, err
+		}
+		defer release()
 	}
-
-	release, err := take(ctx, ws.turn)
-	if err != nil {
-		return rejected, err
-	}
-	defer release()
-	rows, rejected, undo := mapping.HeldMetricRows(workspaceID, md, m.cache)
-	if err := insert(ctx, rows, rejected); err != nil {
-		undo()
-		return rejected, err
-	}
-	return rejected, nil
+	return rejected, insert(ctx, rows, rejected)
 }
 
 // take waits for a turn, for as long as the export has.

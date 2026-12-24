@@ -234,15 +234,19 @@
     display: flex;
   }
 }
-/* All seven links need 1230px, at the shorter distance below. With less than that
-   the last two, Changelog and Status, are in the footer only. */
-@media (max-width: 1249px) {
-  .descent-header nav a:nth-child(n + 6) {
+/* Below this the last two, Changelog and Status, are in the footer only. */
+@media (max-width: 1409px) {
+  .descent-header nav a:nth-child(n + 7) {
     display: none;
   }
 }
-/* At the usual distance seven need 1300px and five need 1120px. */
-@media ((min-width: 1000px) and (max-width: 1129px)) or ((min-width: 1250px) and (max-width: 1309px)) {
+/* And below this Connections goes too, one section further down the page. */
+@media (max-width: 1249px) {
+  .descent-header nav a[href="#connections"] {
+    display: none;
+  }
+}
+@media ((min-width: 1000px) and (max-width: 1139px)) or ((min-width: 1410px) and (max-width: 1439px)) {
   .descent-header,
   .descent-header nav,
   .descent-header > div {
@@ -368,6 +372,11 @@
 .stratum-text > .demo-note {
   max-width: 25rem;
   font-size: 0.9375rem;
+}
+.demo-note a {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 .demo-trace {
   margin-top: 1.25rem;

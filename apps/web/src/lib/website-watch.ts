@@ -14,6 +14,7 @@ export const PLACE_OF: readonly (readonly [string, Place])[] = [
 
 export const SECTIONS: readonly (readonly [string, Section])[] = [
   ["#product", "product"],
+  ["#infrastructure", "infrastructure"],
   ["#agents", "agents"],
   ["#connections", "connections"],
   ["#pricing", "pricing"],

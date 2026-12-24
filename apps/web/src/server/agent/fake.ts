@@ -40,7 +40,7 @@ function script(messages: ModelMessage[]): ModelBlock[] {
 
   const all = results.join("\n");
   const trace = /^trace ([0-9a-f]+): (.+) on (\S+)$/m.exec(all);
-  const broke = /^ {2}\S+ \[(\w+)\] (\S+) .* error "([^"]*)"/m.exec(all);
+  const broke = /^ {2,}\S+ \[(\w+)\] (\S+) .* error(?: \([^)]*\))* "([^"]*)"/m.exec(all);
   const proposed = /^Proposed\./m.test(all);
   if (trace && !proposed && /alert just fired|open an incident/i.test(question)) {
     const startedAt = /started (\S+Z)/.exec(all)?.[1] ?? "";

@@ -54,8 +54,8 @@ const callKind = (missing: string, free: string) => `CASE
           WHEN ${free} THEN 'free'
           ELSE 'unpriced'
         END`;
-const KIND = callKind(TOKENS_MISSING, "mapContains(attributes, 'obstack.cost.free')");
-const KIND_PG = callKind(TOKENS_MISSING_PG, "attributes ? 'obstack.cost.free'");
+export const KIND = callKind(TOKENS_MISSING, "mapContains(attributes, 'obstack.cost.free')");
+export const KIND_PG = callKind(TOKENS_MISSING_PG, "attributes ? 'obstack.cost.free'");
 
 /**
  * The scope predicate every statement carries, plus the layer fence. `spans` is

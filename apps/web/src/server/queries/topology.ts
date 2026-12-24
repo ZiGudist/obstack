@@ -10,13 +10,14 @@ import {
 } from "@/lib/topology-types";
 import type { Layer } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { topSpansInWindow, topSpansInWindowPg } from "@/server/queries/trace-roots";
 import { forStore } from "@/server/telemetry-store";
 
 /** A span carrying no `service.name` does not name a service — the `trace_summaries_mv`'s own rule (`groupUniqArrayIf(toString(service), service != '')`), applied to the map (D423). */
 const NAMED_SERVICE = "service != ''";
 
 /**
- * The service map's two reads over `obstack.spans` (D396). No range argument
+ * The service map's reads over `obstack.spans` (D396). No range argument
  * (D394): the window is `WINDOW_HOURS`, bound as a parameter so the surface and
  * the query cannot state different windows.
  *
@@ -135,6 +136,20 @@ WHERE c.workspace_id = {workspace_id:String}
 GROUP BY from_service, to_service
 ORDER BY count(*) DESC, from_service ASC, to_service ASC`;
 
+/**
+ * Where traffic enters when its caller sent nothing: the services of the top spans
+ * of traces without a root (`trace-roots.ts`). A read of its own beside the other
+ * two, because the nodes are counted in one pass that knows no traces.
+ */
+const ENTRY_SQL = `
+SELECT DISTINCT toString(service) AS service
+FROM (${topSpansInWindow("service", "{window_hours:UInt32}")}
+)`;
+const ENTRY_SQL_PG = `
+SELECT DISTINCT service
+FROM (${topSpansInWindowPg("service", "{window_hours:UInt32}")}
+) AS entries`;
+
 interface NodeRow {
   service: string;
   spans: string;
@@ -159,10 +174,12 @@ const pct = (part: number, whole: number): number => (whole === 0 ? 0 : (part / 
 /** The scope is the only parameter (D113/D394): no workspace to name, no range to pass. */
 export async function queryTopology(ch: ScopedClickHouse): Promise<Topology> {
   const params = { window_hours: WINDOW_HOURS, node_cap: NODE_CAP, layer_order: layerOrder };
-  const [nodeRows, edgeRows] = await Promise.all([
+  const [nodeRows, edgeRows, entryRows] = await Promise.all([
     ch.queryRows<NodeRow>(forStore(NODES_SQL, NODES_SQL_PG), params),
     ch.queryRows<EdgeRow>(forStore(EDGES_SQL, EDGES_SQL_PG), params),
+    ch.queryRows<{ service: string }>(forStore(ENTRY_SQL, ENTRY_SQL_PG), params),
   ]);
+  const entries = new Set(entryRows.map((row) => row.service));
 
   const nodes: TopologyNode[] = nodeRows.map((row) => {
     const spans = Number(row.spans);
@@ -173,7 +190,7 @@ export async function queryTopology(ch: ScopedClickHouse): Promise<Topology> {
       spansPerMin: spans / WINDOW_MINUTES,
       errorPct: pct(Number(row.error_spans), spans),
       p95Ms: row.p95_ms,
-      isEntry: row.is_entry === 1,
+      isEntry: row.is_entry === 1 || entries.has(row.service),
     };
   });
 

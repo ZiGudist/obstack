@@ -50,6 +50,9 @@ const errorRate = (): AgentPanel => ({
   ],
 });
 
+const restarted = pods.filter((pod) => (pod.restarts ?? 0) > 0);
+const mib = (bytes: number | null) => Math.round((bytes ?? 0) / 1024 ** 2);
+
 const scripts: Script[] = [
   {
     question: "Why did the error rate spike at 13:05?",
@@ -94,11 +97,12 @@ const scripts: Script[] = [
         title: "Pods that restarted",
         href: "/app/infra",
         kind: "table",
-        total: pods.filter((pod) => pod.restarts24h > 0).length,
+        total: restarted.length,
         columns: ["Pod", "Restarts", "Memory"],
-        rows: pods
-          .filter((pod) => pod.restarts24h > 0)
-          .map((pod) => ({ cells: [pod.name, String(pod.restarts24h), `${pod.rssMi} of ${pod.limitMi} MiB`], bad: pod.rssMi / pod.limitMi > 0.9 })),
+        rows: restarted.map((pod) => {
+          const [used, limit] = [mib(pod.memWorkingSetBytes), mib(pod.memLimitBytes)];
+          return { cells: [pod.name, String(pod.restarts), `${used} of ${limit} MiB`], bad: used / limit > 0.9 };
+        }),
       },
       tracePanel(oomTrace),
       logsPanel(oomTrace, "Logs from the pod"),

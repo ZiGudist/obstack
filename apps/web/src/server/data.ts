@@ -201,6 +201,8 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
       SEVERITY_ORDER.indexOf(line.severity) >= minRank &&
       (!filter.service || line.service === filter.service) &&
       (!filter.pod || line.pod === filter.pod) &&
+      // The sample lines come from the sample cluster's pods, and none names a host.
+      !filter.host &&
       (!filter.onTraceOnly || Boolean(line.traceId)) &&
       mockLogMatches(line, filter.q ?? ""),
   );

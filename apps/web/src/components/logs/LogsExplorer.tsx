@@ -87,6 +87,7 @@ export function LogsExplorer({
   sev: appliedSev,
   service: appliedService,
   pod: appliedPod,
+  host: appliedHost,
   onTrace: appliedOnTrace,
   range: appliedRange,
 }: {
@@ -104,6 +105,7 @@ export function LogsExplorer({
     sev: appliedSev,
     service: appliedService,
     pod: appliedPod,
+    host: appliedHost,
     onTrace: appliedOnTrace,
     range: appliedRange,
   };
@@ -182,6 +184,8 @@ export function LogsExplorer({
         {(pods.length > 0 || filters.pod) && (
           <NameFilter name="pod" value={filters.pod} names={pods} onPick={(pod) => set({ pod })} />
         )}
+        {/* Set by a server's link on Infrastructure, and here to be seen and taken off. */}
+        {filters.host && <NameFilter name="server" value={filters.host} names={[]} onPick={(host) => set({ host })} />}
         <select
           value={filters.range}
           onChange={(e) => set({ range: e.target.value as LogRange })}
@@ -237,14 +241,14 @@ export function LogsExplorer({
   );
 }
 
-/** One of the two filters that pick a name out of the data. */
+/** One of the filters that pick a name out of the data. */
 function NameFilter({
   name,
   value,
   names,
   onPick,
 }: {
-  name: "service" | "pod";
+  name: "service" | "pod" | "server";
   value: string;
   names: string[];
   onPick: (value: string) => void;
@@ -256,7 +260,7 @@ function NameFilter({
     <select
       value={value}
       onChange={(e) => onPick(e.target.value)}
-      aria-label={name === "service" ? "Service filter" : "Pod filter"}
+      aria-label={`${name[0].toUpperCase()}${name.slice(1)} filter`}
       className="max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none"
     >
       <option value="">{name}: all</option>

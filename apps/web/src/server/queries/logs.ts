@@ -56,6 +56,8 @@ export interface LogFilter {
   service?: string;
   /** exact `k8s_pod` match; absent or empty = every pod */
   pod?: string;
+  /** exact match on the sender's `host.name`; absent or empty = every host */
+  host?: string;
   /** keep only rows carrying a trace id */
   onTraceOnly?: boolean;
   /** window back from the reference clock (D50); default `DEFAULT_LOG_RANGE_MS` */
@@ -211,6 +213,7 @@ FROM (
       AND severity_rank >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({host:String} = '' OR resource_attributes['host.name'] = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}
     ORDER BY ${ROW_ORDER}
     LIMIT {fetch_limit:UInt32}
@@ -236,6 +239,7 @@ FROM (
       AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
+      AND ({host:String} = '' OR resource_attributes ->> 'host.name' = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
         { length: termCount },
         (_, i) => `\n      AND body ILIKE telemetry.containing({q${i}:String})`,
@@ -341,6 +345,7 @@ export async function queryLogSearch(
     min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
     service: filter.service ?? "",
     pod: filter.pod ?? "",
+    host: filter.host ?? "",
     on_trace_only: filter.onTraceOnly ? 1 : 0,
     fetch_limit: LOG_SEARCH_CAP + 1,
   };

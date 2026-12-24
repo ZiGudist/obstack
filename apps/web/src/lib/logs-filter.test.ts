@@ -45,8 +45,8 @@ test("D65: the bar omits exactly the defaults it parses back — the bar's half"
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, range: "1h" }), "range=1h");
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, sev: "error" }), "sev=error");
   assert.equal(
-    logsSearchString({ q: "pool exhausted", sev: "warn", service: "gateway", pod: "gateway-1", onTrace: true, range: "24h" }),
-    "q=pool+exhausted&sev=warn&service=gateway&pod=gateway-1&onTrace=1&range=24h",
+    logsSearchString({ q: "pool exhausted", sev: "warn", service: "gateway", pod: "gateway-1", host: "web-1", onTrace: true, range: "24h" }),
+    "q=pool+exhausted&sev=warn&service=gateway&pod=gateway-1&host=web-1&onTrace=1&range=24h",
   );
 });
 
@@ -58,9 +58,10 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
     { ...EMPTY_LOGS_FILTERS, service: "deno-relay-logs" },
     { ...EMPTY_LOGS_FILTERS, service: "Büro & Co = 1" },
     { ...EMPTY_LOGS_FILTERS, pod: "postgres-0" },
+    { ...EMPTY_LOGS_FILTERS, host: "db-1.example" },
     { ...EMPTY_LOGS_FILTERS, onTrace: true },
     { ...EMPTY_LOGS_FILTERS, range: "24h" },
-    { q: "a b", sev: "error", service: "s", pod: "p", onTrace: true, range: "1h" },
+    { q: "a b", sev: "error", service: "s", pod: "p", host: "h", onTrace: true, range: "1h" },
   ];
   for (const filters of cases) {
     const search = logsSearchString(filters);
@@ -74,7 +75,7 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
 
 test("an address or a stored view from before the service filter means what it meant", () => {
   const search = "q=pool+exhausted&sev=warn&pod=gateway-1&onTrace=1&range=24h";
-  const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", onTrace: true, range: "24h" };
+  const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", host: "", onTrace: true, range: "24h" };
   assert.deepEqual(parseLogsUrl(Object.fromEntries(new URLSearchParams(search))), before);
   assert.equal(logsSearchString(before), search, "the address of an old view changed");
   assert.deepEqual(parseLogsUrl({ pod: "gateway-1", sev: "error" }), { ...EMPTY_LOGS_FILTERS, pod: "gateway-1", sev: "error" });
@@ -94,7 +95,7 @@ function label(value: HostileUrlValue): string {
  *
  * - CLOSED parameters (`sev`, `range`, `onTrace`) hold one of a fixed set, so
  *   hostile input can never become the value; it must fall back to the default.
- * - OPEN parameters (`q`, `service`, `pod`) must ACCEPT the input verbatim. `?q=toString`
+ * - OPEN parameters (`q`, `service`, `pod`, `host`) must ACCEPT the input verbatim. `?q=toString`
  *   is a real body search and `?pod=__proto__` is a real pod filter that finds
  *   nothing; asserting a default fallback there would assert a falsehood (D68).
  *
@@ -107,7 +108,7 @@ function label(value: HostileUrlValue): string {
  * restoring `in` turns this test red.
  */
 const CLOSED_PARAMS = ["sev", "range", "onTrace"] as const;
-const OPEN_PARAMS = ["q", "service", "pod"] as const;
+const OPEN_PARAMS = ["q", "service", "pod", "host"] as const;
 
 test("D68 totality: no corpus value in any parameter escapes the contract's domain", () => {
   // S2.0 L1: everything below is a loop, and a loop over an empty corpus is
@@ -194,11 +195,12 @@ test("D50: the logs default window is the SAME product-wide 6h the traces list u
 });
 
 test("D65: what the facade is asked is exactly what the URL said", () => {
-  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", service: "s", pod: "p", onTrace: true, range: "24h" }), {
+  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", service: "s", pod: "p", host: "h", onTrace: true, range: "24h" }), {
     q: "x",
     minSeverity: "warn",
     service: "s",
     pod: "p",
+    host: "h",
     onTraceOnly: true,
     rangeMs: 24 * 3_600_000,
   });

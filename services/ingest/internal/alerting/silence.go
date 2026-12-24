@@ -35,7 +35,7 @@ const (
 	silenceLookback = 24 * time.Hour
 
 	// missedArrivals is how many usual gaps have to pass without data. One late
-	// arrival, or two, is not silence.
+	// arrival, or two, is not silence (silentFor).
 	missedArrivals = 3
 
 	// silenceSettle is how long after an outage of our own nothing is called
@@ -50,6 +50,11 @@ const (
 // Usual is the 95th percentile of the gaps and not the longest one: an outage
 // earlier today is one long gap among many, and must not make the next outage
 // take as long to notice.
+//
+// Data that comes in bursts has long gaps that are few among many short ones, and
+// the percentile does not see them. So a gap that was there twice is part of the
+// rhythm as well, and has to be outlasted by a window. It is not multiplied:
+// after two outages in a day the third would go unnoticed for hours.
 func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, silent bool) {
 	if len(minutesAgo) < 2 {
 		return 0, false
@@ -59,10 +64,13 @@ func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, s
 		gaps[i] = minutesAgo[i+1] - minutesAgo[i]
 	}
 	slices.Sort(gaps)
-	usual := time.Duration(gaps[(len(gaps)*95+99)/100-1]) * time.Minute
+	needed := max(window, missedArrivals*time.Duration(gaps[(len(gaps)*95+99)/100-1])*time.Minute)
+	if len(gaps) > 1 {
+		needed = max(needed, time.Duration(gaps[len(gaps)-2])*time.Minute+window)
+	}
 
 	quiet = time.Duration(minutesAgo[0]) * time.Minute
-	return quiet, quiet >= max(window, missedArrivals*usual)
+	return quiet, quiet >= needed
 }
 
 // evaluateSilence is the state machine's step for a rule that is ok, asks to be

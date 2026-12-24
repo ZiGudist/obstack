@@ -34,6 +34,15 @@ func every(gap, quiet int64) (minutesAgo []int64) {
 func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
 	// A two-hour outage earlier today, in data that comes every minute.
 	outageToday := slices.DeleteFunc(every(1, 6), func(m int64) bool { return m > 300 && m < 420 })
+	twoOutages := func(quiet int64) []int64 {
+		return slices.DeleteFunc(every(1, quiet), func(m int64) bool {
+			return (m > 300 && m < 421) || (m > 600 && m < 721)
+		})
+	}
+	// Half an hour of data every hour, last seen `quiet` minutes ago.
+	bursts := func(quiet int64) []int64 {
+		return slices.DeleteFunc(every(1, quiet), func(m int64) bool { return (m-quiet)%60 >= 30 })
+	}
 
 	for _, tc := range []struct {
 		name       string
@@ -51,6 +60,12 @@ func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
 		{"every hour, one is late", every(60, 75), time.Hour, false},
 		{"every hour, three are missing", every(60, 180), time.Hour, true},
 		{"an outage today does not slow down the next alert", outageToday, 5 * time.Minute, true},
+		{"two outages today: the third is noticed after as long and a window", twoOutages(125), 5 * time.Minute, false},
+		{"two outages today: and not later than that", twoOutages(126), 5 * time.Minute, true},
+		{"in bursts, between two of them", bursts(30), 5 * time.Minute, false},
+		{"in bursts, the next one a little late", bursts(35), 5 * time.Minute, false},
+		{"in bursts, the next one did not come", bursts(36), 5 * time.Minute, true},
+		{"one hour of data a day", every(1, 6)[:60], 5 * time.Minute, true},
 		{"a new service that sent for two minutes", []int64{6, 7}, 5 * time.Minute, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

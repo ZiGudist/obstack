@@ -181,10 +181,11 @@ function conditionFrom(draft: ConditionDraft): unknown {
 /** What the choice means, in the form, for the draft as it stands. */
 function noDataHint(draft: ConditionDraft): string {
   if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
-  const rule = `Alerts when nothing arrives for ${draft.window}, or for three times the usual gap if that is longer.`;
-  return draft.source === "metric"
-    ? `${rule} It starts once the metric has arrived twice in 24 hours, so a wrong name never alerts.`
-    : `${rule} It starts once traces have arrived twice in 24 hours. If the service has no traffic at night, it alerts then too.`;
+  const starts =
+    draft.source === "metric"
+      ? "the metric has arrived twice in 24 hours, so a wrong name never alerts"
+      : "traces have arrived twice in 24 hours";
+  return `Alerts when nothing arrives for ${draft.window}, or for longer if longer gaps are usual. It starts once ${starts}. If the data stops every night, it alerts then too.`;
 }
 
 function RuleForm({

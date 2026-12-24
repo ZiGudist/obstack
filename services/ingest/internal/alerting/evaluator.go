@@ -15,7 +15,8 @@ package alerting
 //   - An event is produced by a TRANSITION, never by a state (D484). A rule
 //     that is firing and still crossing its threshold emits nothing — the
 //     alert already went out, and re-sending it every minute is how a pager
-//     gets muted.
+//     gets muted. A rule that fired because its data stopped, and whose data
+//     comes back over the threshold, has a new reason and says it once.
 //
 //   - An evaluation that could not be completed changes nothing (D480). A
 //     ClickHouse outage, a statement timeout or a condition this binary cannot

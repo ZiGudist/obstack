@@ -322,8 +322,9 @@ const (
 // statements outside a transaction may reach two different server sessions, so
 // nothing may be left behind in one. The only thing pgx leaves is its named
 // prepared statements; CacheDescribe keeps the parameter types on this side and
-// sends each query whole. Nothing else needs a session: there is no LISTEN, SET or
-// advisory lock in this service, and row locks live inside transactions.
+// sends each query whole. Nothing else needs a session: there is no LISTEN and no
+// advisory lock in this service, and row locks and the one use of set_config (in
+// pgtelemetry) end with their transaction.
 func lazyPostgres(dsn string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {

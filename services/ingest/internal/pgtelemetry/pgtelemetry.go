@@ -5,7 +5,9 @@
 // Postgres has none, so each statement here stores the rows and folds them into
 // their rollups together. What must be stored with the rows or not at all, their
 // usage counts, goes into the same batch. Either way it is one transaction and one
-// round trip, and either all of it is stored or nothing is. The statements are
+// round trip, and either all of it is stored or nothing is. Running totals take a
+// second round trip in that transaction, to read what they are compared with
+// (counters.go). The statements are
 // files so that the web app's tests seed through these exact ones
 // (apps/web/src/server/testing) instead of a copy that could drift.
 package pgtelemetry

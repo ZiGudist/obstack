@@ -116,14 +116,13 @@ func (c *Counters) Deltas(rows []MetricRow) (deltas []MetricRow, moved map[Count
 			none[i] = true // late, or a second time: a later total has covered it
 			continue
 		}
+		grown, wentOn := next.since(before, r.Type)
 		switch {
-		case known && next.continues(before, r.Type):
+		case known && wentOn:
 			if r.Type == MetricTypeHistogram {
-				r.BucketCounts = subtractCounts(next.Buckets, before.Buckets)
-				r.HSum -= before.Value
-				r.HCount -= before.Count
+				r.HSum, r.HCount, r.BucketCounts = grown.Value, grown.Count, grown.Buckets
 			} else {
-				r.Value -= before.Value
+				r.Value = grown.Value
 			}
 		case known: // it began again from zero, so the total is the growth
 		case !c.neverCounted(key):
@@ -175,35 +174,38 @@ func (c *Counters) MayBeForgotten(stream int64) bool {
 	return stream >= c.Since && stream <= c.Now-int64(CounterLife)
 }
 
-// continues reports whether a total can have grown out of the one before it. The
-// comparison is this way round so that a NaN never does.
-func (c Counter) continues(before Counter, mtype string) bool {
-	if mtype == MetricTypeHistogram {
-		return c.Count >= before.Count && !anyBucketReset(c.Buckets, before.Buckets)
+// since is how much a total grew after the one before it, and whether it can have
+// grown out of it at all. The comparison is this way round so that a NaN never does.
+func (c Counter) since(before Counter, mtype string) (grown Counter, ok bool) {
+	grown.Value = c.Value - before.Value
+	if mtype != MetricTypeHistogram {
+		return grown, c.Value >= before.Value
 	}
-	return c.Value >= before.Value
+	grown.Count = c.Count - before.Count
+	grown.Buckets, ok = bucketsSince(c.Buckets, before.Buckets)
+	return grown, ok && c.Count >= before.Count
 }
 
-// anyBucketReset reports whether the current bucket_counts cannot be a
-// monotonic continuation of the previous snapshot — either the bucket
-// boundaries themselves changed (a different bounds length) or some bucket
-// went backwards.
-func anyBucketReset(cur, prev []uint64) bool {
-	if len(cur) != len(prev) {
-		return true
-	}
-	for i := range cur {
-		if cur[i] < prev[i] {
-			return true
+// bucketsSince is since for a histogram's buckets. They can be more than before:
+// some exporters list no empty bucket, so one appears with its first value. The
+// counts from before then still fit into the ones of now, in their order. Which
+// bucket is the new one can be a guess, because a baseline has no bounds; what they
+// hold together is not. Buckets that don't fit belong to a total that began again.
+func bucketsSince(now, before []uint64) (grown []uint64, ok bool) {
+	grown = slices.Clone(now)
+	next := 0
+	for i, n := range before {
+		if i == len(before)-1 { // the one without an upper bound is always there
+			next = max(next, len(now)-1)
 		}
+		for next < len(now) && now[next] < n {
+			next++
+		}
+		if next == len(now) || len(now)-next < len(before)-i {
+			return nil, false
+		}
+		grown[next] -= n
+		next++
 	}
-	return false
-}
-
-func subtractCounts(cur, prev []uint64) []uint64 {
-	out := make([]uint64, len(cur))
-	for i := range cur {
-		out[i] = cur[i] - prev[i]
-	}
-	return out
+	return grown, len(before) > 0 || len(now) == 0
 }

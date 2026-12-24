@@ -84,3 +84,6 @@ deploy/cloudwatch-forwarder/dist/
 # documented steps locally must not leave the tree dirty. Root-anchored so it
 # cannot hide a tarball anywhere else.
 /obstack-js-*.tgz
+
+# what `npm run check` writes: one log per check
+/.checks/

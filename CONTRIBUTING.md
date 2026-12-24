@@ -20,9 +20,9 @@ Before your first pull request, please read
 
 You need:
 
-- **Node.js 24**, the version the GitHub checks use, for the web app and the
+- **Node.js 24**, the version the checks use, for the web app and the
   TypeScript SDK.
-- **Docker**, if you want to run it with real data or run the database tests.
+- **Docker**, if you want to run it with real data or [run the checks](#the-checks).
 - **Go 1.26.12**, only for `services/ingest`. If you don't have Go,
   [Docker is enough](#the-ingest-service-go).
 - **Python 3.10 or newer**, only for the Python SDK. The checks use 3.14.
@@ -159,7 +159,8 @@ OBSTACK_TEST_POSTGRES_DSN=postgres://obstack:obstack_postgres_dev@127.0.0.1:5432
   go test -count=1 ./...
 ```
 
-If you can't run these, say so in the pull request. The `go` check runs them.
+The `go` check runs these too, and needs no installed Go:
+`npm run check -- go`.
 
 ### The TypeScript SDK
 
@@ -182,8 +183,9 @@ server on your machine. You don't need an API key.
 
 ### The whole path
 
-These are slower and need Docker. Run one when your change crosses parts, or
-leave them to GitHub.
+These are slower and need Docker. Run one when your change crosses parts. The
+[`sdk-e2e` and `e2e` checks](#the-checks) run them too, without touching your own
+databases.
 
 | Command | What it proves |
 | --- | --- |
@@ -191,9 +193,35 @@ leave them to GitHub.
 | `bash deploy/compose/sdk-evidence.sh` | Each SDK sample app produces a complete trace. **It deletes the local databases first** |
 | `node deploy/compose/e2e-drive.mjs` | Two new users sign up in a real browser and can't see each other's data. Needs Chrome, and `smoke.sh` first |
 
-## What the GitHub checks do
+## The checks
 
-These run on every pull request to `master`:
+GitHub Actions is switched off for this repository, so nothing runs when you open
+a pull request. You run the checks on your own computer before you push, and a
+maintainer runs them again before a merge.
+
+```bash
+npm run check:quick        # before every push
+npm run check              # everything, before you ask for a review
+npm run check -- go web    # only these
+```
+
+Commit first. The checks look at a clean copy of your last commit, so a file you
+forgot to commit fails here and not for the next person.
+
+You need Docker, Node.js and `npm install`. For the full set, give Docker at least
+6 GB of memory and have 30 GB of free disk.
+
+| | First time | After that |
+| --- | --- | --- |
+| `npm run check:quick` | 6 minutes | under 2 minutes |
+| `npm run check` | 19 minutes | 8 minutes |
+
+These times are from an Apple laptop with 15 cores and 12 GB of memory for
+Docker. With less memory, fewer checks run side by side and it takes longer. The
+first full run downloads about 5 GB and builds the box that the checks run in.
+
+At the end you get a table, and the command fails if any check failed. The full
+output of each check is in `.checks/`.
 
 | Check | What it does |
 | --- | --- |
@@ -206,13 +234,46 @@ These run on every pull request to `master`:
 | `e2e` | Runs `smoke.sh` and `e2e-drive.mjs` |
 | `images` | Builds the Docker images, checks that they refuse to start with the wrong settings, and starts the whole stack |
 | `kind` | Runs the demo app in a small Kubernetes cluster and checks that it stays up when telemetry can't be delivered |
+| `stack` | Installs the Helm chart in a small Kubernetes cluster and follows a trace through it |
 
-`stack` installs the Helm chart in a small Kubernetes cluster and follows a trace
-through it. It is slower, so on a pull request it runs only when you change
-something it uses, such as `apps/web`, `services/ingest` or `deploy`.
+The quick set is `lint`, `sdk-js`, and the parts of `go`, `web` and `sdk-py` that
+are fast and need no database: formatting, `go vet`, types and unit tests.
+
+In `web` and `go`, a **skipped test fails the check**, because a skipped test
+looks like a passed one. If your test needs something, make sure the check has
+it.
+
+**On a Mac with an Apple chip**, the images are built for ARM. The images we
+publish are for amd64, so a pass on such a Mac doesn't prove those.
+
+### Run the quick set before every push
+
+```bash
+npm run check:hook             # turn it on, for this clone
+npm run check:hook -- --off    # turn it off
+git push --no-verify           # skip it once
+```
+
+### How it works
+
+The files in `.github/workflows` are still the only definition of every check.
+`npm run check` reads the steps from them and runs each check in a box of its
+own: a throwaway Linux container with the tools of a GitHub runner and its own
+Docker. So a check can't meet the ports, containers or databases on your
+computer. If a workflow uses something the reader doesn't know, it stops with an
+error and skips nothing. The code is in [`scripts/checks`](scripts/checks).
+
+- **Memory.** Checks run side by side in up to 80% of Docker's memory. Change
+  that with `npm run check -- --memory 6`, in GB. A low number runs them one
+  after the other.
+- **Disk.** Downloads and image layers are kept for the next run. That is 17 GB
+  after the first run, and up to about 20 GB later. A run needs about 9 GB more
+  while it is going. `npm run check:clean` removes everything the checks have made.
+- **Another commit.** `npm run check -- --rev my-branch` checks that commit, and
+  leaves your files alone.
 
 <details>
-<summary>Run the slower checks on your computer</summary>
+<summary>Run the steps of a slower check by hand</summary>
 
 The telemetry tests on Postgres, after the databases and ingest are up as in
 [the web app](#the-web-app):
@@ -256,15 +317,24 @@ bash deploy/helm/obstack/acceptance.sh
 kind delete cluster --name obstack-stack
 ```
 
-The files in `.github/workflows` are the exact version of every check.
-
 </details>
 
-In `web` and `go`, a **skipped test fails the check**, because a skipped test
-looks like a passed one. If your test needs something, make sure the check has
-it.
+### For maintainers
 
-On your first pull request, GitHub may wait for a maintainer to approve the run.
+Run the checks on the pull request merged into `master`, which is the commit
+GitHub makes for it:
+
+```bash
+git fetch origin pull/123/merge
+npm run check -- --rev FETCH_HEAD
+```
+
+If the pull request has conflicts with `master`, that commit is old or missing, so
+ask for those to be solved first.
+
+**Read an outside change before you run its checks.** They run its code. The
+boxes of the checks that use Docker are privileged containers, and code in a
+privileged container can get out of it and reach your computer.
 
 ## How we write code
 
@@ -325,7 +395,9 @@ The best guide is the file next to the one you are changing. What to know first:
    Web app: show token counts above a million as M
    ```
 
-4. Open a pull request against `master` and fill in the template. For a change
+4. Run [`npm run check`](#the-checks), and put the table it prints in your pull
+   request. If you can't run it, say so.
+5. Open the pull request against `master` and fill in the template. For a change
    you can see, add a screenshot.
 
 Work in progress is welcome: open it as a draft.
@@ -335,7 +407,8 @@ understand it and test it first.
 
 ## What review looks like
 
-A maintainer reads every pull request. They look at:
+A maintainer reads every pull request, then runs [the checks](#the-checks) on it.
+They look at:
 
 - whether it solves the problem, and whether there is a simpler way;
 - whether a test would catch it breaking again;

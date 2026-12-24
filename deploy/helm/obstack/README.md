@@ -1030,11 +1030,11 @@ kubectl delete pvc -l app.kubernetes.io/instance=obstack    # only when a run mu
 kind delete cluster --name t4-chart
 ```
 
-## Running the acceptance (the same thing CI runs)
+## Running the acceptance (the same thing the `stack` check runs)
 
 The sprint's exit assertion is one script, `acceptance.sh`, and the `stack`
-CI job (`.github/workflows/stack.yml`) runs exactly it (S2.1 L3 — no
-CI-only sequence, no CI-only timeout arithmetic: the Helm budgets above,
+check (`npm run check -- stack`, from `.github/workflows/stack.yml`) runs exactly
+it (S2.1 L3 — no CI-only sequence, no CI-only timeout arithmetic: the Helm budgets above,
 900s cold install / 300s upgrade, live in the script). It checks the chart's
 CPU-request budget before anything else (see "The node's CPU-request budget"
 — a render-time fact, asked in a second rather than discovered fifteen

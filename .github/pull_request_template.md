@@ -8,15 +8,15 @@
 
 ## How you tested it
 
-<!-- The commands you ran and what happened. Say so if you couldn't run something.
-     For a change you can see, add a screenshot. -->
+<!-- Paste the table that `npm run check` prints. No checks run on GitHub, so say so
+     if you couldn't run it. For a change you can see, add a screenshot. -->
 
 
 
 ## Checklist
 
 - [ ] This pull request is about one thing.
-- [ ] I ran the tests for the part I changed, and added one where it makes sense.
+- [ ] I ran `npm run check` on my last commit, and added a test where it makes sense.
 - [ ] The documentation is still true, or I updated it.
 - [ ] I know this can't be merged until the [contributor agreement](https://github.com/ZiGudist/obstack/blob/master/CONTRIBUTING.md#the-contributor-agreement) is final and I have agreed to it.
 - [ ] If any of this is someone else's work, I named it and its licence above.

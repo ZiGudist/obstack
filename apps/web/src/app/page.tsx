@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { AgentTools } from "@/components/marketing/AgentTools";
+import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Descent, spanTags } from "@/components/marketing/Descent";
 import { DescentWorld } from "@/components/marketing/DescentWorld";
 import { HeroTrace } from "@/components/marketing/HeroTrace";
@@ -11,6 +12,7 @@ import { connectors } from "@/components/connections/connectors";
 import { AgentPrompt } from "@/components/onboarding/AgentPrompt";
 import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref, appHost } from "@/lib/app-href";
+import { DISCORD_URL, GITHUB_URL } from "@/lib/community";
 import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { dataMode } from "@/server/data";
 import "./descent.css";
@@ -109,6 +111,8 @@ export default function Landing() {
           <Link href="/status">Status</Link>
         </nav>
         <div>
+          {/* A phone has no room for these here. They are beside the hero's buttons. */}
+          <CommunityLinks className="max-sm:hidden" />
           {/* One label for all three links to `/app`; `appLink` above says which. */}
           <Link href="/app" className="descent-quiet">
             {appLink}
@@ -141,6 +145,7 @@ export default function Landing() {
               <Link href="/app" className="descent-button glass glass-press" data-kind="quiet">
                 {appLink}
               </Link>
+              <CommunityLinks className="sm:hidden" />
             </div>
             {demo && <p className="demo-note">{demo.note}</p>}
           </div>
@@ -402,6 +407,12 @@ export default function Landing() {
                 <Link href="/docs/what-obstack-does-not-do">What obstack does not do</Link>
                 <Link href="/changelog">Changelog</Link>
                 <Link href="/status">Status</Link>
+                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
+                  GitHub
+                </a>
+                <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">
+                  Discord
+                </a>
               </nav>
               <p>© 2026 obstack</p>
             </footer>

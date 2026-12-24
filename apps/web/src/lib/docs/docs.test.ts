@@ -243,6 +243,8 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "lib/agent-prompt.ts": "the ONE definition of that prompt — `lib/agent-prompt.test.ts` guards it",
   "lib/app-href.ts": "where the running app is, for the address inside that prompt — `lib/app-href.test.ts` guards it",
   "lib/mcp-types.ts": "the MCP contract the docs, the server and the live page share (S8.1 D647) — `lib/mcp-types.test.ts` guards it",
+  "components/marketing/CommunityLinks.tsx": "GitHub and Discord, on every public page's header and footer — `CommunityLinks.test.tsx` guards it",
+  "lib/community.ts": "the two addresses those links open",
   "components/shell/Wordmark.tsx": "the wordmark, on the public mount's own header",
   "components/shell/Mark.tsx": "the mark beside it: one stem, one bell per layer",
   "lib/ingest-endpoint.ts": "the compose default OTLP addresses (D215) the snippets interpolate",

@@ -221,11 +221,19 @@
     display: flex;
   }
 }
-/* All seven links need 1140px. Below that the last two, Changelog and Status,
+/* All seven links need 1240px. Below that the last two, Changelog and Status,
    are in the footer only. */
-@media (max-width: 1159px) {
+@media (max-width: 1249px) {
   .descent-header nav a:nth-child(n + 6) {
     display: none;
+  }
+}
+/* The five that are left need 1060px at the usual distance. */
+@media (min-width: 1000px) and (max-width: 1069px) {
+  .descent-header,
+  .descent-header nav,
+  .descent-header > div {
+    gap: 1rem;
   }
 }
 

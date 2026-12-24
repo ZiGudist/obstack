@@ -115,6 +115,11 @@ Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
 
+To prove to Google Search Console that the website is yours, choose its **HTML tag**
+method and set `OBSTACK_GOOGLE_SITE_VERIFICATION` on the website project, in
+**Production** only, to the value of the tag's `content`. Redeploy, then press
+**Verify** there. Keep the setting: without the tag Google takes the access away.
+
 To count visits, open the website project's **Analytics** page, press **Enable**
 and redeploy. It is billed per event. Only the website's production build loads the
 script: the web app, previews and self-hosted copies never do.

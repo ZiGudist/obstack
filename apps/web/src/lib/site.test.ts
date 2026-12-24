@@ -11,7 +11,13 @@ const SITE = "https://site.example.test";
 const NOINDEX = [{ key: "X-Robots-Tag", value: "noindex" }];
 
 function withEnv<T>(env: Record<string, string>, run: () => T): T {
-  const names = ["OBSTACK_DATA_MODE", "OBSTACK_SITE_ORIGIN", "VERCEL_ENV", "VERCEL_PROJECT_PRODUCTION_URL"];
+  const names = [
+    "OBSTACK_DATA_MODE",
+    "OBSTACK_GOOGLE_SITE_VERIFICATION",
+    "OBSTACK_SITE_ORIGIN",
+    "VERCEL_ENV",
+    "VERCEL_PROJECT_PRODUCTION_URL",
+  ];
   const before = names.map((name) => [name, process.env[name]] as const);
   for (const name of names) delete process.env[name];
   Object.assign(process.env, env);
@@ -72,4 +78,21 @@ test("a page names its own address on the website, and none anywhere else", () =
     withEnv({ OBSTACK_DATA_MODE: "live" }, () => pageMetadata(page)),
     { title: "Redis", description: "Memory and evictions." },
   );
+});
+
+test("only the website's home page carries the Google token, and only when it is set", () => {
+  const website = { OBSTACK_DATA_MODE: "mock", OBSTACK_SITE_ORIGIN: SITE };
+  const token = { OBSTACK_GOOGLE_SITE_VERIFICATION: "abc_DEF-123" };
+  const verification = (env: Record<string, string>, path: string) =>
+    withEnv(env, () => pageMetadata({ title: "x", path })).verification;
+
+  assert.deepEqual(verification({ ...website, ...token }, "/"), { google: "abc_DEF-123" });
+  assert.equal(verification({ ...website, ...token }, "/docs"), undefined);
+  assert.equal(verification(website, "/"), undefined);
+  // The hosted app and somebody's own copy, even with the setting copied over.
+  assert.equal(verification({ OBSTACK_DATA_MODE: "live", ...token }, "/"), undefined);
+  assert.equal(verification({ OBSTACK_DATA_MODE: "mock", ...token }, "/"), undefined);
+  // The whole tag instead of its value.
+  const tag = '<meta name="google-site-verification" content="abc" />';
+  assert.throws(() => verification({ ...website, OBSTACK_GOOGLE_SITE_VERIFICATION: tag }, "/"), /content attribute/);
 });

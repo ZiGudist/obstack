@@ -15,10 +15,12 @@ export const LOOK_COOKIE = "obstack_look";
  * The cookie names its own host as its domain, so the hosts below it can read it
  * too: a choice made on a website at `example.com` is there on `app.example.com`.
  * The app cannot change that cookie and writes one of its own, so both carry the
- * moment they were written and the newer one counts.
+ * moment they were written and the newer one counts. A name without a dot, such
+ * as `localhost`, has no hosts below it, and not every browser takes it as a domain.
  */
 export function lookCookie(look: Look, host: string, now: number): string {
-  return `${LOOK_COOKIE}=${look}.${now}; domain=${host}; path=/; max-age=31536000; samesite=lax`;
+  const domain = host.includes(".") ? `domain=${host}; ` : "";
+  return `${LOOK_COOKIE}=${look}.${now}; ${domain}path=/; max-age=31536000; samesite=lax`;
 }
 
 /** In `<head>`, so it runs before anything is painted, on prerendered pages too. */

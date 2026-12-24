@@ -30,4 +30,5 @@ test("of the website's choice and the app's own, the newer one counts, in either
 
 test("a choice reaches the hosts below the one it was made on", () => {
   assert.match(lookCookie("dark", "example.com", 1), /; domain=example\.com;/);
+  assert.doesNotMatch(lookCookie("dark", "localhost", 1), /domain/);
 });

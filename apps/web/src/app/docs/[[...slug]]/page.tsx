@@ -83,7 +83,7 @@ export default async function PublicDocsPage({
           <div className="flex items-center gap-2 max-sm:gap-1">
             {/* A phone has no room for these here. They are in the footer. */}
             <CommunityLinks className="text-mid max-sm:hidden" />
-            <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 [&>svg]:h-5 [&>svg]:w-5" />
+            <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 max-sm:p-1.5 [&>svg]:h-5 [&>svg]:w-5" />
             <Link
               href="/app"
               className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"

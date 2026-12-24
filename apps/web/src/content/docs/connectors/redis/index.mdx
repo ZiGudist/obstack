@@ -1,0 +1,136 @@
+export const frontmatter = {
+  title: "Redis",
+  description: "Send Redis memory, evictions, cache misses, commands and restarts to obstack with one small collector.",
+};
+
+# Redis
+
+One small container reads your Redis server's own statistics every 30 seconds
+and sends them to obstack as metrics. Your app does not change.
+
+**Status.** Tested with real Redis 7.4 servers, including evictions, a restart
+and TLS. Managed Redis has not been tried yet.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/redisreceiver)
+with a config file from the obstack repository. It runs one Redis command,
+[INFO](https://redis.io/docs/latest/commands/info/). It cannot read your keys or
+your values.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- Admin access to Redis 6 or newer, once, to create a user.
+- A machine with Docker that can reach Redis.
+
+## 1. Create a Redis user
+
+This user can run `INFO` and nothing else. Run this where `redis-cli` can sign in
+as an admin:
+
+```sh
+export REDIS_PASSWORD="$(openssl rand -hex 32)"
+
+redis-cli ACL SETUSER obstack_monitor on ">$REDIS_PASSWORD" \
+  resetkeys resetchannels -@all +info '+client|setinfo'
+```
+
+Put the password in your secret store. On Redis older than 7.2, leave out
+`'+client|setinfo'`. It gives no access to data. Without it the connector still
+works, but Redis writes a refused command to its ACL log on each new connection.
+
+Then save the user, or it is gone when Redis restarts:
+
+```sh
+redis-cli ACL SAVE         # if your server uses an ACL file
+redis-cli CONFIG REWRITE   # if it uses redis.conf
+```
+
+## 2. Start the collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `REDIS_ENDPOINT` | host and port, such as `redis.internal:6379` |
+| `REDIS_USERNAME` | `obstack_monitor` |
+| `REDIS_PASSWORD` | the password from step 1 |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what this Redis is, such as `service.name=session-cache,deployment.environment.name=production` |
+
+In the last one, add `cloud.provider`, `cloud.region` or a version if you know
+them. obstack stores them with every number.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/redis.yaml
+
+docker run -d --name obstack-redis --restart unless-stopped \
+  -v "$PWD/redis.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e REDIS_ENDPOINT -e REDIS_USERNAME -e REDIS_PASSWORD \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+Run one container for each Redis server, and only one. Two containers on the same
+server count everything twice.
+
+## 3. Check that it worked
+
+After a minute, open **Explore** and pick `redis.uptime`. It should climb. If it
+is not there, read `docker logs obstack-redis`:
+
+| the log says | what to fix |
+|---|---|
+| `WRONGPASS` | the Redis username or password, or the user was not saved before a restart |
+| `NOPERM` | the user is missing `+info` |
+| `certificate signed by unknown authority` | set `REDIS_TLS_CA_FILE`, below |
+| `HTTP Status Code 401` | the obstack API key |
+
+## What you see
+
+| question | metrics |
+|---|---|
+| Is it running out of memory? | `redis.memory.used` against `redis.maxmemory` (0 means no limit) |
+| Is it throwing keys away? | `redis.keys.evicted`, `redis.keys.expired` |
+| Is the cache working? | `redis.keyspace.hits`, `redis.keyspace.misses` |
+| What is it busy with? | `redis.commands.processed`, and `redis.cmd.calls` and `redis.cmd.usec` for each command |
+| Are clients stuck or refused? | `redis.clients.connected`, `redis.clients.blocked`, `redis.connections.rejected` |
+| Did it restart or fail over? | `redis.uptime` drops, `redis.role` changes |
+
+Every metric carries `server.address`, `server.port` and `redis.version`. One
+server makes about 36 series, plus two for each command your apps use.
+
+For CPU, add the `sys` and `user` states of `redis.cpu.time`. The `main_thread`
+states are already inside them.
+
+## TLS and managed Redis
+
+Set `REDIS_TLS_INSECURE=false` to connect over TLS, and pass it to the container
+with `-e`. If a public authority did not sign the certificate, also mount the CA
+file and set `REDIS_TLS_CA_FILE` to its path inside the container.
+
+**Not tried yet:** the services below. This is what their documentation says.
+[Upstash](https://upstash.com/docs/redis/commands/server/info) always uses TLS
+and returns only some parts of `INFO`, so expect fewer metrics.
+[Amazon ElastiCache](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html)
+does not allow `ACL SETUSER`: create the user in ElastiCache with the access
+string `on -@all +info`, which needs TLS.
+[Redis Cloud](https://redis.io/docs/latest/operate/rc/security/database-security/tls-ssl/)
+has TLS off until you enable it, and gives you a CA file, `redis_ca.pem`.
+
+## What it does not do
+
+- **Numbers only.** No slow log, no Redis log lines, no keyspace events, and no
+  link from a metric to the trace that caused it.
+- **No history.** Counting starts at the collector's first reading. Whatever
+  happens while the collector is stopped is not counted.
+- **The last seconds before a restart are lost.** Redis resets its counters when
+  it restarts, so up to 30 seconds of activity before it is never read. Counting
+  after the restart is complete.
+- **A command's first reading is not counted** if Redis was running before the
+  collector. After that, its calls are counted in full.
+- **One server at a time.** In a Redis Cluster, run one container per node. The
+  cluster's own state and Sentinel are not collected.

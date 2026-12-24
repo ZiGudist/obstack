@@ -1,0 +1,102 @@
+# obstack-collector — the Redis connector.
+#
+# A configuration over an unmodified upstream image, like the two files one
+# directory up. The image is `otel/opentelemetry-collector-contrib:0.158.0`
+# rather than the `-k8s` distro those two use: the `redis` receiver ships only
+# in full contrib. The customer guide is
+# apps/web/src/content/docs/connectors/redis/index.mdx.
+#
+# One collector watches one Redis server. It runs INFO and nothing else, so the
+# Redis user it signs in as needs `+info` and no key or channel access:
+#
+#   ACL SETUSER obstack_monitor on >PASSWORD resetkeys resetchannels -@all +info +client|setinfo
+#
+# `client|setinfo` reads nothing. The receiver's Redis library names itself with
+# it on every new connection and carries on if refused, but Redis records each
+# refusal in ACL LOG. The subcommand is new in Redis 7.2; leave it out on older
+# servers (7.0 rejects the whole rule because of it).
+#
+# Run ONE copy per Redis server. `cumulative_to_delta` keeps the last value of
+# each counter in memory, so two copies would store every count twice.
+
+receivers:
+  redis:
+    endpoint: "${env:REDIS_ENDPOINT}"
+    # Empty for a server that has only `requirepass` and no ACL users.
+    username: "${env:REDIS_USERNAME:-}"
+    password: "${env:REDIS_PASSWORD}"
+    # obstack stores one point a minute. Two scrapes per point is enough for the
+    # minute's low and high of a gauge; the receiver's own default is 10s.
+    collection_interval: 30s
+    tls:
+      # `false` turns TLS on and verifies the server's certificate.
+      insecure: ${env:REDIS_TLS_INSECURE:-true}
+      # Only for a certificate that public CAs did not sign.
+      ca_file: "${env:REDIS_TLS_CA_FILE:-}"
+    resource_attributes:
+      # Off by default upstream. Without them two Redis servers in one workspace
+      # are the same series, and their numbers are mixed.
+      server.address:
+        enabled: true
+      server.port:
+        enabled: true
+    # Off by default upstream. The rest of the default set stays on.
+    metrics:
+      # The other half of redis.memory.used: how close the server is to evicting
+      # keys or refusing writes. 0 means no limit is set.
+      redis.maxmemory:
+        enabled: true
+      # Primary or replica, so a failover shows.
+      redis.role:
+        enabled: true
+      # Which commands run, and how much server time each takes: two series per
+      # command in use. Redis lists a command only after its first call, so on a
+      # server that was already running when the collector started, the calls in
+      # a command's first scrape are taken as its starting point and not stored.
+      redis.cmd.calls:
+        enabled: true
+      redis.cmd.usec:
+        enabled: true
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name,
+  # deployment.environment.name, cloud.region, ...) onto every metric. Only the
+  # `env` detector: the cloud detectors describe the machine the COLLECTOR runs
+  # on, which is not the machine Redis runs on.
+  resource_detection:
+    detectors: [env]
+
+  # Two kinds of number leave the receiver typed as a cumulative sum but are
+  # really a current level, and ingest would store their change instead:
+  #   - sums that can go down, such as redis.clients.connected.
+  #     `cumulative_to_delta` skips these by design;
+  #   - redis.uptime. As a gauge it falls back to near zero when Redis restarts,
+  #     which is the clearest sign of a restart there is.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and (metric.is_monotonic == false or metric.name == "redis.uptime")
+
+  # obstack's hosted ingest runs as several short-lived copies and cannot take
+  # the difference of a running total itself, so it is taken here.
+  #
+  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  # The default forgets it after an hour without a scrape. If Redis had
+  # restarted since the collector started, the first scrape after such a gap
+  # would then send the whole total again as if it were new.
+  cumulative_to_delta:
+    max_staleness: 0
+
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    metrics:
+      receivers: [redis]
+      processors: [resource_detection, transform/levels, cumulative_to_delta, batch]
+      exporters: [otlp_http]

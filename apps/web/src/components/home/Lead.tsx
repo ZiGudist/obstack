@@ -105,7 +105,13 @@ export function LeadProvider({ mode, suggestions, children }: { mode: AgentMode;
     setSoundState(localStorage.getItem(SOUND) === "on");
     // Ready before the first word, so the voices on the device are known by then.
     const engine = voice();
-    return () => engine.hush();
+    return () => {
+      engine.hush();
+      // A microphone must not stay open on a page that does not show it.
+      clearTimeout(recording.current?.pause);
+      recording.current?.mic.cancel();
+      recording.current = null;
+    };
   }, [voice]);
 
   const speak = useCallback((text: string) => voice().say(text, { start: () => setSpeaking(true), end: () => setSpeaking(false) }), [voice]);

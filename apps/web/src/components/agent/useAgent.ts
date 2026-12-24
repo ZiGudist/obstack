@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readAgentStream, type AgentEvent, type AgentProposal, type AgentThread, type AgentTurn } from "@/lib/agent-types";
 import { applyAgentEvent, openingTurn, settle } from "@/lib/agent-turns";
+import { sendEvent } from "@/lib/website-events";
 import { loadThread } from "./actions";
 
 const LOST = "The connection dropped before the answer finished. Reload the page to see whether it was saved.";
@@ -69,6 +70,7 @@ export function useAgent({
   const send = async (question: string) => {
     const asked = question.trim();
     if (!asked || busy) return;
+    if (demo) sendEvent("Question asked in the demo");
     const abort = new AbortController();
     stopper.current = abort;
     setAsking(true);

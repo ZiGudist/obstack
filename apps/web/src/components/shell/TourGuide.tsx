@@ -62,7 +62,7 @@ const steps: TourStep[] = [
     path: "/app/logs",
     target: "logs",
     title: "Logs — searched, filtered, joined",
-    body: "Search log bodies, then narrow by severity, pod, time range or on-trace-only. The TRACE tag means the line belongs to a request; one click puts it back in context.",
+    body: "Search log bodies, then narrow by severity, service, pod, time range or on-trace-only. Click a line for its attributes. The TRACE tag means the line belongs to a request; one click puts it back in context.",
   },
   {
     // D404, as above: live-wired in S6.2. The demo's 429 group is gone — and

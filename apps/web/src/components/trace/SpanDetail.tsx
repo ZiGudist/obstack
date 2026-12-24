@@ -1,20 +1,41 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { fmtCost, fmtMs, fmtTokens } from "@/lib/format";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Span } from "@/lib/types";
 
-function KV({ k, v }: { k: string; v: string | number }) {
+/** One key and its value. `fit` is what a value too long for the line does: stop, go on below itself, or start under its key. */
+export function KV({ k, v, fit = "cut" }: { k: string; v: ReactNode; fit?: "cut" | "wrap" | "below" }) {
+  if (fit === "below") {
+    return (
+      <div className="border-b border-line/60 py-1 font-mono text-[11px] [overflow-wrap:anywhere] last:border-0">
+        <div className="text-faint">{k}</div>
+        <div className="mt-0.5 leading-relaxed whitespace-pre-wrap text-mid">{v}</div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1 last:border-0">
       <span className="font-mono text-[11px] text-faint">{k}</span>
-      <span className="truncate text-right font-mono text-[11px] text-mid">{v}</span>
+      <span className={`${fit === "cut" ? "truncate" : "min-w-0 [overflow-wrap:anywhere]"} text-right font-mono text-[11px] text-mid`}>
+        {v}
+      </span>
     </div>
   );
 }
 
-function PromptBlock({ label, text, truncated }: { label: string; text: string; truncated?: boolean }) {
+export function KVBox({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="mt-3">
+      <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+      <div className="rounded-md border border-line bg-raised px-2.5 py-1">{children}</div>
+    </div>
+  );
+}
+
+export function PromptBlock({ label, text, truncated }: { label: string; text: string; truncated?: boolean }) {
   return (
     <div className="mt-3">
       <p className="mb-1 flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-faint">
@@ -96,16 +117,11 @@ export function SpanDetail({ span }: { span: Span }) {
       )}
 
       {Object.keys(span.attrs).length > 0 && (
-        <div className="mt-3">
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-faint">
-            attributes
-          </p>
-          <div className="rounded-md border border-line bg-raised px-2.5 py-1">
-            {Object.entries(span.attrs).map(([k, v]) => (
-              <KV key={k} k={k} v={v} />
-            ))}
-          </div>
-        </div>
+        <KVBox label="attributes">
+          {Object.entries(span.attrs).map(([k, v]) => (
+            <KV key={k} k={k} v={v} />
+          ))}
+        </KVBox>
       )}
     </div>
   );

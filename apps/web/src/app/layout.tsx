@@ -1,6 +1,6 @@
-import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import { Anybody, Instrument_Sans, Martian_Mono } from "next/font/google";
+import { WebsiteAnalytics } from "@/components/marketing/WebsiteAnalytics";
 import { GlassLens } from "@/components/shell/GlassLens";
 import { DEFAULT_LOOK, LOOK_SCRIPT } from "@/lib/look";
 import { countsVisits } from "@/lib/website-analytics";
@@ -56,7 +56,7 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         {children}
         <GlassLens />
-        {countsVisits(process.env) && <Analytics />}
+        {countsVisits(process.env) && <WebsiteAnalytics />}
       </body>
     </html>
   );

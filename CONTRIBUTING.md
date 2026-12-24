@@ -214,7 +214,7 @@ You need Docker, Node.js and `npm install`. For the full set, give Docker at lea
 | | First time | After that |
 | --- | --- | --- |
 | `npm run check:quick` | 6 minutes | under 2 minutes |
-| `npm run check` | 19 minutes | 8 minutes |
+| `npm run check` | 19 minutes | 8 to 13 minutes |
 
 These times are from an Apple laptop with 15 cores and 12 GB of memory for
 Docker. With less memory, fewer checks run side by side and it takes longer. The
@@ -263,6 +263,9 @@ Docker. So a check can't meet the ports, containers or databases on your
 computer. If a workflow uses something the reader doesn't know, it stops with an
 error and skips nothing. The code is in [`scripts/checks`](scripts/checks).
 
+- **One run at a time.** Runs on one computer take turns, also when they start
+  from different folders. A run that waits says which one it waits for, so
+  `git push` with the hook may wait for a full run first. Ctrl-C stops waiting.
 - **Memory.** Checks run side by side in up to 80% of Docker's memory. Change
   that with `npm run check -- --memory 6`, in GB. A low number runs them one
   after the other.

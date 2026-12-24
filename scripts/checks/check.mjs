@@ -12,6 +12,7 @@ import { dirname, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { duration, takeTurn } from "./turn.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -75,11 +76,6 @@ const docker = (...args) => call("docker", args);
 const dockerMayFail = (...args) => call("docker", args, { mayFail: true });
 const lines = (text) => text.split("\n").filter(Boolean);
 
-const duration = (ms) => {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-};
-
 /** Starts a slow command outside the terminal's group, so that Ctrl-C reaches only this script. */
 function start(command, args, log, stdin = "ignore") {
   const child = spawn(command, args, { stdio: [stdin, "pipe", "pipe"], detached: true });
@@ -109,6 +105,15 @@ async function stop(code) {
 process.on("SIGINT", () => stop(130));
 process.on("SIGTERM", () => stop(143));
 process.on("SIGHUP", () => stop(129));
+
+/** Does something while no other run of the checks is going on, in this folder or any other. */
+async function inTurn(action) {
+  const giveAway = await takeTurn({ what: `check.mjs ${process.argv.slice(2).join(" ")}`, folder: git("rev-parse", "--show-toplevel") });
+  const result = await action();
+  // Not after an error: then the clean-up comes first, and the end of this process gives the turn away.
+  await giveAway();
+  return result;
+}
 
 /** Boxes whose own run is gone, for example because the terminal was closed. */
 function removeForgottenBoxes() {
@@ -385,13 +390,13 @@ async function run(args) {
   const unknown = positionals.filter((name) => !commit.plans.some((plan) => plan.name === name));
   if (unknown.length) throw new UserError(`There is no check called ${unknown.join(", ")}. The checks are ${commit.plans.map((plan) => plan.name).join(", ")}.`);
   const plans = positionals.length ? commit.plans.filter((plan) => positionals.includes(plan.name)) : commit.plans;
-  return runChecks(plans, { ...commit, memory: values.memory });
+  return inTurn(() => runChecks(plans, { ...commit, memory: values.memory }));
 }
 
 async function quick(args) {
   const { values } = parseArgs({ args, options: { rev: { type: "string", default: "HEAD" }, memory: { type: "string" } } });
   const commit = await readCommit(values.rev);
-  const passed = await runChecks(commit.quick(), { ...commit, memory: values.memory });
+  const passed = await inTurn(() => runChecks(commit.quick(), { ...commit, memory: values.memory }));
   if (passed) console.log("Tests that need a database were skipped. `npm run check` runs everything.");
   return passed;
 }
@@ -449,7 +454,7 @@ function clean() {
   console.log(`Removed ${boxes.length} boxes, ${volumes.length} volumes, ${images.length} images and the logs.`);
 }
 
-const commands = { run, quick, clean, hook, "pre-push": prePush };
+const commands = { run, quick, clean: () => inTurn(clean), hook, "pre-push": prePush };
 const [command, ...args] = process.argv.slice(2);
 try {
   if (!commands[command]) throw new UserError(`Use one of: ${Object.keys(commands).join(", ")}. CONTRIBUTING.md explains them.`);

@@ -20,6 +20,7 @@ test("the signed-in app, previews and self-hosted copies count nothing", () => {
 test("the root layout renders the script only behind that check", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const layout = readFileSync(path.join(here, "../app/layout.tsx"), "utf8");
-  assert.equal(layout.match(/<Analytics\b/g)?.length, 1);
-  assert.match(layout, /\{countsVisits\(process\.env\) && <Analytics \/>\}/);
+  assert.equal(layout.match(/<WebsiteAnalytics\b/g)?.length, 1);
+  assert.doesNotMatch(layout, /@vercel\/analytics/);
+  assert.match(layout, /\{countsVisits\(process\.env\) && <WebsiteAnalytics \/>\}/);
 });

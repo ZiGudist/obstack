@@ -23,7 +23,7 @@ both can be self-hosted for free, and both accept OpenTelemetry.
 | Licence | [MIT for the core](https://github.com/langfuse/langfuse/blob/main/LICENSE), and [a paid key](https://langfuse.com/self-hosting/license-key) for features such as audit logs and project roles | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
 | Self-hosting | [free, with no usage limit](https://langfuse.com/pricing-self-host) | [free, with no usage limit](/docs/self-hosting/install) |
 | What you run | [web, worker, Postgres, ClickHouse, Redis or Valkey, and blob storage](https://langfuse.com/self-hosting) | web, ingest, Postgres and ClickHouse |
-| OpenTelemetry | [traces only](https://langfuse.com/faq/all/opentelemetry-logs-metrics-span-links), over HTTP | traces, logs and metrics, over HTTP, and also gRPC when you host it |
+| OpenTelemetry | [traces only](https://langfuse.com/faq/all/opentelemetry-logs-metrics-span-links), over HTTP | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
 | Web and database spans | [dropped by default](https://langfuse.com/faq/all/unwanted-http-database-spans) in the current SDKs. You can keep them | kept, as part of the same trace |
 | Logs and pods | not stored. Langfuse suggests [ClickStack beside it](https://langfuse.com/integrations/clickhouse/observability) for logs and metrics | logs open beside the trace, with the pod they came from |
 | Evaluations and datasets | [yes](https://langfuse.com/docs/evaluation/overview) | no |

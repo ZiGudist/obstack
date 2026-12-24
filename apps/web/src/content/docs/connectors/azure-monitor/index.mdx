@@ -1,0 +1,211 @@
+export const frontmatter = {
+  title: "Azure Monitor",
+  description: "Send Azure resource logs and platform metrics to obstack through an event hub and one small collector.",
+};
+
+# Azure Monitor
+
+Azure can copy the logs and metrics of its services to an event hub. One small
+container reads that hub and sends everything to obstack. It works for App
+Service, Container Apps, Azure Functions, Azure OpenAI and any other service with
+[diagnostic settings](https://learn.microsoft.com/en-us/azure/azure-monitor/platform/diagnostic-settings).
+Your apps do not change.
+
+**Status.** Not tried with a live Azure account yet. The collector and its config
+file were tested against a local stand-in for an event hub, with records in the
+shape of published examples. No example is published for Container Apps, so those
+records were built from Microsoft's
+[column names](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/containerappconsolelogs)
+and are the least certain part.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/azureeventhubreceiver)
+with a config file from the obstack repository.
+
+## Do you need this?
+
+Azure Monitor and Application Insights cannot send OpenTelemetry to another
+service. The event hub is the way out for what Azure itself records.
+
+What your own code records is different. If your app already uses OpenTelemetry,
+point it straight at obstack and skip the hub for that part. Azure Functions can
+[do this for its host too](https://learn.microsoft.com/en-us/azure/azure-functions/opentelemetry-howto).
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart
+  shows both.
+- The [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli),
+  signed in as someone who can create an Event Hubs namespace and change
+  diagnostic settings.
+- A machine with Docker that stays on and can reach Azure on port 5671.
+
+## What Azure charges
+
+List prices in December 2026, in US dollars. Check them for your region.
+
+- [Event Hubs](https://azure.microsoft.com/en-us/pricing/details/event-hubs/)
+  Standard: $0.03 an hour for one throughput unit, about $22 a month, plus $0.028
+  for each million events.
+- [Azure Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/)
+  charges for most logs it sends to a hub: $0.25 per GB in East US, $0.325 in
+  West Europe. Some log types are free.
+
+## 1. Create the event hub
+
+Pick a namespace name that nobody else on Azure uses. The hub must be in the same
+region as the resources you want to watch.
+
+```sh
+export RG=observability LOCATION=westeurope NAMESPACE=acme-obstack
+
+az eventhubs namespace create --resource-group "$RG" --name "$NAMESPACE" \
+  --location "$LOCATION" --sku Standard --capacity 1
+
+az eventhubs eventhub create --resource-group "$RG" --namespace-name "$NAMESPACE" \
+  --name obstack --partition-count 4 --cleanup-policy Delete --retention-time 168
+
+az eventhubs eventhub authorization-rule create --resource-group "$RG" \
+  --namespace-name "$NAMESPACE" --eventhub-name obstack \
+  --name obstack-listen --rights Listen
+```
+
+The last command makes the only key the collector gets. It can read this one hub.
+It cannot write to it, manage it, or read anything else in your account.
+
+## 2. Start the collector
+
+Start it before you turn the logs on. On its first start it begins with the
+newest record and does not go back.
+
+| variable | value |
+|---|---|
+| `AZURE_EVENT_HUB_CONNECTION_STRING` | the key from step 1. The command below reads it |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what is true for everything in this hub, such as `deployment.environment.name=production` |
+
+Leave `service.name` out of the last one. It is set from the Azure resource.
+
+```sh
+export AZURE_EVENT_HUB_CONNECTION_STRING="$(az eventhubs eventhub authorization-rule keys list \
+  --resource-group "$RG" --namespace-name "$NAMESPACE" --eventhub-name obstack \
+  --name obstack-listen --query primaryConnectionString --output tsv)"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/azure-monitor.yaml
+
+docker run -d --name obstack-azure-monitor --restart unless-stopped --user 0 \
+  -v "$PWD/azure-monitor.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v obstack-azure-monitor:/var/lib/obstack-collector \
+  -e AZURE_EVENT_HUB_CONNECTION_STRING \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+The second volume remembers how far the collector has read, so a restart carries
+on where it stopped. `--user 0` lets it write there.
+
+Run one container for each hub, and only one. Two containers on the same hub
+store everything twice.
+
+## 3. Turn on the logs
+
+Do this once for each resource. `RESOURCE` is its full id. `az resource list`
+prints the ids.
+
+```sh
+export HUB_RULE="$(az eventhubs namespace authorization-rule show \
+  --resource-group "$RG" --namespace-name "$NAMESPACE" \
+  --name RootManageSharedAccessKey --query id --output tsv)"
+
+az monitor diagnostic-settings create --name obstack --resource "$RESOURCE" \
+  --logs '[{"categoryGroup":"allLogs","enabled":true}]' \
+  --metrics '[{"category":"AllMetrics","enabled":true}]' \
+  --event-hub obstack --event-hub-rule "$HUB_RULE"
+```
+
+Azure Monitor needs that wider rule to write to the hub. It stays inside Azure:
+do not give it to the collector.
+
+- **App Service and Functions** restart once when you add the setting.
+- **Container Apps** keep their logs on the environment, not on the app. Use the
+  environment's id, and first run
+  `az provider register --namespace Microsoft.Insights` and
+  `az containerapp env update --name NAME --resource-group GROUP --logs-destination azure-monitor`.
+  Logs then stop going to the workspace they went to before. For metrics, add a
+  second setting on each app with `--metrics` only.
+- **If `allLogs` is refused**, list what the resource has with
+  `az monitor diagnostic-settings categories list --resource "$RESOURCE"`.
+- **If the namespace has a firewall**, allow trusted Microsoft services through.
+
+## 4. Check that it worked
+
+Use your app, then open **Logs**. Microsoft says the first records can take up to
+90 minutes. If nothing comes, read `docker logs obstack-azure-monitor`:
+
+| the log says | what to fix |
+|---|---|
+| `does not contain an EntityPath` | the connection string is the namespace's. Use the hub's, from step 2 |
+| `HTTP Status Code 401` | the obstack API key. Records read while it was wrong are lost |
+| `/var/lib/obstack-collector` and `permission denied` | `--user 0` is missing |
+| nothing wrong, but Container Apps lines only say `ContainerAppConsoleLogs` | Azure names the fields differently from its documentation. Please [open an issue](https://github.com/ZiGudist/obstack/issues) |
+| `Unhandled Time Grain`, `No Category field`, `Unable to parse Azure Log Properties` | nothing. These records are still stored correctly |
+
+## What you see
+
+Each Azure resource is a service in obstack, under its own name in lower case. In
+Container Apps it is the app's name.
+
+| from | what a log line looks like |
+|---|---|
+| App Service | your app's output, and one line for each request, such as `POST /api/orders 500` |
+| Functions | your function's messages, with the function, the invocation id and the exception |
+| Container Apps | your container's output and the platform's own events, with the revision and replica |
+| Azure OpenAI | one line for each call, such as `ChatCompletions_Create 429`, with the model, the deployment and how long it took |
+| other services | the operation and its result, such as `VaultGet OK` |
+
+Every line carries the subscription (`cloud.account.id`), the resource group
+(`azure.resourcegroup.name`), the resource id (`cloud.resource_id`) and, when the
+record has them, the region (`cloud.region`) and Azure's correlation id
+(`azure.correlation_id`).
+
+Metrics keep Azure's name in lower case, with the kind of number at the end:
+`requests_total` is the requests in that minute, and `cputime_average` and
+`cputime_maximum` work the same way. Each Azure metric makes three series.
+
+These logs can hold personal data: visitor IP addresses, user names and query
+strings. Turn on only the categories you want to keep.
+
+## On Azure Container Apps
+
+**Not tried yet.** The collector can run as a container app instead of on your own
+machine. Give it exactly one replica, minimum and maximum. Put both keys in
+[secrets](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets).
+Put the config file in a third secret, pass it to the container as the variable
+`COLLECTOR_CONFIG`, and start the container with the argument
+`--config=env:COLLECTOR_CONFIG`.
+
+It needs a
+[volume](https://learn.microsoft.com/en-us/azure/container-apps/storage-mounts)
+at `/var/lib/obstack-collector`. An `EmptyDir` volume is lost with the replica.
+The collector then starts at the newest record and skips what came in between.
+
+Do not send the logs of the environment it runs in to the same hub. It would read
+its own output.
+
+## What it does not do
+
+- **No traces.** Azure's correlation id is stored, but it is not a trace id, so
+  these lines do not open next to a trace.
+- **No prompts or answers** from Azure OpenAI. Azure does not put them in these
+  logs.
+- **No level where Azure gives none.** Request logs, and container output when
+  Azure states no level, are stored without one. The status code is still there.
+- **No Application Insights tables.** The config leaves them out, because the
+  collector would store them without their message.
+- **Metric dimensions are lost.** Azure adds them together before it sends them.
+- **Not instant.** Azure sends metrics a few minutes late, and less often for a
+  resource that is idle.
+- **One region for each hub.** For resources in two regions, make two hubs and run
+  two collectors.

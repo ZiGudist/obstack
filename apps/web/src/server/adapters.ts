@@ -307,8 +307,8 @@ export function toK8sEvent(row: K8sEventRow): K8sEvent {
 
 /**
  * Summary-only trace: everything the list view renders. `spans`/`logs` are
- * empty because list surfaces read `trace_summaries` alone (D7) and never touch
- * the spans table.
+ * empty because list surfaces read `trace_summaries` alone (D7) and touch the
+ * spans table only to name a trace that has no root (`queries/trace-roots.ts`).
  */
 export function toTraceSummary(row: TraceSummaryRow): Trace {
   return {
@@ -383,7 +383,10 @@ export function toTrace(
 ): Trace {
   const eventFillBySpan = eventDerivedFillBySpan(logRows);
   const spans = spanRows.map((row) => toSpan(row, summary.trace_id, eventFillBySpan));
-  const root = spans.find((s) => s.parentId === null);
+  // The top span: one with no parent, or else the first whose parent never arrived
+  // (`queries/trace-roots.ts` applies the same rule to a list).
+  const ids = new Set(spans.map((s) => s.id));
+  const root = spans.find((s) => s.parentId === null) ?? spans.find((s) => !ids.has(s.parentId!));
   const nearbyLogsTruncated = nearbyLogRows.length > NEARBY_LOG_CAP;
   const nearby = nearbyLogRows.slice(0, NEARBY_LOG_CAP);
   const renderedLogs = logRows.filter((row) => !isContentCarrier(row));
@@ -391,6 +394,7 @@ export function toTrace(
   return {
     ...toTraceSummary(summary),
     rootName: summary.root_name || root?.name || "(unnamed root)",
+    method: summary.root_method || root?.attrs["http.request.method"]?.toString() || "—",
     service: summary.root_service || root?.service || "",
     spans,
     logs: [...renderedLogs, ...nearby].map((row, i) => toLogRecord(row, i)),

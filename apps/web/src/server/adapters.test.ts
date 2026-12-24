@@ -208,6 +208,31 @@ test("root span name and service backfill a summary whose root has not merged ye
   assert.equal(trace.service, "demo-agent");
 });
 
+test("with a caller that sent nothing, the topmost span names the trace", () => {
+  const rootless = { ...summaryRow, root_name: "", root_method: "", root_service: "" };
+  // As SPANS_SQL orders them: by start.
+  const gateway: SpanRow = {
+    ...spanRow,
+    span_id: "b2",
+    parent_span_id: "not-received",
+    name: "gateway request",
+    service: "gateway",
+    attributes: { "http.request.method": "PUT" },
+  };
+  const late: SpanRow = { ...gateway, span_id: "b3", name: "second call", start_offset_ns: "900" };
+  const trace = toTrace(rootless, [gateway, llmRow, late], [], []);
+  assert.equal(trace.rootName, "gateway request");
+  assert.equal(trace.method, "PUT");
+  assert.equal(trace.service, "gateway");
+
+  // A child can start first when two clocks disagree. Its parent is here, so it is not the top.
+  assert.equal(toTrace(rootless, [llmRow, gateway], [], []).rootName, "gateway request");
+  // A real root names the trace, even when a stray span started before it.
+  assert.equal(toTrace(rootless, [gateway, spanRow], [], []).rootName, "POST /chat");
+  // Nothing to name it by.
+  assert.equal(toTrace(rootless, [{ ...gateway, name: "" }], [], []).rootName, "(unnamed root)");
+});
+
 // D37.4: nearby rows are a second, unrelated read (trace_id always ''), merged
 // onto the solid ones. toLogRecord already turns an empty trace_id into
 // `traceId: undefined` — the same mapping LOGS_SQL's rows go through — so

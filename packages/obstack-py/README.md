@@ -89,9 +89,9 @@ to the function's own name. Both work on `def` and `async def`. Neither records
 arguments or return values: those are your customers' data, and sending them
 somewhere is not this SDK's decision.
 
-`init()` returns a handle with `shutdown()`, which sends what is still waiting.
-OpenTelemetry does that at exit too; call it yourself in a short-lived process or
-a worker that is being stopped.
+`init()` returns a handle with `shutdown()`, which sends what is still waiting and
+stops. You rarely need it: the same is sent when Python exits, and
+[when the process is told to stop](#when-the-process-is-told-to-stop).
 
 ## What is instrumented
 
@@ -155,6 +155,25 @@ turn that off. If your prompts must not leave your systems, don't call `init()`
 in that process.
 
 No cost is sent. obstack works it out from the tokens and the model.
+
+## When the process is told to stop
+
+Docker, Kubernetes and most hosts stop a process with SIGTERM, which ends Python
+without running anything that runs at exit. So `init()` sets a handler that sends
+what is waiting, for 3 seconds at most. Then the process ends the way it would have:
+the handler you had set runs, or the signal kills it with its usual exit status.
+
+- A handler you set after `init()` replaces this one. Let yours end with
+  `sys.exit()`, or call `shutdown()` in it.
+- Nothing is set when `init()` runs outside the main thread, or when the process
+  ignores SIGTERM.
+- With `uvicorn --workers`, `uvicorn --reload` and `uvicorn` before 0.47, what the app
+  writes while it shuts down is not sent. To keep that too, call `shutdown()` after
+  the `yield` of your lifespan.
+- To do without: `signal.signal(signal.SIGTERM, signal.SIG_DFL)` after `init()`.
+
+Python runs a signal handler when the main thread is back in Python code. A process
+in the middle of a long call into a C library stops when that call returns.
 
 ## Your logging stays yours
 

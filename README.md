@@ -2,6 +2,8 @@
 
 **Every layer. One trace.**
 
+[Website](https://obstack.dev) · [Docs](https://obstack.dev/docs) · [Discord](https://discord.gg/A6WyXkgyWp)
+
 obstack is observability for AI software: it joins your API calls, agent steps,
 tool calls, LLM calls and infrastructure into one trace. When something fails,
 you can follow it from the request to the prompt to the pod in one place,
@@ -173,6 +175,8 @@ documentation is at [obstack.dev/docs](https://obstack.dev/docs).
 
 ## Getting help
 
+- **You have a question, or want to talk:** join us on
+  [Discord](https://discord.gg/A6WyXkgyWp).
 - **Something is broken, or you have an idea:**
   [open an issue](https://github.com/ZiGudist/obstack/issues/new/choose).
 - **You found a security problem:** please don't open an issue. Follow

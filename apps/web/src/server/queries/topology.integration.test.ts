@@ -338,7 +338,7 @@ test("what the services call that is not a service", async (t) => {
   const other = `ws_itq_${randomBytes(4).toString("hex")}`;
   const trace_id = randomBytes(8).toString("hex");
   /** `peer` is "system name". */
-  const span = (service: string, span_id: string, parent_span_id: string, peer = " ", over: { duration_ns?: string; status_code?: string; start_time?: string; workspace_id?: string } = {}) => {
+  const span = (service: string, span_id: string, parent_span_id: string, peer = " ", over: { duration_ns?: string; status_code?: string; start_time?: string; workspace_id?: string; trace_id?: string } = {}) => {
     const [peer_system, peer_name] = [peer.slice(0, peer.indexOf(" ")), peer.slice(peer.indexOf(" ") + 1)];
     return spanRow({ workspace_id, trace_id, span_id, parent_span_id, service, start_time: minutesAgo(9), duration_ns: ms(10), peer_system, peer_name, ...over });
   };
@@ -366,6 +366,8 @@ test("what the services call that is not a service", async (t) => {
       span("worker", "k2", "k1", "postgresql shop@db", { duration_ns: ms(30), status_code: "error" }),
       span("worker", "k3", "k1", "api "),
       span("worker", "old", "", "redis cache", { start_time: minutesAgo(25 * 60) }),
+      // The same id in another trace, where `w` is a call.
+      span("web", "w", "", "kafka orders", { trace_id: other }),
       // The same ids elsewhere, where `w` is a call. That makes nothing of ours part of it.
       span("theirs", "w", "", "redis theirs", { workspace_id: other }),
       span("theirs", "x", "w", "redis inner", { workspace_id: other }),
@@ -385,7 +387,7 @@ test("what the services call that is not a service", async (t) => {
         "worker: 1 calls, 100% errors, p95 30",
       ],
       "api ": ["1 calls, 0% errors, p95 10", "worker: 1 calls, 0% errors, p95 10"],
-      "kafka orders": ["1 calls, 0% errors, p95 10", "web: 1 calls, 0% errors, p95 10"],
+      "kafka orders": ["2 calls, 0% errors, p95 10", "web: 2 calls, 0% errors, p95 10"],
       "llm anthropic": ["1 calls, 0% errors, p95 10", "web: 1 calls, 0% errors, p95 10"],
     },
   );

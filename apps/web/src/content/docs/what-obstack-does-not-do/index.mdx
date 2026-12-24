@@ -122,6 +122,14 @@ prompt tells your agent what to write, and the agent writes it.
 reads the signed-in workspace; dashboards persist since S6.3, and the services
 page's recent-deploys panel reads the workspace's own deploy events since S7.2.
 
+**A server is a row on Infrastructure, not a page of its own.** The row has its
+last contact, uptime, processor, memory, fullest disk, load and traffic, and leads
+to its charts. obstack does not know which processes or Docker containers run on
+it. A server needs a `host.name`: metrics without one cannot be told apart, so the
+page says that they arrive and lists nothing for them. A server that stops stays in
+the list for 7 days, marked as quiet, but only an alert rule tells anyone. A
+dashboard chart can have a line for each server, and cannot be kept to one.
+
 {/* D461 */}
 
 **obstack does not guess a price** — a model with no row in its price table or

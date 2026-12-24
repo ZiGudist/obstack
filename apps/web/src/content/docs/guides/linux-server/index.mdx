@@ -41,17 +41,29 @@ docker run -d --name obstack-server --restart unless-stopped \
   collector would measure its own container.
 - `--network host` is for the same reason, for the network numbers.
 
-Run one on each server, and only one. The `host.name` keeps them apart.
+Run one on each server, and only one. The `host.name` keeps them apart: two servers with
+the same name are one server to obstack.
 
 ## 2. Check that it worked
 
-After a minute, open **Explore** and pick `system.uptime`. If it is not there, read
-`docker logs obstack-server`. `HTTP Status Code 401` means that the API key is wrong.
+After a minute, open **Infrastructure**. The server is in the list, under its
+`host.name`.
+
+- If it is not, read `docker logs obstack-server`. `HTTP Status Code 401` means that the
+  API key is wrong.
+- If the page says that metrics arrive without a `host.name`, a collector was started
+  without the `OTEL_RESOURCE_ATTRIBUTES` line. Remove that container, and start it again
+  with the line.
 
 ## What you see
 
-Everything is in **Explore**, and you can save any chart to a dashboard. Group by
-`host.name` to compare servers.
+**Infrastructure** has one row for each server: when it was last seen, how long it is up,
+processor, memory, the fullest disk, load against cores, and traffic. A server that went
+quiet is first and says since when, then comes the one closest to a limit. Each number
+leads to its chart in **Explore**, for that server only.
+
+In **Explore**, group by `host.name` to compare servers. You can save any chart to a
+dashboard.
 
 | Question | Metric | Look at |
 |---|---|---|
@@ -96,8 +108,12 @@ servers together, and the data has stopped only when none of them reports.
 
 ## What it does not do
 
-- **Servers are not on the Infrastructure page.** That page is for Kubernetes nodes and
-  pods. A server's numbers are in Explore, dashboards and alerts.
+- **A server you took away stays in the list for 7 days**, as quiet. You cannot remove it
+  sooner.
+- **A dashboard chart is not for one server.** It can have a line for each, but only
+  Explore can show one alone.
+- **The logs link appears only for lines that carry the same `host.name`.** This collector
+  sends no logs.
 - **No processes.** It says that memory is short, not which program took it.
 - **No log files.** For containers, see
   [Collect Docker container logs](/docs/guides/docker-logs).

@@ -23,7 +23,7 @@ export const pages: AppPage[] = [
   { label: "On-call", hint: "planned", href: "/app/oncall", also: ["on call schedule"] },
   { label: "Incidents", hint: "page", href: "/app/incidents" },
   { label: "Changes", hint: "page", href: "/app/changes", also: ["deploys", "deployments"] },
-  { label: "Infrastructure", hint: "page", href: "/app/infra", also: ["infra", "pods", "nodes"] },
+  { label: "Infrastructure", hint: "page", href: "/app/infra", also: ["infra", "servers", "hosts", "pods", "nodes"] },
   { label: "Docs", hint: "page", href: "/app/docs", also: ["documentation"] },
   { label: "Security", hint: "planned", href: "/app/security" },
   { label: "Status page", hint: "public", href: "/status" },

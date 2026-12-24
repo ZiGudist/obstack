@@ -78,7 +78,7 @@ func TestConditionFixtureParity(t *testing.T) {
 				if err != nil {
 					t.Fatalf("fixture is marked valid but Go rejected it: %v\n  condition: %s", err, f.Condition)
 				}
-				if c.Source != SourceMetric && c.Source != SourceTrace {
+				if ownKeys[c.Source] == nil {
 					t.Fatalf("parsed condition has no source: %+v", c)
 				}
 				return

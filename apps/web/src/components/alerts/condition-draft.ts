@@ -1,8 +1,10 @@
 import {
   ALERT_OPS,
   ALERT_WINDOWS,
+  LOG_SEVERITIES,
   ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
+  validateAlertCondition,
   type AlertCondition,
 } from "@/lib/alert-types";
 import { VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
@@ -12,17 +14,26 @@ import type { SloRow } from "@/lib/slo-types";
 /** What the form offers for `onNoData`; the first is the key left out. */
 export const NO_DATA_CHOICES = ["do nothing", "alert me"] as const;
 
+/** What the form offers for the lowest severity of a log line; the first is null. */
+export const LOG_SEVERITY_CHOICES = ["any", ...LOG_SEVERITIES] as const;
+
+/** What the count for a log rule answers (`/app/alerts/log-lines`). `lines` is null when counting took too long. */
+export type LogLinesNow = { lines: number | null; atMs: number };
+
 /** One filter as the form holds it. `value` is null until one is chosen: an empty text is a value too. */
 export type FilterDraft = { key: string; value: string | null };
 
 export type ConditionDraft = {
-  source: "metric" | "trace";
+  source: AlertCondition["source"];
   metric: string;
   metricType: MetricCatalogEntry["type"];
   agg: string;
   filters: FilterDraft[];
   signal: (typeof TRACE_SIGNALS)[number];
+  /** of a trace rule and of a log rule */
   service: string;
+  minSeverity: (typeof LOG_SEVERITY_CHOICES)[number];
+  text: string;
   window: (typeof ALERT_WINDOWS)[number];
   op: (typeof ALERT_OPS)[number];
   threshold: string;
@@ -37,6 +48,8 @@ export const EMPTY_DRAFT: ConditionDraft = {
   filters: [],
   signal: "error_rate_pct",
   service: "",
+  minSeverity: "any",
+  text: "",
   window: "5m",
   op: ">",
   threshold: "",
@@ -44,6 +57,17 @@ export const EMPTY_DRAFT: ConditionDraft = {
 };
 
 export function draftFrom(condition: AlertCondition): ConditionDraft {
+  if (condition.source === "log") {
+    return {
+      ...EMPTY_DRAFT,
+      source: "log",
+      service: condition.service ?? "",
+      minSeverity: condition.minSeverity ?? "any",
+      text: condition.text ?? "",
+      window: condition.window,
+      threshold: String(condition.threshold),
+    };
+  }
   const onNoData = condition.onNoData === ON_NO_DATA_ALERT ? "alert me" : "do nothing";
   if (condition.source === "metric") {
     return {
@@ -102,6 +126,17 @@ export function chosenFilters(filters: FilterDraft[]): Record<string, string> {
  *  web half) — this builds, it never judges. */
 export function conditionFrom(draft: ConditionDraft): unknown {
   const threshold = Number(draft.threshold);
+  if (draft.source === "log") {
+    return {
+      source: "log",
+      service: draft.service.trim() || null,
+      minSeverity: draft.minSeverity === "any" ? null : draft.minSeverity,
+      text: draft.text.trim() || null,
+      window: draft.window,
+      op: ">",
+      threshold,
+    };
+  }
   const onNoData = draft.onNoData === "alert me" ? { onNoData: ON_NO_DATA_ALERT } : {};
   if (draft.source === "metric") {
     return {
@@ -163,4 +198,39 @@ export function noDataHint(draft: ConditionDraft): string {
         ? "data that matches the filters has arrived twice in 24 hours, so a wrong name or value never alerts"
         : "the metric has arrived twice in 24 hours, so a wrong name never alerts";
   return `Alerts when nothing arrives for ${draft.window}, or for longer if longer gaps are usual. It starts once ${starts}. If the data stops every night, it alerts then too.`;
+}
+
+/**
+ * The query string that counts what a log rule would count (`/app/alerts/log-lines`),
+ * or null while the draft has nothing to count.
+ */
+export function logLinesQuery(draft: ConditionDraft): string | null {
+  const counted = validateAlertCondition(conditionFrom({ ...draft, threshold: "0" }));
+  if (!counted.ok || counted.condition.source !== "log") return null;
+  const { service, minSeverity, text, window } = counted.condition;
+  const query = new URLSearchParams({ window });
+  if (service !== null) query.set("service", service);
+  if (minSeverity !== null) query.set("sev", minSeverity);
+  if (text !== null) query.set("q", text);
+  return query.toString();
+}
+
+/**
+ * What the count says about the draft as it stands. `now` is null while it is being
+ * read. A count that failed or took too long is never a zero.
+ */
+export function logLinesHint(draft: ConditionDraft, now: LogLinesNow | null, failed: boolean): string {
+  if (draft.service.trim() === "" && draft.minSeverity === "any" && draft.text.trim() === "") {
+    return "Choose a service, a severity or a text. At least one is needed.";
+  }
+  if (failed) return "The lines could not be counted.";
+  if (now === null) return `Counting the lines of the last ${draft.window}.`;
+  if (now.lines === null) {
+    return "Counting these lines takes longer than the 5 seconds a rule has, so this rule could not be checked. Choose a shorter window.";
+  }
+  const at = new Date(now.atMs).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const counted = `${now.lines.toLocaleString("en-US")} ${now.lines === 1 ? "line" : "lines"} in the ${draft.window} before ${at}`;
+  const threshold = draft.threshold.trim() === "" ? NaN : Number(draft.threshold);
+  if (!Number.isInteger(threshold) || threshold < 0) return `${counted}.`;
+  return `${counted}, so this rule would ${now.lines > threshold ? "" : "not "}alert.`;
 }

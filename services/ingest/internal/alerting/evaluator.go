@@ -27,6 +27,7 @@ package alerting
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -101,11 +102,15 @@ var (
 // silent is the stronger statement: nothing arrived. A histogram whose points
 // carry no samples has nothing to measure and is not silent, because its sender
 // is alive and saying that nothing happened.
+//
+// at is the store's clock when a log rule was counted, for the link to what was
+// counted. The other legs leave it zero.
 type observation struct {
 	value   float64
 	unit    string
 	hasData bool
 	silent  bool
+	at      time.Time
 }
 
 // Config describes one evaluator.
@@ -131,7 +136,7 @@ type Evaluator struct {
 	// eval is the telemetry half, a field for the reason retention's `plans`
 	// and `del` are fields: the state machine's proof is about transactions and
 	// transitions, and must not need a telemetry store to run. The real
-	// implementation is in eval_metric.go / eval_trace.go.
+	// implementation is in eval_metric.go / eval_trace.go / eval_log.go.
 	eval func(ctx context.Context, workspaceID string, c Condition) (observation, error)
 
 	// arrivals is the second read of a rule that alerts when no data arrives
@@ -224,11 +229,14 @@ func (e *Evaluator) Run(ctx context.Context) {
 	}
 }
 
-// evaluateOnce runs both claims in turn (D510): rules, then SLOs. Two
-// transactions, one tick — a failed rule tick does not stop the SLO tick.
+// evaluateOnce runs the claims in turn (D510): rules, rules on log lines, then
+// SLOs. Three transactions, one tick — a failed one does not stop the next.
 func (e *Evaluator) evaluateOnce(ctx context.Context) {
 	if err := e.EvaluateDue(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("alert evaluation tick failed", "error", err)
+	}
+	if err := e.EvaluateDueLogs(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("log alert evaluation tick failed", "error", err)
 	}
 	if err := e.EvaluateDueSLOs(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("slo evaluation tick failed", "error", err)
@@ -247,10 +255,13 @@ func (e *Evaluator) evaluateOnce(ctx context.Context) {
 // ORDER BY next_eval_at with SKIP LOCKED means the longest-overdue rules are
 // claimed first, so the claimBatch cap delays rather than starves. The partial
 // index `(next_eval_at) WHERE enabled` (migration 0010) is this exact shape.
+//
+// Rules on log lines have a claim of their own (claimLogsSQL), so that a slow one
+// takes neither the time nor the place of these.
 const claimSQL = `
 	SELECT id, workspace_id, name, severity, channel_id, state, condition
 	  FROM alert_rules
-	 WHERE enabled AND next_eval_at <= now()
+	 WHERE enabled AND next_eval_at <= now() AND condition ->> 'source' IS DISTINCT FROM 'log'
 	 ORDER BY next_eval_at
 	 LIMIT $1
 	   FOR UPDATE SKIP LOCKED`
@@ -261,14 +272,15 @@ const claimSQL = `
 // channel the rule pointed at when it fired, so a later rule edit never
 // retargets an alert that already happened.
 //
-// link is NULL in v1 and explicitly so. The alert window vocabulary (D482:
-// 5m/15m/30m/1h) has no counterpart in /app/explore's `range` param
-// (1h/6h/24h), and this process holds no configured public base URL to build an
-// absolute link from — so a deep link would be a guess at both the origin and
-// the time range. An honest absence beats a URL that lands somewhere else.
+// link is a path within the app, and only a rule on log lines has one: the Logs
+// screen can show exactly the window that was counted (logsLink). For the other
+// two it is NULL. The alert window vocabulary (D482: 5m/15m/30m/1h) has no
+// counterpart in /app/explore's `range` param (1h/6h/24h), so a link would be a
+// guess at the time range, and an honest absence beats a URL that lands somewhere
+// else.
 const insertEventSQL = `
 	INSERT INTO alert_events (id, workspace_id, rule_id, channel_id, severity, title, detail, link)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)`
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 
 // The three rule writes. Every one of them advances next_eval_at — a claimed
 // rule is always rescheduled, whatever the evaluation said — and none of them
@@ -411,8 +423,10 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		evalsFailed.Inc()
 		slog.Warn("alert rule evaluation failed",
 			"workspace", r.workspaceID, "rule", r.id, "source", cond.Source, "error", err)
-		return false, e.reschedule(ctx, tx, r.id)
+		// A store that stopped a heavy count has answered: it is up.
+		return errors.Is(err, errLogsTooMany), e.reschedule(ctx, tx, r.id)
 	}
+	link := logsLink(cond, obs.at)
 
 	// D13, and the single most dangerous line in this package if it were
 	// missing: an empty window is not a measured zero. A rule watching for an
@@ -446,7 +460,7 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		// leaving it there would hide from its reader that the service came back
 		// broken. The event is about the threshold, so this happens once.
 		title, detail := firingText(r.name, cond, obs)
-		if err := insertEvent(ctx, tx, r, r.severity, title, dataIsBackText+detail); err != nil {
+		if err := insertEvent(ctx, tx, r, r.severity, title, dataIsBackText+detail, link); err != nil {
 			return true, err
 		}
 		return true, exec(ctx, tx, fireSQL, r.id, EvalInterval)
@@ -455,17 +469,23 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		title, detail := firingText(r.name, cond, obs)
 		// The RULE's severity, not a per-event guess (D484): the author of the
 		// rule decided how loud this is.
-		if err := insertEvent(ctx, tx, r, r.severity, title, detail); err != nil {
+		if err := insertEvent(ctx, tx, r, r.severity, title, detail, link); err != nil {
 			return true, err
 		}
 		return true, exec(ctx, tx, fireSQL, r.id, EvalInterval)
 
 	case !crossing && r.state == stateFiring:
+		if cond.Source == SourceLog && time.Now().UnixNano() < e.settlesAt.Load() {
+			// Right after an outage of our own the lines are late, not gone. This
+			// count would resolve the rule and the next one fire it again. The wait
+			// goes to the row, because the next tick may be another process.
+			return true, exec(ctx, tx, rescheduleSQL, r.id, silenceSettle)
+		}
 		title, detail := resolutionText(r.name, cond, obs)
 		if dataIsBack {
 			detail = dataBackDetail(cond, obs)
 		}
-		if err := insertEvent(ctx, tx, r, severityInfo, title, detail); err != nil {
+		if err := insertEvent(ctx, tx, r, severityInfo, title, detail, link); err != nil {
 			return true, err
 		}
 		return true, exec(ctx, tx, resolveSQL, r.id, EvalInterval)
@@ -489,9 +509,9 @@ func exec(ctx context.Context, tx pgx.Tx, sql, ruleID string, next time.Duration
 	return nil
 }
 
-func insertEvent(ctx context.Context, tx pgx.Tx, r claimedRule, severity, title, detail string) error {
+func insertEvent(ctx context.Context, tx pgx.Tx, r claimedRule, severity, title, detail string, link *string) error {
 	if _, err := tx.Exec(ctx, insertEventSQL,
-		newEventID(), r.workspaceID, r.id, r.channelID, severity, title, detail); err != nil {
+		newEventID(), r.workspaceID, r.id, r.channelID, severity, title, detail, link); err != nil {
 		return fmt.Errorf("insert alert event for rule %s: %w", r.id, err)
 	}
 	return nil
@@ -508,8 +528,8 @@ func crossed(op string, observed, threshold float64) bool {
 	return observed > threshold
 }
 
-// evaluateCondition dispatches to the leg the condition names. Both legs are
-// workspace_id-first; neither ever sees a workspace other than the one on the
+// evaluateCondition dispatches to the leg the condition names. Every leg is
+// workspace_id-first; none ever sees a workspace other than the one on the
 // claimed row.
 func (e *Evaluator) evaluateCondition(ctx context.Context, workspaceID string, c Condition) (observation, error) {
 	ctx, cancel := evalContext(ctx)
@@ -520,8 +540,10 @@ func (e *Evaluator) evaluateCondition(ctx context.Context, workspaceID string, c
 		return e.evalMetric(ctx, workspaceID, c)
 	case SourceTrace:
 		return e.evalTrace(ctx, workspaceID, c)
+	case SourceLog:
+		return e.evalLog(ctx, workspaceID, c)
 	default:
-		// Unreachable: ParseCondition admits exactly two sources. An error
+		// Unreachable: ParseCondition admits exactly three sources. An error
 		// rather than a panic keeps the D480 posture even here.
 		return observation{}, fmt.Errorf("%w: unknown source %q", ErrInvalidCondition, c.Source)
 	}
@@ -540,7 +562,7 @@ func evalContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	})), cancel
 }
 
-// windowSeconds turns the D482 vocabulary into the number both legs bind.
+// windowSeconds turns the D482 vocabulary into the number every leg binds.
 func windowSeconds(window string) (uint32, error) {
 	switch window {
 	case "5m":

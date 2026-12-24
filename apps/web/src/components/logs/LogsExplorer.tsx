@@ -15,6 +15,7 @@ import {
   logsHref,
   logsSearchString,
   logsViewFilters,
+  spanLabel,
   type LogRange,
   type LogsFilters,
 } from "@/lib/logs-filter";
@@ -90,6 +91,7 @@ export function LogsExplorer({
   host: appliedHost,
   onTrace: appliedOnTrace,
   range: appliedRange,
+  span: appliedSpan,
 }: {
   logs: LogLine[];
   /** filter options from the same data the rows came from, never a mock list */
@@ -108,6 +110,7 @@ export function LogsExplorer({
     host: appliedHost,
     onTrace: appliedOnTrace,
     range: appliedRange,
+    span: appliedSpan,
   };
   const [filters, setFilters] = useState<LogsFilters>(applied);
 
@@ -143,10 +146,10 @@ export function LogsExplorer({
 
   return (
     <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Logs</h1>
         <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
-          {logs.length} shown{truncated && " · more match"} · last {appliedRange}
+          {logs.length} shown{truncated && " · more match"} · {appliedSpan ? spanLabel(appliedSpan) : `last ${appliedRange}`}
           <button
             type="button"
             onClick={() => router.refresh()}
@@ -187,11 +190,12 @@ export function LogsExplorer({
         {/* Set by a server's link on Infrastructure, and here to be seen and taken off. */}
         {filters.host && <NameFilter name="server" value={filters.host} names={[]} onPick={(host) => set({ host })} />}
         <select
-          value={filters.range}
-          onChange={(e) => set({ range: e.target.value as LogRange })}
+          value={filters.span ? "span" : filters.range}
+          onChange={(e) => set({ range: e.target.value as LogRange, span: null })}
           aria-label="Time range"
           className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
         >
+          {filters.span && <option value="span">{spanLabel(filters.span)}</option>}
           {RANGE_CHOICES.map((range) => (
             <option key={range} value={range}>
               last {range}

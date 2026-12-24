@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { validateAlertCondition } from "@/lib/alert-types";
+import { alertWindowMs, validateAlertCondition } from "@/lib/alert-types";
 import { isLiveWiredRoute, isProductChromeRoute } from "@/lib/live-routes";
+import { SEVERITY_ORDER } from "@/lib/logs-filter";
 import { MCP_API_KEY_PLACEHOLDER, MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { sloBudget, validateSloIndicator } from "@/lib/slo-types";
 import { parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
-import { mockSearchTraces } from "@/server/data";
+import { mockLogMatches, mockSearchTraces } from "@/server/data";
 import { alertChannels, alertEvents, alertRules } from "./intelligence";
+import { streamLogs } from "./logstream";
 import { complianceItems } from "./security";
 import { slos } from "./slos";
 import { allTraces } from "./traces";
@@ -264,7 +266,7 @@ test("every sample alert rule is one the evaluator accepts, and every event is o
   for (const event of alertEvents) {
     const source = event.ruleName ?? event.sloName;
     assert.ok(source && event.title.startsWith(`${source}: `), `"${event.title}" does not start with what fired it`);
-    assert.equal(event.link, null, `"${event.title}" has a link; the evaluator writes none (alerting/evaluator.go)`);
+    assert.equal(event.link, null, `"${event.title}" has a link; the evaluator writes one for log rules only (alerting/evaluator.go)`);
     if (event.title.endsWith(": resolved")) assert.equal(event.severity, "info");
     // `<rule>: <observed> > <threshold>`: the threshold is the rule's own.
     const fired = /: [\d.]+(\D*) > ([\d.]+)\1$/.exec(event.title);
@@ -272,6 +274,28 @@ test("every sample alert rule is one the evaluator accepts, and every event is o
       const rule = alertRules.find((r) => r.id === event.ruleId);
       assert.equal(Number(fired[2]), rule?.condition.threshold, `"${event.title}" fired on a threshold its rule does not have`);
       assert.equal(event.severity, rule?.severity, `"${event.title}" is not as loud as its rule`);
+    }
+  }
+});
+
+test("a sample rule on log lines watches lines that the demo has, and is right not to have fired", () => {
+  const rules = alertRules.flatMap((rule) => (rule.condition.source === "log" ? [{ ...rule, condition: rule.condition }] : []));
+  assert.ok(rules.length > 0);
+  for (const { name, condition, lastTriggeredAt } of rules) {
+    assert.equal(lastTriggeredAt, null, name);
+    const { service, minSeverity, text, window, threshold } = condition;
+    const matched = streamLogs
+      .filter(
+        (line) =>
+          (service === null || line.service === service) &&
+          SEVERITY_ORDER.indexOf(line.severity) >= SEVERITY_ORDER.indexOf(minSeverity ?? "debug") &&
+          mockLogMatches(line, text ?? ""),
+      )
+      .map((line) => line.ts);
+    assert.ok(matched.length > 0, `${name} matches no line of the demo`);
+    for (const end of matched) {
+      const inWindow = matched.filter((ts) => ts <= end && ts > end - alertWindowMs(window)).length;
+      assert.ok(inWindow <= threshold, `${name}: ${inWindow} lines in one window, so it would have fired`);
     }
   }
 });

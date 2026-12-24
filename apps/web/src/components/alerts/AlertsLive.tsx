@@ -138,7 +138,7 @@ export function AlertsLive({
             {rules.length === 0 ? (
               <div className="rounded-lg border border-line bg-surface p-5 text-center">
                 <p className="font-mono text-[12.5px] text-mid">
-                  no rules yet — a rule is a threshold over your own metrics or traces
+                  no rules yet — a rule is a threshold over your own metrics, traces or log lines
                 </p>
               </div>
             ) : (

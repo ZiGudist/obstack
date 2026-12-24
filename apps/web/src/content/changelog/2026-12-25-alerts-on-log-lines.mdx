@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "An alert on log lines",
+};
+
+An alert rule can now count log lines. Choose a service, a lowest severity, words that have to be in the line, or all three, and the number of lines you accept in 5, 15, 30 or 60 minutes: more than 5 errors from nginx in 5 minutes, or a single line with "out of memory". The rule counts the same lines that the Logs screen shows for those filters. While you write it, the form says how many lines match now and whether the rule would alert. It alerts once, and says so when the count is back at your number or below. The message in Slack or your webhook says the count and the filters, and links to Logs with the same filters and time. It never holds the text of a line, because lines can hold personal data. The agent can suggest such a rule too. On your own server, the link needs the address of the app: installs with our Compose files or Helm chart already pass it on.

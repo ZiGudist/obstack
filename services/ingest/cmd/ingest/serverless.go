@@ -135,7 +135,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 	if err != nil {
 		return err
 	}
-	deliverer := alerting.NewDeliverer(pool, notify.New(notifyPolicy))
+	deliverer := alerting.NewDeliverer(pool, notify.New(notifyPolicy), cfg.AppURL)
 
 	meter := metering.New(pool)
 	receiver := receive.New(receive.Config{

@@ -144,6 +144,10 @@ spec:
             # true` covers the other half of that same failure — a BROUGHT
             # `ingest.existingSecret` that carries no `vercel-drain-secret`
             # key — the same way the web workload's optional Explain key does.
+            # Where an alert's message links to: the origin a browser reaches
+            # the web Deployment on.
+            - name: OBSTACK_APP_URL
+              value: {{ .Values.web.betterAuthUrl | quote }}
             {{- if .Values.ingest.notifier.allowPrivate }}
             # 0.8.0 (the air-gap posture): D492's escape hatch, exposed as a
             # value because an install whose ONLY permitted alert receivers

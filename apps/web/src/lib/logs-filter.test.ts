@@ -16,9 +16,17 @@ import {
   logsSearchString,
   logsViewFilters,
   parseLogsUrl,
+  spanLabel,
   toLogFilter,
   type LogsFilters,
 } from "./logs-filter";
+import type { Severity } from "./types";
+
+/** Shared with the evaluator's Go tests. */
+const LOG_FIXTURES = path.resolve(
+  import.meta.dirname,
+  "../../../../services/ingest/internal/alerting/testdata/log-fixtures.json",
+);
 
 // run with: npm test --workspace apps/web
 //
@@ -45,7 +53,7 @@ test("D65: the bar omits exactly the defaults it parses back — the bar's half"
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, range: "1h" }), "range=1h");
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, sev: "error" }), "sev=error");
   assert.equal(
-    logsSearchString({ q: "pool exhausted", sev: "warn", service: "gateway", pod: "gateway-1", host: "web-1", onTrace: true, range: "24h" }),
+    logsSearchString({ q: "pool exhausted", sev: "warn", service: "gateway", pod: "gateway-1", host: "web-1", onTrace: true, range: "24h", span: null }),
     "q=pool+exhausted&sev=warn&service=gateway&pod=gateway-1&host=web-1&onTrace=1&range=24h",
   );
 });
@@ -61,7 +69,8 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
     { ...EMPTY_LOGS_FILTERS, host: "db-1.example" },
     { ...EMPTY_LOGS_FILTERS, onTrace: true },
     { ...EMPTY_LOGS_FILTERS, range: "24h" },
-    { q: "a b", sev: "error", service: "s", pod: "p", host: "h", onTrace: true, range: "1h" },
+    { q: "a b", sev: "error", service: "s", pod: "p", host: "h", onTrace: true, range: "1h", span: null },
+    { ...EMPTY_LOGS_FILTERS, sev: "error", span: { fromMs: Date.UTC(2026, 11, 24, 20, 55), toMs: Date.UTC(2026, 11, 24, 21, 0, 1) } },
   ];
   for (const filters of cases) {
     const search = logsSearchString(filters);
@@ -75,7 +84,7 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
 
 test("an address or a stored view from before the service filter means what it meant", () => {
   const search = "q=pool+exhausted&sev=warn&pod=gateway-1&onTrace=1&range=24h";
-  const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", host: "", onTrace: true, range: "24h" };
+  const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", host: "", onTrace: true, range: "24h", span: null };
   assert.deepEqual(parseLogsUrl(Object.fromEntries(new URLSearchParams(search))), before);
   assert.equal(logsSearchString(before), search, "the address of an old view changed");
   assert.deepEqual(parseLogsUrl({ pod: "gateway-1", sev: "error" }), { ...EMPTY_LOGS_FILTERS, pod: "gateway-1", sev: "error" });
@@ -107,7 +116,7 @@ function label(value: HostileUrlValue): string {
  * is asserted finite and positive for every value in every parameter, and
  * restoring `in` turns this test red.
  */
-const CLOSED_PARAMS = ["sev", "range", "onTrace"] as const;
+const CLOSED_PARAMS = ["sev", "range", "onTrace", "from", "to"] as const;
 const OPEN_PARAMS = ["q", "service", "pod", "host"] as const;
 
 test("D68 totality: no corpus value in any parameter escapes the contract's domain", () => {
@@ -149,6 +158,8 @@ test("D68 totality: no corpus value in any parameter escapes the contract's doma
       assert.equal(parsed.sev, DEFAULT_LOG_SEVERITY, `${at} did not fall back to the default severity`);
       assert.equal(parsed.range, DEFAULT_LOG_RANGE, `${at} did not fall back to the default range`);
       assert.equal(parsed.onTrace, false, `${at} did not fall back to the default on-trace toggle`);
+      assert.equal(parsed.span, null, `${at} made a fixed window of its own`);
+      assert.equal(parseLogsUrl({ from: value, to: value }).span, null, `${at} as both ends made a window`);
 
       // The derived bound — the one number this contract produces, and the one
       // the query layer subtracts from the clock.
@@ -195,7 +206,7 @@ test("D50: the logs default window is the SAME product-wide 6h the traces list u
 });
 
 test("D65: what the facade is asked is exactly what the URL said", () => {
-  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", service: "s", pod: "p", host: "h", onTrace: true, range: "24h" }), {
+  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", service: "s", pod: "p", host: "h", onTrace: true, range: "24h", span: null }), {
     q: "x",
     minSeverity: "warn",
     service: "s",
@@ -203,6 +214,7 @@ test("D65: what the facade is asked is exactly what the URL said", () => {
     host: "h",
     onTraceOnly: true,
     rangeMs: 24 * 3_600_000,
+    span: undefined,
   });
   // A saved view is the same string as a URL — one shape, not two (D47(ii)).
   assert.deepEqual(logsViewFilters({ ...EMPTY_LOGS_FILTERS, sev: "error", onTrace: true }), {
@@ -210,6 +222,41 @@ test("D65: what the facade is asked is exactly what the URL said", () => {
     onTrace: "1",
   });
   assert.deepEqual(logsViewFilters(EMPTY_LOGS_FILTERS), {});
+});
+
+// ---- a fixed window ---------------------------------------------------------
+
+test("an alert's link opens the lines it counted: the evaluator writes the address that this contract reads", () => {
+  const { links } = JSON.parse(readFileSync(LOG_FIXTURES, "utf8")) as {
+    links: { name: string; filters: { q: string; sev: Severity; service: string; from: string; to: string } }[];
+  };
+  assert.ok(links.length > 0, "the shared fixture has no links");
+  for (const { name, filters } of links) {
+    // As Go writes it: a default is left out, and the window always there (`logsLink`, eval_log.go).
+    const written = Object.entries(filters).filter(([key, value]) => value !== "" && !(key === "sev" && value === "debug"));
+    const parsed = parseLogsUrl(Object.fromEntries(new URLSearchParams(written)));
+    assert.deepEqual(
+      parsed,
+      { ...EMPTY_LOGS_FILTERS, q: filters.q, sev: filters.sev, service: filters.service, span: { fromMs: Date.parse(filters.from), toMs: Date.parse(filters.to) } },
+      name,
+    );
+    assert.deepEqual(toLogFilter(parsed).span, parsed.span, name);
+  }
+});
+
+test("a fixed window is one the page can read, or none", () => {
+  const span = (from: string, to: string) => parseLogsUrl({ from, to }).span;
+  assert.notEqual(span("2026-12-24T20:00:00Z", "2026-12-25T20:00:00Z"), null, "24 hours, as the bar has");
+  assert.equal(span("2026-12-24T20:00:00Z", "2026-12-25T20:00:01Z"), null, "longer than any range");
+  assert.equal(span("2026-12-24T21:00:00Z", "2026-12-24T20:00:00Z"), null, "backwards");
+  assert.equal(span("2026-12-24T21:00:00Z", ""), null, "half");
+  assert.equal(span("+099999-01-01T00:00:00Z", "+099999-01-01T01:00:00Z"), null, "past what a store can hold");
+  assert.equal(span("-000001-01-01T00:00:00Z", "-000001-01-01T01:00:00Z"), null, "before it");
+});
+
+test("a fixed window names its day once, and both days over midnight", () => {
+  assert.equal(spanLabel({ fromMs: Date.UTC(2026, 11, 24, 20, 55), toMs: Date.UTC(2026, 11, 24, 21, 0, 1) }), "24 Dec, 20:55 to 21:00 UTC");
+  assert.equal(spanLabel({ fromMs: Date.UTC(2026, 11, 24, 23, 10), toMs: Date.UTC(2026, 11, 25, 0, 10) }), "24 Dec, 23:10 to 25 Dec, 00:10 UTC");
 });
 
 // ---- D65's single-module sweep ---------------------------------------------

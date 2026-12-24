@@ -104,12 +104,12 @@ func TestSlackTextEscapesMrkdwn(t *testing.T) {
 	got := slackText(EventPayload{
 		Title:  "svc <a & b> down",
 		Detail: "click <https://evil.example|here>",
-		Link:   "https://obstack.example/app/alerts",
+		Link:   "https://obstack.example/app/logs?q=out+of+memory&sev=error",
 		At:     time.Now(),
 	})
 	const want = "*svc &lt;a &amp; b&gt; down*\n" +
 		"click &lt;https://evil.example|here&gt;\n" +
-		"<https://obstack.example/app/alerts>"
+		"<https://obstack.example/app/logs?q=out+of+memory&amp;sev=error>"
 	if got != want {
 		t.Errorf("slackText:\n got %q\nwant %q", got, want)
 	}

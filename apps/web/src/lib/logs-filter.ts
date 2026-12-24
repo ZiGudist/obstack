@@ -58,6 +58,16 @@ export const SEVERITY_ORDER: readonly Severity[] = ["debug", "info", "warn", "er
 /** The weakest floor: "severity: all". Absent or unrecognised `sev` means this. */
 export const DEFAULT_LOG_SEVERITY: Severity = SEVERITY_ORDER[0];
 
+/**
+ * A window that does not move: from one instant up to, and without, another. An
+ * alert links to the lines it counted, and opened an hour later a range back from
+ * now would show others.
+ */
+export interface LogSpan {
+  fromMs: number;
+  toMs: number;
+}
+
 /** The `/app/logs` filter set as the bar holds it: every value normalized, nothing optional. */
 export interface LogsFilters {
   q: string;
@@ -68,6 +78,8 @@ export interface LogsFilters {
   host: string;
   onTrace: boolean;
   range: LogRange;
+  /** Takes the place of `range`. The bar can leave it, and only a link sets it. */
+  span: LogSpan | null;
 }
 
 /** What a filter is when the URL says nothing about it. */
@@ -79,12 +91,35 @@ export const EMPTY_LOGS_FILTERS: LogsFilters = {
   host: "",
   onTrace: false,
   range: DEFAULT_LOG_RANGE,
+  span: null,
 };
 
 type UrlParam = string | string[] | undefined;
 
 function one(value: UrlParam): string {
   return ((Array.isArray(value) ? value[0] : value) ?? "").trim();
+}
+
+/** The longest window there is to ask for, which holds for a link as for the bar. */
+const MAX_SPAN_MS = logRangeMs("24h");
+
+/** Times from here on are outside what a store can hold. */
+const LAST_MS = Date.UTC(2200, 0);
+
+/** `from` and `to` as a window, or null when they do not make one that the page would read. */
+function parseSpan(from: string, to: string): LogSpan | null {
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  return fromMs >= 0 && toMs <= LAST_MS && toMs > fromMs && toMs - fromMs <= MAX_SPAN_MS ? { fromMs, toMs } : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "24 Dec, 20:55 to 21:00 UTC". A window that ends on another day than it starts names both. */
+export function spanLabel({ fromMs, toMs }: LogSpan): string {
+  const day = (ms: number) => `${new Date(ms).getUTCDate()} ${MONTHS[new Date(ms).getUTCMonth()]}, `;
+  const minute = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+  return `${day(fromMs)}${minute(fromMs)} to ${day(toMs) === day(fromMs) ? "" : day(toMs)}${minute(toMs)} UTC`;
 }
 
 /**
@@ -110,6 +145,7 @@ export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
     host: one(params.host),
     onTrace: one(params.onTrace) === "1",
     range: Object.hasOwn(LOG_RANGE_HOURS, range) ? (range as LogRange) : DEFAULT_LOG_RANGE,
+    span: parseSpan(one(params.from), one(params.to)),
   };
 }
 
@@ -127,7 +163,10 @@ export function logsSearchString(filters: LogsFilters): string {
   if (filters.pod) p.set("pod", filters.pod);
   if (filters.host) p.set("host", filters.host);
   if (filters.onTrace) p.set("onTrace", "1");
-  if (filters.range !== DEFAULT_LOG_RANGE) p.set("range", filters.range);
+  if (filters.span) {
+    p.set("from", new Date(filters.span.fromMs).toISOString());
+    p.set("to", new Date(filters.span.toMs).toISOString());
+  } else if (filters.range !== DEFAULT_LOG_RANGE) p.set("range", filters.range);
   return p.toString();
 }
 
@@ -150,6 +189,7 @@ export function toLogFilter(filters: LogsFilters): LogFilter {
     host: filters.host,
     onTraceOnly: filters.onTrace,
     rangeMs: logRangeMs(filters.range),
+    span: filters.span ?? undefined,
   };
 }
 

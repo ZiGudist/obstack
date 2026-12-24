@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Anthropic's beta API and the newest openai, in TypeScript",
+};
+
+obstack-js now records Anthropic's beta API: plain and streamed messages, parse(), and every request of the tool runner. Each request is one model call, with the prompt, the answer, the model, the token counts and the cost. Before, calls to the beta API had no span from obstack. When Anthropic sums up a long conversation within a call, obstack now counts the tokens of that too, on both of Anthropic's APIs, so they are in the cost. Streamed chat completions of the openai package from version 7.80, and its responses.stream() from 7.46, have their answer and their token counts now; before, the span had neither. The TypeScript page has a new section on Next.js, with the one line that Next.js needs before obstack can see the calls you make with openai or @anthropic-ai/sdk.

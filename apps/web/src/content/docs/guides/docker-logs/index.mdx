@@ -100,6 +100,28 @@ arrives, read `docker logs obstack-docker-logs`:
 Save a search as a view to open it again. Click a line to see all of it, with the
 machine and the stream it came from.
 
+## An alert on what a container writes
+
+In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
+Then choose **New rule** and **log lines** as the source:
+
+| | A container writes errors | A process ran out of memory |
+|---|---|---|
+| Service | the container's name | none |
+| Lowest severity | error or above | any |
+| Text in the line | none | `out of memory` |
+| Window | 5m | 5m |
+| Alert at more than | 5 | 0 |
+
+Beside the threshold the form says how many lines match now, and whether the rule
+would alert. The rule counts the lines that **Logs** shows for the same filters, once a
+minute. It alerts once, and says so when the count is back at the threshold or below.
+
+With more than one word, every word has to be in the line, in any order, and it can be
+part of a longer word. The message says the count and your filters, and links to Logs
+with the same filters and time. It never holds the text of a line, because lines can
+hold personal data.
+
 ## Keep a container out
 
 Start it with `--log-driver local`. `docker logs` still works, and the collector does
@@ -118,7 +140,8 @@ leaving out.
 
 - **It is not live.** Lines arrive in batches, seconds after they were written, and
   you reload to see them.
-- **No alert on a line of text.** Alerts are made on metrics and on traces.
+- **No alert when a container goes quiet.** A rule on log lines alerts when there are
+  many, not when there are none.
 - **No old lines.** It starts with what is written after you install it.
 - **No joined stack traces.** Each line is one log line, so a stack trace is many.
 - **No processor or memory of each container.** For the machine as a whole, see

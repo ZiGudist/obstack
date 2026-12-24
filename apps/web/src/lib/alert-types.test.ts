@@ -3,10 +3,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { SEVERITY_ORDER } from "./logs-filter";
 import { VALID_AGGS } from "./metrics-types";
 import {
   ALERT_OPS,
   ALERT_WINDOWS,
+  LOG_SEVERITIES,
+  MAX_LOG_TEXT,
   METRIC_TYPES,
   ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
@@ -98,6 +101,9 @@ test("D482/D390: condition.go's vocabularies are the ones this module exports", 
   assert.deepEqual(goStringSlice(source, "alertWindows"), [...ALERT_WINDOWS], "the D482 window vocabulary has drifted");
   assert.deepEqual(goStringSlice(source, "alertOps"), [...ALERT_OPS], "the operator vocabulary has drifted");
   assert.deepEqual(goStringSlice(source, "traceSignals"), [...TRACE_SIGNALS], "the D481 trace signals have drifted");
+  assert.deepEqual(goStringSlice(source, "logSeverities"), [...LOG_SEVERITIES], "the log severities have drifted");
+  assert.deepEqual([...LOG_SEVERITIES], SEVERITY_ORDER.slice(1), "the log severities are no longer the floors of the Logs screen");
+  assert.equal(source.match(/const maxLogText = (\d+)/)?.[1], String(MAX_LOG_TEXT), "the longest text has drifted");
   assert.equal(source.match(/const OnNoDataAlert = "([^"]*)"/)?.[1], ON_NO_DATA_ALERT, "the onNoData value has drifted");
 });
 
@@ -180,6 +186,9 @@ test("packet §0: the condition string is rendered from the structure, one forma
     formatAlertCondition({ source: "trace", signal: "p95_ms", service: null, window: "1h", op: "<", threshold: 900, onNoData: ON_NO_DATA_ALERT }),
     "p95_ms < 900 over 1h · all services · or no data",
   );
+  const log: AlertCondition = { source: "log", service: "nginx", minSeverity: "error", text: "out of memory", window: "5m", op: ">", threshold: 5 };
+  assert.equal(formatAlertCondition(log), "log lines > 5 over 5m · service nginx · error+ · words: out of memory");
+  assert.equal(formatAlertCondition({ ...log, service: null, text: null, threshold: 0 }), "log lines > 0 over 5m · error+");
 });
 
 test("packet §0: the rendered string does not depend on JSON key order", () => {

@@ -371,7 +371,7 @@ func run() error {
 		defer close(evalStopped)
 		evaluator.Run(alertCtx)
 	}()
-	deliverer := alerting.NewDeliverer(pool, notify.New(notifyPolicy))
+	deliverer := alerting.NewDeliverer(pool, notify.New(notifyPolicy), cfg.AppURL)
 	deliverStopped := make(chan struct{})
 	go func() {
 		defer close(deliverStopped)

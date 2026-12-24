@@ -135,11 +135,16 @@ test("a proposed alert rule keeps its filters and what it does when the data sto
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: {} },
     { source: "trace", signal: "error_rate_pct", service: "checkout", ...shared, onNoData: "alert" },
+    { source: "log", service: "nginx", minSeverity: "error", text: null, ...shared },
   ]) {
     const { proposal, text } = await runTool("propose_alert_rule", { name: "Queue", severity: "warning", condition }, withChannel);
     assert.ok(proposal?.kind === "alert_rule", text);
     assert.deepEqual(proposal.input.condition, condition);
   }
+  const everyLine = { source: "log", service: null, minSeverity: null, text: null, ...shared };
+  const { proposal, text } = await runTool("propose_alert_rule", { name: "All", severity: "warning", condition: everyLine }, withChannel);
+  assert.equal(proposal, undefined);
+  assert.equal(text, "a log condition needs a service, a severity or a text");
 });
 
 test("an objective whose traces stopped is not just healthy, for the model or on the page", async () => {

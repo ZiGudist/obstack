@@ -31,6 +31,10 @@ import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry } from "./metrics-t
  */
 export type AlertWindow = "5m" | "15m" | "30m" | "1h";
 
+/** A window in milliseconds (`windowSeconds` in evaluator.go). */
+export const alertWindowMs = (window: AlertWindow): number =>
+  ({ "5m": 5, "15m": 15, "30m": 30, "1h": 60 })[window] * 60_000;
+
 /** The window vocabulary as a runtime list, for validation and the editor's options. */
 export const ALERT_WINDOWS: readonly AlertWindow[] = ["5m", "15m", "30m", "1h"];
 
@@ -48,6 +52,17 @@ export type TraceSignal = "error_rate_pct" | "p95_ms";
 
 /** The trace-signal vocabulary as a runtime list. */
 export const TRACE_SIGNALS: readonly TraceSignal[] = ["error_rate_pct", "p95_ms"];
+
+/**
+ * The lowest severity a log condition can ask for, weakest first: the floors of
+ * the Logs screen (`SEVERITY_ORDER`, lib/logs-filter.ts) without `debug`, which
+ * leaves no line out, so not asking is its only spelling.
+ */
+export const LOG_SEVERITIES = ["info", "warn", "error", "fatal"] as const;
+export type LogSeverity = (typeof LOG_SEVERITIES)[number];
+
+/** The longest text a log condition looks for, in characters. */
+export const MAX_LOG_TEXT = 200;
 
 /**
  * What a rule does when its window is empty because nothing arrived. Doing
@@ -96,8 +111,28 @@ export interface TraceAlertCondition {
   onNoData?: typeof ON_NO_DATA_ALERT;
 }
 
+/**
+ * An alert over the log lines: how many in `window` match. They match as on the
+ * Logs screen (`queries/logs.ts`): `text` is words that all have to be in the line,
+ * in any order and case. Null is "any", and one of the three filters is set.
+ *
+ * Zero lines is a count like any other, so there is no `onNoData`. `op` is ">"
+ * alone: a count is also low when lines are late, because the receiver or its store
+ * was down, and nothing in the count tells the two apart.
+ */
+export interface LogAlertCondition {
+  source: "log";
+  service: string | null;
+  minSeverity: LogSeverity | null;
+  text: string | null;
+  window: AlertWindow;
+  op: ">";
+  /** A number of lines. */
+  threshold: number;
+}
+
 /** The stored shape of `alert_rules.condition` (JSONB), discriminated on `source`. */
-export type AlertCondition = MetricAlertCondition | TraceAlertCondition;
+export type AlertCondition = MetricAlertCondition | TraceAlertCondition | LogAlertCondition;
 
 /** What `validateAlertCondition` answers: the narrowed condition, or the reason it is unwritable. */
 export type AlertConditionValidation =
@@ -107,16 +142,17 @@ export type AlertConditionValidation =
 /** The exact key set of each variant — the "unknown keys rejected" half of strictness. */
 const METRIC_KEYS = ["source", "metric", "type", "agg", "window", "op", "threshold", "filters"] as const;
 const TRACE_KEYS = ["source", "signal", "service", "window", "op", "threshold"] as const;
-/** The one key either variant may leave out. */
+const LOG_KEYS = ["source", "service", "minSeverity", "text", "window", "op", "threshold"] as const;
+/** The one key that a metric and a trace condition may leave out. */
 const OPTIONAL_KEY = "onNoData";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** `keys(value)` must equal `expected` exactly — no unknown key, no missing key — give or take `OPTIONAL_KEY`. */
-function keySetError(value: Record<string, unknown>, expected: readonly string[]): string | null {
-  const allowed = new Set<string>([...expected, OPTIONAL_KEY]);
+/** `keys(value)` must equal `expected` exactly — no unknown key, no missing key — give or take `optional`. */
+function keySetError(value: Record<string, unknown>, expected: readonly string[], optional: readonly string[]): string | null {
+  const allowed = new Set<string>([...expected, ...optional]);
   const unknown = Object.keys(value).filter((k) => !allowed.has(k));
   if (unknown.length > 0) return `unknown key${unknown.length > 1 ? "s" : ""} ${unknown.sort().join(", ")}`;
   const missing = expected.filter((k) => !Object.hasOwn(value, k));
@@ -143,14 +179,17 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   if (!isPlainObject(value)) return { ok: false, error: "condition must be a JSON object" };
 
   const source = value.source;
-  if (source !== "metric" && source !== "trace") {
-    return { ok: false, error: `source must be "metric" or "trace"` };
+  if (source !== "metric" && source !== "trace" && source !== "log") {
+    return { ok: false, error: `source must be "metric", "trace" or "log"` };
   }
 
-  const keyError = keySetError(value, source === "metric" ? METRIC_KEYS : TRACE_KEYS);
+  const keyError =
+    source === "log"
+      ? keySetError(value, LOG_KEYS, [])
+      : keySetError(value, source === "metric" ? METRIC_KEYS : TRACE_KEYS, [OPTIONAL_KEY]);
   if (keyError) return { ok: false, error: `${keyError} for a ${source} condition` };
 
-  // Shared across both variants.
+  // Shared across the variants.
   const window = value.window;
   if (!ALERT_WINDOWS.includes(window as AlertWindow)) {
     return { ok: false, error: `window must be one of ${ALERT_WINDOWS.join(", ")}` };
@@ -163,6 +202,8 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   if (typeof threshold !== "number" || !Number.isFinite(threshold)) {
     return { ok: false, error: "threshold must be a finite number" };
   }
+  if (source === "log") return validateLog(value, window as AlertWindow, op as AlertOp, threshold);
+
   const alertsOnNoData = Object.hasOwn(value, OPTIONAL_KEY);
   if (alertsOnNoData && value.onNoData !== ON_NO_DATA_ALERT) {
     return { ok: false, error: `onNoData must be "${ON_NO_DATA_ALERT}" or left out` };
@@ -226,6 +267,45 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   };
 }
 
+/** What only a log condition has (`parseLog` in condition.go). */
+function validateLog(value: Record<string, unknown>, window: AlertWindow, op: AlertOp, threshold: number): AlertConditionValidation {
+  const refused = (error: string): AlertConditionValidation => ({ ok: false, error });
+  if (op !== ">") return refused("op must be > for a log condition");
+  if (!Number.isInteger(threshold) || threshold < 0) {
+    return refused("threshold must be a whole number of lines, 0 or more");
+  }
+  const { service, minSeverity, text } = value;
+  if (service !== null) {
+    const err = nonEmpty(service, "service");
+    if (err) return refused(err);
+    if ((service as string).includes("\0")) return refused("service must not contain a NUL character");
+  }
+  if (minSeverity !== null && !LOG_SEVERITIES.includes(minSeverity as LogSeverity)) {
+    return refused(`minSeverity must be one of ${LOG_SEVERITIES.join(", ")}`);
+  }
+  if (text !== null) {
+    const err = nonEmpty(text, "text");
+    if (err) return refused(err);
+    if ([...(text as string)].length > MAX_LOG_TEXT) return refused(`text must be at most ${MAX_LOG_TEXT} characters`);
+    if ((text as string).includes("\0")) return refused("text must not contain a NUL character");
+  }
+  if (service === null && minSeverity === null && text === null) {
+    return refused("a log condition needs a service, a severity or a text");
+  }
+  return {
+    ok: true,
+    condition: {
+      source: "log",
+      service: service as string | null,
+      minSeverity: minSeverity as LogSeverity | null,
+      text: text as string | null,
+      window,
+      op,
+      threshold,
+    },
+  };
+}
+
 /**
  * The ONE condition→string renderer (packet §0): the human-readable condition is
  * RENDERED from the structured condition, never stored and never parsed back.
@@ -236,11 +316,20 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
  *   `sum(rate) http.requests > 100 over 5m · env=prod`
  *   `error_rate_pct > 5 over 15m · service checkout`
  *   `gauge(max) queue.depth > 100 over 5m · or no data`
+ *   `log lines > 5 over 5m · service nginx · error+ · words: out of memory`
  *
  * Filters render sorted by key so the same condition always renders the same
  * string regardless of JSON key order.
  */
 export function formatAlertCondition(c: AlertCondition): string {
+  if (c.source === "log") {
+    const filters = [
+      c.service !== null && `service ${c.service}`,
+      c.minSeverity !== null && `${c.minSeverity}+`,
+      c.text !== null && `words: ${c.text}`,
+    ];
+    return [`log lines ${c.op} ${c.threshold} over ${c.window}`, ...filters.filter(Boolean)].join(" · ");
+  }
   const noData = c.onNoData === ON_NO_DATA_ALERT ? " · or no data" : "";
   if (c.source === "trace") {
     const scope = c.service === null ? "all services" : `service ${c.service}`;

@@ -23,8 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrInvalidCondition is what every rejection wraps. Callers test with
@@ -32,12 +36,25 @@ import (
 // the ops log and the web-side refusal sentence, never for a decision.
 var ErrInvalidCondition = errors.New("invalid alert condition")
 
-// The two condition sources (D481). `metric` aggregates a metric over a window;
-// `trace` computes one of two signals over trace_summaries.
+// The condition sources. `metric` aggregates a metric over a window and `trace`
+// computes one of two signals over trace_summaries (D481); `log` counts the log
+// lines that match.
 const (
 	SourceMetric = "metric"
 	SourceTrace  = "trace"
+	SourceLog    = "log"
 )
+
+// ownKeys is what each source has beside `source`, `window`, `op`, `threshold`
+// and, for the first two, `onNoData`. A key of another source is as unknown to a
+// condition as a misspelled one.
+var ownKeys = map[string][]string{
+	SourceMetric: {"metric", "type", "agg", "filters", "onNoData"},
+	SourceTrace:  {"signal", "service", "onNoData"},
+	SourceLog:    {"service", "minSeverity", "text"},
+}
+
+var sharedKeys = []string{"source", "window", "op", "threshold"}
 
 // validAggs is the D390 agg-validity table restated in Go.
 //
@@ -61,16 +78,25 @@ var alertOps = []string{">", "<"}
 
 var traceSignals = []string{"error_rate_pct", "p95_ms"}
 
+// logSeverities are the floors a log condition can have, weakest first. The place
+// in the list, counted from 1, is the rank the Logs screen gives the severity
+// (SEVERITY_ORDER in apps/web/src/lib/logs-filter.ts). `debug` is rank 0 and no
+// floor at all, so leaving the filter out is its only spelling.
+var logSeverities = []string{"info", "warn", "error", "fatal"}
+
+// maxLogText is the longest text a log condition looks for, in characters.
+const maxLogText = 200
+
 // OnNoDataAlert is the one value of the optional `onNoData` key: fire when the
 // data stops. Doing nothing is the key's ABSENCE and has no spelling of its own,
 // so a rule that does not ask for this is the document it was before the key
 // existed, to this binary and to one that predates it.
 const OnNoDataAlert = "alert"
 
-// Condition is one parsed alert condition — the union of D481's two shapes,
+// Condition is one parsed alert condition — the union of the sources' shapes,
 // flattened, with `Source` as the discriminator. Only the fields belonging to
 // the named source are populated; ParseCondition rejects a document that carries
-// the other variant's keys, so a `metric` Condition never has a Signal and a
+// another variant's keys, so a `metric` Condition never has a Signal and a
 // `trace` Condition never has Filters.
 //
 // This is a PARSE target. The web app writes alert_rules.condition; nothing in
@@ -85,11 +111,19 @@ type Condition struct {
 	Agg     string            `json:"agg,omitempty"`
 	Filters map[string]string `json:"filters,omitempty"`
 
-	// The trace leg (Source == SourceTrace). Service nil = every service.
-	Signal  string  `json:"signal,omitempty"`
+	// The trace leg (Source == SourceTrace).
+	Signal string `json:"signal,omitempty"`
+
+	// The trace and the log leg. Nil = every service.
 	Service *string `json:"service,omitempty"`
 
-	// Both legs.
+	// The log leg (Source == SourceLog), which has at least one of these two and
+	// Service. MinSeverity is one of logSeverities or empty; Text is what a line
+	// has to contain (searchTerms), or empty.
+	MinSeverity string `json:"minSeverity,omitempty"`
+	Text        string `json:"text,omitempty"`
+
+	// All legs.
 	Window    string  `json:"window"`
 	Op        string  `json:"op"`
 	Threshold float64 `json:"threshold"`
@@ -99,31 +133,31 @@ type Condition struct {
 	OnNoData string `json:"onNoData,omitempty"`
 }
 
-// rawCondition is the decode target, carrying BOTH variants' keys so that
-// json.Decoder.DisallowUnknownFields can reject a genuinely unknown key while
-// this package rejects a known-but-foreign one with a message that says which
-// variant it belongs to.
+// rawCondition is the decode target, carrying EVERY variant's keys.
 //
 // Presence semantics, which is the whole reason for the pointers: a nil pointer
 // means the key was absent OR explicitly null, and both are rejected for every
-// field that uses one — null is not a legal value for any of them. `Service` is
-// the ONE field where null IS legal (it means "all services") and absence is
-// not, so it decodes as json.RawMessage: nil = the key was absent, "null" = the
-// key was present and null. The TypeScript half draws the same distinction with
-// Object.hasOwn, and the fixture file pins both cases. `OnNoData` is raw for the
-// opposite reason: it is the one key that may be ABSENT, and null is refused.
+// field that uses one — null is not a legal value for any of them. `Service`,
+// `MinSeverity` and `Text` are the fields where null IS legal (it means "all of
+// them") and absence is not, so they decode as json.RawMessage: nil = the key was
+// absent, "null" = the key was present and null. The TypeScript half draws the
+// same distinction with Object.hasOwn, and the fixture file pins both cases.
+// `OnNoData` is raw for the opposite reason: it is the one key that may be ABSENT,
+// and null is refused.
 type rawCondition struct {
-	Source    *string            `json:"source"`
-	Metric    *string            `json:"metric"`
-	Type      *string            `json:"type"`
-	Agg       *string            `json:"agg"`
-	Filters   *map[string]string `json:"filters"`
-	Signal    *string            `json:"signal"`
-	Service   json.RawMessage    `json:"service"`
-	Window    *string            `json:"window"`
-	Op        *string            `json:"op"`
-	Threshold *float64           `json:"threshold"`
-	OnNoData  json.RawMessage    `json:"onNoData"`
+	Source      *string            `json:"source"`
+	Metric      *string            `json:"metric"`
+	Type        *string            `json:"type"`
+	Agg         *string            `json:"agg"`
+	Filters     *map[string]string `json:"filters"`
+	Signal      *string            `json:"signal"`
+	Service     json.RawMessage    `json:"service"`
+	MinSeverity json.RawMessage    `json:"minSeverity"`
+	Text        json.RawMessage    `json:"text"`
+	Window      *string            `json:"window"`
+	Op          *string            `json:"op"`
+	Threshold   *float64           `json:"threshold"`
+	OnNoData    json.RawMessage    `json:"onNoData"`
 }
 
 func invalidf(format string, args ...any) error {
@@ -134,10 +168,11 @@ func invalidf(format string, args ...any) error {
 //
 // Strict by the same rules the TypeScript half applies: unknown keys rejected,
 // every key of the named variant required (`onNoData` alone is optional), no key
-// of the other variant, window and op and signal from their closed vocabularies,
+// of another variant, window and op and signal from their closed vocabularies,
 // agg valid for type per
 // validAggs, threshold a finite number, metric and service names non-empty,
-// filter values strings. Every rejection wraps ErrInvalidCondition.
+// filter values strings; for the log leg see parseLog. Every rejection wraps
+// ErrInvalidCondition.
 func ParseCondition(data []byte) (Condition, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -152,15 +187,23 @@ func ParseCondition(data []byte) (Condition, error) {
 		return Condition{}, invalidf("trailing content after the condition object")
 	}
 
-	if raw.Source == nil {
-		return Condition{}, invalidf("source must be %q or %q", SourceMetric, SourceTrace)
+	if raw.Source == nil || ownKeys[*raw.Source] == nil {
+		return Condition{}, invalidf("source must be %q, %q or %q", SourceMetric, SourceTrace, SourceLog)
 	}
 	source := *raw.Source
-	if source != SourceMetric && source != SourceTrace {
-		return Condition{}, invalidf("source must be %q or %q", SourceMetric, SourceTrace)
+	// The decoder above knows every variant's keys, and matches them whatever
+	// their case. The TypeScript half does neither.
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return Condition{}, invalidf("%s", err)
+	}
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if !slices.Contains(sharedKeys, key) && !slices.Contains(ownKeys[source], key) {
+			return Condition{}, invalidf("unknown key %s for a %s condition", key, source)
+		}
 	}
 
-	// Shared vocabulary, checked once for both variants.
+	// Shared vocabulary, checked once for all variants.
 	window, err := requireOneOf(raw.Window, "window", alertWindows)
 	if err != nil {
 		return Condition{}, err
@@ -185,42 +228,20 @@ func ParseCondition(data []byte) (Condition, error) {
 		}
 	}
 
+	if source == SourceLog {
+		return parseLog(c, raw)
+	}
+
 	if source == SourceTrace {
-		if err := forbid(map[string]bool{
-			"metric":  raw.Metric != nil,
-			"type":    raw.Type != nil,
-			"agg":     raw.Agg != nil,
-			"filters": raw.Filters != nil,
-		}, SourceTrace); err != nil {
-			return Condition{}, err
-		}
 		signal, err := requireOneOf(raw.Signal, "signal", traceSignals)
 		if err != nil {
 			return Condition{}, err
 		}
 		c.Signal = signal
-		if raw.Service == nil {
-			return Condition{}, invalidf("missing key service for a trace condition")
-		}
-		if !bytes.Equal(bytes.TrimSpace(raw.Service), []byte("null")) {
-			var service string
-			if err := json.Unmarshal(raw.Service, &service); err != nil {
-				return Condition{}, invalidf("service must be a string or null")
-			}
-			if strings.TrimSpace(service) == "" {
-				return Condition{}, invalidf("service must not be empty")
-			}
-			c.Service = &service
-		}
-		return c, nil
+		c.Service, err = serviceOrNull(raw.Service, source)
+		return c, err
 	}
 
-	if err := forbid(map[string]bool{
-		"signal":  raw.Signal != nil,
-		"service": raw.Service != nil,
-	}, SourceMetric); err != nil {
-		return Condition{}, err
-	}
 	if raw.Metric == nil || strings.TrimSpace(*raw.Metric) == "" {
 		return Condition{}, invalidf("metric must be a non-empty string")
 	}
@@ -264,15 +285,85 @@ func requireOneOf(value *string, field string, allowed []string) (string, error)
 	return "", invalidf("%s must be one of %s", field, strings.Join(allowed, ", "))
 }
 
-// forbid rejects a key that belongs to the OTHER variant. DisallowUnknownFields
-// cannot catch these — they are known fields of rawCondition — so the exact key
-// set of each variant is enforced here, matching the TypeScript half's key-set
-// check exactly.
-func forbid(present map[string]bool, source string) error {
-	for _, key := range []string{"metric", "type", "agg", "filters", "signal", "service"} {
-		if present[key] {
-			return invalidf("unknown key %s for a %s condition", key, source)
+// parseLog reads what only a log condition has. Beyond the other variants' rules:
+//
+//   - One filter at least. Without any it would count every line there is.
+//   - `op` is ">" alone. A count is low when lines stop and also when they are
+//     late, because this service or its store was down, and the count cannot say
+//     which.
+//   - The threshold is a number of lines.
+func parseLog(c Condition, raw rawCondition) (_ Condition, err error) {
+	if c.Op != ">" {
+		return Condition{}, invalidf("op must be > for a log condition")
+	}
+	if c.Threshold < 0 || c.Threshold != math.Trunc(c.Threshold) {
+		return Condition{}, invalidf("threshold must be a whole number of lines, 0 or more")
+	}
+	if c.Service, err = serviceOrNull(raw.Service, SourceLog); err != nil {
+		return Condition{}, err
+	}
+	if c.Service != nil && strings.ContainsRune(*c.Service, 0) {
+		return Condition{}, invalidf("service must not contain a NUL character")
+	}
+	severity, err := stringOrNull(raw.MinSeverity, "minSeverity", SourceLog)
+	if err != nil {
+		return Condition{}, err
+	}
+	if severity != nil {
+		if c.MinSeverity, err = requireOneOf(severity, "minSeverity", logSeverities); err != nil {
+			return Condition{}, err
 		}
 	}
-	return nil
+	text, err := stringOrNull(raw.Text, "text", SourceLog)
+	if err != nil {
+		return Condition{}, err
+	}
+	if text != nil {
+		switch {
+		case len(searchTerms(*text)) == 0:
+			return Condition{}, invalidf("text must not be empty")
+		case utf8.RuneCountInString(*text) > maxLogText:
+			return Condition{}, invalidf("text must be at most %d characters", maxLogText)
+		case strings.ContainsRune(*text, 0):
+			return Condition{}, invalidf("text must not contain a NUL character")
+		}
+		c.Text = *text
+	}
+	if c.Service == nil && c.MinSeverity == "" && c.Text == "" {
+		return Condition{}, invalidf("a log condition needs a service, a severity or a text")
+	}
+	return c, nil
+}
+
+// searchTerms splits a text into the words that all have to be in a line, as the
+// app's search boxes do (`splitSearchTerms`, apps/web/src/server/queries/traces.ts).
+// What separates two words is JavaScript's `\s`, which is unicode.IsSpace with the
+// byte order mark and without U+0085.
+func searchTerms(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool {
+		return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r))
+	})
+}
+
+// stringOrNull reads a key that must be there and may be null, which is nil.
+func stringOrNull(raw json.RawMessage, field, source string) (*string, error) {
+	if raw == nil {
+		return nil, invalidf("missing key %s for a %s condition", field, source)
+	}
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, nil
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, invalidf("%s must be a string or null", field)
+	}
+	return &value, nil
+}
+
+func serviceOrNull(raw json.RawMessage, source string) (*string, error) {
+	service, err := stringOrNull(raw, "service", source)
+	if err == nil && service != nil && strings.TrimSpace(*service) == "" {
+		return nil, invalidf("service must not be empty")
+	}
+	return service, err
 }

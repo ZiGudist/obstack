@@ -67,6 +67,7 @@ const RENDER_ORDER = [
   "2026-12-25-kubernetes-card",
   "2026-12-25-explain-reads-errors-first",
   "2026-12-25-anthropic-beta-in-typescript",
+  "2026-12-25-alerts-on-log-lines",
   "2026-12-24-who-called-whom",
   "2026-12-24-typescript-streams-and-es-modules",
   "2026-12-24-three-looks",

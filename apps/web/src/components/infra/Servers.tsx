@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { fmtBytes, fmtUptime } from "@/lib/format";
+import { fmtByteRate, fmtUptime } from "@/lib/format";
 import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
 import { MISSING, UtilBar } from "./parts";
@@ -20,15 +20,15 @@ const pct = (share: number): number => Math.round(share * 100);
 
 /** A share of something that can fill up: its bar and its percentage, both leading to the chart. */
 function Share({ share, href, label, of }: { share: number | null; href: string; label: string; of?: string }) {
-  if (share === null) return <span className="font-mono text-[10.5px] text-faint">{MISSING}</span>;
+  if (share === null) return <span className="text-faint">{MISSING}</span>;
   return (
     <Link href={href} prefetch={false} aria-label={label} className="group flex items-center gap-2">
       <span className="w-12 shrink-0">
         <UtilBar pct={pct(share)} />
       </span>
-      <span className="font-mono text-[10.5px] text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
+      <span className="text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
       {of !== undefined && (
-        <span className="max-w-[170px] truncate font-mono text-[10px] text-faint" title={of}>
+        <span className="max-w-[170px] truncate text-[10px] text-faint" title={of}>
           {of}
         </span>
       )}
@@ -38,10 +38,10 @@ function Share({ share, href, label, of }: { share: number | null; href: string;
 
 function ServerRow({ server: s }: { server: InfraServer }) {
   const overloaded = s.load5m !== null && s.cores !== null && s.load5m >= s.cores;
-  const text = "font-mono text-[10.5px] text-mid hover:text-ink";
-  const none = <span className="font-mono text-[10.5px] text-faint">{MISSING}</span>;
+  const text = "text-mid hover:text-ink";
+  const none = <span className="text-faint">{MISSING}</span>;
   return (
-    <tr className="border-b border-line/50 last:border-0">
+    <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
       <td className="py-2.5 pr-4 pl-3.5">
         <span className="flex items-center gap-2">
           <span
@@ -58,7 +58,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         </span>
       </td>
-      <td className="py-2.5 pr-4 font-mono text-[10.5px] whitespace-nowrap text-faint">
+      <td className="py-2.5 pr-4 whitespace-nowrap text-faint">
         {s.quiet ? (
           <span style={{ color: "var(--color-err)" }}>{`quiet since ${minuteUtc(s.lastSeen)}`}</span>
         ) : (
@@ -108,7 +108,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
             none
           ) : (
             <Link href={serverChartHref(s, "network")} prefetch={false} className={text}>
-              {`${fmtBytes(rate)}/s`}
+              {fmtByteRate(rate)}
             </Link>
           )}
         </td>

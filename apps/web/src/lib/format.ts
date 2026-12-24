@@ -97,6 +97,14 @@ export function fmtBytes(n: number): string {
   return `${(n / 1024 ** 4).toFixed(1)} TiB`;
 }
 
+/** Traffic: "480 KiB/s", and with a decimal where a whole number would hide a third of it, "1.4 MiB/s". */
+export function fmtByteRate(bytesPerSecond: number): string {
+  const units = ["B", "KiB", "MiB", "GiB"];
+  let [n, i] = [bytesPerSecond, 0];
+  while (n >= 1024 && i < units.length - 1) [n, i] = [n / 1024, i + 1];
+  return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}/s`;
+}
+
 /**
  * CPU in the unit the value was written in (D468): under a core, the millicores
  * of a `cpu: 550m` request; at or above one, the cores of `cpu: "2"`. Decimals

@@ -155,7 +155,7 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
 
   return (
     <div className="px-5 py-4">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
         <span className="font-mono text-[11px] text-faint">{countLine(snapshot)}</span>
       </div>

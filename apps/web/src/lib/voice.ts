@@ -48,6 +48,8 @@ const TROUBLE: Record<string, VoiceTrouble> = {
 
 /** A browser that never says it has finished must not leave the microphone looking open. */
 const LAST_WORDS_MS = 2500;
+/** Chrome says well within this whether it can listen on the device. A browser that never says must not keep the microphone shut. */
+const ANSWER_MS = 250;
 
 export function browserVoice(win: Window & typeof globalThis): Voice {
   const speech = win as unknown as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass };
@@ -58,10 +60,13 @@ export function browserVoice(win: Window & typeof globalThis): Voice {
   synth?.getVoices();
 
   // Where the browser can recognise speech on the device itself, the audio stays there.
-  let onDevice = false;
-  Recognizer?.available?.({ langs: [lang], processLocally: true })
-    .then((state) => (onDevice = state === "available"))
-    .catch(() => {});
+  // The first recording asks, not the page: the question alone crashes Chrome's old headless version.
+  let onDevice = Recognizer?.available ? undefined : false;
+  let asked: Promise<unknown> | undefined;
+  const ask = () =>
+    (asked ??= Recognizer?.available?.({ langs: [lang], processLocally: true })
+      .then((state) => (onDevice = state === "available"))
+      .catch(() => (onDevice = false)));
 
   // Kept until spoken: Chrome drops the end event of an utterance nothing refers to.
   let saying: SpeechSynthesisUtterance[] = [];
@@ -85,6 +90,7 @@ export function browserVoice(win: Window & typeof globalThis): Voice {
       }
       const recognition = new Recognizer();
       let text = "";
+      let started = false;
       let over = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const close = (tell: () => void) => {
@@ -96,7 +102,6 @@ export function browserVoice(win: Window & typeof globalThis): Voice {
       recognition.lang = lang;
       recognition.continuous = true;
       recognition.interimResults = true;
-      if (onDevice) recognition.processLocally = true;
       recognition.onresult = ({ results }) => {
         if (over) return;
         text = Array.from(results, (result) => result[0].transcript).join(" ").replace(/\s+/g, " ").trim();
@@ -107,14 +112,25 @@ export function browserVoice(win: Window & typeof globalThis): Voice {
         if (why && !(why === "silent" && text)) close(() => on.trouble(why));
       };
       recognition.onend = () => close(() => (text ? on.done(text) : on.trouble("silent")));
-      try {
-        recognition.start();
-      } catch {
-        close(() => on.trouble("blocked"));
-      }
+      const start = () => {
+        if (started || over) return;
+        started = true;
+        clearTimeout(timer);
+        if (onDevice) recognition.processLocally = true;
+        try {
+          recognition.start();
+        } catch {
+          close(() => on.trouble("blocked"));
+        }
+      };
+      if (onDevice === undefined) {
+        timer = setTimeout(start, ANSWER_MS);
+        void ask()?.then(start);
+      } else start();
       return {
         finish() {
           if (over) return;
+          if (!started) return close(() => on.trouble("silent"));
           recognition.stop();
           timer = setTimeout(() => {
             recognition.abort();

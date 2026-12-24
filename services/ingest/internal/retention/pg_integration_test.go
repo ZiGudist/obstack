@@ -329,8 +329,7 @@ func TestSweepDeletingAPromotedAlertEventDoesNotWedge(t *testing.T) {
 
 // A counter's baseline goes two days after its stream's last point, whatever the
 // plan, and the workspace's own row goes with the last of them. Both also go for a
-// workspace that is in no table, if the baselines are beside the telemetry; beside
-// the accounts, the sweep goes by the workspaces there.
+// workspace that has been deleted.
 func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -383,11 +382,7 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 	if err := sweeper.Sweep(ctx); err != nil {
 		t.Errorf("sweep: %v", err)
 	}
-	want := map[string][2]int64{running: {2, 1}, stopped: {0, 0}, gone: {0, 0}}
-	if !telemetrytest.Postgres() {
-		want[gone] = [2]int64{1, 1}
-	}
-	for workspaceID, want := range want {
+	for workspaceID, want := range map[string][2]int64{running: {2, 1}, stopped: {0, 0}, gone: {0, 0}} {
 		got := [2]int64{
 			countPG(ctx, t, tables, schema+"counter_baselines", workspaceID),
 			countPG(ctx, t, tables, schema+"counter_workspaces", workspaceID),

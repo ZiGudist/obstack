@@ -168,30 +168,6 @@
     "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
   },
   {
-    "file": "service-map-light.png",
-    "sha256": "47518bc6331a7bde25efde0aef1528fa37a97ce506a1cc03df1450709f3aad8a",
-    "width": 1440,
-    "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
-  },
-  {
-    "file": "service-map-ocean.png",
-    "sha256": "6dbef18389540b7f2f4acf6bc8c089217a1b4eb98d2110e1107bd2f75712e0b6",
-    "width": 1440,
-    "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
-  },
-  {
-    "file": "service-map.png",
-    "sha256": "8b66dec9516d7a3d944fb332c967721891dc4b7160b2a28b5daea39f921fc641",
-    "width": 1440,
-    "height": 900,
-    "capturedAt": "2026-12-24T20:15:03.000Z",
-    "commit": "890b40abd432f56e067c4c0b8db9004d94791778"
-  },
-  {
     "file": "trace-pipeline-light.png",
     "sha256": "84de770c8ac2c91859e87ad3f14c9598c315038aac7f0423a0d46e5f29f8c70f",
     "width": 1440,

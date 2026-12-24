@@ -74,16 +74,6 @@ const infrastructure = [
     },
   },
   {
-    id: "map",
-    label: "Service map",
-    blurb: "Drawn from your apps' traces: which service calls which, how often, and where the errors are.",
-    src: {
-      dark: "/shots/service-map.png",
-      light: "/shots/service-map-light.png",
-      ocean: "/shots/service-map-ocean.png",
-    },
-  },
-  {
     id: "infra-logs",
     label: "Logs",
     blurb: "Every container's lines in one list. Filter by level, service or pod, and search the text.",

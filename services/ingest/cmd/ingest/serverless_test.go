@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1116,13 +1117,21 @@ func TestServerlessRuleTickTrimsKeyMinutes(t *testing.T) {
 
 // Done item 5: concurrent small exports share parts. A part's name states the
 // range of blocks it was built from, and a merge keeps the range, so the blocks
-// are counted instead of the parts: merging cannot make this pass. The records
-// carry an old random date, which gives them a partition of their own even on a
-// server the suite has run against before.
+// are counted instead of the parts: merging cannot make this pass. The table numbers
+// its blocks in one row, and a merge with an older part takes in all the numbers
+// between the two, so only the ones from after the start count. An old random date
+// keeps the records away from what other tests write in the meantime.
 func TestServerlessExportsShareParts(t *testing.T) {
 	e := startServerless(t)
 	const exports = 200
-	at := time.Now().AddDate(0, 0, -20-int(time.Now().UnixNano()%60))
+	at := time.Now().AddDate(0, 0, -20-rand.IntN(60))
+	var before int64
+	if !telemetrytest.Postgres() {
+		if err := e.store.CH.QueryRow(context.Background(),
+			"SELECT max(toInt64(splitByChar('_', _part)[3])) FROM obstack.logs").Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: exports}}
 	errs := make(chan error, exports)
@@ -1162,9 +1171,9 @@ func TestServerlessExportsShareParts(t *testing.T) {
 	}
 	var blocks int64
 	if err := e.store.CH.QueryRow(context.Background(), `
-		SELECT sum(toInt64(name[3]) - toInt64(name[2]) + 1)
+		SELECT sum(toInt64(name[3]) - greatest(toInt64(name[2]) - 1, ?))
 		FROM (SELECT DISTINCT splitByChar('_', _part) AS name FROM obstack.logs WHERE workspace_id = ?)`,
-		e.workspace).Scan(&blocks); err != nil {
+		before, e.workspace).Scan(&blocks); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d concurrent exports were written as %d blocks", exports, blocks)

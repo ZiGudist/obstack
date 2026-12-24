@@ -6,6 +6,7 @@ import { listAlertEvents, listAlertRules, listNotificationChannels } from "@/ser
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+import { listSlos } from "@/server/slos";
 
 /**
  * Alerts, live-wired (S7.1 T6, the D367/D431 shape): a server component
@@ -14,7 +15,9 @@ import { getSessionContext } from "@/server/session";
  * await, so the demo stays prerendered (D114). The live branch
  * reads `server/alerts.ts` directly on its own request (D441: reads are the
  * page's; `components/alerts/actions.ts` is mutations only) and hands
- * `AlertsLive` nothing but resolved rows.
+ * `AlertsLive` nothing but resolved rows. With `?slo=<id>`, which the page of the
+ * objectives links to when the traces of one stopped, the form for a new rule is
+ * open and filled in for it.
  *
  * The workspace comes from the session and from nowhere else (D113): rules,
  * events and channels are visible to every member of their workspace and to
@@ -22,18 +25,24 @@ import { getSessionContext } from "@/server/session";
  */
 const EVENT_FEED_LIMIT = 50;
 
-export default async function AlertsPage() {
+export default async function AlertsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   if (dataMode !== "live") return <AlertsMock />;
   await connection();
 
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  const [rules, events, channels] = await Promise.all([
+  const { slo } = await searchParams;
+  const [rules, events, channels, slos] = await Promise.all([
     listAlertRules(session.workspaceId, queryRows),
     listAlertEvents(session.workspaceId, EVENT_FEED_LIMIT, queryRows),
     listNotificationChannels(session.workspaceId, queryRows),
+    slo ? listSlos(session.workspaceId, queryRows) : [],
   ]);
 
-  return <AlertsLive rules={rules} events={events} channels={channels} />;
+  return <AlertsLive rules={rules} events={events} channels={channels} newRuleFor={slos.find((s) => s.id === slo)} />;
 }

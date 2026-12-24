@@ -42,5 +42,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-24-logs-say-their-service" },
   { slug: "2026-12-24-more-connectors" },
   { slug: "2026-12-24-no-silent-drops" },
+  { slug: "2026-12-24-slos-say-when-traces-stop" },
   { slug: "2026-12-24-three-looks" },
 ];

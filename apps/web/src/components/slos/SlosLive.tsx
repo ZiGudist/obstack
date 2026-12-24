@@ -1,7 +1,15 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import type { NotificationChannelRow } from "@/lib/alert-types";
-import { SLO_WINDOW_DAYS, formatSloObjective, formatSloTarget, type SloRow, type SloStatus } from "@/lib/slo-types";
+import { ON_NO_DATA_ALERT, type AlertRuleRow, type NotificationChannelRow } from "@/lib/alert-types";
+import {
+  SLO_WINDOW_DAYS,
+  formatSloObjective,
+  formatSloTarget,
+  type SloRow,
+  type SloSilence,
+  type SloStatus,
+} from "@/lib/slo-types";
 import { parseTracesUrl, tracesHref, tracesSearchString } from "@/lib/traces-filter";
 import { NewSloButton, SloControls } from "./SlosEditor";
 
@@ -13,7 +21,9 @@ import { NewSloButton, SloControls } from "./SlosEditor";
  * Every number on a card is the EVALUATOR's (D510): attainment, the error
  * budget consumed, the status and when it last changed. Nothing here
  * computes — it renders what was measured, and says "no data" (D508) or
- * "not yet evaluated" where nothing was, never 100%.
+ * "not yet evaluated" where nothing was, never 100%. What those numbers cannot
+ * show, that the traces stopped, is `silence`: read from the telemetry store, so it
+ * arrives on its own and the cards never wait for it.
  *
  * Absent rather than staged (D13, packet §0): the fixture's analyst note (a
  * sentence about a specific afternoon — v1 has no narrator), its
@@ -49,15 +59,56 @@ function inspectHref(slo: SloRow): string {
   return tracesHref(tracesSearchString(filters));
 }
 
+/** The rule that already says so when the traces of this objective stop. */
+const watchedBy = (slo: SloRow, rules: AlertRuleRow[]) =>
+  rules.find(
+    ({ enabled, condition }) =>
+      enabled &&
+      condition.source === "trace" &&
+      condition.service === slo.indicator.service &&
+      condition.onNoData === ON_NO_DATA_ALERT,
+  );
+
+async function Silence({
+  slo,
+  silence,
+  rules,
+}: {
+  slo: SloRow;
+  silence: Promise<Map<string, SloSilence>>;
+  rules: AlertRuleRow[];
+}) {
+  const found = (await silence).get(slo.id);
+  if (!found) return null;
+  if (found.kind === "unread") return <p className="mt-2 font-mono text-[11px] text-faint">{found.text}</p>;
+  const rule = watchedBy(slo, rules);
+  return (
+    <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: "var(--color-warn)" }}>
+      {found.text}{" "}
+      <Link
+        href={rule ? "/app/alerts" : `/app/alerts?slo=${encodeURIComponent(slo.id)}`}
+        className="underline underline-offset-2 hover:text-ink"
+      >
+        {rule ? `The rule “${rule.name}” alerts on this` : "Alert me when they stop"}
+      </Link>
+    </p>
+  );
+}
+
 export function SlosLive({
   slos,
   channels,
+  silence,
+  rules = [],
   retentionDays,
   planName,
   readOnlyAction,
 }: {
   slos: SloRow[];
   channels: NotificationChannelRow[];
+  /** `readSloSilence`'s answer, by objective. */
+  silence?: Promise<Map<string, SloSilence>>;
+  rules?: AlertRuleRow[];
   /** The workspace's plan retention, for the D507 clip note. */
   retentionDays: number;
   planName: string;
@@ -111,6 +162,11 @@ export function SlosLive({
                   </span>
                 </div>
                 <p className="mt-1 font-mono text-[11.5px] text-mid">{formatSloObjective(s.indicator, s.target, s.window)}</p>
+                {silence && (
+                  <Suspense fallback={null}>
+                    <Silence slo={s} silence={silence} rules={rules} />
+                  </Suspense>
+                )}
 
                 <div className="mt-3 flex items-baseline gap-4">
                   <span className="font-mono text-[24px] font-medium text-ink">{pct(s.currentPct)}</span>

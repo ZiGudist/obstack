@@ -6,6 +6,8 @@ import {
   type AlertCondition,
 } from "@/lib/alert-types";
 import { VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
+import { SLO_SILENCE_WINDOW } from "@/lib/silence";
+import type { SloRow } from "@/lib/slo-types";
 
 /** What the form offers for `onNoData`; the first is the key left out. */
 export const NO_DATA_CHOICES = ["do nothing", "alert me"] as const;
@@ -66,6 +68,22 @@ export function draftFrom(condition: AlertCondition): ConditionDraft {
     op: condition.op,
     threshold: String(condition.threshold),
     onNoData,
+  };
+}
+
+/**
+ * A rule that says so when the traces of an objective stop. The window is the one
+ * they were judged by. The threshold stays the author's to choose: an objective is
+ * a limit over days, and as one over minutes it would alert on every small spike.
+ */
+export function draftForSlo(slo: SloRow): ConditionDraft {
+  return {
+    ...EMPTY_DRAFT,
+    source: "trace",
+    signal: slo.indicator.kind === "latency" ? "p95_ms" : "error_rate_pct",
+    service: slo.indicator.service ?? "",
+    window: SLO_SILENCE_WINDOW,
+    onNoData: "alert me",
   };
 }
 

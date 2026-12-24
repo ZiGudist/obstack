@@ -73,6 +73,7 @@ type Row = {
   total_count: string | null;
   evaluated_at: Date | null;
   last_transition_at: Date | null;
+  on_schedule: boolean;
 };
 
 const count = (raw: string | null): number | null => (raw === null ? null : Number(raw));
@@ -94,14 +95,20 @@ const toRow = (row: Row): SloRow => ({
   totalCount: count(row.total_count),
   evaluatedAt: iso(row.evaluated_at),
   lastTransitionAt: iso(row.last_transition_at),
+  onSchedule: row.on_schedule,
 });
 
 // ---- statements: workspace_id leads every one, $1-bound ---------------------
 
+/** `on_schedule` reads what the evaluator writes (`writeSLOSQL`): how long ago it
+ *  measured, and whether it wants to look again before the usual five minutes,
+ *  which it does after an outage of its own. */
 const COLUMNS = `s.id, s.name, s.indicator, s.target::text AS target, s.eval_window,
          s.channel_id, c.name AS channel_name, s.enabled, s.status,
          s.current_pct, s.budget_burned_pct, s.good_count::text AS good_count, s.total_count::text AS total_count,
-         s.evaluated_at, s.last_transition_at`;
+         s.evaluated_at, s.last_transition_at,
+         coalesce(s.enabled AND s.evaluated_at > now() - interval '12 minutes'
+                  AND s.next_eval_at >= s.evaluated_at + interval '5 minutes', false) AS on_schedule`;
 
 const LIST_SLOS_SQL = `
   SELECT ${COLUMNS}

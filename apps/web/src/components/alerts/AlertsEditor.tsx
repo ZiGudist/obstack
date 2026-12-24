@@ -14,6 +14,7 @@ import {
   type NotificationChannelRow,
 } from "@/lib/alert-types";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
+import type { SloRow } from "@/lib/slo-types";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -27,6 +28,7 @@ import {
 import {
   chosenFilters,
   conditionFrom,
+  draftForSlo,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
@@ -393,20 +395,23 @@ function FilterValue({
 
 function RuleForm({
   rule,
+  slo,
   channels,
   onDone,
 }: {
   rule: AlertRuleRow | null;
+  /** The objective that a new rule starts from. */
+  slo?: SloRow;
   channels: NotificationChannelRow[];
   onDone: () => void;
 }) {
   const { notice, pending, call } = useAlertMutation();
-  const [name, setName] = useState(rule?.name ?? "");
+  const [name, setName] = useState(rule?.name ?? slo?.name ?? "");
   const [severity, setSeverity] = useState<AlertSeverity>(rule?.severity ?? "warning");
-  const [channelId, setChannelId] = useState(rule?.channelId ?? channels[0]?.id ?? "");
+  const [channelId, setChannelId] = useState(rule?.channelId ?? slo?.channelId ?? channels[0]?.id ?? "");
   const [runbook, setRunbook] = useState(rule?.runbook ?? "");
   const [draft, setDraft] = useState<ConditionDraft>(
-    rule ? draftFrom(rule.condition) : EMPTY_DRAFT,
+    rule ? draftFrom(rule.condition) : slo ? draftForSlo(slo) : EMPTY_DRAFT,
   );
   const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(draft.source === "metric" ? ATTRIBUTES_PATH : null);
 
@@ -549,8 +554,8 @@ function RuleForm({
   );
 }
 
-export function NewRuleButton({ channels }: { channels: NotificationChannelRow[] }) {
-  const [open, setOpen] = useState(false);
+export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
+  const [open, setOpen] = useState(slo !== undefined);
   return (
     <div className="text-right">
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
@@ -559,7 +564,7 @@ export function NewRuleButton({ channels }: { channels: NotificationChannelRow[]
       </button>
       {open && (
         <div className="text-left">
-          <RuleForm rule={null} channels={channels} onDone={() => setOpen(false)} />
+          <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
         </div>
       )}
     </div>

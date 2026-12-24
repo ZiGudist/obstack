@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import type { AlertCondition } from "@/lib/alert-types";
+import { validateAlertCondition, type AlertCondition } from "@/lib/alert-types";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
-import { chosenFilters, conditionFrom, draftFrom, filterHint, noDataHint, withMetric } from "./condition-draft";
+import { slos } from "@/mock/slos";
+import { chosenFilters, conditionFrom, draftForSlo, draftFrom, filterHint, noDataHint, withMetric } from "./condition-draft";
 
 // run with: npm test --workspace apps/web
 //
@@ -44,6 +45,25 @@ test("a filter whose value is not chosen yet is not a filter, and an empty value
   const draft = draftFrom({ ...metric, filters: { queue: "tickets" } });
   const filters = [...draft.filters, { key: "host", value: null }, { key: "zone", value: "" }];
   assert.deepEqual((conditionFrom({ ...draft, filters }) as typeof metric).filters, { queue: "tickets", zone: "" });
+});
+
+test("a rule for an objective watches its service, and asks for a threshold", () => {
+  const [service] = slos.filter((slo) => slo.indicator.service === "gateway" && slo.indicator.kind === "latency");
+  const [everything] = slos.filter((slo) => slo.indicator.service === null);
+  const draft = draftForSlo(service);
+  assert.equal(draft.threshold, "");
+  assert.deepEqual(conditionFrom({ ...draft, threshold: "2000" }), {
+    source: "trace",
+    signal: "p95_ms",
+    service: "gateway",
+    window: "15m",
+    op: ">",
+    threshold: 2000,
+    onNoData: "alert",
+  });
+  const all = conditionFrom({ ...draftForSlo(everything), threshold: "5" });
+  assert.equal((all as { service: string | null }).service, null);
+  assert.ok(validateAlertCondition(all).ok);
 });
 
 test("choosing a metric sets its type, and an aggregation that this type has", () => {

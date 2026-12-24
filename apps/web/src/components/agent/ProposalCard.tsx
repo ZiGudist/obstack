@@ -58,7 +58,7 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
             disabled={working}
             onClick={() => decide(true)}
             className="glass glass-press rounded-full px-4 py-1.5 text-[13px] font-medium text-bg disabled:opacity-60"
-            style={{ "--glass-tint": "rgb(255 255 255 / 0.88)", "--glass-solid": "#ffffff" } as React.CSSProperties}
+            style={{ "--glass-tint": "var(--bright, rgb(255 255 255 / 0.88))", "--glass-solid": "var(--bright, #ffffff)" } as React.CSSProperties}
           >
             {incident ? "Open incident" : "Add alert rule"}
           </button>

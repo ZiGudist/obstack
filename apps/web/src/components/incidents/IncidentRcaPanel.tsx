@@ -126,7 +126,7 @@ export function IncidentRcaPanel({
         >
           <Sparkles className="h-4 w-4" />
           Generate root-cause analysis
-          <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">one Explain run</span>
+          <span className="font-mono text-[10px] uppercase tracking-widest opacity-[var(--dimmed,0.7)]">one Explain run</span>
         </button>
         <p className="text-center font-mono text-[10px] text-faint">{explainCounterLine(used, quota)}</p>
       </div>

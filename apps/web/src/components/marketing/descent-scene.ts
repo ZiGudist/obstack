@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { bellGeometry, rng } from "@/components/world/creature";
-import { STRATA, STRATUM_HEIGHT, type StratumLook } from "./strata";
+import { bellGeometry, paint, rng } from "@/components/world/creature";
+import type { Look } from "@/lib/look";
+import { STRATA, STRATUM_HEIGHT, WORLDS, type StratumLook } from "./strata";
 
 /**
  * The landing page's world: one agent run drawn as one living creature.
@@ -24,6 +25,7 @@ export interface DescentScene {
   /** Camera height in world units: above 0 is sky, the seabed is `FLOOR_Y`. */
   setDepth(y: number): void;
   setPointer(x: number, y: number): void;
+  setLook(look: Look): void;
   /** 0 before anything has surfaced, 1 once the planet is up and the creature has leapt. */
   setArrival(t: number): void;
   resize(width: number, height: number, dpr: number): void;
@@ -96,7 +98,7 @@ function stemCurve(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3(points, false, "centripetal");
 }
 
-export function createDescentScene(canvas: HTMLCanvasElement, options: { small: boolean }): DescentScene {
+export function createDescentScene(canvas: HTMLCanvasElement, options: { small: boolean; look: Look }): DescentScene {
   const { small } = options;
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -127,9 +129,22 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
     uLine: { value: new THREE.Color() },
     uBody: { value: new THREE.Color() },
     uPulse: { value: 1 },
-    uAlarm: { value: new THREE.Color("#ff5a3c") },
+    uAlarm: { value: new THREE.Color() },
     uSky: { value: 1 },
     uArrival: { value: 1 },
+    uZenith: { value: new THREE.Color() },
+    uHorizon: { value: new THREE.Color() },
+    uPlanetNight: { value: new THREE.Color() },
+    uPlanetDay: { value: new THREE.Color() },
+    uPlanetBelt: { value: new THREE.Color() },
+    uRing: { value: new THREE.Color() },
+    uInk: { value: new THREE.Color() },
+    uMoon: { value: new THREE.Color() },
+    uCloud: { value: new THREE.Color() },
+    uSeabed: { value: new THREE.Color() },
+    uPod: { value: new THREE.Color() },
+    uDeadPod: { value: new THREE.Color() },
+    uFilm: { value: 1 },
   };
 
   // ── backdrop: alien sky above the water, a flat colour world below it
@@ -163,6 +178,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
           }`,
         fragmentShader: /* glsl */ `
           uniform vec3 uTop, uBottom, uLine;
+          uniform vec3 uZenith, uHorizon, uPlanetNight, uPlanetDay, uPlanetBelt, uRing, uInk, uMoon, uCloud;
           uniform float uSky, uTime, uNarrow, uArrival;
           varying vec3 vDir;
           varying vec2 vPos;
@@ -178,9 +194,8 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
             float shaft = sin(vPos.x * 5. + vPos.y * 1.6 + uTime * .12) * sin(vPos.x * 11. - vPos.y * 2. - uTime * .07);
             water += .035 * shaft * smoothstep(-.6, 1., vPos.y);
 
-            vec3 zenith = vec3(.455, .800, .765), horizon = vec3(.957, .937, .510);
             float up = clamp(d.y * 2.1, 0., 1.);
-            vec3 sky = mix(horizon, zenith, pow(up, .75));
+            vec3 sky = mix(uHorizon, uZenith, pow(up, .75));
 
             /* the ringed planet: contour bands, a hard terminator, a ring that passes behind and in front */
             vec3 c = normalize(mix(vec3(.285, .205, -1.), vec3(.10, .075, -1.), uNarrow) - vec3(0., (1. - uArrival) * .5, 0.));
@@ -198,18 +213,18 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
             float wobble = sin(n.x * 5. + lat * 9.) * .035 + sin(n.x * 11. - lat * 4.) * .015;
             float belts = (lat + wobble) * 6.5;
             float light = dot(n, normalize(vec3(-.55, .5, .62)));
-            vec3 planet = mix(vec3(.773, .165, .463), vec3(1., .478, .337), smoothstep(-.05, .1, light));
-            planet = mix(planet, vec3(1., .667, .46), step(.5, fract(belts * .5)) * smoothstep(.0, .12, light) * .8);
-            planet = mix(planet, vec3(.075, .055, .47), band(belts, .9) * .75);
-            planet = mix(planet, vec3(.075, .055, .47), smoothstep(1. - edge * 3., 1. - edge, r));
+            vec3 planet = mix(uPlanetNight, uPlanetDay, smoothstep(-.05, .1, light));
+            planet = mix(planet, uPlanetBelt, step(.5, fract(belts * .5)) * smoothstep(.0, .12, light) * .8);
+            planet = mix(planet, uInk, band(belts, .9) * .75);
+            planet = mix(planet, uInk, smoothstep(1. - edge * 3., 1. - edge, r));
 
             vec2 rq = mat2(.93, -.367, .367, .93) * q;
             float rr = length(vec2(rq.x, rq.y * 4.6));
             float ring = smoothstep(1.34, 1.36, rr) * (1. - smoothstep(2.02, 2.04, rr));
             float gap = smoothstep(1.66, 1.68, rr) * (1. - smoothstep(1.74, 1.76, rr));
             float inFront = step(rq.y, 0.);
-            vec3 ringColor = mix(vec3(.996, .965, .80), vec3(1., .478, .337), step(1.75, rr) * .55);
-            ringColor = mix(ringColor, vec3(.075, .055, .47), band(rr * 9., .5) * .6);
+            vec3 ringColor = mix(uRing, uPlanetDay, step(1.75, rr) * .55);
+            ringColor = mix(ringColor, uInk, band(rr * 9., .5) * .6);
 
             float behind = ring * (1. - gap) * (1. - inFront) * (1. - disc);
             sky = mix(sky, ringColor, behind * .92);
@@ -221,11 +236,11 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
             float md = acos(clamp(dot(d, mc), -1., 1.)) / .032;
             float moon = 1. - smoothstep(.96, 1., md);
             float crescent = smoothstep(.9, .95, length((d.xy - mc.xy) / .032 - vec2(-.45, .35)));
-            sky = mix(sky, mix(vec3(1., .985, .87), vec3(.075, .055, .47), crescent * .85), moon);
+            sky = mix(sky, mix(uMoon, uInk, crescent * .85), moon);
 
             /* thin cloud contours near the horizon */
             float cloud = d.y * 34. + sin(d.x * 7. + uTime * .03) * .9 + sin(d.x * 17.) * .3;
-            sky = mix(sky, vec3(1., .985, .87), band(cloud, .4) * smoothstep(.26, .02, d.y) * (1. - disc) * .8);
+            sky = mix(sky, uCloud, band(cloud, .4) * smoothstep(.26, .02, d.y) * (1. - disc) * .8);
 
             vec3 color = mix(water, sky, uSky);
             color += (hash(gl_FragCoord.xy) - .5) / 128.;
@@ -259,19 +274,19 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
 
   const membraneGeometry = keep(new THREE.PlaneGeometry(320, 320, small ? 110 : 170, small ? 110 : 170));
   membraneGeometry.rotateX(-Math.PI / 2);
-  STRATA.slice(1).forEach((below, i) => {
-    const above = STRATA[i];
+  const membranes = STRATA.slice(1).map((_, i) => {
+    const uniforms = {
+      ...shared,
+      uBelow: { value: new THREE.Color() },
+      uBelowLine: { value: new THREE.Color() },
+      uAbove: { value: new THREE.Color() },
+      uSeed: { value: i * 7.3 },
+    };
     const material = keep(
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
         transparent: true,
-        uniforms: {
-          ...shared,
-          uBelow: { value: new THREE.Color(below.fog) },
-          uBelowLine: { value: new THREE.Color(below.membrane) },
-          uAbove: { value: new THREE.Color(i === 0 ? "#9fc4ff" : above.fog) },
-          uSeed: { value: i * 7.3 },
-        },
+        uniforms,
         vertexShader: /* glsl */ `
           ${SWELL}
           varying vec3 vWorld;
@@ -305,6 +320,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
     mesh.position.y = -i * STRATUM_HEIGHT;
     mesh.renderOrder = i === 0 ? 1 : 0;
     scene.add(mesh);
+    return uniforms;
   });
 
   // ── the creatures: one near, a drift of others behind it. Every run is one.
@@ -410,7 +426,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
         ${FOG}
         ${PULSE}
         uniform vec3 uLine, uBody, uAlarm;
-        uniform float uTime, uSky;
+        uniform float uTime, uSky, uFilm;
         uniform sampler2D uBehind;
         uniform vec2 uPixels;
         varying vec3 vNormalW, vWorld;
@@ -437,7 +453,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
             texture2D(uBehind, at + bend * 1.2).b
           );
           vec3 body = mix(seen, uBody, mix(.20, .12, uSky));
-          body = mix(body, film, .10 + .30 * rim * rim);
+          body = mix(body, film, (.10 + .30 * rim * rim) * uFilm);
           body += .05 + .16 * smoothstep(.35, .0, vUv.y);
           /* one hard window of light up and to the left, and its echo on the far rim */
           float window_ = smoothstep(.945, .965, dot(n, normalize(vec3(-.34, .46, 1.))));
@@ -667,14 +683,14 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
           fragmentShader: /* glsl */ `
             ${FOG}
             ${TERRAIN}
-            uniform vec3 uLine;
+            uniform vec3 uLine, uSeabed;
             varying vec3 vWorld;
             void main() {
               float v = terrain(vWorld.xz) * 2.6;
               float w = fwidth(v);
               float line = 1. - smoothstep(.6, 1.6, (.5 - abs(fract(v) - .5)) / max(w, 1e-4));
               line *= 1. - smoothstep(.4, .95, w);
-              vec3 color = mix(vec3(.008, .11, .095), uLine, line * .55);
+              vec3 color = mix(uSeabed, uLine, line * .55);
               gl_FragColor = vec4(mix(color, uFog, fogAt(vWorld)), 1.);
             }`,
         }),
@@ -722,7 +738,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
             }`,
           fragmentShader: /* glsl */ `
             ${FOG}
-            uniform vec3 uLine, uBody, uAlarm;
+            uniform vec3 uLine, uBody, uAlarm, uPod, uDeadPod;
             uniform float uTime;
             varying vec3 vNormalW, vWorld;
             varying vec2 vUv, vPod;
@@ -732,13 +748,13 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
               float v = vUv.y * 11.;
               float line = 1. - smoothstep(.5, 1.4, (.5 - abs(fract(v) - .5)) / max(fwidth(v), 1e-4));
               float breath = .55 + .45 * sin(uTime * 1.5 + vPod.y);
-              vec3 alive = mix(vec3(.01, .16, .13), uBody, pow(facing, 2.6) * breath * .85);
+              vec3 alive = mix(uPod, uBody, pow(facing, 2.6) * breath * .85);
               alive = mix(alive, uLine, max(outline, line * .7));
               /* the dead one: dark shell, coral seams, an ember that will not settle */
               float crack = 1. - smoothstep(.0, .035, abs(vUv.x - .5 + sin(vUv.y * 21.) * .035 + sin(vUv.y * 47.) * .012));
               crack = max(crack, 1. - smoothstep(.0, .02, abs(vUv.x - .27 + sin(vUv.y * 17.) * .04)));
               float ember = .7 + .3 * sin(uTime * 9.) * sin(uTime * 5.3);
-              vec3 dead = mix(vec3(.05, .012, .02), uAlarm, max(max(outline, crack), line * .45) * ember);
+              vec3 dead = mix(uDeadPod, uAlarm, max(max(outline, crack), line * .45) * ember);
               vec3 color = mix(alive, dead, vPod.x);
               gl_FragColor = vec4(mix(color, uFog, fogAt(vWorld)), 1.);
             }`,
@@ -786,7 +802,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
 
   // ── camera and colour, both functions of one number
 
-  const looks = STRATA.map((s) => ({
+  const mixable = (s: StratumLook) => ({
     top: new THREE.Color(s.top),
     bottom: new THREE.Color(s.bottom),
     fog: new THREE.Color(s.fog),
@@ -794,9 +810,34 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
     body: new THREE.Color(s.body),
     density: s.density,
     token: s.token,
-  }));
-  type Look = (typeof looks)[number];
-  const blend = (a: Look, b: Look, t: number) => {
+  });
+  type Stratum = ReturnType<typeof mixable>;
+  let strata: Stratum[] = [];
+  const setLook = (look: Look) => {
+    const world = WORLDS[look];
+    strata = world.strata.map(mixable);
+    paint(shared.uZenith.value, world.zenith);
+    paint(shared.uHorizon.value, world.horizon);
+    paint(shared.uPlanetNight.value, world.planetNight);
+    paint(shared.uPlanetDay.value, world.planetDay);
+    paint(shared.uPlanetBelt.value, world.planetBelt);
+    paint(shared.uRing.value, world.ring);
+    paint(shared.uInk.value, world.ink);
+    paint(shared.uMoon.value, world.moon);
+    paint(shared.uCloud.value, world.cloud);
+    paint(shared.uSeabed.value, world.seabed);
+    paint(shared.uPod.value, world.pod);
+    paint(shared.uDeadPod.value, world.deadPod);
+    paint(shared.uAlarm.value, world.alarm);
+    shared.uFilm.value = world.film;
+    membranes.forEach((membrane, i) => {
+      paint(membrane.uAbove.value, i === 0 ? world.underside : world.strata[i].fog);
+      paint(membrane.uBelow.value, world.strata[i + 1].fog);
+      paint(membrane.uBelowLine.value, world.strata[i + 1].membrane);
+    });
+  };
+  setLook(options.look);
+  const blend = (a: Stratum, b: Stratum, t: number) => {
     backdropUniforms.uTop.value.lerpColors(a.top, b.top, t);
     backdropUniforms.uBottom.value.lerpColors(a.bottom, b.bottom, t);
     shared.uFog.value.lerpColors(a.fog, b.fog, t);
@@ -834,7 +875,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
         t = 0.5 + 0.5 * THREE.MathUtils.smoothstep(sinceLast, 0, 1.2);
       }
     }
-    blend(looks[a], looks[Math.min(looks.length - 1, a + 1)], t);
+    blend(strata[a], strata[Math.min(strata.length - 1, a + 1)], t);
     shared.uSky.value = a === 0 ? 1 - t : 0;
 
     const narrow = width / height < 0.85;
@@ -878,6 +919,7 @@ export function createDescentScene(canvas: HTMLCanvasElement, options: { small: 
     setDepth(y) {
       depth = y;
     },
+    setLook,
     setArrival(t) {
       shared.uArrival.value = t;
     },

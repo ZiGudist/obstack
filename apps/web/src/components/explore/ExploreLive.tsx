@@ -51,7 +51,7 @@ import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
 /* tick/grid styling copied from ExploreChart.tsx for visual consistency */
 const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
-const GRID_COLOR = "rgba(59,67,137,0.45)";
+const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
   if (!Number.isFinite(v)) return "—";
@@ -321,7 +321,7 @@ export function ExploreLive({
               />
               <Tooltip
                 content={<MiniTooltip />}
-                cursor={chartType === "bar" ? { fill: "rgba(48,56,69,0.25)" } : { stroke: GRID_COLOR }}
+                cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
               />
               {seriesNames.map((name, i) => {
                 const color = palette[i % palette.length];

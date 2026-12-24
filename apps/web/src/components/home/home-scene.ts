@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { bellGeometry, rng } from "@/components/world/creature";
+import { bellGeometry, paint, rng, type Paint } from "@/components/world/creature";
+import type { Look } from "@/lib/look";
 
 /**
  * The workspace as one living creature: the landing page's siphonophore, with
@@ -16,6 +17,7 @@ export interface HomeScene {
   /** 0 is healthy, 1 is every bell of the colony turned. */
   setSick(shares: number[]): void;
   setMood(mood: { listening: boolean; reading: boolean; speaking: boolean; lit: number }): void;
+  setLook(look: Look): void;
   /** Steps back and dims, so what the agent pulled up has the room. */
   setAside(aside: boolean): void;
   setPointer(x: number, y: number): void;
@@ -38,7 +40,62 @@ const BUILD: [number, number][] = [
   [0.94, 1.42],
   [1.06, 1.06],
 ];
-const COLORS = ["#6cb4ff", "#b693ff", "#ffb43f", "#ff74b1", "#3de6a0"];
+
+interface HomePaint {
+  /** The backdrop, from the bottom of the screen to the top. */
+  deep: Paint;
+  middle: Paint;
+  high: Paint;
+  fog: string;
+  line: string;
+  /** The two sheets of water: their colour, and the contour lines on them. */
+  surface: [string, string];
+  floor: [string, string];
+  alarm: string;
+  /** How far a turned bell darkens as it glows. */
+  ember: number;
+  /** The five layers, in the order of `COLONIES`. */
+  layers: string[];
+}
+const BRIGHT_LAYERS = ["#6cb4ff", "#b693ff", "#ffb43f", "#ff74b1", "#3de6a0"];
+const PAINT: Record<Look, HomePaint> = {
+  ocean: {
+    deep: [0.105, 0.065, 0.36],
+    middle: [0.27, 0.13, 0.7],
+    high: [0.165, 0.25, 0.9],
+    fog: "#4322b0",
+    line: "#e9e4ff",
+    surface: ["#2b46ea", "#8d9bff"],
+    floor: ["#3b1c96", "#8a63e6"],
+    alarm: "#ff5a3c",
+    ember: 0.18,
+    layers: BRIGHT_LAYERS,
+  },
+  dark: {
+    deep: "#0f1012",
+    middle: "#17191d",
+    high: "#24272c",
+    fog: "#17191d",
+    line: "#e4e6ea",
+    surface: ["#24272c", "#565c68"],
+    floor: ["#131518", "#4b505a"],
+    alarm: "#ff5a3c",
+    ember: 0.18,
+    layers: BRIGHT_LAYERS,
+  },
+  light: {
+    deep: "#f5f6f8",
+    middle: "#eff1f5",
+    high: "#ffffff",
+    fog: "#eff1f5",
+    line: "#1d2027",
+    surface: ["#ffffff", "#aab1bf"],
+    floor: ["#f2f4f7", "#a3abba"],
+    alarm: "#e23a1c",
+    ember: 0.07,
+    layers: ["#2f86ff", "#8a55ff", "#ff9d0a", "#f43f91", "#0fbf7a"],
+  },
+};
 
 const MOVE = /* glsl */ `
   uniform float uTime;
@@ -98,9 +155,13 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
   const shared = {
     uTime: { value: 0 },
     uPointer: { value: new THREE.Vector3(0, 999, 0) },
-    uFog: { value: new THREE.Color("#4322b0") },
-    uLine: { value: new THREE.Color("#e9e4ff") },
-    uAlarm: { value: new THREE.Color("#ff5a3c") },
+    uDeep: { value: new THREE.Color() },
+    uMiddle: { value: new THREE.Color() },
+    uHigh: { value: new THREE.Color() },
+    uFog: { value: new THREE.Color() },
+    uLine: { value: new THREE.Color() },
+    uAlarm: { value: new THREE.Color() },
+    uEmber: { value: 0 },
     uDim: { value: 0 },
     // A phone sees the creature from further away, through the same amount of water.
     uMurk: { value: small ? 0.0078 : 0.0135 },
@@ -120,12 +181,13 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
         vertexShader: /* glsl */ `varying vec2 vPos; void main() { vPos = position.xy; gl_Position = vec4(position.xy, 0., 1.); }`,
         fragmentShader: /* glsl */ `
           uniform float uTime;
+          uniform vec3 uDeep, uMiddle, uHigh;
           varying vec2 vPos;
           float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           void main() {
             float y = vPos.y * .5 + .5;
-            vec3 color = mix(vec3(.105, .065, .36), vec3(.27, .13, .70), smoothstep(.02, .5, y));
-            color = mix(color, vec3(.165, .25, .90), smoothstep(.46, .92, y));
+            vec3 color = mix(uDeep, uMiddle, smoothstep(.02, .5, y));
+            color = mix(color, uHigh, smoothstep(.46, .92, y));
             float shaft = sin(vPos.x * 5. + vPos.y * 1.6 + uTime * .12) * sin(vPos.x * 11. - vPos.y * 2. - uTime * .07);
             color += .03 * shaft * smoothstep(.2, 1., y);
             color += (hash(gl_FragCoord.xy) - .5) / 128.;
@@ -139,10 +201,8 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
   scene.add(backdrop);
 
   const waterGeometry = keep(new THREE.PlaneGeometry(240, 240, small ? 80 : 130, small ? 80 : 130).rotateX(-Math.PI / 2));
-  for (const [y, base, line, seed] of [
-    [SURFACE, "#2b46ea", "#8d9bff", 0],
-    [-13, "#3b1c96", "#8a63e6", 7.3],
-  ] as const) {
+  const sheets = [SURFACE, -13].map((y, i) => {
+    const uniforms = { ...shared, uBase: { value: new THREE.Color() }, uContour: { value: new THREE.Color() }, uSeed: { value: i * 7.3 } };
     const water = new THREE.Mesh(
       waterGeometry,
       keep(
@@ -150,7 +210,7 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
           side: THREE.DoubleSide,
           transparent: true,
           depthWrite: false,
-          uniforms: { ...shared, uBase: { value: new THREE.Color(base) }, uContour: { value: new THREE.Color(line) }, uSeed: { value: seed } },
+          uniforms,
           vertexShader: /* glsl */ `
             ${SWELL}
             varying vec3 vWorld;
@@ -177,7 +237,8 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
     water.position.y = y;
     water.renderOrder = -5;
     scene.add(water);
-  }
+    return uniforms;
+  });
 
   // ── the creature
 
@@ -265,7 +326,7 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
   const bellUniforms = {
     ...shared,
     uSick: { value: [0, 0, 0, 0, 0] },
-    uColors: { value: COLORS.map((color) => new THREE.Color(color)) },
+    uColors: { value: COLONIES.map(() => new THREE.Color()) },
     uListening: { value: 0 },
     uSpeaking: { value: 0 },
     uLit: { value: -1 },
@@ -323,6 +384,7 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
           ${FOG}
           ${SIGNALS}
           uniform vec3 uLine, uAlarm;
+          uniform float uEmber;
           uniform sampler2D uBehind;
           uniform vec2 uPixels;
           varying vec3 vNormalW, vWorld, vTone;
@@ -351,7 +413,7 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
             vec3 ink = mix(uLine, vTone, .35);
             vec3 color = mix(body, ink, clamp(outline * .9 + rib * .38 + hem * .9, 0., 1.));
             /* turned: a dark shell with coral seams, and an ember that will not settle */
-            float ember = .82 + .18 * sin(uTime * 7. + vSeed * 9.) * sin(uTime * 4.3 + vSeed);
+            float ember = 1. - uEmber + uEmber * sin(uTime * 7. + vSeed * 9.) * sin(uTime * 4.3 + vSeed);
             vec3 turned = mix(mix(body, uAlarm, .72), vec3(1., .72, .58), clamp(outline * .8 + rib * .6 + hem, 0., 1.)) * ember + window_ * .4;
             color = mix(color, turned, vSick);
             float alpha = .76 + .24 * max(max(outline, hem), max(window_, vSick));
@@ -559,6 +621,21 @@ export function createHomeScene(canvas: HTMLCanvasElement, { small }: { small: b
     },
     setMood({ listening, reading, speaking, lit }) {
       Object.assign(goal, { listening: +listening, reading: +reading, speaking: +speaking, lit });
+    },
+    setLook(look) {
+      const { deep, middle, high, fog, line, alarm, ember, surface, floor, layers } = PAINT[look];
+      paint(shared.uDeep.value, deep);
+      paint(shared.uMiddle.value, middle);
+      paint(shared.uHigh.value, high);
+      paint(shared.uFog.value, fog);
+      paint(shared.uLine.value, line);
+      paint(shared.uAlarm.value, alarm);
+      shared.uEmber.value = ember;
+      [surface, floor].forEach(([base, contour], i) => {
+        paint(sheets[i].uBase.value, base);
+        paint(sheets[i].uContour.value, contour);
+      });
+      layers.forEach((color, i) => paint(bellUniforms.uColors.value[i], color));
     },
     setAside(on) {
       goal.aside = +on;

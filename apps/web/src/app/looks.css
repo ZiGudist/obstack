@@ -1,0 +1,340 @@
+/*
+ * Dark, which is the default, and Light. Every other stylesheet describes Ocean,
+ * and these are only its colours, exchanged: the layout is the same in all three.
+ * `data-look` is on `<html>` (`lib/look.ts`), and the landing page's half of this
+ * is `descent-looks.css`.
+ *
+ * Dark is graphite and Light is paper. Neither has the sea: colour is left to
+ * the layers and to what needs attention.
+ */
+
+/* The quietest ink is already at the limit here, so nothing is dimmed on top of it. */
+:is([data-look="dark"], [data-look="light"]) {
+  --dimmed: 1;
+}
+:is([data-look="dark"], [data-look="light"]) :is(.text-faint\/60, .text-faint\/70) {
+  color: var(--color-faint);
+}
+
+html[data-look="dark"] {
+  --color-bg: #0f1012;
+  --color-surface: #16181b;
+  --color-raised: #1f2226;
+  --color-overlay: #2a2d33;
+  --color-line: #2c2f36;
+  --color-line-strong: #4b505a;
+  --color-ink: #f1f2f4;
+  --color-mid: #b6bac3;
+  --color-faint: #959aa5;
+
+  --chart-grid: rgb(120 126 140 / 0.24);
+  --chart-cursor: rgb(120 126 140 / 0.14);
+  --chart-cursor-line: rgb(120 126 140 / 0.5);
+
+  /* the background as ink, where the token itself is see-through (`.glass-panel`) */
+  --paper: #0f1012;
+}
+
+html[data-look="light"] {
+  color-scheme: light;
+
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-raised: #eceef2;
+  --color-overlay: #e1e4ea;
+  --color-line: #dcdfe5;
+  --color-line-strong: #a9afbb;
+  --color-ink: #15171c;
+  --color-mid: #454b57;
+  --color-faint: #555c69;
+
+  /* The same hues, deep enough to be read as text on white and on their own tint. */
+  --color-api: #0a52b8;
+  --color-agent: #6b2fd6;
+  --color-tool: #8a4b00;
+  --color-llm: #a80f64;
+  --color-infra: #026844;
+  --color-err: #b01c05;
+  --color-warn: #6f5900;
+  --color-ok: #026844;
+
+  --chart-blue: #1f6fe0;
+  --chart-red: #cf3a1f;
+  --chart-amber: #b06a00;
+  --chart-pink: #c92c79;
+  --chart-grid: rgb(20 23 30 / 0.12);
+  --chart-cursor: rgb(20 23 30 / 0.06);
+  --chart-cursor-line: rgb(20 23 30 / 0.3);
+
+  --paper: #ffffff;
+  /* the one bright button of a card, which on paper is the dark one */
+  --bright: #15171c;
+}
+
+/* ── glass */
+
+[data-look="dark"] .glass {
+  --glass-tint: rgb(31 34 38 / 0.66);
+  --glass-solid: #1f2226;
+  --glass-shine: 0.36;
+  --glass-drop: 0 0.5rem 1.6rem rgb(0 0 0 / 0.3);
+}
+[data-look="dark"] .glass-panel {
+  --glass-tint: rgb(35 38 43 / 0.72);
+  --glass-shine: 0.36;
+  --glass-drop: 0 1.5rem 4rem rgb(0 0 0 / 0.55);
+  --color-bg: rgb(0 0 0 / 0.2);
+  --color-mid: #cdd0d7;
+  --color-faint: #b0b4be;
+}
+
+/* White light on white shows nothing, so a pane on paper has a drawn edge and a shadow. */
+[data-look="light"] .glass {
+  --glass-tint: rgb(255 255 255 / 0.74);
+  --glass-solid: #ffffff;
+  --glass-shine: 1;
+  --glass-drop: 0 0.4rem 1.4rem rgb(20 23 30 / 0.1);
+  box-shadow:
+    inset 0 0 0 1px rgb(20 23 30 / 0.12),
+    inset 1.5px 2px 1.5px -1px rgb(255 255 255 / var(--glass-shine)),
+    inset 0 -0.7rem 1rem -0.8rem rgb(20 23 30 / 0.07),
+    var(--glass-drop);
+}
+[data-look="light"] .glass .glass {
+  --glass-drop: 0 0 0 transparent;
+}
+[data-look="light"] .glass-press::after {
+  background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(20 23 30 / 0.09), transparent 4.5rem);
+}
+[data-look="light"] .glass-panel {
+  --glass-tint: rgb(255 255 255 / 0.82);
+  --glass-drop: 0 1.5rem 4rem rgb(20 23 30 / 0.2);
+  --color-bg: rgb(255 255 255 / 0.6);
+  --color-surface: rgb(20 23 30 / 0.03);
+  --color-raised: rgb(20 23 30 / 0.055);
+  --color-overlay: rgb(20 23 30 / 0.09);
+  --color-line: rgb(20 23 30 / 0.12);
+  --color-line-strong: rgb(20 23 30 / 0.34);
+  --color-mid: #3d434e;
+  --color-faint: #4f5663;
+}
+[data-look] :is(.glass-panel, .home-talk) .text-bg {
+  color: var(--paper);
+}
+[data-look="light"] .hover\:bg-white\/10:hover {
+  background: rgb(20 23 30 / 0.07);
+}
+
+/* ── the shell: no sea behind it */
+
+[data-look="dark"] .app-sea.app-sea,
+[data-look="light"] .app-sea.app-sea {
+  background: var(--color-bg);
+}
+/* A page scrolls under the top bar's words. */
+[data-look="dark"] .app-topbar::before {
+  background: rgb(15 16 18 / 0.62);
+}
+[data-look="light"] .app-topbar::before {
+  background: rgb(245 246 248 / 0.72);
+}
+/* A page scrolls under the top bar's words. */
+[data-look="dark"] .app-topbar::before {
+  background: rgb(15 16 18 / 0.62);
+}
+[data-look="light"] .app-topbar::before {
+  background: rgb(245 246 248 / 0.72);
+}
+[data-look="dark"] .app-rail {
+  --glass-tint: rgb(27 29 33 / 0.8);
+}
+[data-look="light"] .app-rail {
+  --glass-tint: rgb(255 255 255 / 0.86);
+}
+
+/* ── the agent's home */
+
+[data-look="dark"] .home-world {
+  background: linear-gradient(#25282e, #17191d 55%, #0f1012);
+}
+[data-look="light"] .home-world {
+  background: linear-gradient(#ffffff, #eef0f4 55%, #f5f6f8);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.home-words > p, .home-words > .home-hint, .home-deeper) {
+  color: var(--color-mid);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.home-deeper:hover, .home-layers li > span) {
+  color: var(--color-ink);
+}
+[data-look="dark"] .home-layers .glass {
+  --glass-tint: rgb(74 28 20 / 0.72);
+  --glass-solid: #4a1c14;
+}
+[data-look="light"] .home-layers .glass {
+  --glass-tint: rgb(255 255 255 / 0.86);
+  --glass-solid: #ffffff;
+  color: var(--color-ink);
+}
+[data-look="light"] .home-layers b {
+  color: var(--color-err);
+}
+[data-look="dark"] .home-talk {
+  --color-mid: #cdd0d7;
+  --color-faint: #b0b4be;
+  --color-api: #6cb4ff;
+  --color-warn: #ffd34d;
+  --color-line-strong: #4b505a;
+  --color-raised: rgb(42 45 51 / 0.7);
+  --color-surface: rgb(22 24 27 / 0.8);
+}
+[data-look="light"] .home-talk {
+  --color-mid: #3d434e;
+  --color-faint: #525966;
+  --color-api: #0a52b8;
+  --color-warn: #6f5900;
+  --color-line-strong: #a9afbb;
+  --color-raised: rgb(255 255 255 / 0.8);
+  --color-surface: rgb(255 255 255 / 0.86);
+}
+[data-look="light"] .home-scroll {
+  scrollbar-color: rgb(20 23 30 / 0.3) transparent;
+}
+
+/* ── the bar */
+
+:is([data-look="dark"], [data-look="light"]) .bar-key {
+  color: var(--color-mid);
+}
+:is([data-look="dark"], [data-look="light"]) :is(.bar-key:hover, .bar-key[aria-expanded="true"], .bar-key[data-here]) {
+  color: var(--color-ink);
+}
+[data-look="dark"] .bar-ask {
+  background: rgb(0 0 0 / 0.34);
+}
+[data-look="light"] .bar-ask {
+  background: rgb(20 23 30 / 0.055);
+  box-shadow: inset 0 0 0 1px rgb(20 23 30 / 0.14);
+}
+[data-look="light"] :is(.bar-key:hover, .bar-key[aria-expanded="true"]) {
+  background: rgb(20 23 30 / 0.08);
+}
+
+/* ── the way in: the picture is a frame of the landing page in the same look */
+
+[data-look="dark"] .doorway {
+  background-color: #16181b;
+  background-image: url("/doorway-dark.webp");
+}
+[data-look="light"] .doorway {
+  background-color: #eef0f4;
+  background-image: url("/doorway-light.webp");
+}
+[data-look="dark"] .doorway > div {
+  --glass-tint: rgb(22 24 27 / 0.78);
+  --glass-solid: #16181b;
+  --glass-shine: 0.4;
+  --color-ink: #f1f2f4;
+  --color-mid: #cdd0d7;
+  --color-faint: #b0b4be;
+  --color-raised: rgb(255 255 255 / 0.07);
+  --color-line: rgb(255 255 255 / 0.2);
+  --color-line-strong: rgb(255 255 255 / 0.5);
+  --color-err: #ff8a75;
+  color-scheme: dark;
+}
+[data-look="light"] .doorway > div {
+  --glass-tint: rgb(255 255 255 / 0.84);
+  --glass-solid: #ffffff;
+  --color-ink: #15171c;
+  --color-mid: #3d434e;
+  --color-faint: #525966;
+  --color-raised: #ffffff;
+  --color-line: rgb(20 23 30 / 0.24);
+  --color-line-strong: rgb(20 23 30 / 0.6);
+  --color-err: #b01c05;
+}
+[data-look="dark"] .doorway-button {
+  --glass-tint: #f1f2f4;
+  --glass-solid: #f1f2f4;
+  color: #0f1012;
+}
+[data-look="light"] .doorway-button {
+  --glass-tint: #15171c;
+  --glass-solid: #15171c;
+}
+
+/* ── the menu that changes the look: three small skies */
+
+.look-menu {
+  --width: 16.5rem;
+  position: fixed;
+  /* under its button, right edges together, and never off the side of a phone */
+  inset: var(--below) auto auto clamp(0.75rem, var(--beside) - var(--width), 100vw - var(--width) - 0.75rem);
+  width: var(--width);
+  margin: 0;
+  padding: 0.75rem;
+  border: 0;
+  border-radius: 1.6rem;
+  color: var(--color-ink);
+}
+.look-menu:popover-open {
+  display: flex;
+  justify-content: space-between;
+}
+/* It opens in the top layer, out of the pane its button sits on, so it has a page to blur. */
+.glass .look-menu.glass {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+}
+.look-menu label {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.look-menu input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.look-menu [data-swatch] {
+  --sky: #74ccc3, #f4ef82 64%;
+  --sea: #1f47f0;
+  --moon: #ff7a56;
+  width: 4rem;
+  height: 3rem;
+  border-radius: 0.8rem;
+  background:
+    linear-gradient(transparent 64%, var(--sea) 64%),
+    radial-gradient(circle at 68% 52%, var(--moon) 0.7rem, transparent calc(0.7rem + 0.5px)),
+    linear-gradient(var(--sky));
+  box-shadow: 0 0 0 1px rgb(128 132 142 / 0.45);
+}
+.look-menu [data-swatch="dark"] {
+  --sky: #16181b, #33373e 64%;
+  --sea: #0a0b0c;
+  --moon: #b6bac3;
+}
+.look-menu [data-swatch="light"] {
+  --sky: #ffffff, #eceef2 64%;
+  --sea: #cfd4dd;
+  --moon: #ffffff;
+}
+.look-menu label:hover [data-swatch] {
+  box-shadow: 0 0 0 1.5px var(--color-line-strong);
+}
+.look-menu label:has(:checked) [data-swatch] {
+  box-shadow:
+    0 0 0 2px var(--color-raised),
+    0 0 0 4px var(--color-ink);
+}
+.look-menu label:has(:focus-visible) {
+  outline: 2px solid var(--color-api);
+}

@@ -1,7 +1,10 @@
 import { Mark } from "./Mark";
 
-/** The mark and the name. Takes its colour from whatever it sits on. */
-export function Wordmark({ size = "sm", mono = false }: { size?: "sm" | "lg"; mono?: boolean }) {
+/**
+ * The mark and the name. Takes its colour from whatever it sits on. In a top bar
+ * (`bar`) the narrowest phones have room for the mark alone.
+ */
+export function Wordmark({ size = "sm", mono = false, bar = false }: { size?: "sm" | "lg"; mono?: boolean; bar?: boolean }) {
   return (
     <span
       className={`inline-flex items-center font-display leading-none font-extrabold [--w:122] ${
@@ -9,7 +12,7 @@ export function Wordmark({ size = "sm", mono = false }: { size?: "sm" | "lg"; mo
       }`}
     >
       <Mark height={size === "lg" ? 34 : 24} mono={mono} animated />
-      <span>obstack</span>
+      <span className={bar ? "max-[379px]:hidden" : undefined}>obstack</span>
     </span>
   );
 }

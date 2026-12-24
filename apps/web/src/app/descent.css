@@ -211,29 +211,48 @@
 .descent-quiet {
   display: none;
 }
-@media (min-width: 640px) {
+@media (min-width: 700px) {
   .descent-quiet {
     display: inline;
   }
+}
+.descent-look {
+  margin-inline: -0.5rem;
+  padding: 0.5rem;
+  border-radius: 999px;
+  opacity: 0.85;
+}
+.descent-look:hover {
+  opacity: 1;
+}
+.descent-look svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 @media (min-width: 1000px) {
   .descent-header nav {
     display: flex;
   }
 }
-/* All seven links need 1240px. Below that the last two, Changelog and Status,
-   are in the footer only. */
+/* All seven links need 1230px, at the shorter distance below. With less than that
+   the last two, Changelog and Status, are in the footer only. */
 @media (max-width: 1249px) {
   .descent-header nav a:nth-child(n + 6) {
     display: none;
   }
 }
-/* The five that are left need 1060px at the usual distance. */
-@media (min-width: 1000px) and (max-width: 1069px) {
+/* At the usual distance seven need 1300px and five need 1120px. */
+@media ((min-width: 1000px) and (max-width: 1129px)) or ((min-width: 1250px) and (max-width: 1309px)) {
   .descent-header,
   .descent-header nav,
   .descent-header > div {
     gap: 1rem;
+  }
+}
+/* Beside the five links there is no room for GitHub and Discord at first. */
+@media (min-width: 1000px) and (max-width: 1069px) {
+  .descent-header .descent-community {
+    display: none;
   }
 }
 
@@ -258,10 +277,22 @@
     gap: 0.5rem;
     padding-left: 1rem;
   }
+  .descent-header > div {
+    gap: 0.25rem;
+  }
+  .descent-look {
+    margin-inline: 0;
+    padding: 0.4rem;
+  }
   .descent-header .descent-button {
     padding: 0.7rem 0.9rem;
     font-size: 0.8125rem;
     text-align: center;
+  }
+}
+@media (max-width: 399px) {
+  .descent-header .descent-button {
+    padding-inline: 0.7rem;
   }
 }
 @media (min-width: 360px) {

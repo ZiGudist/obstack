@@ -186,7 +186,7 @@ function Main({ busy = false, onClick, children }: { busy?: boolean; onClick: ()
       disabled={busy}
       onClick={onClick}
       className="glass glass-press rounded-full px-5 py-2.5 text-[14px] font-medium text-bg disabled:opacity-60"
-      style={{ "--glass-tint": "rgb(255 255 255 / 0.9)", "--glass-solid": "#ffffff" } as React.CSSProperties}
+      style={{ "--glass-tint": "var(--bright, rgb(255 255 255 / 0.9))", "--glass-solid": "var(--bright, #ffffff)" } as React.CSSProperties}
     >
       {children}
     </button>

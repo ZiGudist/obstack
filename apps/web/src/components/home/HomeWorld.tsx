@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef } from "react";
 import Link from "next/link";
+import { useLook } from "@/components/shell/LookSwitch";
 import { HOME_LAYERS, sickShare, type HomeLayer, type LayerHealth } from "@/lib/home-health";
 import type { HomeScene } from "./home-scene";
 
@@ -14,9 +15,11 @@ const NAMES: Record<HomeLayer, string> = { api: "API", agent: "Agent", tool: "To
 export function HomeWorld({ layers, listening, speaking, reading, aside }: { layers: LayerHealth[]; listening: boolean; speaking: boolean; reading: HomeLayer | "other" | null; aside: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef<HTMLUListElement>(null);
+  const look = useLook();
   const world = useRef<{ scene: HomeScene; redraw: () => void } | null>(null);
 
   const tell = useEffectEvent((scene: HomeScene) => {
+    scene.setLook(look);
     scene.setSick(HOME_LAYERS.map((layer) => sickShare(layers.find((row) => row.layer === layer)?.errors ?? 0)));
     scene.setMood({ listening, speaking, reading: reading !== null, lit: reading && reading !== "other" ? HOME_LAYERS.indexOf(reading) : -1 });
     scene.setAside(aside);
@@ -25,7 +28,7 @@ export function HomeWorld({ layers, listening, speaking, reading, aside }: { lay
     if (!world.current) return;
     tell(world.current.scene);
     world.current.redraw();
-  }, [layers, listening, speaking, reading, aside]);
+  }, [look, layers, listening, speaking, reading, aside]);
 
   useEffect(() => {
     const surface = canvas.current;

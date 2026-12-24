@@ -20,7 +20,7 @@ import type { MetricSeriesResult } from "@/lib/metrics-types";
 
 /* tick/grid styling + fmtVal copied from ExploreLive.tsx for visual consistency (D391) */
 const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
-const GRID_COLOR = "rgba(59,67,137,0.45)";
+const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
   if (!Number.isFinite(v)) return "—";

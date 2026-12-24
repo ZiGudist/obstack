@@ -91,7 +91,7 @@ export function IssuesLive({ issues, total }: { issues: Issue[]; total: number }
               <section
                 key={issue.fingerprint}
                 className="rounded-lg border border-line bg-surface p-3.5"
-                style={issue.status === "resolved" ? { opacity: 0.65 } : undefined}
+                style={issue.status === "resolved" ? { opacity: "var(--dimmed, 0.65)" } : undefined}
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span

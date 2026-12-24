@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { useLook } from "@/components/shell/LookSwitch";
 import { STRATA, STRATUM_HEIGHT, type StratumId } from "./strata";
 
 export interface SpanTag {
@@ -43,6 +44,10 @@ export function DescentWorld({ tags }: { tags: readonly SpanTag[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tagsRef = useRef<HTMLDivElement>(null);
   const gaugeRef = useRef<HTMLElement>(null);
+  const look = useLook();
+  const latest = useEffectEvent(() => look);
+  const world = useRef<{ wear: (next: typeof look) => void } | null>(null);
+  useEffect(() => world.current?.wear(look), [look]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -78,7 +83,7 @@ export function DescentWorld({ tags }: { tags: readonly SpanTag[] }) {
       const small = window.innerWidth < 820;
       let scene: ReturnType<typeof createDescentScene>;
       try {
-        scene = createDescentScene(canvas, { small });
+        scene = createDescentScene(canvas, { small, look: latest() });
       } catch {
         return; // no WebGL: the flat strata stay
       }
@@ -210,6 +215,12 @@ export function DescentWorld({ tags }: { tags: readonly SpanTag[] }) {
         slow = 0;
       };
 
+      world.current = {
+        wear: (next) => {
+          scene.setLook(next);
+          dirty = true;
+        },
+      };
       const onScroll = () => {
         const y = depthFor(window.scrollY);
         if (still) {
@@ -290,6 +301,7 @@ export function DescentWorld({ tags }: { tags: readonly SpanTag[] }) {
 
       cleanup = () => {
         gsap.ticker.remove(tick);
+        world.current = null;
         root.removeEventListener("click", onLink);
         gsap.killTweensOf(window);
         middle.disconnect();

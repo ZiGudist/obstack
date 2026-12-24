@@ -13,6 +13,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { NotificationsBell } from "./NotificationsPanel";
+import { LookSwitch } from "./LookSwitch";
 import { StartTourButton } from "./TourGuide";
 import { ViewSwitch } from "./View";
 import { Wordmark } from "./Wordmark";
@@ -215,11 +216,11 @@ export function TopBar({ live, account }: { live: boolean; account: Account | nu
     // a separate span. A blurred parent would hide the page from a blurred child.
     <div className="app-topbar pointer-events-none absolute inset-x-0 top-0 z-30 flex h-12 items-center px-4">
       <Link href="/app" aria-label="Home" className="agent-only pointer-events-auto relative">
-        <Wordmark />
+        <Wordmark bar={!live} />
       </Link>
       <div className="relative ml-auto flex items-center gap-2 *:pointer-events-auto">
         {!live && (
-          <DemoSignUpLink className="glass-press h-8 rounded-full bg-ink px-3.5 text-[12.5px] font-semibold text-bg max-sm:[&>svg]:hidden">
+          <DemoSignUpLink className="glass-press h-8 rounded-full bg-ink px-3.5 text-[12.5px] font-semibold text-bg max-sm:px-3 max-sm:[&>svg]:hidden">
             Sign up
           </DemoSignUpLink>
         )}
@@ -232,8 +233,9 @@ export function TopBar({ live, account }: { live: boolean; account: Account | nu
           <span className="hidden sm:inline">Jump to…</span>
           <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9.5px]">⌘K</kbd>
         </button>
-        <div className="relative isolate flex h-8 items-center gap-1 px-1.5">
+        <div className="relative isolate flex h-8 items-center gap-1 px-1.5 max-sm:gap-0">
           <span aria-hidden className="glass glass-panel absolute inset-0 -z-10 rounded-full" />
+          <LookSwitch className="rounded-md p-1.5 text-mid transition-colors hover:bg-raised hover:text-ink [&>svg]:h-4 [&>svg]:w-4" />
           <StartTourButton />
           <NotificationsBell live={live} />
           <AccountMenu account={account} />

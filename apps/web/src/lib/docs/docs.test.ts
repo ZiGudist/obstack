@@ -245,6 +245,8 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "lib/mcp-types.ts": "the MCP contract the docs, the server and the live page share (S8.1 D647) — `lib/mcp-types.test.ts` guards it",
   "components/marketing/CommunityLinks.tsx": "GitHub and Discord, on every public page's header and footer — `CommunityLinks.test.tsx` guards it",
   "lib/community.ts": "the two addresses those links open",
+  "components/shell/LookSwitch.tsx": "the choice of look, in every public page's header and the app's top bar",
+  "lib/look.ts": "the three looks and the cookie that keeps the choice — `lib/look.test.ts` guards it",
   "components/shell/Wordmark.tsx": "the wordmark, on the public mount's own header",
   "components/shell/Mark.tsx": "the mark beside it: one stem, one bell per layer",
   "lib/change-types.ts": "the GitHub Actions deploy step (D671), which that connector's card shows — `lib/change-types.test.ts` guards it",

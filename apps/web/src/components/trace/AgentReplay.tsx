@@ -5,6 +5,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react"
 import { fmtMs } from "@/lib/format";
 import { tokensInOut } from "@/lib/llm-labels";
 import { layerColor, layerLabel } from "@/lib/layers";
+import { agentSteps } from "@/lib/span-tree";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Span, Trace } from "@/lib/types";
 
@@ -110,12 +111,8 @@ function StepCard({ span, active, index }: { span: Span; active: boolean; index:
 }
 
 export function AgentReplay({ trace }: { trace: Trace }) {
-  const steps = useMemo(() => {
-    const agent = trace.spans.find((s) => s.layer === "agent");
-    if (!agent) return trace.spans;
-    const inRun = trace.spans.filter((s) => s.id === agent.id || s.parentId === agent.id);
-    return [...inRun].sort((a, b) => a.startMs - b.startMs);
-  }, [trace]);
+  const steps = useMemo(() => agentSteps(trace.spans), [trace]);
+  const others = trace.spans.length - steps.length;
 
   const [current, setCurrent] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -170,7 +167,7 @@ export function AgentReplay({ trace }: { trace: Trace }) {
 
       <div ref={containerRef} className="relative ml-2 space-y-3 border-l border-line-strong pl-5">
         {steps.map((s, i) => (
-          <div key={s.id} className="relative">
+          <div key={i} className="relative">
             <button
               type="button"
               onClick={() => setCurrent(i)}
@@ -184,6 +181,11 @@ export function AgentReplay({ trace }: { trace: Trace }) {
           </div>
         ))}
       </div>
+      {others > 0 && (
+        <p className="mt-3 font-mono text-[11px] text-faint">
+          {others === 1 ? "1 other span of this trace is" : `${others} other spans of this trace are`} in the waterfall.
+        </p>
+      )}
     </div>
   );
 }

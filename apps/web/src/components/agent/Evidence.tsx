@@ -7,6 +7,8 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import type { AgentPanel } from "@/lib/agent-types";
 import { fmtClock, fmtMs, fmtVal } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
+import { barIn, timeSpan } from "@/lib/span-tree";
+import { ParentMark, ParentNotes } from "@/components/trace/ParentNotes";
 
 /**
  * What the agent pulled up, newest first. Beside the chat, the one that says
@@ -75,24 +77,28 @@ function Body({ panel }: { panel: AgentPanel }) {
 const Nothing = ({ children }: { children: string }) => <p className="px-3.5 py-3 text-[13px] text-mid">{children}</p>;
 
 function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> }) {
-  const total = Math.max(panel.durationMs, 1);
+  const scale = timeSpan(panel.durationMs, panel.spans);
   return (
     <div className="max-h-[26rem] overflow-y-auto py-2">
       <ol>
-        {panel.spans.map((span) => {
+        {panel.spans.map((span, i) => {
           const failed = span.status === "error";
+          const { left, width } = barIn(scale, span.startMs, span.startMs + span.durationMs);
           return (
-            <li key={span.id} className="px-3.5 py-[5px]">
+            <li key={i} className="px-3.5 py-[5px]">
               <div className="flex items-center gap-3">
-                <span className="w-[46%] shrink-0 truncate text-[12.5px]" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }} title={`${span.service}, ${span.name}`}>
-                  <span className={failed ? "text-ink" : "text-mid"}>{span.name}</span>
+                <span className="flex w-[46%] shrink-0 items-center gap-1.5 text-[12.5px]" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }}>
+                  <span className={`truncate ${failed ? "text-ink" : "text-mid"}`} title={`${span.service}, ${span.name}`}>
+                    {span.name}
+                  </span>
+                  {span.top && <ParentMark top={span.top} />}
                 </span>
                 <span className="relative h-2 min-w-0 flex-1 rounded-full bg-raised">
                   <span
                     className="absolute inset-y-0 rounded-full"
                     style={{
-                      left: `${Math.min((span.startMs / total) * 100, 99)}%`,
-                      width: `max(3px, ${Math.min((span.durationMs / total) * 100, 100 - Math.min((span.startMs / total) * 100, 99))}%)`,
+                      left: `min(${left}%, 100% - 3px)`,
+                      width: `max(3px, ${width}%)`,
                       background: failed ? "var(--color-err)" : layerColor[span.layer],
                     }}
                   />
@@ -108,6 +114,7 @@ function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> })
           );
         })}
       </ol>
+      <ParentNotes rows={panel.spans} className="px-3.5 pt-2" />
       {panel.spans.length < panel.spanCount && (
         <p className="px-3.5 pt-2 text-[12px] text-faint">
           {panel.spans.length} of {panel.spanCount} spans, with every failed one that fits.

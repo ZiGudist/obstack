@@ -27,6 +27,7 @@ export const D8 = {
   prompt: "gen_ai.prompt",
   completion: "gen_ai.completion",
   finishReasons: "gen_ai.response.finish_reasons",
+  timeToFirstChunk: "gen_ai.response.time_to_first_chunk",
   agentStep: "obstack.agent.step",
   toolName: "obstack.tool.name",
 } as const;

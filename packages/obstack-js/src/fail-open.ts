@@ -34,10 +34,11 @@ export function recordFailure(span: Span, error: unknown): void {
   }
 }
 
-/** Ends a span, or gives up on it. Either way the caller's value survives. */
-export function endSpan(span: Span): void {
+/** Ends a span, now or at a time of `performance.now()`, or gives up on it. Either way
+ *  the caller's value survives. */
+export function endSpan(span: Span, at?: number): void {
   try {
-    span.end();
+    span.end(at);
   } catch (error) {
     swallowed("ending a span", error);
   }

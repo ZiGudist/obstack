@@ -14,13 +14,14 @@ import {
   llmSpanName,
 } from "../attributes";
 import { endSpan, recordFailure, swallowed } from "../fail-open";
+import { followCall, StreamedAnswer, type StreamReader } from "./llm-stream";
 
 /**
  * The span half of the OpenAI and Anthropic instrumentations. Both providers
  * expose the same thing behind different field names — one request, one
  * response, one completion — so the wire shapes are described per provider (in
  * `openai.ts` / `anthropic.ts`) and the span lifecycle, D8 emission and
- * fail-open behaviour are written once, here.
+ * fail-open behaviour are written once, here and in `llm-stream.ts`.
  *
  * The emission itself is D82: kind CLIENT (this span covers a call OUT to a
  * model provider, not work done in this process), name `chat <model>`,
@@ -36,6 +37,8 @@ export interface LlmRequest {
   readonly model: string;
   /** The messages array as a JSON string, in the order the caller sent it. */
   readonly prompt: string;
+  /** Whether the answer comes as a stream of events. */
+  readonly streamed: boolean;
 }
 
 /** The part of the input that came from the provider's cache and the part that was
@@ -53,9 +56,10 @@ export interface LlmResponse {
   readonly model: string;
   /** The assistant's reply as plain text — the thing a person reads. */
   readonly completion: string;
-  /** All of the input, cached or not. Not every provider's own count is that. */
-  readonly inputTokens: number;
-  readonly outputTokens: number;
+  /** All of the input, cached or not. Not every provider's own count is that.
+   *  Undefined when the provider does not say: a zero would be a price. */
+  readonly inputTokens: number | undefined;
+  readonly outputTokens: number | undefined;
   readonly cached: CachedInput;
   /** Provider-native, passed through verbatim; "" when the provider omitted it. */
   readonly finishReason: string;
@@ -63,13 +67,11 @@ export interface LlmResponse {
 
 /** How one provider's `create()` maps onto the two shapes above. */
 export interface LlmShape {
-  /**
-   * Returns undefined to leave the call alone. That is the honest answer for a
-   * streaming request — this sprint does not instrument streaming, and a
-   * gen_ai span with zero tokens would misprice to $0 rather than be absent.
-   */
+  /** Returns undefined to leave the call alone. */
   request(args: readonly unknown[]): LlmRequest | undefined;
   response(body: unknown, request: LlmRequest): LlmResponse | undefined;
+  /** Reads the events of one streamed answer. */
+  reader(request: LlmRequest): StreamReader;
 }
 
 type Create = (...args: unknown[]) => unknown;
@@ -105,6 +107,7 @@ export function traceLlmCall(
   }
   if (!request) return original.apply(thisArg, args);
 
+  const startedAt = performance.now();
   let span;
   try {
     span = tracer.startSpan(llmSpanName(request.model), {
@@ -135,6 +138,11 @@ export function traceLlmCall(
     throw error;
   }
 
+  if (request.streamed) {
+    followCall(result, new StreamedAnswer(span, shape.reader(request), startedAt));
+    return result;
+  }
+
   const observed = responseBody(result);
   if (!observed) {
     // Nothing to watch. The span cannot be un-started — it has to exist BEFORE
@@ -161,20 +169,23 @@ export function traceLlmCall(
 function finish(span: Span, shape: LlmShape, request: LlmRequest, body: unknown): void {
   try {
     const response = shape.response(body, request);
-    if (response) {
-      span.setAttribute(GEN_AI_RESPONSE_MODEL, response.model);
-      span.setAttribute(GEN_AI_COMPLETION, response.completion);
-      span.setAttribute(GEN_AI_INPUT_TOKENS, response.inputTokens);
-      span.setAttribute(GEN_AI_OUTPUT_TOKENS, response.outputTokens);
-      setCachedInput(span, response.cached);
-      if (response.finishReason) {
-        span.setAttribute(GEN_AI_FINISH_REASONS, [response.finishReason]);
-      }
-    }
+    if (response) describe(span, response);
   } catch (error) {
     swallowed("reading an LLM response", error);
   }
   endSpan(span);
+}
+
+/** The response half of a span. */
+export function describe(span: Span, response: LlmResponse): void {
+  span.setAttribute(GEN_AI_RESPONSE_MODEL, response.model);
+  span.setAttribute(GEN_AI_COMPLETION, response.completion);
+  if (response.inputTokens !== undefined) span.setAttribute(GEN_AI_INPUT_TOKENS, response.inputTokens);
+  if (response.outputTokens !== undefined) span.setAttribute(GEN_AI_OUTPUT_TOKENS, response.outputTokens);
+  setCachedInput(span, response.cached);
+  if (response.finishReason) {
+    span.setAttribute(GEN_AI_FINISH_REASONS, [response.finishReason]);
+  }
 }
 
 /**
@@ -193,8 +204,8 @@ function finish(span: Span, shape: LlmShape, request: LlmRequest, body: unknown)
  * it here, before the promise reaches the application, makes `response.clone()`
  * the first thing that happens to the response. Cloning is ordinary fetch
  * semantics, and the application then reads the original as if obstack were not
- * there. The cost is a copy of one response body; streamed calls never get here,
- * because the shape declines them before the call is made.
+ * there. The cost is a copy of one response body. A stream is followed in another
+ * way (llm-stream.ts).
  *
  * Undefined, or a promise of undefined, means there is nothing to read: a client
  * that keeps the response elsewhere, a response that cannot be cloned, a body
@@ -226,7 +237,7 @@ function responseBody(result: unknown): PromiseLike<unknown> | undefined {
   });
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
   return typeof (value as PromiseLike<unknown> | undefined)?.then === "function";
 }
 
@@ -252,7 +263,7 @@ export function reportedCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-/** Shared by both providers: a non-negative integer, or 0 when absent. */
+/** A count that has to be there: 0 when it is not. */
 export function asCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }

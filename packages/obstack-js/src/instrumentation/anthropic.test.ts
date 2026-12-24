@@ -107,25 +107,3 @@ test("stop_reason is passed through verbatim as a single-element array", () => {
 test("prompt and completion are never emitted as span events", () => {
   assert.deepEqual(llmSpan().events, []);
 });
-
-test("a streaming request passes through with no span at all", async () => {
-  const spansBefore = spans.finishedSpans().length;
-  const requestsBefore = provider.requests.length;
-  const stream = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 256,
-    messages: MESSAGES,
-    stream: true,
-  });
-  try {
-    for await (const _ of stream) void _;
-  } catch {
-    // The fake answers JSON rather than SSE; parsing it is not under test.
-  }
-  assert.equal(
-    provider.requests.length,
-    requestsBefore + 1,
-    "the streaming request never left the client, so 'no span' proves nothing",
-  );
-  assert.equal(spans.finishedSpans().length, spansBefore, "a streaming call produced a span");
-});

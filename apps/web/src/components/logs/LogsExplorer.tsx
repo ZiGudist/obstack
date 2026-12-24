@@ -295,7 +295,7 @@ function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPod
           open ? "bg-overlay" : "hover:bg-raised"
         }`}
       >
-        <td className="w-[84px] py-[5px] align-top md:pl-2">
+        <td className="w-[84px] py-[5px] align-baseline md:pl-2">
           <button
             type="button"
             aria-expanded={open}
@@ -303,10 +303,10 @@ function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPod
             className="flex items-center gap-1 rounded-[3px] font-mono text-[10.5px] text-faint group-hover:text-ink"
           >
             <ChevronRight aria-hidden className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
-            {clock(line.ts)}
+            <span className="self-baseline">{clock(line.ts)}</span>
           </button>
         </td>
-        <td className="w-[46px] py-[5px] align-top">
+        <td className="w-[46px] py-[5px] align-baseline">
           <span
             className="font-mono text-[10px] font-medium uppercase"
             style={{ color: sevColor[line.severity], fontWeight: line.severity === "fatal" ? 700 : 500 }}
@@ -314,24 +314,23 @@ function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPod
             {line.severity}
           </span>
         </td>
-        <td
-          title={line.service}
-          className="w-[130px] max-w-[130px] truncate py-[5px] pr-3 align-top font-mono text-[11px] leading-relaxed text-ink max-md:max-w-none max-md:flex-1"
-        >
-          {line.service}
+        <td className="w-[130px] max-w-[130px] py-[5px] pr-3 align-baseline font-mono text-[11px] leading-relaxed text-ink max-md:max-w-none max-md:min-w-0 max-md:flex-1">
+          <span title={line.service} className="block truncate">
+            {line.service}
+          </span>
         </td>
-        <td className="py-[5px] pr-3 align-top font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
+        <td className="py-[5px] pr-3 align-baseline font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
           {line.body}
         </td>
         {hasPods && (
-          <td className="w-[180px] py-[5px] pr-2 text-right align-top font-mono text-[10px] text-faint max-md:hidden">
+          <td className="w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
             {line.pod}
           </td>
         )}
-        <td className="w-[48px] py-[5px] pr-1 text-right align-top font-mono text-[10px] text-faint max-md:hidden">
+        <td className="w-[48px] py-[5px] pr-1 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
           {ago(nowMs, line.ts)}
         </td>
-        <td className="w-[70px] py-[5px] text-right align-top md:pr-3">
+        <td className="w-[70px] py-[5px] text-right align-baseline md:pr-3">
           {line.traceId ? (
             <Link
               href={`/app/traces/${line.traceId}`}

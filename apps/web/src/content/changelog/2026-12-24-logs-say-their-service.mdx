@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-24",
+  kind: "improved",
+  title: "Logs name the service and open whole",
+};
+
+Every line in Logs now says which service wrote it, and you can filter by service, alone or with the other filters. That helps most when your logs do not come from Kubernetes: lines from Vercel, Fly.io, Render, Heroku, CloudWatch or plain OpenTelemetry have no pod, so nothing told them apart. The pod column is still there when a line has a pod, and is gone when none has. Click a line, or press Enter on it, to see the whole message, the exact time, the trace and span, and every attribute that was sent with it. The filter is part of the address and of saved views, and the views you saved before work as they did.

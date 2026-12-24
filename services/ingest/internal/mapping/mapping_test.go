@@ -414,6 +414,33 @@ func TestLogTimestampFallsBackToObserved(t *testing.T) {
 	}
 }
 
+// A record with neither time is not a reason to lose it: it is stored at the time
+// it arrived, which one export's records share.
+func TestLogWithoutAnyTimestampIsStoredAtArrival(t *testing.T) {
+	dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
+	droppedBefore := testutil.ToFloat64(dropped)
+
+	ld := plog.NewLogs()
+	records := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	records.AppendEmpty().Body().SetStr("first")
+	records.AppendEmpty().Body().SetStr("second")
+
+	before := time.Now()
+	rows := mapping.LogRows(workspaceID, ld)
+	after := time.Now()
+
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want both records", len(rows))
+	}
+	if at := rows[0].Timestamp; at.Before(before) || at.After(after) || !rows[1].Timestamp.Equal(at) {
+		t.Errorf("timestamps = %s and %s, want one arrival time between %s and %s",
+			at, rows[1].Timestamp, before, after)
+	}
+	if delta := testutil.ToFloat64(dropped) - droppedBefore; delta != 0 {
+		t.Errorf("mapping drop delta = %v, want 0", delta)
+	}
+}
+
 // The message-array shape below is what upstream's Events API sends as the
 // gen_ai.input.messages / gen_ai.output.messages attribute value, per OTel
 // semantic conventions gen-ai-events, rev v1.37.0 (2025-09):
@@ -512,21 +539,5 @@ func TestLogRecordWithoutContentAttributesLeavesPromptCompletionEmpty(t *testing
 	}
 	if rows[0].Prompt != "" || rows[0].Completion != "" {
 		t.Errorf("prompt/completion = %q/%q, want both empty", rows[0].Prompt, rows[0].Completion)
-	}
-}
-
-func TestUntimedLogIsDroppedAndCounted(t *testing.T) {
-	counter := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonMapping)
-	before := testutil.ToFloat64(counter)
-
-	ld := plog.NewLogs()
-	record := ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
-	record.Body().SetStr("when did this happen?")
-
-	if rows := mapping.LogRows(workspaceID, ld); len(rows) != 0 {
-		t.Fatalf("got %d rows, want 0", len(rows))
-	}
-	if delta := testutil.ToFloat64(counter) - before; delta != 1 {
-		t.Errorf("mapping drop delta = %v, want 1", delta)
 	}
 }

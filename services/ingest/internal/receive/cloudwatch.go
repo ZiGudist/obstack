@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
-	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 
@@ -110,7 +108,7 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ld, skipped := cloudWatchToPdata(payload)
+	ld := cloudWatchToPdata(payload)
 	if ld.LogRecordCount() > 0 {
 		// The forwarder throws on any non-2xx, which has Lambda run it again, so
 		// the 503 is retried.
@@ -121,17 +119,14 @@ func (s *Server) cloudWatchHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.countDrop(identity, dropDecode, skipped)
 	writeJSONOK(w)
 }
 
 // cloudWatchToPdata maps one delivery to log records: one resource for the
 // delivery, because a subscription-filter delivery is by construction one log
-// group and one stream. A delivery whose events are all unmappable yields no
-// records and is reported entirely as skipped — the caller consumes nothing.
-func cloudWatchToPdata(payload cloudWatchPayload) (plog.Logs, int) {
+// group and one stream.
+func cloudWatchToPdata(payload cloudWatchPayload) plog.Logs {
 	ld := plog.NewLogs()
-	skipped := 0
 
 	rl := ld.ResourceLogs().AppendEmpty()
 	res := rl.Resource().Attributes()
@@ -154,14 +149,8 @@ func cloudWatchToPdata(payload cloudWatchPayload) (plog.Logs, int) {
 	records := sl.LogRecords()
 
 	for _, e := range payload.LogEvents {
-		if e.Timestamp <= 0 {
-			skipped++
-			continue
-		}
 		record := records.AppendEmpty()
-		ts := time.UnixMilli(e.Timestamp).UTC()
-		record.SetTimestamp(pcommon.NewTimestampFromTime(ts))
-		record.SetObservedTimestamp(pcommon.NewTimestampFromTime(ts))
+		setUnixMilli(record, e.Timestamp)
 		// CloudWatch carries no level of its own — the message is whatever the
 		// emitter wrote. Claiming a severity here would be inventing one.
 		record.SetSeverityNumber(plog.SeverityNumberUnspecified)
@@ -170,7 +159,7 @@ func cloudWatchToPdata(payload cloudWatchPayload) (plog.Logs, int) {
 		// No trace context is set: the envelope carries none (D254).
 	}
 
-	return ld, skipped
+	return ld
 }
 
 // cloudWatchService turns a log group into a service name, its last path segment:

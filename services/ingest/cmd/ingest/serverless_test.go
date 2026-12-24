@@ -364,6 +364,38 @@ func TestServerlessStoresBeforeItAnswers(t *testing.T) {
 	}
 }
 
+// A log with no time on it is stored at the time it arrived, and billed, on every
+// route that makes logs.
+func TestServerlessKeepsLogsWithoutATimestamp(t *testing.T) {
+	e := startServerless(t)
+	before := time.Now()
+
+	for path, body := range map[string]string{
+		"/v1/logs":                    `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"m"}}]}]}]}`,
+		"/v1/integrations/vercel":     `[{"id":"1","projectId":"p","message":"m","level":"info"}]`,
+		"/v1/integrations/cloudwatch": `{"messageType":"DATA_MESSAGE","logGroup":"/aws/lambda/x","logEvents":[{"id":"1","message":"m"}]}`,
+	} {
+		rowsBefore := e.rows(t, "logs")
+		if resp := e.post(t, path, body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200", path, resp.StatusCode)
+		}
+		if got := e.rows(t, "logs") - rowsBefore; got != 1 {
+			t.Errorf("%s: %d new rows, want 1", path, got)
+		}
+	}
+
+	var arrived uint64
+	e.store.Read(t, "SELECT count() FROM obstack.logs WHERE workspace_id = ? AND toUnixTimestamp64Nano(timestamp) BETWEEN ? AND ?",
+		"SELECT count(*) FROM telemetry.logs WHERE workspace_id = $1 AND timestamp BETWEEN $2 AND $3",
+		[]any{e.workspace, before.UnixNano(), time.Now().UnixNano()}, &arrived)
+	if arrived != 3 {
+		t.Errorf("%d rows carry a time between the first request and now, want 3", arrived)
+	}
+	if _, logs, accepted := e.usage(t); logs != 3 || accepted != 3 {
+		t.Errorf("ledger = %d logs, accepted = %d; want 3 and 3", logs, accepted)
+	}
+}
+
 // Done item 2: a paused telemetry store costs a retryable 503, the process survives,
 // and the sender's retry is stored and billed exactly once.
 func TestServerlessSurvivesAPausedStore(t *testing.T) {

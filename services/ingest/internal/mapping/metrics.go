@@ -167,8 +167,8 @@ type MetricRow struct {
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows,
 // normalizing every sum/histogram to delta via cache (D363 packet §1) and
 // enforcing the 25k-series cap at admission (D376). A data point that cannot
-// be mapped is dropped and counted here (D6), same posture as
-// SpanRows/LogRows — one bad point does not cost the rest of the export.
+// be mapped is dropped and counted here (D6), same posture as SpanRows — one
+// bad point does not cost the rest of the export.
 //
 // cardinalityDrops is the number of points the cap rejected (D376). It is
 // RETURNED rather than counted here because a cardinality drop has two

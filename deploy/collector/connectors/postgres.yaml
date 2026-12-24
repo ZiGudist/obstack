@@ -1,0 +1,121 @@
+# obstack-collector — the PostgreSQL connector.
+#
+# A configuration over an unmodified upstream image, like the two files one
+# directory up. The image is `otel/opentelemetry-collector-contrib:0.158.0`
+# rather than the `-k8s` distro those two use: the `postgresql` receiver ships
+# only in full contrib. The customer guide is
+# apps/web/src/content/docs/connectors/postgres/index.mdx.
+#
+# Start it with this flag, which cannot be set from a config file:
+#
+#   --feature-gates=receiver.postgresql.useOTelSemconv
+#
+# Without it an index is reported with its table's name but not its schema, so
+# `a.orders_pkey` and `b.orders_pkey` are one series and their numbers mix. With
+# it, metrics also carry server.address, db.namespace and db.collection.name:
+# the names that database client spans use.
+#
+# The Postgres user needs LOGIN, CONNECT on `postgres` and on each database it
+# watches, and pg_read_all_stats. It needs no access to any table.
+#
+# Run ONE copy per Postgres server. `cumulative_to_delta` keeps the last value
+# of each counter in memory, so two copies would store every count twice.
+
+receivers:
+  postgresql:
+    endpoint: "${env:POSTGRES_ENDPOINT}"
+    username: "${env:POSTGRES_USERNAME}"
+    password: "${env:POSTGRES_PASSWORD}"
+    # Comma-separated. Unset means every database that is not a template. The
+    # receiver opens the `postgres` database in any case, for the server-wide
+    # numbers.
+    databases: ${env:POSTGRES_DATABASES}
+    # obstack stores one point a minute, and each scrape runs a few queries in
+    # every database. The receiver's own default is 10s.
+    collection_interval: 60s
+    tls:
+      # TLS is on and the server's certificate is verified. `true` turns TLS off.
+      insecure: ${env:POSTGRES_TLS_INSECURE:-false}
+      # The receiver's own default is true, which accepts any certificate.
+      insecure_skip_verify: false
+      # Only for a certificate that public CAs did not sign.
+      ca_file: "${env:POSTGRES_TLS_CA_FILE:-}"
+    metrics:
+      # Off: eight series for every table. The two per-database counters below
+      # answer the same question, whether the cache is big enough.
+      postgresql.blocks_read:
+        enabled: false
+      # Off: when Postgres is down or refuses the login, these two are still
+      # sent, as "0 tables" and the length of the list above. Without them a
+      # failed scrape sends nothing.
+      postgresql.table.count:
+        enabled: false
+      postgresql.database.count:
+        enabled: false
+      # Off by default upstream. The rest of the default set stays on.
+      postgresql.blks_hit:
+        enabled: true
+      postgresql.blks_read:
+        enabled: true
+      postgresql.deadlocks:
+        enabled: true
+      postgresql.sequential_scans:
+        enabled: true
+      postgresql.temp_files:
+        enabled: true
+      postgresql.temp.io:
+        enabled: true
+      # Replication lag. It replaces postgresql.wal.lag, which is still on by
+      # default but which this version no longer fills.
+      postgresql.wal.delay:
+        enabled: true
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name,
+  # deployment.environment.name, cloud.region, ...) onto every metric. Only the
+  # `env` detector: the cloud detectors describe the machine the COLLECTOR runs
+  # on, which is not the machine Postgres runs on.
+  resource_detection:
+    detectors: [env]
+
+  # Sizes, row counts and connection counts leave the receiver typed as
+  # cumulative sums that can go down. `cumulative_to_delta` skips these by
+  # design, and ingest would store their change instead of their level.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false
+
+  # obstack's hosted ingest runs as several short-lived copies and cannot take
+  # the difference of a running total itself, so it is taken here.
+  #
+  # `initial_value: drop` keeps the first reading as the starting point only. The
+  # receiver stamps every counter with the time the COLLECTOR started, so the
+  # default (`auto`) takes everything Postgres counted since its last statistics
+  # reset for new activity, and sends it as one spike at every start.
+  #
+  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  # The default forgets it after an hour in which Postgres could not be read.
+  cumulative_to_delta:
+    initial_value: drop
+    max_staleness: 0
+
+  # Hosted ingest accepts 4.5 MB per request. A database with many tables makes
+  # tens of thousands of points in one scrape, so they are split.
+  batch:
+    send_batch_size: 5000
+    send_batch_max_size: 5000
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    # Metrics only. The receiver can also send query samples and top queries as
+    # log events. They are left out on purpose; the guide says why.
+    metrics:
+      receivers: [postgresql]
+      processors: [resource_detection, transform/levels, cumulative_to_delta, batch]
+      exporters: [otlp_http]

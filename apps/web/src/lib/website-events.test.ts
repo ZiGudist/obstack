@@ -234,7 +234,9 @@ test("nothing is kept in a browser that did not ask", () => {
   assert.deepEqual(kept, {});
 });
 
-test("an event leaves without the query of the page it happened on", () => {
-  const event = beforeSend({ type: "event", url: "https://example.com/app/logs?q=typed#row" });
-  assert.equal(event?.url, "https://example.com/app/logs");
+test("an event and a page view leave without the query of the page", () => {
+  for (const type of ["event", "pageview"] as const) {
+    const left = beforeSend({ type, url: "https://example.com/app/logs?q=typed#row" });
+    assert.equal(left?.url, "https://example.com/app/logs", type);
+  }
 });

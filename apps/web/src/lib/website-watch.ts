@@ -24,8 +24,8 @@ export const SECTIONS: readonly (readonly [string, Section])[] = [
 /** The last look at everything before it leaves, page views too. */
 export function beforeSend(event: BeforeSendEvent): BeforeSendEvent | null {
   if (leftOut()) return null;
-  // The script adds the address of the page. In the demo its query holds what was typed into a filter.
-  return event.type === "event" ? { ...event, url: event.url.replace(/[?#].*/, "") } : event;
+  // The address of the page. In the demo its query holds what was typed into a filter.
+  return { ...event, url: event.url.replace(/[?#].*/, "") };
 }
 
 /**

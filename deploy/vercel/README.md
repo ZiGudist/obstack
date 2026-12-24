@@ -128,7 +128,8 @@ The website also counts six events, which need the Pro plan: a sign-up link clic
 setup copied, a section of the landing page reached, a question asked in the demo, a
 GitHub or Discord link clicked, and a look chosen. `apps/web/src/lib/website-events.ts`
 lists their names and every value they carry. An event never holds what somebody
-typed, asked or copied, nor the query string of the page.
+typed, asked or copied. Events and page views leave without the query string of the
+page, so Vercel's UTM reports stay empty.
 
 To leave your own browser out of both, open the website once with `?count=off` at the
 end of the address, and with `?count=on` to be counted again. A short message on the

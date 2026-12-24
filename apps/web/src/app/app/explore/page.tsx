@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ExploreLive } from "@/components/explore/ExploreLive";
 import { ExploreMock } from "@/components/explore/ExploreMock";
-import { VALID_AGGS, type MetricAgg, type MetricRange, type MetricSeriesQuery } from "@/lib/metrics-types";
+import { readExploreUrl } from "@/lib/explore-query";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { listDashboards } from "@/server/dashboards";
@@ -13,9 +13,6 @@ import { getSessionContext } from "@/server/session";
 import { activeSeriesCount, SERIES_CAP } from "./series-cap";
 
 export const metadata: Metadata = { title: "Explore metrics — obstack" };
-
-const RANGES: MetricRange[] = ["1h", "6h", "24h"];
-const isRange = (v: unknown): v is MetricRange => RANGES.includes(v as MetricRange);
 
 /**
  * Explore, live-wired (D367): a server component branching on `dataMode` (the
@@ -27,9 +24,9 @@ const isRange = (v: unknown): v is MetricRange => RANGES.includes(v as MetricRan
  * Filters live in the URL (the `TracesSearch`/`LogsExplorer` house pattern):
  * every read below is scoped to the session's own workspace (D113), and a
  * request that names a metric/range/agg/group combination the contract would
- * refuse to answer falls back to an honest empty result instead of crashing —
- * the UI itself never constructs such a combination, so this only guards a
- * hand-edited or stale link.
+ * refuse to answer falls back to one it answers (`lib/explore-query.ts`) — the UI
+ * itself never constructs such a combination, so this only guards a hand-edited
+ * or stale link.
  */
 export default async function ExplorePage({
   searchParams,
@@ -55,21 +52,9 @@ export default async function ExplorePage({
     listDashboards(session.workspaceId, queryRows),
   ]);
 
-  const params = await searchParams;
-  const requestedMetric = typeof params.metric === "string" ? params.metric : undefined;
-  const requestedType = typeof params.type === "string" ? params.type : undefined;
-  // D384: `type` joins `metric` as the selection key — a name D378 genuinely
-  // dual-emitted as two types needs BOTH to name one catalog row. An exact
-  // pair match wins; a name-only match (an older deep link, or `type` missing)
-  // still resolves to something rather than falling straight to the default,
-  // same honest-degrade posture as every other param below.
-  const selected =
-    catalog.find((m) => m.name === requestedMetric && m.type === requestedType) ??
-    catalog.find((m) => m.name === requestedMetric) ??
-    catalog[0] ??
-    null;
+  const { offered, query } = readExploreUrl(await searchParams, catalog);
 
-  if (!selected) {
+  if (!query) {
     return (
       <ExploreLive
         catalog={catalog}
@@ -82,21 +67,11 @@ export default async function ExplorePage({
     );
   }
 
-  const range: MetricRange = isRange(params.range) ? params.range : "1h";
-  const requestedAgg = typeof params.agg === "string" ? params.agg : undefined;
-  const agg: MetricAgg =
-    requestedAgg && (VALID_AGGS[selected.type] as string[]).includes(requestedAgg)
-      ? (requestedAgg as MetricAgg)
-      : VALID_AGGS[selected.type][0];
-  const requestedGroup = typeof params.group === "string" ? params.group : undefined;
-  const groupBy = requestedGroup && selected.attrKeys.includes(requestedGroup) ? requestedGroup : null;
-
-  const query: MetricSeriesQuery = { metric: selected.name, type: selected.type, range, agg, groupBy, filters: {} };
   const result = await queryMetricSeries(ch, query);
 
   return (
     <ExploreLive
-      catalog={catalog}
+      catalog={offered}
       query={query}
       result={result}
       seriesCap={SERIES_CAP}

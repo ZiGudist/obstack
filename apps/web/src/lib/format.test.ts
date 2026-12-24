@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { NOW } from "@/mock/generate";
-import { fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, timeAgo, unitLabel } from "./format";
+import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, timeAgo, unitLabel } from "./format";
 
 test("fmtCost never renders a real cost as zero", () => {
   // the smoke trace: a few hundred-thousandths of a dollar
@@ -180,4 +180,10 @@ test("the mock clock stays inside the mock tree and the facade (D64 standing swe
     importers.filter((f) => !f.startsWith("mock/") && f !== "server/data.ts" && !/\.test\.tsx?$/.test(f)),
     [],
   );
+});
+
+test("traffic keeps a decimal where a whole number would hide a third of it", () => {
+  assert.deepEqual([0, 312, 1536, 491_520, 1_468_006, 6_389_760, 3 * 1024 ** 3].map(fmtByteRate), [
+    "0 B/s", "312 B/s", "1.5 KiB/s", "480 KiB/s", "1.4 MiB/s", "6.1 MiB/s", "3.0 GiB/s",
+  ]);
 });

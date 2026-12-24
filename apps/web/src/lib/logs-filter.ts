@@ -74,6 +74,8 @@ export interface LogsFilters {
   sev: Severity;
   service: string;
   pod: string;
+  /** The sender's `host.name`: how a server's row on Infrastructure leads to its lines. */
+  host: string;
   onTrace: boolean;
   range: LogRange;
   /** Takes the place of `range`. The bar can leave it, and only a link sets it. */
@@ -86,6 +88,7 @@ export const EMPTY_LOGS_FILTERS: LogsFilters = {
   sev: DEFAULT_LOG_SEVERITY,
   service: "",
   pod: "",
+  host: "",
   onTrace: false,
   range: DEFAULT_LOG_RANGE,
   span: null,
@@ -139,6 +142,7 @@ export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
     sev: SEVERITY_ORDER.includes(sev as Severity) ? (sev as Severity) : DEFAULT_LOG_SEVERITY,
     service: one(params.service),
     pod: one(params.pod),
+    host: one(params.host),
     onTrace: one(params.onTrace) === "1",
     range: Object.hasOwn(LOG_RANGE_HOURS, range) ? (range as LogRange) : DEFAULT_LOG_RANGE,
     span: parseSpan(one(params.from), one(params.to)),
@@ -157,6 +161,7 @@ export function logsSearchString(filters: LogsFilters): string {
   if (filters.sev !== DEFAULT_LOG_SEVERITY) p.set("sev", filters.sev);
   if (filters.service) p.set("service", filters.service);
   if (filters.pod) p.set("pod", filters.pod);
+  if (filters.host) p.set("host", filters.host);
   if (filters.onTrace) p.set("onTrace", "1");
   if (filters.span) {
     p.set("from", new Date(filters.span.fromMs).toISOString());
@@ -181,6 +186,7 @@ export function toLogFilter(filters: LogsFilters): LogFilter {
     minSeverity: filters.sev,
     service: filters.service,
     pod: filters.pod,
+    host: filters.host,
     onTraceOnly: filters.onTrace,
     rangeMs: logRangeMs(filters.range),
     span: filters.span ?? undefined,

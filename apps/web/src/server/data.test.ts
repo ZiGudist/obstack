@@ -316,6 +316,7 @@ test("each mock logs filter narrows with a control line that would otherwise pas
   assert.deepEqual(ids({ minSeverity: "info" }), ["keep-info", "ctl-pod", "ctl-service", "keep-trace"]);
   assert.deepEqual(ids({ pod: "pod-1" }), ["keep-info", "ctl-debug", "ctl-service", "keep-trace"]);
   assert.deepEqual(ids({ service: "svc-1" }), ["keep-info", "ctl-debug", "ctl-pod", "keep-trace"]);
+  assert.deepEqual(ids({ host: "web-1" }), [], "no sample line names a host, so none is from this one");
   assert.deepEqual(ids({ service: "svc-1", pod: "pod-1", minSeverity: "info" }), ["keep-info", "keep-trace"]);
   assert.deepEqual(ids({ onTraceOnly: true }), ["keep-trace"]);
   assert.deepEqual(ids({ q: "keeper" }), ["keep-info", "keep-trace"]);

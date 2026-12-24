@@ -113,14 +113,14 @@ Open **Traces**. Within a few seconds there is a trace named
 | Issues | Failed model calls and failed tool runs |
 | Explore, Dashboards | `claude_code.token.usage`, `claude_code.cost.usage`, `claude_code.session.count`, lines of code, commits, pull requests and active time. Group by `model`, `type`, `team.id`, `user.email` or `session.id` |
 | Users | One row per installation, under Claude Code's random `user.id`, not a name |
-| Logs | One line per event, such as `claude_code.tool_result` |
+| Logs | One line per event, such as `claude_code.tool_result`. Click it for the tool, the error and the cost |
 | Services | `claude-code` as one service |
 
 ## What it does not do
 
 - **Infrastructure** stays empty. No host or container is measured.
-- **Logs** shows an event's name only. The tool, the error and the cost are stored
-  with the event, but no page shows an event's attributes. Look at the trace.
+- **The list in Logs** shows an event's name only, and its search does not read the
+  attributes of an event.
 - **Errors in Logs** are not marked as errors, because Claude Code sends no
   severity. Use Issues.
 - **Sessions** have no page of their own. `session.id` is on every trace, event and

@@ -44,7 +44,8 @@ In the drain's menu, click **Test connection**. A wrong key or address fails her
 The test sends no log line, so obstack shows nothing yet.
 
 Then use your project, for example open a page that reads from the database. In
-obstack, open **Logs**. The lines arrive a few seconds later.
+obstack, open **Logs**. The lines arrive a few seconds later, with the product as
+their service.
 
 ## What arrives
 
@@ -59,10 +60,10 @@ This is what obstack stored in the test:
 | Attributes | the other fields, such as `metadata.response.status_code` or `metadata.parsed.error_severity` |
 | `service.namespace` | the project reference, if Supabase sends it |
 
+In **Logs** you can filter by service. Click a line to see its attributes.
+
 ## What it does not do
 
-- **The Logs screen does not show the product.** It shows the time, the level and
-  the message. The product and the other fields are stored with each line.
 - **A refused batch is not sent again.** Those lines are lost to obstack.
 - **Large batches can be refused.** One request holds up to 250 lines, and in the
   test the requests were not compressed. The hosted obstack accepts 4.5 MB per

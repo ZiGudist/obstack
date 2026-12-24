@@ -51,7 +51,8 @@ type Counters struct {
 	Now   int64 // the store's clock
 	Since int64 // every process of the workspace that started later has a baseline
 	Known map[CounterKey]Counter
-	// Stored has the series without a baseline that have rows.
+	// Stored has the series of MayBeForgotten streams without a baseline that have
+	// rows.
 	Stored map[uint64]bool
 }
 
@@ -161,7 +162,12 @@ func (c *Counters) neverCounted(key CounterKey) bool {
 	if key.Stream == 0 || key.Stream < c.Since {
 		return false
 	}
-	return key.Stream > c.Now-int64(CounterLife) || !c.Stored[key.SeriesHash]
+	return !c.MayBeForgotten(key.Stream) || !c.Stored[key.SeriesHash]
+}
+
+// MayBeForgotten says that a stream is old enough to have outlived its baseline.
+func (c *Counters) MayBeForgotten(stream int64) bool {
+	return stream >= c.Since && stream <= c.Now-int64(CounterLife)
 }
 
 // continues reports whether a total can have grown out of the one before it. The

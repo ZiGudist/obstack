@@ -177,7 +177,7 @@ var (
 	// number exists and is kept.
 	pgRowsDeleted = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "obstack_ingest_retention_postgres_rows_deleted_total",
-		Help: "Rows the retention sweep deleted from Postgres (alert_events, change_events, and the telemetry where it is kept there), past each workspace's plan window.",
+		Help: "Rows the retention sweep deleted from Postgres (alert_events, change_events, and the telemetry where it is kept there), past each workspace's plan window, and of the baselines of counters that have stopped.",
 	}, []string{"table"})
 
 	sweeps = promauto.NewCounter(prometheus.CounterOpts{
@@ -367,7 +367,7 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		}
 	}
 
-	clickhouse, postgres := deletes, pgDeletes
+	clickhouse, postgres := deletes, slices.Concat(pgDeletes, counterDeletes(""))
 	if s.telemetryWorkspaces != nil {
 		clickhouse, postgres = nil, slices.Concat(telemetryDeletes, pgDeletes)
 	}

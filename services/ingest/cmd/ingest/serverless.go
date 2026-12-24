@@ -102,7 +102,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 	if cfg.PostgresTelemetry {
 		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys)})
 	} else {
-		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys)})
+		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), Pool: pool})
 		if err != nil {
 			return err
 		}

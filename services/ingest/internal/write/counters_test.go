@@ -2,40 +2,78 @@ package write
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 )
 
-// These tests are about running totals when Postgres is the store and several
-// instances write to it, as on a serverless platform. Each instance is a writer on
-// a pool of its own, so the only thing two of them share is the database.
+// These tests are about running totals when several receivers store those of one
+// sender. Each instance is a writer on a pool of its own, so the only thing two of
+// them share is the databases.
 
-func newInstance(t *testing.T) *Postgres {
+// counterStore is the store under test with the place of its baselines: beside the
+// telemetry in Postgres, or beside the accounts when that is in ClickHouse.
+type counterStore struct {
+	*telemetrytest.Store
+	dsn       string
+	baselines *pgxpool.Pool
+	schema    string
+}
+
+func openCounters(t *testing.T) counterStore {
 	t.Helper()
-	cfg, err := pgxpool.ParseConfig(telemetrytest.PostgresDSN())
-	if err != nil {
-		t.Fatalf("parse Postgres test DSN: %v", err)
+	store := telemetrytest.Open(t)
+	if store.PG != nil {
+		return counterStore{store, telemetrytest.PostgresDSN(), store.PG, "telemetry."}
 	}
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe // as in lazyPostgres
-	cfg.MaxConns = 4
-	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
-	if err != nil {
-		t.Fatalf("open postgres: %v", err)
+	dsn := accountstest.DSN(t)
+	return counterStore{store, dsn, accountstest.Pool(t, dsn), ""}
+}
+
+// instance is a writer that stores an export before it answers.
+type instance interface {
+	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
+}
+
+func (s counterStore) instance(t *testing.T, cfg Config) instance {
+	t.Helper()
+	pool := accountstest.Pool(t, s.dsn)
+	if s.PG != nil {
+		return NewPostgres(pool, cfg)
 	}
-	t.Cleanup(pool.Close)
-	return NewPostgres(pool, Config{})
+	cfg.DSN, cfg.Pool = telemetrytest.ClickHouseDSN(), pool
+	d, err := NewDirect(cfg)
+	if err != nil {
+		t.Fatalf("new direct writer: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+// queued is a writer to ClickHouse that answers first and stores in batches.
+func (s counterStore) queued(t *testing.T) *Writer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	w, err := New(ctx, Config{DSN: telemetrytest.ClickHouseDSN(), Pool: accountstest.Pool(t, s.dsn), FlushInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("new writer: %v", err)
+	}
+	return w
 }
 
 // total is what a process has counted since it started: a sum, and a histogram
@@ -95,18 +133,19 @@ func stamp(dp interface {
 }
 
 // counted is the growth that is stored for a workspace.
-func counted(t *testing.T, store *telemetrytest.Store, workspaceID string) (got total) {
+func (s counterStore) counted(t *testing.T, workspaceID string) (got total) {
 	t.Helper()
 	var buckets []float64
 	var count float64
-	if err := store.PG.QueryRow(context.Background(), `
+	s.Read(t, `
+		SELECT sumIf(value, name = 'c.requests'), sum(h_sum), toFloat64(sum(h_count)),
+		       arrayMap(n -> toFloat64(n), sumForEachIf(bucket_counts, name = 'c.duration'))
+		  FROM obstack.metric_points WHERE workspace_id = ?`, `
 		SELECT coalesce(sum(sum_delta) FILTER (WHERE name = 'c.requests'), 0),
 		       coalesce(sum(h_sum), 0), coalesce(sum(h_count), 0),
 		       coalesce(telemetry.sum_counts(hist_counts) FILTER (WHERE name = 'c.duration'), '{}')
 		  FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
-		 WHERE workspace_id = $1`, workspaceID).Scan(&got.sum, &got.hSum, &count, &buckets); err != nil {
-		t.Fatalf("read back: %v", err)
-	}
+		 WHERE workspace_id = $1`, []any{workspaceID}, &got.sum, &got.hSum, &count, &buckets)
 	for i, n := range buckets {
 		got.buckets[i] = uint64(n)
 	}
@@ -121,10 +160,7 @@ func counted(t *testing.T, store *telemetrytest.Store, workspaceID string) (got 
 // it that sends under the same name, exports that arrive twice, and a restart of
 // every instance.
 func TestCountersAddUpAcrossInstances(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return // ClickHouse has one writer, which keeps the totals in memory
-	}
-	store := telemetrytest.Open(t)
+	store := openCounters(t)
 	ctx := context.Background()
 	rng := rand.New(rand.NewPCG(1, 2))
 	now := time.Now().UTC()
@@ -136,7 +172,7 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 	var exports []sent
 	want := map[string]total{}
 	for range 2 {
-		workspace := newWorkspace(t, store)
+		workspace := newWorkspace(t, store.Store)
 		for _, start := range []time.Time{
 			now.Add(-4 * time.Minute),  // a process
 			now.Add(-3 * time.Minute),  // its second copy, which overlaps with it
@@ -161,7 +197,10 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 	rng.Shuffle(len(exports), func(i, j int) { exports[i], exports[j] = exports[j], exports[i] })
 
 	for _, half := range [][]sent{exports[:len(exports)/2], exports[len(exports)/2:]} {
-		instances := []*Postgres{newInstance(t), newInstance(t), newInstance(t), newInstance(t)}
+		instances := make([]instance, 4)
+		for i := range instances {
+			instances[i] = store.instance(t, Config{})
+		}
 		var sending sync.WaitGroup
 		for i, e := range half {
 			sending.Go(func() {
@@ -174,7 +213,7 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 	}
 
 	for workspace, want := range want {
-		if got := counted(t, store, workspace); got != want {
+		if got := store.counted(t, workspace); got != want {
 			t.Errorf("%s: stored %+v, want %+v", workspace, got, want)
 		}
 	}
@@ -182,11 +221,8 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 
 // One counter, each of whose exports reaches another instance than the one before.
 func TestCounterRulesAcrossInstances(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return
-	}
-	store := telemetrytest.Open(t)
-	instances := []*Postgres{newInstance(t), newInstance(t), newInstance(t)}
+	store := openCounters(t)
+	instances := []instance{store.instance(t, Config{}), store.instance(t, Config{}), store.instance(t, Config{})}
 	now := time.Now().UTC()
 	at := func(second int) time.Time { return now.Add(time.Duration(second) * time.Second) }
 	yesterday := now.Add(-24 * time.Hour)
@@ -229,7 +265,7 @@ func TestCounterRulesAcrossInstances(t *testing.T) {
 		}, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			workspace := newWorkspace(t, store)
+			workspace := newWorkspace(t, store.Store)
 			for i, p := range tc.points {
 				so := total{sum: float64(p.value), buckets: [3]uint64{0, p.value, 0}, hSum: float64(2 * p.value)}
 				if _, err := instances[i%len(instances)].StoreMetrics(context.Background(), workspace, so.export(p.start, p.at), metering.Usage{}); err != nil {
@@ -237,7 +273,7 @@ func TestCounterRulesAcrossInstances(t *testing.T) {
 				}
 			}
 			want := total{sum: float64(tc.want), buckets: [3]uint64{0, tc.want, 0}, hSum: float64(2 * tc.want)}
-			if got := counted(t, store, workspace); got != want {
+			if got := store.counted(t, workspace); got != want {
 				t.Errorf("stored %+v, want %+v", got, want)
 			}
 		})
@@ -255,11 +291,11 @@ func levels(at time.Time) pmetric.Metrics {
 	return md
 }
 
-func countersOf(t *testing.T, store *telemetrytest.Store, workspaceID string) (locks, baselines int) {
+func (s counterStore) counters(t *testing.T, workspaceID string) (locks, baselines int) {
 	t.Helper()
-	if err := store.PG.QueryRow(context.Background(), `
-		SELECT (SELECT count(*) FROM telemetry.counter_workspaces WHERE workspace_id = $1),
-		       (SELECT count(*) FROM telemetry.counter_baselines WHERE workspace_id = $1)`, workspaceID).Scan(&locks, &baselines); err != nil {
+	if err := s.baselines.QueryRow(context.Background(), `
+		SELECT (SELECT count(*) FROM `+s.schema+`counter_workspaces WHERE workspace_id = $1),
+		       (SELECT count(*) FROM `+s.schema+`counter_baselines WHERE workspace_id = $1)`, workspaceID).Scan(&locks, &baselines); err != nil {
 		t.Fatalf("count the counter rows: %v", err)
 	}
 	return locks, baselines
@@ -268,14 +304,11 @@ func countersOf(t *testing.T, store *telemetrytest.Store, workspaceID string) (l
 // While one instance is storing the totals of a workspace, only the totals of that
 // workspace wait, and then they go by what it stored.
 func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return
-	}
-	store := telemetrytest.Open(t)
+	store := openCounters(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	busy, other := newWorkspace(t, store), newWorkspace(t, store)
-	w := newInstance(t)
+	busy, other := newWorkspace(t, store.Store), newWorkspace(t, store.Store)
+	w := store.instance(t, Config{})
 	send := func(ctx context.Context, workspaceID string, md pmetric.Metrics) error {
 		_, err := w.StoreMetrics(ctx, workspaceID, md, metering.Usage{})
 		return err
@@ -286,14 +319,14 @@ func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
 	}
 
 	// Another instance has stored a total of 8, and has not committed yet.
-	tx, err := store.PG.Begin(ctx)
+	tx, err := store.baselines.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background()) //nolint:errcheck // committed below
 	for _, sql := range []string{
-		"SELECT 1 FROM telemetry.counter_workspaces WHERE workspace_id = $1 FOR UPDATE",
-		"UPDATE telemetry.counter_baselines SET value = 8 WHERE workspace_id = $1 AND buckets IS NULL",
+		"SELECT 1 FROM " + store.schema + "counter_workspaces WHERE workspace_id = $1 FOR UPDATE",
+		"UPDATE " + store.schema + "counter_baselines SET value = 8 WHERE workspace_id = $1 AND buckets IS NULL",
 	} {
 		if _, err := tx.Exec(ctx, sql, busy); err != nil {
 			t.Fatal(err)
@@ -307,7 +340,7 @@ func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
 	waiting := make(chan error, 1)
 	go func() { waiting <- send(ctx, busy, total{sum: 12}.export(now, now.Add(2*time.Second))) }()
 	for blocked := false; !blocked; time.Sleep(5 * time.Millisecond) {
-		if err := store.PG.QueryRow(ctx, `
+		if err := store.baselines.QueryRow(ctx, `
 			SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid)))`,
 			holder).Scan(&blocked); err != nil {
 			t.Fatal(err)
@@ -331,25 +364,22 @@ func TestOnlyCountersOfOneWorkspaceTakeTurns(t *testing.T) {
 	if err := <-waiting; err != nil {
 		t.Fatalf("the workspace's next total: %v", err)
 	}
-	if got := counted(t, store, busy).sum; got != 5+1+(12-8) {
+	if got := store.counted(t, busy).sum; got != 5+1+(12-8) {
 		t.Errorf("stored %v, want 10: 5, the delta of 1, and what 12 is more than 8", got)
 	}
 }
 
 // Whoever sends no running total has nothing to do with any of this.
 func TestLevelsAndDeltasKeepNoCounters(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return
-	}
-	store := telemetrytest.Open(t)
-	workspaceID := newWorkspace(t, store)
-	if _, err := newInstance(t).StoreMetrics(context.Background(), workspaceID, levels(time.Now()), metering.Usage{}); err != nil {
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	if _, err := store.instance(t, Config{}).StoreMetrics(context.Background(), workspaceID, levels(time.Now()), metering.Usage{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := counted(t, store, workspaceID).sum; got != 1 {
+	if got := store.counted(t, workspaceID).sum; got != 1 {
 		t.Errorf("stored %v, want 1", got)
 	}
-	if locks, baselines := countersOf(t, store, workspaceID); locks != 0 || baselines != 0 {
+	if locks, baselines := store.counters(t, workspaceID); locks != 0 || baselines != 0 {
 		t.Errorf("%d lock rows and %d baselines, want none", locks, baselines)
 	}
 }
@@ -358,10 +388,10 @@ func TestLevelsAndDeltasKeepNoCounters(t *testing.T) {
 // only once however often it comes.
 func TestCounterRetryAfterARollback(t *testing.T) {
 	if !telemetrytest.Postgres() {
-		return
+		return // the tests below are about ClickHouse's two writes
 	}
-	store := telemetrytest.Open(t)
-	workspaceID := newWorkspace(t, store)
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
 	cache := mapping.NewSeriesCache(DefaultSeriesCap)
 	cache.KeepTotals = true
 	now := time.Now().UTC()
@@ -386,7 +416,7 @@ func TestCounterRetryAfterARollback(t *testing.T) {
 		if err := send(tc.second, tc.value, tc.with...); (err != nil) != (tc.with != nil) {
 			t.Fatalf("store %v: %v", tc.value, err)
 		}
-		if got := counted(t, store, workspaceID).sum; got != tc.want {
+		if got := store.counted(t, workspaceID).sum; got != tc.want {
 			t.Errorf("after %v (failing: %v) %v is stored, want %v", tc.value, tc.with != nil, got, tc.want)
 		}
 	}
@@ -394,14 +424,11 @@ func TestCounterRetryAfterARollback(t *testing.T) {
 
 // The cap and its answer are the same for totals: what is refused has no baseline.
 func TestCountersPastTheSeriesCap(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return
-	}
-	store := telemetrytest.Open(t)
-	workspaceID := newWorkspace(t, store)
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
 	now := time.Now().UTC()
 	for second := 1; second <= 2; second++ {
-		w := NewPostgres(newInstance(t).pool, Config{SeriesCap: 1})
+		w := store.instance(t, Config{SeriesCap: 1})
 		rejected, err := w.StoreMetrics(context.Background(), workspaceID,
 			total{sum: 5, buckets: [3]uint64{1, 0, 0}}.export(now, now.Add(time.Duration(second)*time.Second)), metering.Usage{})
 		if err != nil {
@@ -411,10 +438,122 @@ func TestCountersPastTheSeriesCap(t *testing.T) {
 			t.Errorf("export %d: rejected %+v, want the histogram for the cap", second, rejected)
 		}
 	}
-	if got, want := counted(t, store, workspaceID), (total{sum: 5}); got != want {
+	if got, want := store.counted(t, workspaceID), (total{sum: 5}); got != want {
 		t.Errorf("stored %+v, want %+v", got, want)
 	}
-	if _, baselines := countersOf(t, store, workspaceID); baselines != 1 {
+	if _, baselines := store.counters(t, workspaceID); baselines != 1 {
 		t.Errorf("%d baselines, want 1", baselines)
+	}
+}
+
+// The always-on receiver answers before it stores, and what two of them store is
+// still what the counters grew by, in the order in which their batches happen to go
+// out.
+func TestCountersAddUpAcrossQueuedWriters(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	now := time.Now().UTC()
+	writers := []*Writer{store.queued(t), store.queued(t)}
+	var want total
+	for i := range 40 {
+		want = want.plus(total{sum: 3, buckets: [3]uint64{1, 0, 2}, hSum: 5})
+		writers[i%2].ConsumeMetrics(context.Background(), workspaceID, want.export(now, now.Add(time.Duration(i+1)*time.Second)))
+		if i%8 == 7 {
+			time.Sleep(30 * time.Millisecond) // another batch
+		}
+	}
+	for _, w := range writers {
+		if err := w.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := store.counted(t, workspaceID); got != want {
+		t.Errorf("stored %+v, want %+v", got, want)
+	}
+}
+
+// flaky is a ClickHouse that does not open a batch, or that takes one and does not
+// say so.
+type flaky struct {
+	driver.Conn
+	away, mute bool
+	opened     int
+}
+
+func (f *flaky) PrepareBatch(ctx context.Context, query string, opts ...driver.PrepareBatchOption) (driver.Batch, error) {
+	f.opened++
+	if f.away {
+		return nil, errors.New("no answer")
+	}
+	batch, err := f.Conn.PrepareBatch(ctx, query, opts...)
+	return muteBatch{batch, f.mute}, err
+}
+
+type muteBatch struct {
+	driver.Batch
+	mute bool
+}
+
+func (b muteBatch) Send() error {
+	if err := b.Batch.Send(); err != nil || !b.mute {
+		return err
+	}
+	return context.DeadlineExceeded
+}
+
+// Two databases, and either can fail: growth that was certainly not stored comes
+// with the next total, and what may have been stored is never sent again.
+func TestCountersWhenAStoreFails(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return // one transaction there: TestCounterRetryAfterARollback
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	now := time.Now().UTC()
+	w := store.queued(t)
+	t.Cleanup(func() { w.Close(context.Background()) })
+	conn := &flaky{Conn: w.conn}
+	w.conn = conn
+	pool := w.baselines.Pool
+	closed := accountstest.Pool(t, store.dsn)
+	closed.Close()
+
+	so := total{}
+	for i, step := range []struct {
+		name       string
+		away, mute bool
+		noPostgres bool
+		fails      bool
+		want       float64 // of the 10 that every step adds
+	}{
+		{name: "both answer", want: 10},
+		{name: "ClickHouse is away", away: true, fails: true, want: 10},
+		{name: "it is back", want: 30},
+		{name: "Postgres is away", noPostgres: true, want: 30},
+		{name: "it is back too", want: 50},
+		{name: "ClickHouse stores a batch and does not say so", mute: true, want: 60},
+		{name: "and the next one", want: 70},
+	} {
+		so = so.plus(total{sum: 10})
+		conn.away, conn.mute, conn.opened = step.away, step.mute, 0
+		w.baselines.Pool = pool
+		if step.noPostgres {
+			w.baselines.Pool = closed
+		}
+		rows, _ := mapping.MetricRows(workspaceID, so.export(now, now.Add(time.Duration(i+1)*time.Second)), w.seriesCache)
+		if err := w.insertTotals(context.Background(), rows); (err != nil) != step.fails {
+			t.Errorf("%s: error %v, want one: %v", step.name, err, step.fails)
+		}
+		w.sending <- struct{}{} // it is done
+		<-w.sending
+		if got := store.counted(t, workspaceID).sum; got != step.want {
+			t.Errorf("%s: %v stored, want %v", step.name, got, step.want)
+		}
+		if conn.opened != 1 {
+			t.Errorf("%s: %d inserts, want 1", step.name, conn.opened)
+		}
 	}
 }

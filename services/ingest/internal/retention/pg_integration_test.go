@@ -329,11 +329,9 @@ func TestSweepDeletingAPromotedAlertEventDoesNotWedge(t *testing.T) {
 
 // A counter's baseline goes two days after its stream's last point, whatever the
 // plan, and the workspace's own row goes with the last of them. Both also go for a
-// workspace that is in no table.
+// workspace that is in no table, if the baselines are beside the telemetry; beside
+// the accounts, the sweep goes by the workspaces there.
 func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
-	if !telemetrytest.Postgres() {
-		return // ClickHouse has no baselines
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	store := telemetrytest.Open(t)
@@ -349,6 +347,11 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 		t.Fatalf("shorten free: %v", err)
 	}
 
+	cfg, tables, schema := Config{DSN: telemetrytest.ClickHouseDSN(), Pool: pool}, pool, ""
+	if telemetrytest.Postgres() {
+		cfg, tables, schema = Config{Pool: pool, PostgresTelemetry: true}, store.PG, "telemetry."
+	}
+
 	stamp := time.Now().UnixNano()
 	running, stopped, gone := fmt.Sprintf("ws_ret_run_%d", stamp), fmt.Sprintf("ws_ret_stop_%d", stamp), fmt.Sprintf("ws_ret_none_%d", stamp)
 	if _, err := pool.Exec(ctx, "INSERT INTO workspaces (id, org_id) VALUES ($1, 'org_ret'), ($2, 'org_ret')", running, stopped); err != nil {
@@ -360,19 +363,19 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 		gone:    {mapping.CounterLife + time.Hour},
 	} {
 		store.Forget(t, workspaceID)
-		if _, err := store.PG.Exec(ctx, "INSERT INTO telemetry.counter_workspaces (workspace_id, since) VALUES ($1, 0)", workspaceID); err != nil {
+		if _, err := tables.Exec(ctx, "INSERT INTO "+schema+"counter_workspaces (workspace_id, since) VALUES ($1, 0)", workspaceID); err != nil {
 			t.Fatal(err)
 		}
 		for i, age := range ages {
-			if _, err := store.PG.Exec(ctx, `
-				INSERT INTO telemetry.counter_baselines (workspace_id, series_hash, stream, start_time, at, value, count)
+			if _, err := tables.Exec(ctx, `
+				INSERT INTO `+schema+`counter_baselines (workspace_id, series_hash, stream, start_time, at, value, count)
 				VALUES ($1, 1, $2, 0, $3, 1, 0)`, workspaceID, i, time.Now().Add(-age).UnixNano()); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 
-	sweeper, err := New(ctx, Config{Pool: pool, PostgresTelemetry: true})
+	sweeper, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("new sweeper: %v", err)
 	}
@@ -380,10 +383,14 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 	if err := sweeper.Sweep(ctx); err != nil {
 		t.Errorf("sweep: %v", err)
 	}
-	for workspaceID, want := range map[string][2]int64{running: {2, 1}, stopped: {0, 0}, gone: {0, 0}} {
+	want := map[string][2]int64{running: {2, 1}, stopped: {0, 0}, gone: {0, 0}}
+	if !telemetrytest.Postgres() {
+		want[gone] = [2]int64{1, 1}
+	}
+	for workspaceID, want := range want {
 		got := [2]int64{
-			countPG(ctx, t, store.PG, "telemetry.counter_baselines", workspaceID),
-			countPG(ctx, t, store.PG, "telemetry.counter_workspaces", workspaceID),
+			countPG(ctx, t, tables, schema+"counter_baselines", workspaceID),
+			countPG(ctx, t, tables, schema+"counter_workspaces", workspaceID),
 		}
 		if got != want {
 			t.Errorf("%s keeps %d baselines and %d lock rows, want %d and %d", workspaceID, got[0], got[1], want[0], want[1])

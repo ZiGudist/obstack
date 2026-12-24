@@ -518,6 +518,26 @@ second init container (`obstack.waitForPostgres`), because a pod that now
 opens two databases at boot would otherwise crash-loop on the cold-start race
 the first one was added to eliminate.
 
+**Counters need it as well.** An OpenTelemetry SDK sends a counter as the total
+since its process started, and what obstack stores is how much it grew. The total
+before is in Postgres (`counter_baselines`), where every ingest replica reads and
+moves it under one lock per workspace. So any replica can take any export, whatever
+`ingest.replicaCount` is, and no sticky routing is needed. What that costs:
+
+- **Load:** one short transaction a second for each replica that receives running
+  totals, and one small row for each series and process.
+- **When Postgres is away,** counters and histograms sent as running totals show a
+  gap. What they grew by comes with their first export after it. Gauges, deltas,
+  logs and traces don't wait for Postgres.
+- **When ClickHouse takes a batch and doesn't say whether it stored it,** ingest
+  doesn't send that batch of counters again. They can lose what they grew by in
+  about one second, and never count it twice.
+
+The `pg-migrate` hook adds the tables, so an upgrade needs no step of its own. While
+its pods roll, old and new ones count side by side, and counters can show some growth
+twice for as long as that takes. A rollback works too, but before you upgrade again
+after one, empty both tables: `TRUNCATE counter_baselines, counter_workspaces`.
+
 **What is deliberately not here.** Neither `BETTER_AUTH_SECRET` nor
 `BETTER_AUTH_URL` belongs to this block (D112): auth secrets and the origin
 they sign against belong to the process that uses them, so both live in the

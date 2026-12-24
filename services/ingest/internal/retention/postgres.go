@@ -2,8 +2,8 @@ package retention
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,11 +25,8 @@ import (
 // The order matters for the two metric tables. A series row stays for as long as it has
 // points, because a point without one could be neither read nor found here again.
 // So the points of a series that has left the window go first, all of them.
-//
-// Counter baselines are no telemetry and know no plan ($2 is there for the shape
-// of the others): each outlives its stream by mapping.CounterLife, which is what
-// the receiver goes by when it finds none.
-var telemetryDeletes = []pgDelete{
+// The telemetry schema's own counter baselines come last.
+var telemetryDeletes = append([]pgDelete{
 	{"spans", `DELETE FROM telemetry.spans WHERE ctid = ANY (ARRAY(
 		SELECT ctid FROM telemetry.spans
 		 WHERE workspace_id = $1 AND start_time < telemetry.seconds_ago($2::bigint * 86400) LIMIT 5000))`},
@@ -54,15 +51,23 @@ var telemetryDeletes = []pgDelete{
 		 WHERE s.workspace_id = $1 AND s.last_seen < telemetry.seconds_ago($2::bigint * 86400)
 		   AND NOT EXISTS (SELECT 1 FROM telemetry.metric_points_1m p WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash)
 		 LIMIT 5000))`},
-	{"counter_baselines", `DELETE FROM telemetry.counter_baselines WHERE ctid = ANY (ARRAY(
-		SELECT ctid FROM telemetry.counter_baselines
-		 WHERE workspace_id = $1 AND $2::int > 0 AND at < telemetry.seconds_ago(` + counterLifeSeconds + `) LIMIT 5000))`},
-	{"counter_workspaces", `DELETE FROM telemetry.counter_workspaces w
-		 WHERE workspace_id = $1 AND $2::int > 0
-		   AND NOT EXISTS (SELECT 1 FROM telemetry.counter_baselines b WHERE b.workspace_id = w.workspace_id)`},
-}
+}, counterDeletes("telemetry.")...)
 
-var counterLifeSeconds = strconv.Itoa(int(mapping.CounterLife / time.Second))
+// counterDeletes drops the baselines of counters that have stopped, from the schema
+// of the store they belong to. They are no telemetry and know no plan ($2 is there
+// for the shape of the others): each outlives its stream by mapping.CounterLife,
+// which is what the receiver goes by when it finds none.
+func counterDeletes(schema string) []pgDelete {
+	stopped := fmt.Sprintf("(floor(extract(epoch FROM now()))::bigint - %d) * 1000000000", int(mapping.CounterLife/time.Second))
+	return []pgDelete{
+		{"counter_baselines", `DELETE FROM ` + schema + `counter_baselines WHERE ctid = ANY (ARRAY(
+		SELECT ctid FROM ` + schema + `counter_baselines
+		 WHERE workspace_id = $1 AND $2::int > 0 AND at < ` + stopped + ` LIMIT 5000))`},
+		{"counter_workspaces", `DELETE FROM ` + schema + `counter_workspaces w
+		 WHERE workspace_id = $1 AND $2::int > 0
+		   AND NOT EXISTS (SELECT 1 FROM ` + schema + `counter_baselines b WHERE b.workspace_id = w.workspace_id)`},
+	}
+}
 
 // outerBoundDays is the TTL every ClickHouse table carries on its own (migrations
 // 0004 and 0005). It holds for rows no plan is applied to, such as those of a

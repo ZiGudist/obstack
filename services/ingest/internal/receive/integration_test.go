@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/migrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
@@ -90,7 +91,8 @@ func startWritingServer(t *testing.T, workspace string) *receive.Server {
 	defer cancel()
 
 	writer, err := write.New(ctx, write.Config{
-		DSN: receiveTestDSN(),
+		DSN:  receiveTestDSN(),
+		Pool: accountstest.Pool(t, accountstest.DSN(t)),
 		// Short, so a test waiting for the timer does not wait a second.
 		FlushInterval: 100 * time.Millisecond,
 	})

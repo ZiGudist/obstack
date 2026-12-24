@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/migrate"
@@ -155,19 +156,7 @@ func openPostgres(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	if _, err := pgmigrate.RunIn(ctx, PostgresDSN(), telemetrymigrations.Schema, telemetrymigrations.FS); err != nil {
 		t.Fatalf("apply the telemetry schema: %v", err)
 	}
-
-	// The exec mode of the service's own pool (lazyPostgres).
-	cfg, err := pgxpool.ParseConfig(PostgresDSN())
-	if err != nil {
-		t.Fatalf("parse Postgres test DSN: %v", err)
-	}
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
-	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
-	if err != nil {
-		t.Fatalf("open postgres: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return accountstest.Pool(t, PostgresDSN())
 }
 
 // Read runs the statement written for the store under test and scans its one row.

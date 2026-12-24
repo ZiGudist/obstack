@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 )
 
@@ -67,6 +69,8 @@ type Direct struct {
 	conn    atomic.Pointer[driver.Conn]
 	prices  func(workspaceID string) *pricing.Table
 	metrics *metricTurns
+
+	baselines pgtelemetry.Baselines
 }
 
 // NewDirect configures the writer without connecting. A cold start must not
@@ -94,6 +98,10 @@ func NewDirect(cfg Config) (*Direct, error) {
 	}
 	d := &Direct{opts: opts, prices: pricesFor(cfg)}
 	d.metrics = newMetricTurns(cfg.SeriesCap, d.activeSeries)
+	d.metrics.cache.KeepTotals = true // baselines has them
+	d.baselines = pgtelemetry.Baselines{Pool: cfg.Pool, HasRows: func(ctx context.Context, workspaceID string, series []uint64) (map[uint64]bool, error) {
+		return hasRows(ctx, *d.conn.Load(), workspaceID, series)
+	}}
 	d.conn.Store(&conn)
 	return d, nil
 }
@@ -140,26 +148,34 @@ func (d *Direct) StoreMetrics(ctx context.Context, workspaceID string, md pmetri
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	return d.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, _ mapping.Rejected) error {
+		if slices.ContainsFunc(rows, func(r mapping.MetricRow) bool { return r.Cumulative }) {
+			return d.storeTotals(ctx, rows)
+		}
 		return store(ctx, d, insertMetricRows, rows)
 	})
 }
 
 func (d *Direct) activeSeries(ctx context.Context, workspaceID string) ([]uint64, error) {
-	rows, err := (*d.conn.Load()).Query(ctx, selectWorkspaceSeries, workspaceID)
+	return selectHashes(ctx, *d.conn.Load(), selectWorkspaceSeries, workspaceID)
+}
+
+// selectHashes runs a query for series hashes.
+func selectHashes(ctx context.Context, conn driver.Conn, query string, args ...any) ([]uint64, error) {
+	rows, err := conn.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query active series: %w", err)
+		return nil, fmt.Errorf("query series: %w", err)
 	}
 	defer rows.Close()
 	var hashes []uint64
 	for rows.Next() {
 		var hash uint64
 		if err := rows.Scan(&hash); err != nil {
-			return nil, fmt.Errorf("scan active series: %w", err)
+			return nil, fmt.Errorf("scan series: %w", err)
 		}
 		hashes = append(hashes, hash)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("active series rows: %w", err)
+		return nil, fmt.Errorf("series rows: %w", err)
 	}
 	return hashes, nil
 }
@@ -178,7 +194,10 @@ func store[T any](ctx context.Context, d *Direct, insert func(context.Context, b
 	if len(rows) == 0 {
 		return nil
 	}
-	err := insert(ctx, retryOpen{*d.conn.Load()}, rows)
+	return refusedBlock(insert(ctx, retryOpen{*d.conn.Load()}, rows))
+}
+
+func refusedBlock(err error) error {
 	var refused *proto.BlockError
 	if errors.As(err, &refused) {
 		return fmt.Errorf("%w: %w", mapping.ErrUnstorable, err)

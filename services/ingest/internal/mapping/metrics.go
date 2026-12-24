@@ -109,14 +109,11 @@
 //
 // # Scaling seam (packet §1, recorded not silent)
 //
-// SeriesCache state lives in one process's memory. Correctness — the delta
-// math, the active-series count, and the activity window — assumes a single
-// ingest replica, or workspace-sticky routing once there is more than one; a
-// second replica seeing half of a series' points would each think they were
-// seeing that series for the first time.
-//
-// The delta math has a second home that does not assume it: counters.go, for a
-// telemetry store that keeps the baselines itself. Postgres does.
+// SeriesCache state lives in one process's memory, so each replica counts the
+// series it has seen itself: with several, a workspace can go over its cap by that
+// much. The delta math above does not depend on it: every writer sets KeepTotals
+// and takes the differences with counters.go, from baselines that all replicas
+// share.
 package mapping
 
 import (

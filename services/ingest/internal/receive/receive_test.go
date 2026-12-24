@@ -301,6 +301,8 @@ type serverOptions struct {
 	// changes registers POST /v1/changes against this store (S7.2); nil
 	// leaves the route off, as every pre-S7.2 test expects.
 	changes changes.Store
+	// metricTypes turns remote write on; nil leaves it off.
+	metricTypes receive.MetricTypes
 	// extraKeys are additional token → workspace resolutions beside testKey,
 	// for tests that need a second workspace on the same listener.
 	extraKeys map[string]string
@@ -343,6 +345,7 @@ func start(t *testing.T, opts serverOptions) *receive.Server {
 		Rand:      opts.rand,
 		Changes:   opts.changes,
 
+		MetricTypes:       opts.metricTypes,
 		VercelDrainSecret: opts.vercelDrainSecret,
 	})
 	if err := srv.Start(); err != nil {

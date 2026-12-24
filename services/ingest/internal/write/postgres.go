@@ -76,7 +76,8 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, rejected mapping.Rejected) error {
-		usage.Points -= int64(rejected.Total())
+		// A point that is kept back is not among usage.Points, and can be rejected.
+		usage.Points = max(usage.Points-int64(rejected.Total()), 0)
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
 		usage.DroppedUnsupported += int64(rejected.Unstorable())
 		if mapping.HasTotals(rows) {

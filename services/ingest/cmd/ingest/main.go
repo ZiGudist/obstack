@@ -34,6 +34,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
+	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite"
 	"github.com/ZiGudist/obstack/services/ingest/internal/retention"
 	"github.com/ZiGudist/obstack/services/ingest/internal/write"
 	"github.com/ZiGudist/obstack/services/ingest/migrations"
@@ -396,7 +397,8 @@ func run() error {
 		Meter:     meter,
 		// S7.2 (D493/D495): the change-event route writes straight to Postgres
 		// through the process's one pool; a 2xx is the committed row.
-		Changes: changes.NewPGStore(pool),
+		Changes:     changes.NewPGStore(pool),
+		MetricTypes: metricTypes(cfg, pool),
 		// D287: empty leaves the bearer key as the drain route's only
 		// credential. Which posture we booted in is logged below rather than
 		// left for an operator to infer from a request that did or did not get
@@ -481,6 +483,15 @@ func pricesFor(keys *keystore.Store) func(workspaceID string) *pricing.Table {
 // never where they do not.
 func overQuota(cfg config.Config, keys *keystore.Store) func(workspaceID string) bool {
 	return func(workspaceID string) bool { return cfg.PlansApply() && keys.State(workspaceID).OverQuota }
+}
+
+// metricTypes is what the remote write route needs, or nil to leave it off. The names
+// it keeps are bounded by the number of series that a workspace can have.
+func metricTypes(cfg config.Config, pool *pgxpool.Pool) receive.MetricTypes {
+	if !cfg.RemoteWrite {
+		return nil
+	}
+	return remotewrite.NewTypes(pool, write.DefaultSeriesCap)
 }
 
 // revokeDevKey turns off the key that pgmigrations/0004 seeds. The row stays, so

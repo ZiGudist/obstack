@@ -76,6 +76,9 @@ type Config struct {
 
 	// AppURL is where the web app is, without a slash at the end; see EnvAppURL.
 	AppURL string
+
+	// RemoteWrite takes Prometheus remote write; see EnvRemoteWrite.
+	RemoteWrite bool
 }
 
 // PlansApply reports whether plans limit anything here. Without them no export is
@@ -132,6 +135,12 @@ const (
 // own variable of the same name and meaning.
 const EnvAppURL = "OBSTACK_APP_URL"
 
+// EnvRemoteWrite turns the route for Prometheus remote write on or off. Unset it is on,
+// and off in serverless mode: one Prometheus sends at least 12 requests a minute, day
+// and night, and there each request is paid for. The OpenTelemetry Collector brings
+// the same metrics with one or two.
+const EnvRemoteWrite = "OBSTACK_PROMETHEUS_REMOTE_WRITE"
+
 // EnvCronSecret is the name Vercel Cron reads its bearer secret from, so it is
 // the platform's spelling rather than an OBSTACK_ one.
 const EnvCronSecret = "CRON_SECRET"
@@ -177,6 +186,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	remoteWrite, err := EnvBool(EnvRemoteWrite, !serverless)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		ClickHouseDSN:     dsn,
 		PostgresTelemetry: postgres,
@@ -189,6 +203,7 @@ func Load() (Config, error) {
 		RetentionDays:     retentionDays,
 		RevokeDevKey:      revokeDevKey,
 		AppURL:            loadAppURL(),
+		RemoteWrite:       remoteWrite,
 	}
 	if serverless {
 		if cfg.ListenAddr, err = loadPort(); err != nil {

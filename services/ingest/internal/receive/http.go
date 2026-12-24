@@ -90,6 +90,7 @@ func (s *Server) httpHandler() http.Handler {
 	if s.cfg.Changes != nil {
 		mux.HandleFunc("POST "+changesPath, s.changesHandler)
 	}
+	mux.HandleFunc("POST "+RemoteWritePath, s.remoteWriteHandler)
 	return s.settleFirst(recoverPanics(mux))
 }
 

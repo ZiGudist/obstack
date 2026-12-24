@@ -82,11 +82,7 @@ func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.
 	return rejected, nil
 }
 
-func (s *Server) storeMetrics(ctx context.Context, identity auth.Identity, md pmetric.Metrics) (rejected mapping.Rejected, err error) {
-	points := md.DataPointCount()
-	if points == 0 {
-		return rejected, nil
-	}
+func (s *Server) storeMetrics(ctx context.Context, identity auth.Identity, md pmetric.Metrics, points int) (rejected mapping.Rejected, err error) {
 	usage := usageOf(identity)
 	usage.Points = int64(points)
 	rejected, err = s.cfg.Durable.StoreMetrics(ctx, identity.WorkspaceID, md, usage)

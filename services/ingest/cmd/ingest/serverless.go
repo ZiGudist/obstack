@@ -145,6 +145,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		Meter:             meter,
 		Settle:            func(ctx context.Context) { settle(ctx, meter) },
 		Changes:           changes.NewPGStore(pool),
+		MetricTypes:       metricTypes(cfg, pool),
 		VercelDrainSecret: cfg.VercelDrainSecret,
 	})
 
@@ -163,6 +164,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", receiver.Handler())
+	mux.Handle(receive.RemoteWritePath, receiver.Handler())
 	// Says that the process is up and nothing more: a probe that asked the
 	// databases would keep them awake.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

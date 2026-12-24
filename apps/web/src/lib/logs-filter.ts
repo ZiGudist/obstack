@@ -62,6 +62,7 @@ export const DEFAULT_LOG_SEVERITY: Severity = SEVERITY_ORDER[0];
 export interface LogsFilters {
   q: string;
   sev: Severity;
+  service: string;
   pod: string;
   onTrace: boolean;
   range: LogRange;
@@ -71,6 +72,7 @@ export interface LogsFilters {
 export const EMPTY_LOGS_FILTERS: LogsFilters = {
   q: "",
   sev: DEFAULT_LOG_SEVERITY,
+  service: "",
   pod: "",
   onTrace: false,
   range: DEFAULT_LOG_RANGE,
@@ -100,6 +102,7 @@ export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
   return {
     q: one(params.q),
     sev: SEVERITY_ORDER.includes(sev as Severity) ? (sev as Severity) : DEFAULT_LOG_SEVERITY,
+    service: one(params.service),
     pod: one(params.pod),
     onTrace: one(params.onTrace) === "1",
     range: Object.hasOwn(LOG_RANGE_HOURS, range) ? (range as LogRange) : DEFAULT_LOG_RANGE,
@@ -116,6 +119,7 @@ export function logsSearchString(filters: LogsFilters): string {
   const p = new URLSearchParams();
   if (filters.q) p.set("q", filters.q);
   if (filters.sev !== DEFAULT_LOG_SEVERITY) p.set("sev", filters.sev);
+  if (filters.service) p.set("service", filters.service);
   if (filters.pod) p.set("pod", filters.pod);
   if (filters.onTrace) p.set("onTrace", "1");
   if (filters.range !== DEFAULT_LOG_RANGE) p.set("range", filters.range);
@@ -136,6 +140,7 @@ export function toLogFilter(filters: LogsFilters): LogFilter {
   return {
     q: filters.q,
     minSeverity: filters.sev,
+    service: filters.service,
     pod: filters.pod,
     onTraceOnly: filters.onTrace,
     rangeMs: logRangeMs(filters.range),

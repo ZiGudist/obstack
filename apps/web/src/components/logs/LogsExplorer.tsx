@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 // The surface's URL contract — parameter names, defaults, serialization —
 // shared with the server page so this bar cannot disagree with the parse on the
@@ -27,6 +27,7 @@ import type { Severity } from "@/lib/types";
 // the menu reaches it through server actions, and this file only names a type.
 import type { LogLine } from "@/server/data";
 import type { SavedViewFilters } from "@/server/saved-views";
+import { LogLineDetails } from "./LogLineDetails";
 
 /**
  * The severity floors the bar offers: every rank except the strongest, because
@@ -78,17 +79,20 @@ function ago(nowMs: number, ts: number): string {
  */
 export function LogsExplorer({
   logs,
+  services,
   pods,
   truncated,
   nowMs,
   q: appliedQ,
   sev: appliedSev,
+  service: appliedService,
   pod: appliedPod,
   onTrace: appliedOnTrace,
   range: appliedRange,
 }: {
   logs: LogLine[];
-  /** pod options from the same data the rows came from, never a mock list */
+  /** filter options from the same data the rows came from, never a mock list */
+  services: string[];
   pods: string[];
   /** proven by the cap+1 fetch — more rows match than the surface renders */
   truncated: boolean;
@@ -98,6 +102,7 @@ export function LogsExplorer({
   const applied: LogsFilters = {
     q: appliedQ,
     sev: appliedSev,
+    service: appliedService,
     pod: appliedPod,
     onTrace: appliedOnTrace,
     range: appliedRange,
@@ -130,6 +135,9 @@ export function LogsExplorer({
   };
 
   const set = (patch: Partial<LogsFilters>) => setFilters((f) => ({ ...f, ...patch }));
+
+  // Only a sender on Kubernetes has pods, so the column is there when one does.
+  const hasPods = logs.some((l) => l.pod);
 
   return (
     <div className="px-5 py-4">
@@ -170,19 +178,10 @@ export function LogsExplorer({
             </option>
           ))}
         </select>
-        <select
-          value={filters.pod}
-          onChange={(e) => set({ pod: e.target.value })}
-          aria-label="Pod filter"
-          className="max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none"
-        >
-          <option value="">pod: all</option>
-          {pods.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
+        <NameFilter name="service" value={filters.service} names={services} onPick={(service) => set({ service })} />
+        {(pods.length > 0 || filters.pod) && (
+          <NameFilter name="pod" value={filters.pod} names={pods} onPick={(pod) => set({ pod })} />
+        )}
         <select
           value={filters.range}
           onChange={(e) => set({ range: e.target.value as LogRange })}
@@ -219,8 +218,8 @@ export function LogsExplorer({
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-line bg-surface" data-tour="logs">
-        <table className="w-full min-w-[860px] border-collapse">
-          <tbody>
+        <table className="w-full border-collapse max-md:block md:min-w-[860px]">
+          <tbody className="max-md:block">
             {logs.length === 0 && (
               <tr>
                 <td className="px-3 py-10 text-center text-[13px] text-faint">
@@ -229,45 +228,130 @@ export function LogsExplorer({
               </tr>
             )}
             {logs.map((l) => (
-              <tr key={l.id} className="group border-b border-line/40 last:border-0 hover:bg-raised">
-                <td className="w-[74px] py-[5px] pl-3 align-top font-mono text-[10.5px] text-faint">
-                  {clock(l.ts)}
-                </td>
-                <td className="w-[46px] py-[5px] align-top">
-                  <span
-                    className="font-mono text-[10px] font-medium uppercase"
-                    style={{ color: sevColor[l.severity], fontWeight: l.severity === "fatal" ? 700 : 500 }}
-                  >
-                    {l.severity}
-                  </span>
-                </td>
-                <td className="py-[5px] pr-3 align-top font-mono text-[11.5px] leading-relaxed text-mid group-hover:text-ink">
-                  {l.body}
-                </td>
-                <td className="w-[200px] py-[5px] pr-2 text-right align-top font-mono text-[10px] text-faint">
-                  {l.pod}
-                </td>
-                <td className="w-[48px] py-[5px] pr-1 text-right align-top font-mono text-[10px] text-faint">
-                  {ago(nowMs, l.ts)}
-                </td>
-                <td className="w-[70px] py-[5px] pr-3 text-right align-top">
-                  {l.traceId ? (
-                    <Link
-                      href={`/app/traces/${l.traceId}`}
-                      className="inline-flex items-center gap-0.5 font-mono text-[9.5px] tracking-wide hover:underline"
-                      style={{ color: "var(--color-infra)" }}
-                    >
-                      TRACE <ArrowUpRight className="h-2.5 w-2.5" />
-                    </Link>
-                  ) : (
-                    <span className="font-mono text-[9.5px] text-faint/60">—</span>
-                  )}
-                </td>
-              </tr>
+              <LogRow key={l.id} line={l} nowMs={nowMs} hasPods={hasPods} />
             ))}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+/** One of the two filters that pick a name out of the data. */
+function NameFilter({
+  name,
+  value,
+  names,
+  onPick,
+}: {
+  name: "service" | "pod";
+  value: string;
+  names: string[];
+  onPick: (value: string) => void;
+}) {
+  // A link or a view can name one that wrote nothing in this window. It still
+  // filters, so the control has to say so.
+  const choices = value === "" || names.includes(value) ? names : [value, ...names];
+  return (
+    <select
+      value={value}
+      onChange={(e) => onPick(e.target.value)}
+      aria-label={name === "service" ? "Service filter" : "Pod filter"}
+      className="max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none"
+    >
+      <option value="">{name}: all</option>
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {choice}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * One line, and under it its details once it is opened. The row takes a click
+ * anywhere; the button in it is what the keyboard and a screen reader use, and
+ * its clicks arrive here like any other. On a phone the cells wrap: when, how
+ * bad and who first, the text below them.
+ */
+function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPods: boolean }) {
+  const [open, setOpen] = useState(false);
+  const details = useId();
+
+  const toggle = (event: MouseEvent) => {
+    const target = event.target as Element;
+    if (target.closest("a")) return;
+    // The end of a drag that selected some of the text is not a click on the row.
+    if (!target.closest("button") && window.getSelection()?.toString()) return;
+    setOpen(!open);
+  };
+
+  return (
+    <>
+      <tr
+        onClick={toggle}
+        className={`group cursor-pointer border-b border-line/40 last:border-0 max-md:flex max-md:flex-wrap max-md:items-baseline max-md:px-3 max-md:py-1 ${
+          open ? "bg-overlay" : "hover:bg-raised"
+        }`}
+      >
+        <td className="w-[84px] py-[5px] align-top md:pl-2">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? details : undefined}
+            className="flex items-center gap-1 rounded-[3px] font-mono text-[10.5px] text-faint group-hover:text-ink"
+          >
+            <ChevronRight aria-hidden className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
+            {clock(line.ts)}
+          </button>
+        </td>
+        <td className="w-[46px] py-[5px] align-top">
+          <span
+            className="font-mono text-[10px] font-medium uppercase"
+            style={{ color: sevColor[line.severity], fontWeight: line.severity === "fatal" ? 700 : 500 }}
+          >
+            {line.severity}
+          </span>
+        </td>
+        <td
+          title={line.service}
+          className="w-[130px] max-w-[130px] truncate py-[5px] pr-3 align-top font-mono text-[11px] leading-relaxed text-ink max-md:max-w-none max-md:flex-1"
+        >
+          {line.service}
+        </td>
+        <td className="py-[5px] pr-3 align-top font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
+          {line.body}
+        </td>
+        {hasPods && (
+          <td className="w-[180px] py-[5px] pr-2 text-right align-top font-mono text-[10px] text-faint max-md:hidden">
+            {line.pod}
+          </td>
+        )}
+        <td className="w-[48px] py-[5px] pr-1 text-right align-top font-mono text-[10px] text-faint max-md:hidden">
+          {ago(nowMs, line.ts)}
+        </td>
+        <td className="w-[70px] py-[5px] text-right align-top md:pr-3">
+          {line.traceId ? (
+            <Link
+              href={`/app/traces/${line.traceId}`}
+              className="inline-flex items-center gap-0.5 font-mono text-[9.5px] tracking-wide hover:underline"
+              style={{ color: "var(--color-infra)" }}
+            >
+              TRACE <ArrowUpRight className="h-2.5 w-2.5" />
+            </Link>
+          ) : (
+            <span className="font-mono text-[9.5px] text-faint/60">—</span>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr id={details} className="border-b border-line/40 last:border-0 max-md:block">
+          <td colSpan={hasPods ? 7 : 6} className="p-0 max-md:block">
+            <LogLineDetails id={line.id} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

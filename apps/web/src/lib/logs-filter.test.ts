@@ -45,8 +45,8 @@ test("D65: the bar omits exactly the defaults it parses back — the bar's half"
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, range: "1h" }), "range=1h");
   assert.equal(logsSearchString({ ...EMPTY_LOGS_FILTERS, sev: "error" }), "sev=error");
   assert.equal(
-    logsSearchString({ q: "pool exhausted", sev: "warn", pod: "gateway-1", onTrace: true, range: "24h" }),
-    "q=pool+exhausted&sev=warn&pod=gateway-1&onTrace=1&range=24h",
+    logsSearchString({ q: "pool exhausted", sev: "warn", service: "gateway", pod: "gateway-1", onTrace: true, range: "24h" }),
+    "q=pool+exhausted&sev=warn&service=gateway&pod=gateway-1&onTrace=1&range=24h",
   );
 });
 
@@ -55,17 +55,29 @@ test("D65: every filter round-trips URL → filters → URL unchanged", () => {
     EMPTY_LOGS_FILTERS,
     { ...EMPTY_LOGS_FILTERS, q: "cache miss" },
     { ...EMPTY_LOGS_FILTERS, sev: "fatal" },
+    { ...EMPTY_LOGS_FILTERS, service: "deno-relay-logs" },
+    { ...EMPTY_LOGS_FILTERS, service: "Büro & Co = 1" },
     { ...EMPTY_LOGS_FILTERS, pod: "postgres-0" },
     { ...EMPTY_LOGS_FILTERS, onTrace: true },
     { ...EMPTY_LOGS_FILTERS, range: "24h" },
-    { q: "a b", sev: "error", pod: "p", onTrace: true, range: "1h" },
+    { q: "a b", sev: "error", service: "s", pod: "p", onTrace: true, range: "1h" },
   ];
   for (const filters of cases) {
     const search = logsSearchString(filters);
     const params = Object.fromEntries(new URLSearchParams(search));
     assert.deepEqual(parseLogsUrl(params), filters, `round trip of ${JSON.stringify(search)}`);
+    // A saved view is the same set, stored as an object.
+    assert.deepEqual(parseLogsUrl(logsViewFilters(filters)), filters, `saved view of ${JSON.stringify(search)}`);
     assert.equal(logsHref(search), search ? `/app/logs?${search}` : "/app/logs");
   }
+});
+
+test("an address or a saved view from before the service filter means what it meant", () => {
+  const search = "q=pool+exhausted&sev=warn&pod=gateway-1&onTrace=1&range=24h";
+  const before: LogsFilters = { q: "pool exhausted", sev: "warn", service: "", pod: "gateway-1", onTrace: true, range: "24h" };
+  assert.deepEqual(parseLogsUrl(Object.fromEntries(new URLSearchParams(search))), before);
+  assert.equal(logsSearchString(before), search, "the address of an old view changed");
+  assert.deepEqual(parseLogsUrl({ pod: "gateway-1", sev: "error" }), { ...EMPTY_LOGS_FILTERS, pod: "gateway-1", sev: "error" });
 });
 
 // ---- D68 totality: the shared hostile corpus, every value in every parameter
@@ -82,7 +94,7 @@ function label(value: HostileUrlValue): string {
  *
  * - CLOSED parameters (`sev`, `range`, `onTrace`) hold one of a fixed set, so
  *   hostile input can never become the value; it must fall back to the default.
- * - OPEN parameters (`q`, `pod`) must ACCEPT the input verbatim. `?q=toString`
+ * - OPEN parameters (`q`, `service`, `pod`) must ACCEPT the input verbatim. `?q=toString`
  *   is a real body search and `?pod=__proto__` is a real pod filter that finds
  *   nothing; asserting a default fallback there would assert a falsehood (D68).
  *
@@ -95,7 +107,7 @@ function label(value: HostileUrlValue): string {
  * restoring `in` turns this test red.
  */
 const CLOSED_PARAMS = ["sev", "range", "onTrace"] as const;
-const OPEN_PARAMS = ["q", "pod"] as const;
+const OPEN_PARAMS = ["q", "service", "pod"] as const;
 
 test("D68 totality: no corpus value in any parameter escapes the contract's domain", () => {
   // S2.0 L1: everything below is a loop, and a loop over an empty corpus is
@@ -146,15 +158,11 @@ test("D68 totality: no corpus value in any parameter escapes the contract's doma
       );
 
       // The open fields accept the value — first-of-repeated, trimmed — and the
-      // parameter that was not attacked stays empty.
+      // parameters that were not attacked stay empty.
       const accepted = (Array.isArray(value) ? value[0] : value).trim();
-      const untouched = param === "q" ? "pod" : "q";
-      if (param === "q" || param === "pod") {
-        assert.equal(parsed[param], accepted, `${at} rejected a legitimate free-string value`);
-        assert.equal(parsed[untouched], "", `${at} leaked into ${untouched}`);
-      } else {
-        assert.equal(parsed.q, "", `${at} leaked into q`);
-        assert.equal(parsed.pod, "", `${at} leaked into pod`);
+      for (const open of OPEN_PARAMS) {
+        if (open === param) assert.equal(parsed[open], accepted, `${at} rejected a legitimate free-string value`);
+        else assert.equal(parsed[open], "", `${at} leaked into ${open}`);
       }
 
       // ...and whatever survived round-trips through the URL unchanged, so an
@@ -172,6 +180,7 @@ test("D68 totality: no corpus value in any parameter escapes the contract's doma
 test("D65: a repeated or padded parameter still parses to one trimmed value", () => {
   assert.equal(parseLogsUrl({ q: ["first", "second"] }).q, "first");
   assert.equal(parseLogsUrl({ pod: "  postgres-0  " }).pod, "postgres-0");
+  assert.equal(parseLogsUrl({ service: ["  checkout ", "other"] }).service, "checkout");
   assert.equal(parseLogsUrl({ onTrace: "true" }).onTrace, false, "only the canonical '1' turns the toggle on");
   assert.equal(parseLogsUrl({ onTrace: "1" }).onTrace, true);
 });
@@ -185,9 +194,10 @@ test("D50: the logs default window is the SAME product-wide 6h the traces list u
 });
 
 test("D65: what the facade is asked is exactly what the URL said", () => {
-  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", pod: "p", onTrace: true, range: "24h" }), {
+  assert.deepEqual(toLogFilter({ q: "x", sev: "warn", service: "s", pod: "p", onTrace: true, range: "24h" }), {
     q: "x",
     minSeverity: "warn",
+    service: "s",
     pod: "p",
     onTraceOnly: true,
     rangeMs: 24 * 3_600_000,
@@ -208,8 +218,11 @@ const WEB_SRC = path.resolve(HERE, "..");
 /** Every file that makes up the `/app/logs` surface. */
 const SURFACE_FILES = [
   "lib/logs-filter.ts",
+  "lib/log-line.ts",
   "app/app/logs/page.tsx",
+  "app/app/logs/line/route.ts",
   "components/logs/LogsExplorer.tsx",
+  "components/logs/LogLineDetails.tsx",
   "server/queries/logs.ts",
 ];
 

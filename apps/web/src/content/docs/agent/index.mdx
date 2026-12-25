@@ -105,7 +105,9 @@ counted from its last question.
 
 ## Connecting a model on a self-hosted deployment
 
-The agent uses the key and endpoint that Explain uses: set
+The agent uses the key and endpoint that Explain uses. If you installed obstack with
+[install.sh](/docs/self-hosting/install#settings), put your `ANTHROPIC_API_KEY` in
+`.env` and run `./install.sh` again. On a deployment of your own making, set
 `OBSTACK_EXPLAIN_MODE=anthropic` and `ANTHROPIC_API_KEY` on the web workload, then
 restart it. `OBSTACK_AGENT_MODEL` picks another model for the agent alone. An
 endpoint of your own is set up as on [the Explain page](/docs/explain#configuring-it-on-a-self-hosted-deployment).

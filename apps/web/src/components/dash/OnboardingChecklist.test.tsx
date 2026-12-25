@@ -62,6 +62,8 @@ test("arrived-but-not-yet-queryable ticks the source row only", () => {
   const steps = checklistSteps({ sourceConnected: true, firstTrace: false, teamInvited: false });
   assert.equal(steps[0].done, true);
   assert.equal(steps[1].done, false);
+  // Traces is empty until there is one, so until then the row leads to where one is sent from.
+  assert.equal(steps[1].href, "/app/onboarding");
 });
 
 // R3 should-fix 3 — THE CHECKLIST CAN BE FINISHED.

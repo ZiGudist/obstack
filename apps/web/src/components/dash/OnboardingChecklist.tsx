@@ -58,7 +58,7 @@ export type ChecklistFlags = {
 export function checklistSteps(flags: ChecklistFlags) {
   return [
     { label: "Connect a source", done: flags.sourceConnected, href: "/app/connections" },
-    { label: "See your first trace", done: flags.firstTrace, href: "/app/traces" },
+    { label: "See your first trace", done: flags.firstTrace, href: flags.firstTrace ? "/app/traces" : "/app/onboarding" },
     { label: "Invite your team", done: flags.teamInvited, href: "/app/settings" },
   ];
 }

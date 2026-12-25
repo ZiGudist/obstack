@@ -11,6 +11,7 @@ import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 import {
   LOG_RANGE_HOURS,
   SEVERITY_ORDER,
+  DEFAULT_LOG_RANGE,
   DEFAULT_LOG_SEVERITY,
   logsHref,
   logsSearchString,
@@ -287,7 +288,20 @@ export function LogsExplorer({
             {logs.length === 0 && (
               <tr>
                 <td className="px-3 py-10 text-center text-[13px] text-faint">
-                  No log lines match. Loosen a filter or clear the search.
+                  {applied.span || logsSearchString({ ...applied, range: DEFAULT_LOG_RANGE }) !== "" ? (
+                    "No log lines match. Loosen a filter or clear the search."
+                  ) : (
+                    <>
+                      No log lines in the last {applied.range}. Choose another time range, or{" "}
+                      <Link
+                        href="/app/connections"
+                        className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+                      >
+                        connect a source of logs
+                      </Link>
+                      .
+                    </>
+                  )}
                 </td>
               </tr>
             )}

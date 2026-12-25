@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
-import { postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
 // run with: docker compose -f deploy/compose/docker-compose.yml up -d --wait clickhouse
@@ -413,8 +412,6 @@ test("histograms with many bounds are added up over minutes and series, and neve
     assert.deepEqual(await values(agg), [histogramQuantile(bounds, merged, q)], agg);
   }
 
-  // ClickHouse still adds these up by position.
-  if (!postgresTelemetry()) return;
   await seed.insert({
     table: "metric_points",
     format: "JSONEachRow",

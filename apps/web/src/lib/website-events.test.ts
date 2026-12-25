@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import test, { beforeEach } from "node:test";
 import { DISCORD_URL, GITHUB_URL } from "./community";
 import { LOOKS } from "./look";
-import { sendEvent, WEBSITE_EVENTS } from "./website-events";
-import { beforeSend, countChoice, PLACE_OF, SECTIONS, watchPage, watchSections } from "./website-watch";
+import { COUNT, sendEvent, WEBSITE_EVENTS } from "./website-events";
+import { beforeSend, countArrival, countChoice, PLACE_OF, SECTIONS, watchPage, watchSections } from "./website-watch";
 
 const read = (file: string) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", file), "utf8");
 
@@ -73,6 +73,8 @@ const copyFrom = (around: string[], isCollapsed = false) => {
   page.dispatchEvent(new Event("copy"));
 };
 
+const cameFrom = ["x", "x-reply", "hn", "reddit", "linkedin", "facebook", "whatsapp", "telegram", "discord", "slack", "dev", "newsletter", "message"];
+
 test("the events and their values are exactly these", () => {
   const places = ["top bar", "headline", "page end", "demo"];
   assert.deepEqual(WEBSITE_EVENTS, {
@@ -82,7 +84,22 @@ test("the events and their values are exactly these", () => {
     "Question asked in the demo": {},
     "Community link clicked": { which: ["GitHub", "Discord"], place: places },
     "Look chosen": { look: LOOKS },
+    ...Object.fromEntries(cameFrom.map((place) => [`Came from ${place}`, {}])),
   });
+});
+
+test("a link we posted says where it was, and any other ?ref= counts nothing", () => {
+  open("/docs/quickstart?ref=reddit#install");
+  countArrival();
+  for (const address of ["/", "/?ref=", "/?ref=typed", "/?q=reddit"]) {
+    open(address);
+    countArrival();
+  }
+  assert.deepEqual(sent.map(({ name }) => name), ["Came from reddit"]);
+  open("/?ref=x");
+  kept = { [COUNT]: "off" };
+  countArrival();
+  assert.equal(sent.length, 1, "a browser that is left out was counted");
 });
 
 test("text that is not on the list does not compile", () => {

@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Analytics } from "@vercel/analytics/next";
-import { beforeSend, countChoice, watchPage, watchSections } from "@/lib/website-watch";
+import { beforeSend, countArrival, countChoice, watchPage, watchSections } from "@/lib/website-watch";
 
 /** How long the answer to `?count=` stays on the page. */
 const NOTICE_MS = 8000;
 
-/** Page views and the six events of `lib/website-events.ts`. The root layout renders it on the public website only. */
+/** Page views and the events of `lib/website-events.ts`. The root layout renders it on the public website only. */
 export function WebsiteAnalytics() {
   const pathname = usePathname();
   const [notice, setNotice] = useState<string | null>(null);
@@ -18,6 +18,7 @@ export function WebsiteAnalytics() {
     // the queue its script reads, behind the filter that every event goes through.
     window.va ??= (...call) => void (window.vaq ??= []).push(call);
     window.va("beforeSend", beforeSend);
+    countArrival();
     return watchPage();
   }, []);
 

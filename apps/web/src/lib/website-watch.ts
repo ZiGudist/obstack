@@ -1,6 +1,6 @@
 import type { BeforeSendEvent } from "@vercel/analytics/next";
 import { DISCORD_URL, GITHUB_URL } from "./community";
-import { COUNT, leftOut, sendEvent, type EventData } from "./website-events";
+import { COUNT, leftOut, sendEvent, WEBSITE_EVENTS, type EventData, type WebsiteEvent } from "./website-events";
 
 type Place = EventData<"Sign-up clicked">["place"];
 type Section = EventData<"Section reached">["section"];
@@ -43,6 +43,14 @@ export function countChoice(): string | null {
     return "This browser keeps no settings for the website, so nothing changed.";
   }
   return choice === "off" ? "Visits from this browser are no longer counted." : "Visits from this browser are counted again.";
+}
+
+type Arrival = Extract<WebsiteEvent, `Came from ${string}`>;
+
+/** Which of our own links brought this visit. A `?ref=` that is not on the list counts nothing. */
+export function countArrival(): void {
+  const name = `Came from ${new URLSearchParams(location.search).get("ref")}`;
+  if (Object.hasOwn(WEBSITE_EVENTS, name)) sendEvent(name as Arrival);
 }
 
 function onClick(event: MouseEvent) {

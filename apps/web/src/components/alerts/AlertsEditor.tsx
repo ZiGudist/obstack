@@ -440,7 +440,7 @@ function FilterValue({
         <option value={TYPED}>another value…</option>
       </select>
       {data?.more && (
-        <p className="text-[11px] leading-relaxed text-faint">The ten with the most data in the last 24 hours.</p>
+        <p className="text-[11px] leading-relaxed text-faint">The 200 that sent data last.</p>
       )}
       {failed && <p className="text-[11px] leading-relaxed text-faint">The values could not be read.</p>}
     </div>

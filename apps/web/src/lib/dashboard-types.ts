@@ -48,8 +48,11 @@ export interface Dashboard {
 /** What a widget mutation carries: everything but the id the store assigns. */
 export type NewDashboardWidget = Omit<DashboardWidget, "id">;
 
-/** One widget's metrics read with its failure isolated (D428): the CARD says "couldn't load this widget", never the page. */
-export type WidgetLoad = { ok: true; result: MetricSeriesResult } | { ok: false };
+/**
+ * One widget's metrics read with its failure isolated (D428): the CARD says "couldn't load this widget", never the page.
+ * `tooMuch` is a read that the store stopped for taking too long.
+ */
+export type WidgetLoad = { ok: true; result: MetricSeriesResult } | { ok: false; tooMuch: boolean };
 
 /** A pinned widget with its home, for the overview (D425). */
 export interface PinnedWidget {

@@ -32,7 +32,7 @@ func TestARuleThatIsNotCheckedSaysSinceWhenAndWhy(t *testing.T) {
 	one := f.seedRule(ctx, t, "CPU", metricGaugeAvgCond, "critical", f.channelID)
 	each := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
 	broken := f.seedRule(ctx, t, "Old", brokenConditionJSON, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	ev := s.evaluator(f.pool)
 	var failure error
 	value := 1.0

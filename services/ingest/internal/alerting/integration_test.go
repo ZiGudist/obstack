@@ -733,8 +733,17 @@ func TestPostgresLooksPointsUpByTheirSeries(t *testing.T) {
 		}
 	}
 
-	for name, sql := range map[string]string{"the rule": pgMetricSQL(0, false), "a rule on a percentile": pgMetricSQL(0, true), "the silence check": pgArrivalsSQL(0)} {
-		rows, err := store.PG.Query(ctx, "EXPLAIN "+sql, unknown, "cpu", "gauge", int64(900))
+	series := []int64{1, 2, 3}
+	for name, read := range map[string]struct {
+		sql  string
+		args []any
+	}{
+		"the rule":                           {pgMetricSQL(0, false), []any{unknown, "cpu", "gauge", int64(900)}},
+		"a rule on a percentile":             {pgMetricSQL(0, true), []any{unknown, "cpu", "gauge", int64(900)}},
+		"the minutes of the silence check":   {pgArrivalMinutesSQL, []any{unknown, series, int64(0)}},
+		"the open gaps of the silence check": {pgSendersSQL, []any{unknown, series, []int64{0}, []int64{10}}},
+	} {
+		rows, err := store.PG.Query(ctx, "EXPLAIN "+read.sql, read.args...)
 		if err != nil {
 			t.Fatalf("explain %s: %v", name, err)
 		}

@@ -11,6 +11,7 @@ import { queryRows } from "@/server/postgres";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
+import { ReadTimeout } from "@/server/telemetry-store";
 import { getUsage } from "@/server/usage";
 
 export const metadata: Metadata = { title: "Explore metrics — obstack" };
@@ -70,7 +71,10 @@ export default async function ExplorePage({
     );
   }
 
-  const result = await queryMetricSeries(ch, query);
+  const result = await queryMetricSeries(ch, query).catch((error: unknown) => {
+    if (error instanceof ReadTimeout) return null;
+    throw error;
+  });
 
   return (
     <ExploreLive

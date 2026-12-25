@@ -25,16 +25,16 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 )
 
-// fleet stands in for the store: what each server's window holds. A server that is not
+// standIn stands in for the store: what each server's window holds. A server that is not
 // in it sends nothing.
-type fleet struct {
+type standIn struct {
 	mu    sync.Mutex
 	value map[string]float64
 	err   error
 	reads int
 }
 
-func (s *fleet) sends(name string, value float64) {
+func (s *standIn) sends(name string, value float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.value == nil {
@@ -43,13 +43,13 @@ func (s *fleet) sends(name string, value float64) {
 	s.value[name] = value
 }
 
-func (s *fleet) goesQuiet(name string) {
+func (s *standIn) goesQuiet(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.value, name)
 }
 
-func (s *fleet) read(_ context.Context, _ string, c Condition, told []string) (groupsObservation, error) {
+func (s *standIn) read(_ context.Context, _ string, c Condition, told []string) (groupsObservation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads++
@@ -66,7 +66,7 @@ func (s *fleet) read(_ context.Context, _ string, c Condition, told []string) (g
 	return obs, s.err
 }
 
-func (s *fleet) evaluator(pool *pgxpool.Pool) *Evaluator {
+func (s *standIn) evaluator(pool *pgxpool.Pool) *Evaluator {
 	return &Evaluator{pool: pool, evalGroups: s.read}
 }
 
@@ -125,7 +125,7 @@ func TestEachServerFiresAndRecoversOnItsOwn(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	ev := s.evaluator(f.pool)
 	s.sends("web-3", 0.5)
 	s.sends("db-1", 0.5)
@@ -170,7 +170,7 @@ func TestAServerThatComesBackWithinTheWaitIsNotMentioned(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	ev := s.evaluator(f.pool)
 	s.sends("web-3", 0.97)
 	fired := f.tick(ctx, t, ev, rule)
@@ -186,7 +186,7 @@ func TestAServerThatStopsSendingIsLetGoAfterAnHour(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	ev := s.evaluator(f.pool)
 	s.sends("web-3", 0.97)
 	s.sends("db-1", 0.5)
@@ -221,7 +221,7 @@ func TestNoServerIsLetGoRightAfterAnOutageOfOurOwn(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	s.sends("web-3", 0.97)
 	fired := f.tick(ctx, t, s.evaluator(f.pool), rule)
 	s.goesQuiet("web-3")
@@ -246,7 +246,7 @@ func TestAFailedReadChangesNoServer(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	ev := s.evaluator(f.pool)
 	s.sends("web-3", 0.97)
 	fired := f.tick(ctx, t, ev, rule)
@@ -265,7 +265,7 @@ func TestALabelThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
 	f := newFixture(ctx, t)
 	odd := f.seedRule(ctx, t, "Odd", eachServer, "critical", f.channelID)
 	other := f.seedRule(ctx, t, "Other", metricGaugeAvgCond, "critical", f.channelID)
-	s := &fleet{}
+	s := &standIn{}
 	s.sends("web\x003 ' \" \\ \n<b>", 0.97)
 	s.sends("\xff\xfe", 0.96)
 	ev := s.evaluator(f.pool)

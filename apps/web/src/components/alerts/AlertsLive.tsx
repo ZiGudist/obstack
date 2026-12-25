@@ -4,6 +4,7 @@ import {
   formatAlertCondition,
   type AlertEventRow,
   type AlertRuleRow,
+  type FiringGroups,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
 import type { RuleStart } from "./condition-draft";
@@ -41,8 +42,16 @@ const deliveryStyle = {
   failed: { color: "var(--color-err)", label: "delivery failed" },
 } as const;
 
+/** ": web-3, db-1 and 4 more", or nothing for a rule on everything together. */
+function firingNames(groups: FiringGroups | undefined): string {
+  if (!groups) return "";
+  const rest = groups.all - groups.names.length;
+  return `: ${groups.names.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
 export function AlertsLive({
   rules,
+  firing,
   events,
   channels,
   newRule,
@@ -50,6 +59,8 @@ export function AlertsLive({
   intro,
 }: {
   rules: AlertRuleRow[];
+  /** By the id of a rule that watches each server or container on its own: which of them are firing. */
+  firing?: Map<string, FiringGroups>;
   events: AlertEventRow[];
   channels: NotificationChannelRow[];
   /** What a new rule is to watch, when the address says so. */
@@ -163,7 +174,7 @@ export function AlertsLive({
                         : "never triggered"}
                       {r.state === "firing" && (
                         <span className="ml-1.5" style={{ color: "var(--color-err)" }}>
-                          · firing
+                          · firing{firingNames(firing?.get(r.id))}
                         </span>
                       )}
                     </p>

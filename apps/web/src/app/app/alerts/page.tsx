@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { AlertsLive } from "@/components/alerts/AlertsLive";
 import { AlertsMock } from "@/components/alerts/AlertsMock";
 import { startForServer, startForSlo } from "@/components/alerts/condition-draft";
-import { listAlertEvents, listAlertRules, listNotificationChannels } from "@/server/alerts";
+import { listAlertEvents, listAlertRules, listFiringGroups, listNotificationChannels } from "@/server/alerts";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
@@ -42,8 +42,9 @@ export default async function AlertsPage({
   if (!session) redirect("/login");
 
   const { slo, host, metric } = await searchParams;
-  const [rules, events, channels, slos] = await Promise.all([
+  const [rules, firing, events, channels, slos] = await Promise.all([
     listAlertRules(session.workspaceId, queryRows),
+    listFiringGroups(session.workspaceId, queryRows),
     listAlertEvents(session.workspaceId, EVENT_FEED_LIMIT, queryRows),
     listNotificationChannels(session.workspaceId, queryRows),
     slo ? listSlos(session.workspaceId, queryRows) : [],
@@ -52,5 +53,5 @@ export default async function AlertsPage({
   const objective = slos.find((s) => s.id === slo);
   const newRule = objective ? startForSlo(objective) : startForServer(String(host ?? ""), String(metric ?? ""));
 
-  return <AlertsLive rules={rules} events={events} channels={channels} newRule={newRule ?? undefined} />;
+  return <AlertsLive rules={rules} firing={firing} events={events} channels={channels} newRule={newRule ?? undefined} />;
 }

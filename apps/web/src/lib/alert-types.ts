@@ -15,6 +15,7 @@
  * fixture file, two consumers, identical verdicts. Change a rule here and the
  * Go side must move with it or the parity tests go red.
  */
+import { alertAggs, eachOf, MAX_GROUP_BY } from "./alert-groups";
 import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry } from "./metrics-types";
 
 /**
@@ -94,6 +95,11 @@ export interface MetricAlertCondition {
   /** attrKey -> exact value; `{}` means "the metric as a whole". */
   filters: Record<string, string>;
   onNoData?: typeof ON_NO_DATA_ALERT;
+  /**
+   * The labels that tell apart what the rule counts each on its own (`alert-groups.ts`).
+   * Left out, it watches everything together, and is stored as before this key existed.
+   */
+  groupBy?: string[];
 }
 
 /**
@@ -143,8 +149,9 @@ export type AlertConditionValidation =
 const METRIC_KEYS = ["source", "metric", "type", "agg", "window", "op", "threshold", "filters"] as const;
 const TRACE_KEYS = ["source", "signal", "service", "window", "op", "threshold"] as const;
 const LOG_KEYS = ["source", "service", "minSeverity", "text", "window", "op", "threshold"] as const;
-/** The one key that a metric and a trace condition may leave out. */
+/** The key that a metric and a trace condition may leave out, and the one that only a metric one can have. */
 const OPTIONAL_KEY = "onNoData";
+const GROUP_KEY = "groupBy";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -169,7 +176,7 @@ function nonEmpty(value: unknown, field: string): string | null {
 /**
  * D483 (web half): validate on write — a rule the Go evaluator cannot parse must
  * be unwritable. STRICT on purpose: unknown keys rejected, every key required
- * (`onNoData` alone may be left out, and is then left out of what is stored),
+ * (`onNoData` and `groupBy` may be left out, and are then left out of what is stored),
  * `threshold` a finite number (JSON `1e999` parses to Infinity, which is not a
  * threshold), names non-empty, filter values strings. The Go half
  * (`ParseCondition`) applies the same rules and the shared fixture file proves
@@ -186,7 +193,9 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   const keyError =
     source === "log"
       ? keySetError(value, LOG_KEYS, [])
-      : keySetError(value, source === "metric" ? METRIC_KEYS : TRACE_KEYS, [OPTIONAL_KEY]);
+      : source === "metric"
+        ? keySetError(value, METRIC_KEYS, [OPTIONAL_KEY, GROUP_KEY])
+        : keySetError(value, TRACE_KEYS, [OPTIONAL_KEY]);
   if (keyError) return { ok: false, error: `${keyError} for a ${source} condition` };
 
   // Shared across the variants.
@@ -250,6 +259,11 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   for (const [key, filterValue] of Object.entries(filters)) {
     if (typeof filterValue !== "string") return { ok: false, error: `filter ${key} must be a string value` };
   }
+  const grouped = Object.hasOwn(value, GROUP_KEY);
+  if (grouped) {
+    const err = groupByError(value.groupBy, type as MetricCatalogEntry["type"], agg as MetricAgg, alertsOnNoData);
+    if (err) return { ok: false, error: err };
+  }
 
   return {
     ok: true,
@@ -263,8 +277,24 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
       threshold,
       filters: filters as Record<string, string>,
       ...onNoData,
+      ...(grouped ? { groupBy: value.groupBy as string[] } : {}),
     },
   };
+}
+
+/** What only a rule that counts each on its own has (`parseGroupBy` in condition.go, which says why). */
+function groupByError(groupBy: unknown, type: MetricCatalogEntry["type"], agg: MetricAgg, alertsOnNoData: boolean): string | null {
+  if (!Array.isArray(groupBy) || groupBy.length === 0 || groupBy.length > MAX_GROUP_BY) {
+    return `groupBy must be a list of 1 to ${MAX_GROUP_BY} labels, or left out`;
+  }
+  for (const [i, label] of groupBy.entries()) {
+    const err = nonEmpty(label, "a label in groupBy");
+    if (err) return err;
+    if (label.includes("\0")) return "a label in groupBy must not contain a NUL character";
+    if (groupBy.indexOf(label) < i) return `groupBy has the label ${label} twice`;
+  }
+  if (!alertAggs(type, true).includes(agg)) return `${agg} cannot be combined with groupBy`;
+  return alertsOnNoData ? "onNoData cannot be combined with groupBy" : null;
 }
 
 /** What only a log condition has (`parseLog` in condition.go). */
@@ -316,6 +346,7 @@ function validateLog(value: Record<string, unknown>, window: AlertWindow, op: Al
  *   `sum(rate) http.requests > 100 over 5m · env=prod`
  *   `error_rate_pct > 5 over 15m · service checkout`
  *   `gauge(max) queue.depth > 100 over 5m · or no data`
+ *   `gauge(max) system.filesystem.utilization > 0.9 over 15m · type=ext4 · each server`
  *   `log lines > 5 over 5m · service nginx · error+ · words: out of memory`
  *
  * Filters render sorted by key so the same condition always renders the same
@@ -339,7 +370,8 @@ export function formatAlertCondition(c: AlertCondition): string {
   const filters = Object.keys(c.filters)
     .sort()
     .map((k) => `${k}=${c.filters[k]}`);
-  return (filters.length === 0 ? head : `${head} · ${filters.join(" ")}`) + noData;
+  const each = c.groupBy === undefined ? "" : ` · ${eachOf(c.groupBy)}`;
+  return (filters.length === 0 ? head : `${head} · ${filters.join(" ")}`) + each + noData;
 }
 
 // ---- packet §0 row shapes ---------------------------------------------------
@@ -370,6 +402,16 @@ export interface AlertRuleRow {
   state: AlertRuleState;
   /** ISO UTC, or null when the rule has never fired. */
   lastTriggeredAt: string | null;
+}
+
+/**
+ * Whom people were told of, of a rule that counts each on its own: the ones that have been
+ * firing the longest, and how many there are in all.
+ */
+export interface FiringGroups {
+  /** "web-3", or "shop/api" for two labels, as a message says it. */
+  names: string[];
+  all: number;
 }
 
 /** `listAlertEvents(ws, limit)` row, newest-first. */

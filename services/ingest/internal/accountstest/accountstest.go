@@ -78,3 +78,40 @@ func Pool(t *testing.T, dsn string) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
+
+// HoldCommits makes a COMMIT that has added rows to table wait until release, as on a
+// slow disk: it goes through whether or not its client is still there. arrived returns
+// once one waits.
+func HoldCommits(t *testing.T, dsn, table string) (arrived, release func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect Postgres: %v", err)
+	}
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`CREATE TABLE held AS SELECT 1 AS n;
+		CREATE FUNCTION wait_for_held() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM FROM held FOR SHARE; RETURN NULL; EXCEPTION WHEN query_canceled THEN RETURN NULL; END $$;
+		CREATE CONSTRAINT TRIGGER held AFTER INSERT ON ` + table + ` DEFERRABLE INITIALLY DEFERRED
+			FOR EACH ROW EXECUTE FUNCTION wait_for_held()`)
+	exec("BEGIN; SELECT FROM held FOR UPDATE")
+	arrived = func() {
+		t.Helper()
+		for waits := false; !waits; time.Sleep(5 * time.Millisecond) {
+			// Not from pg_stat_activity, which does not change within a transaction.
+			if err := conn.QueryRow(ctx, `
+				SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))`).Scan(&waits); err != nil {
+				t.Fatalf("no commit came: %v", err)
+			}
+		}
+	}
+	return arrived, func() { t.Helper(); exec("ROLLBACK") }
+}

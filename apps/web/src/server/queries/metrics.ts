@@ -9,6 +9,7 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { commonBounds, IS_EXPONENTIAL_PG, sumExponentialCountsPg } from "@/server/queries/exponential-histogram";
 import { forStore } from "@/server/telemetry-store";
 
 type MetricType = "gauge" | "sum" | "histogram";
@@ -162,6 +163,45 @@ const RANGES: Record<MetricRange, { bucketMinutes: number; points: number }> = {
 };
 
 /**
+ * What an aggregation needs: of the points of one series in a bucket, and then of the
+ * series of a group. A chart of many servers reads millions of points, so nothing is
+ * computed that `pointValue` does not ask for.
+ */
+interface Columns {
+  ofSeries: string;
+  ofGroup: string;
+}
+
+function chColumns(type: MetricType, agg: MetricAgg): Columns {
+  const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
+  if (type === "sum") return both("sum(sum_delta) AS sum_delta");
+  if (type === "histogram") {
+    if (agg === "avg") return { ofSeries: "sum(h_sum) AS h_sum, sum(h_count) AS h_count", ofGroup: "sum(h_sum) AS h_sum, toFloat64(sum(h_count)) AS h_count" };
+    return {
+      ofSeries: "length(bounds) AS size, anyLast(bounds) AS any_bounds, sumForEachMergeState(hist_counts) AS hist_counts_state, sum(h_count) AS h_count",
+      ofGroup: "anyLast(any_bounds) AS bounds, arrayMap(x -> toFloat64(x), sumForEachMerge(hist_counts_state)) AS hist_counts",
+    };
+  }
+  switch (agg) {
+    case "min":
+      return both("min(gauge_min) AS gauge_min");
+    case "max":
+      return both("max(gauge_max) AS gauge_max");
+    case "last":
+      return { ofSeries: "argMaxMergeState(gauge_last) AS gauge_last_state", ofGroup: "argMaxMerge(gauge_last_state) AS gauge_last" };
+    default:
+      return { ofSeries: "avgMergeState(gauge_avg) AS gauge_avg_state", ofGroup: "avgMerge(gauge_avg_state) AS gauge_avg" };
+  }
+}
+
+/**
+ * Whether the chart adds up histograms. Ones with another number of bounds cannot be
+ * added up, so they are kept apart by their size, and where a group has several in one
+ * bucket, the one with the most values is shown.
+ */
+const addsHistograms = (type: MetricType, agg: MetricAgg) => type === "histogram" && agg !== "avg";
+
+/**
  * Builds the two-level read over `metric_points_1m` (D363 §3's rollup, the
  * trace_summaries house rule carried over verbatim): the inner query GROUPs
  * BY the series key (`series_hash`) plus the requested bucket width and the
@@ -176,40 +216,26 @@ const RANGES: Record<MetricRange, { bucketMinutes: number; points: number }> = {
  * the same operation to these combinators, regardless of which physical rows
  * or parts contributed).
  */
-function seriesSql(filterCount: number, grouped: boolean): string {
+function seriesSql(type: MetricType, agg: MetricAgg, filterCount: number, grouped: boolean): string {
   const filterClauses = Array.from(
     { length: filterCount },
     (_, i) => `      AND attributes[{f${i}k:String}] = {f${i}v:String}`,
   ).join("\n");
   const groupGate = grouped ? "      AND mapContains(attributes, {group_by:String})" : "";
   const groupExpr = grouped ? "attributes[{group_by:String}]" : "''";
+  const { ofSeries, ofGroup } = chColumns(type, agg);
+  const size = addsHistograms(type, agg) ? ", size" : "";
   return `
 SELECT
     grp,
-    toUInt32(toUnixTimestamp(wide_bucket))                            AS bucket_epoch_s,
-    sum(sum_delta)                                                    AS sum_delta,
-    min(gauge_min)                                                    AS gauge_min,
-    max(gauge_max)                                                    AS gauge_max,
-    avgMerge(gauge_avg_state)                                         AS gauge_avg,
-    argMaxMerge(gauge_last_state)                                     AS gauge_last,
-    anyLast(bounds)                                                   AS bounds,
-    arrayMap(x -> toFloat64(x), sumForEachMerge(hist_counts_state))   AS hist_counts,
-    sum(h_sum)                                                        AS h_sum,
-    toFloat64(sum(h_count))                                           AS h_count
+    toUInt32(toUnixTimestamp(wide_bucket)) AS bucket_epoch_s,
+    ${ofGroup}
 FROM (
     SELECT
         series_hash,
         toStartOfInterval(bucket, INTERVAL {bucket_minutes:UInt32} MINUTE) AS wide_bucket,
         ${groupExpr} AS grp,
-        sum(sum_delta)                     AS sum_delta,
-        min(gauge_min)                     AS gauge_min,
-        max(gauge_max)                     AS gauge_max,
-        avgMergeState(gauge_avg)           AS gauge_avg_state,
-        argMaxMergeState(gauge_last)       AS gauge_last_state,
-        anyLast(bounds)                    AS bounds,
-        sumForEachMergeState(hist_counts)  AS hist_counts_state,
-        sum(h_sum)                         AS h_sum,
-        sum(h_count)                       AS h_count
+        ${ofSeries}
     FROM obstack.metric_points_1m
     WHERE workspace_id = {workspace_id:String}
       AND name = {metric:String}
@@ -218,60 +244,116 @@ FROM (
       AND bucket < fromUnixTimestamp({until_s:UInt32})
 ${groupGate}
 ${filterClauses}
-    GROUP BY series_hash, wide_bucket, grp
+    GROUP BY series_hash, wide_bucket, grp${size}
 )
-GROUP BY grp, wide_bucket
-ORDER BY grp, wide_bucket`;
+GROUP BY grp, wide_bucket${size}
+ORDER BY grp, wide_bucket${size && ", notEmpty(hist_counts) DESC, sum(h_count) DESC, size\nLIMIT 1 BY grp, wide_bucket"}`;
+}
+
+/** How many of a histogram's counts are summed one by one. OpenTelemetry's own bounds make 16. */
+const PLAIN_COUNTS = 16;
+
+/**
+ * `telemetry.sum_counts` for histograms of one size, their number of counts. It calls
+ * into SQL for each row, so only the counts past `PLAIN_COUNTS` go through it.
+ */
+function sumCounts(size: string): string {
+  const plain = Array.from({ length: PLAIN_COUNTS }, (_, i) => `sum(hist_counts[${i + 1}])`).join(", ");
+  return `(ARRAY[${plain}])[1:${size}]
+        || telemetry.sum_counts(hist_counts[${PLAIN_COUNTS + 1}:]) FILTER (WHERE ${size} > ${PLAIN_COUNTS})`;
+}
+
+function pgColumns(type: MetricType, agg: MetricAgg): Columns {
+  const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
+  if (type === "sum") return both("sum(sum_delta) AS sum_delta");
+  if (type === "histogram") {
+    if (agg === "avg") return both("sum(h_sum) AS h_sum, sum(h_count) AS h_count");
+    const histogram = (size: string) => `max(bounds) AS bounds, ${sumCounts(size)} AS hist_counts, sum(h_count) AS h_count`;
+    return { ofSeries: `cardinality(hist_counts) AS size, ${histogram("cardinality(hist_counts)")}`, ofGroup: histogram("size") };
+  }
+  switch (agg) {
+    case "min":
+      return both("min(gauge_min) AS gauge_min");
+    case "max":
+      return both("max(gauge_max) AS gauge_max");
+    case "last": {
+      const last = "(array_agg(gauge_last ORDER BY gauge_last_at DESC))[1] AS gauge_last";
+      return { ofSeries: `${last}, max(gauge_last_at) AS gauge_last_at`, ofGroup: last };
+    }
+    default:
+      return {
+        ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
+        ofGroup: "sum(sum_delta) / sum(points) AS gauge_avg",
+      };
+  }
 }
 
 /**
  * The same read on Postgres, where a (series, minute) has one row and the name,
  * type and attributes are on the series. An average is kept as its sum and count.
- * `max(bounds)` is any of them: series that disagree on their bounds have no
- * common histogram on either store.
  *
- * The points are looked up series by series, and `OFFSET 0` is what keeps Postgres
- * from making a plain join of it. In a workspace that its statistics do not know
- * yet, that join read all the workspace's points again for each series, and one
+ * The points are looked up and added up series by series, which the GROUP BY inside
+ * the join also makes sure of. As a plain join, in a workspace that its statistics do
+ * not know yet, Postgres read all the workspace's points again for each series, and one
  * chart ran past the 30 seconds a read may take.
+ *
+ * `max(bounds)` is any of them: series that disagree on their bounds, but not on how
+ * many there are, have no common histogram on either store.
  */
-function seriesSqlPg(filterCount: number, grouped: boolean): string {
+function seriesSqlPg(type: MetricType, agg: MetricAgg, filterCount: number, grouped: boolean): string {
   const filterClauses = Array.from(
     { length: filterCount },
-    (_, i) => `\n  AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
+    (_, i) => `\n      AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
   ).join("");
-  const groupGate = grouped ? "\n  AND attributes ? {group_by:String}" : "";
+  const groupGate = grouped ? "\n      AND attributes ? {group_by:String}" : "";
   const groupExpr = grouped ? "(attributes ->> {group_by:String}) COLLATE pg_c_utf8" : "''";
-  return `
-SELECT
-    ${groupExpr} AS grp,
-    telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000    AS bucket_epoch_s,
-    sum(sum_delta)                                                            AS sum_delta,
-    min(gauge_min)                                                            AS gauge_min,
-    max(gauge_max)                                                            AS gauge_max,
-    sum(sum_delta) / sum(points)                                              AS gauge_avg,
-    (array_agg(gauge_last ORDER BY gauge_last_at DESC))[1]                    AS gauge_last,
-    max(bounds)                                                               AS bounds,
-    coalesce(telemetry.sum_counts(hist_counts) FILTER (WHERE type = 'histogram'), '{}') AS hist_counts,
-    sum(h_sum)                                                                AS h_sum,
-    sum(h_count)                                                              AS h_count
-FROM telemetry.metric_series AS series
-CROSS JOIN LATERAL (
-    SELECT *
-    FROM telemetry.metric_points_1m
+  const { ofSeries, ofGroup } = pgColumns(type, agg);
+  const size = addsHistograms(type, agg) ? ", size" : "";
+  const read = (from: string, columns: string) => `
+    SELECT
+        telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000 AS bucket_epoch_s,
+        ${columns}
+    FROM ${from}
+    GROUP BY bucket_epoch_s${size}`;
+  const points = `telemetry.metric_points_1m
     WHERE workspace_id = series.workspace_id
       AND series_hash = series.series_hash
       AND bucket >= {since_s:UInt32} * 1000000000
-      AND bucket < {until_s:UInt32} * 1000000000
-    OFFSET 0
+      AND bucket < {until_s:UInt32} * 1000000000`;
+  // A percentile reads exponential histograms apart from ordinary ones, because what is
+  // fast for the 467 counts of the ones is slow for the few of the others. An ordinary
+  // one can have 467 as well, so having no bounds is what tells them apart.
+  const ordinary = `${points}
+      AND NOT (${IS_EXPONENTIAL_PG})`;
+  const exponential = `(
+        SELECT bucket, h_count, hist_counts || '{}' AS hist_counts
+        FROM ${points}
+          AND ${IS_EXPONENTIAL_PG}
+        OFFSET 0
+    ) AS exponential`;
+  const ofExponential = `cardinality(hist_counts) AS size, '{}' AS bounds, ${sumExponentialCountsPg("hist_counts")} AS hist_counts, sum(h_count) AS h_count`;
+  const point = addsHistograms(type, agg)
+    ? `${read(ordinary, ofSeries)}\n    UNION ALL${read(exponential, ofExponential)}`
+    : read(points, ofSeries);
+  return `
+SELECT${size && " DISTINCT ON (grp, bucket_epoch_s)"}
+    grp,
+    bucket_epoch_s,
+    ${ofGroup}
+FROM (
+    SELECT workspace_id, series_hash, ${groupExpr} AS grp
+    FROM telemetry.metric_series
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND type::text = {type:String}${groupGate}${filterClauses}
+) AS series
+CROSS JOIN LATERAL (${point}
 ) AS point
-WHERE series.workspace_id = {workspace_id:String}
-  AND name = {metric:String}
-  AND type::text = {type:String}${groupGate}${filterClauses}
-GROUP BY grp, bucket_epoch_s
-ORDER BY grp, bucket_epoch_s`;
+GROUP BY grp, bucket_epoch_s${size && ", size, bounds = '{}'"}
+ORDER BY grp, bucket_epoch_s${size && ", size > 0 DESC, sum(h_count) DESC, size"}`;
 }
 
+/** A row has only the columns its aggregation needs (`Columns`). */
 interface RollupRow {
   grp: string;
   bucket_epoch_s: number;
@@ -284,6 +366,12 @@ interface RollupRow {
   hist_counts: number[];
   h_sum: number;
   h_count: number;
+}
+
+/** The one place that takes a histogram from a row. */
+function rowQuantile(row: RollupRow, q: number): number | null {
+  const bounds = commonBounds(row.bounds, row.hist_counts);
+  return bounds && histogramQuantile(bounds, row.hist_counts, q);
 }
 
 /** `sum_delta / bucket-seconds` per the packet's own rate definition (D363 §3's `metric_points_1m` comment). */
@@ -316,13 +404,13 @@ function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeco
         case "avg":
           return row.h_count > 0 ? row.h_sum / row.h_count : null;
         case "p50":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.5);
+          return rowQuantile(row, 0.5);
         case "p90":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.9);
+          return rowQuantile(row, 0.9);
         case "p95":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.95);
+          return rowQuantile(row, 0.95);
         case "p99":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.99);
+          return rowQuantile(row, 0.99);
         default:
           throw new Error(`unreachable: "${agg}" already validated against type "histogram"`);
       }
@@ -391,7 +479,7 @@ export async function queryMetricSeries(
     params[`f${i}v`] = value;
   });
 
-  const shape = [filterEntries.length, q.groupBy !== null] as const;
+  const shape = [q.type, q.agg, filterEntries.length, q.groupBy !== null] as const;
   const rows = await ch.queryRows<RollupRow>(forStore(seriesSql(...shape), seriesSqlPg(...shape)), params);
 
   // Rank groups by point count — "top 10 groups by point count", D363 §0.

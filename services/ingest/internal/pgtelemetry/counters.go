@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,6 +21,9 @@ import (
 // wait for it inside the seconds an export has. The second frees it, in time for
 // whoever waits, if this process is stopped while it holds it.
 const limitCounterLock = `SELECT set_config('lock_timeout', '5s', true), set_config('idle_in_transaction_session_timeout', '3s', true)`
+
+// commitTimeout bounds the COMMIT of Baselines.Settle, which waits for no lock.
+const commitTimeout = 5 * time.Second
 
 // counterTables is the SQL of the two counter tables in one place. They are beside
 // the telemetry where Postgres keeps it, and beside the accounts where ClickHouse
@@ -127,6 +131,8 @@ type Baselines struct {
 //
 // After an error nothing may be stored. The baselines have not moved then, and the
 // next totals bring this growth too, unless only the answer to the COMMIT was lost.
+// Leaving would lose it: Postgres commits all the same. So once the COMMIT is on its
+// way, ctx no longer counts, and commitTimeout does.
 // Settling rows a second time returns none of them.
 func (b Baselines) Settle(ctx context.Context, rows []mapping.MetricRow) (growth []mapping.MetricRow, err error) {
 	// In this order whoever settles several takes their locks, so that no two wait
@@ -160,7 +166,12 @@ func (b Baselines) Settle(ctx context.Context, rows []mapping.MetricRow) (growth
 		queueBaselines(batch, accountCounters, w.workspaceID, moved)
 	}
 	queueCommit(batch)
-	if err := conn.SendBatch(ctx, batch).Close(); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitTimeout)
+	defer cancel()
+	if err := conn.SendBatch(commitCtx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("move counter baselines: %w", err)
 	}
 	return growth, nil

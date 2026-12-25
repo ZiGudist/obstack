@@ -3,13 +3,17 @@ package write
 import (
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
+	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -155,13 +159,25 @@ func (s counterStore) counted(t *testing.T, workspaceID string) (got total) {
 	return got
 }
 
+// outOfTime tells the limits that an export has for each step from everything else that
+// can go wrong with one.
+func outOfTime(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "55P03" || pgErr.Code == "25P03" // the two of pgtelemetry's limitCounterLock
+	}
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, errOpenTimeout)
+}
+
 // The stored sum is what the counters really grew by, whichever instance an export
 // reaches and in whatever order: across a restart of the sender, a second copy of
 // it that sends under the same name, exports that arrive twice, and a restart of
-// every instance.
+// every instance. The exports of a workspace take turns, so in a burst this large the
+// last ones can run out of time. That is a 503, and a sender repeats what gets one.
 func TestCountersAddUpAcrossInstances(t *testing.T) {
 	store := openCounters(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	now := time.Now().UTC()
 
@@ -204,8 +220,15 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 		var sending sync.WaitGroup
 		for i, e := range half {
 			sending.Go(func() {
-				if _, err := instances[i%len(instances)].StoreMetrics(ctx, e.workspace, e.md, metering.Usage{}); err != nil {
-					t.Errorf("store: %v", err)
+				for {
+					_, err := instances[i%len(instances)].StoreMetrics(ctx, e.workspace, e.md, metering.Usage{})
+					if err == nil {
+						return
+					}
+					if !outOfTime(err) || ctx.Err() != nil {
+						t.Errorf("store: %v", err)
+						return
+					}
 				}
 			})
 		}
@@ -277,6 +300,60 @@ func TestCounterRulesAcrossInstances(t *testing.T) {
 				t.Errorf("stored %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// The running totals of an exponential histogram, whose scale goes down while it runs.
+// Each export reaches another instance, and what is stored is every value once.
+func TestExponentialCountersAcrossInstances(t *testing.T) {
+	store := openCounters(t)
+	workspace := newWorkspace(t, store.Store)
+	ctx := context.Background()
+	instances := []instance{store.instance(t, Config{}), store.instance(t, Config{})}
+	start := time.Now().UTC().Add(-4 * time.Minute) // a new workspace counts from five minutes back
+	var values []float64
+	var scales []int32
+	for export := range 8 {
+		for i := range 100 {
+			values = append(values, math.Exp2(float64((i-50)*(export+1))/14))
+		}
+		md := pmetric.NewMetrics()
+		metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		metric.SetName("c.duration")
+		hist := metric.SetEmptyExponentialHistogram()
+		hist.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := hist.DataPoints().AppendEmpty()
+		telemetrytest.Exponential(dp, 160, 20, values)
+		stamp(dp, start, start.Add(time.Duration(export+1)*30*time.Second))
+		scales = append(scales, dp.Scale())
+		// The second time is a sender's repeat: it adds nothing.
+		for range 2 {
+			if rejected, err := instances[export%2].StoreMetrics(ctx, workspace, md, metering.Usage{}); err != nil || rejected.Total() != 0 {
+				t.Fatalf("store: %v, rejected %q", err, rejected.Message())
+			}
+		}
+	}
+	if scales[0] < 4 || scales[len(scales)-1] > 2 {
+		t.Fatalf("the scales were %v, want some above and some below the stored buckets'", scales)
+	}
+
+	var bounds uint64
+	var count float64
+	var buckets []float64
+	store.Read(t, `
+		SELECT toUInt64(max(length(bounds))), toFloat64(sum(h_count)), arrayMap(n -> toFloat64(n), sumForEachMerge(hist_counts))
+		  FROM obstack.metric_points_1m WHERE workspace_id = ?`, `
+		SELECT max(cardinality(bounds)), sum(h_count), telemetry.sum_counts(hist_counts)
+		  FROM telemetry.metric_points_1m WHERE workspace_id = $1`, []any{workspace}, &bounds, &count, &buckets)
+	var inBuckets float64
+	for _, n := range buckets {
+		inBuckets += n
+	}
+	if bounds != 0 || mapping.ExponentialBounds(len(buckets)) == nil {
+		t.Errorf("stored %d bounds and %d counts", bounds, len(buckets))
+	}
+	if count != float64(len(values)) || inBuckets != count {
+		t.Errorf("stored a count of %v and %v in the buckets, want %d", count, inBuckets, len(values))
 	}
 }
 
@@ -554,5 +631,92 @@ func TestCountersWhenAStoreFails(t *testing.T) {
 		if conn.opened != 1 {
 			t.Errorf("%s: %d inserts, want 1", step.name, conn.opened)
 		}
+	}
+}
+
+// slowTurn is a ClickHouse whose batch gets its first row when the export's time is up.
+type slowTurn struct {
+	driver.Conn
+	expire func()
+}
+
+func (s slowTurn) PrepareBatch(ctx context.Context, query string, opts ...driver.PrepareBatchOption) (driver.Batch, error) {
+	batch, err := s.Conn.PrepareBatch(ctx, query, opts...)
+	return expiring{batch, s.expire}, err
+}
+
+type expiring struct {
+	driver.Batch
+	expire func()
+}
+
+func (b expiring) Append(v ...any) error {
+	b.expire()
+	return b.Batch.Append(v...)
+}
+
+// An export can wait for its turn until its time is almost up. Its baselines have moved
+// by then, so no retry finds the growth again: its rows still have to be stored.
+func TestCountersOfAnExportThatWaited(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return // rows and baselines are one transaction there
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	d := store.instance(t, Config{}).(*Direct)
+	ctx, expire := context.WithCancel(context.Background())
+	var conn driver.Conn = slowTurn{*d.conn.Load(), expire}
+	d.conn.Store(&conn)
+
+	now := time.Now().UTC()
+	rows, _ := mapping.MetricRows(workspaceID, total{sum: 10}.export(now, now.Add(time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+	if err := d.storeTotals(ctx, rows); err != nil {
+		t.Errorf("store: %v", err)
+	}
+	if got := store.counted(t, workspaceID).sum; got != 10 {
+		t.Errorf("%v stored, want 10", got)
+	}
+	// One whose time is up before anything has changed is not stored, and its retry is.
+	rows, _ = mapping.MetricRows(workspaceID, total{sum: 15}.export(now, now.Add(2*time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+	if err := d.storeTotals(ctx, rows); !errors.Is(err, context.Canceled) {
+		t.Errorf("store with no time left: %v, want that it was cancelled", err)
+	}
+	if err := d.storeTotals(context.Background(), rows); err != nil {
+		t.Errorf("the retry: %v", err)
+	}
+	if got := store.counted(t, workspaceID).sum; got != 15 {
+		t.Errorf("%v stored after the retry, want 15", got)
+	}
+}
+
+// The time of an export can also be up while Postgres commits the baselines. Leaving
+// would not stop that, and the growth would be in neither place.
+func TestCountersOfASlowCommit(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return // rows and baselines are one transaction there
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	d := store.instance(t, Config{}).(*Direct)
+	arrived, release := accountstest.HoldCommits(t, store.dsn, "counter_baselines")
+	now := time.Now().UTC()
+	rows, _ := mapping.MetricRows(workspaceID, total{sum: 10}.export(now, now.Add(time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+
+	ctx, expire := context.WithCancel(context.Background())
+	stored := make(chan error, 1)
+	go func() { stored <- d.storeTotals(ctx, slices.Clone(rows)) }()
+	arrived()
+	expire()
+	time.Sleep(20 * time.Millisecond) // for whoever leaves on that
+	release()
+	err := <-stored
+	if err != nil {
+		// Its sender comes back.
+		if err := d.storeTotals(context.Background(), rows); err != nil {
+			t.Fatalf("the retry: %v", err)
+		}
+	}
+	if got := store.counted(t, workspaceID).sum; got != 10 {
+		t.Errorf("%v stored, want 10; the export's error: %v", got, err)
 	}
 }

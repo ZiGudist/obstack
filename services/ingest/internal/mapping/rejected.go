@@ -37,7 +37,8 @@ type Rejected struct {
 	// Metric points.
 	NewSeries   RejectedRecords // each would start a series past the cap (D376)
 	SeriesCap   int             // that cap
-	Unsupported RejectedRecords // of a metric type the raw table has no columns for
+	Unsupported RejectedRecords // of histograms that came WithoutBuckets
+	Exponential RejectedRecords // of exponential histograms, past maxExpPoints
 	Attributes  RejectedRecords // each has more than maxPointAttrs attributes
 	PointTimes  RejectedTimes   // a point without a time is in 1970
 
@@ -93,12 +94,12 @@ func (r *RejectedRecords) add(name string, count int) {
 
 // Total is the number of records rejected for any reason.
 func (r Rejected) Total() int {
-	return r.NewSeries.Count + r.Unsupported.Count + r.Attributes.Count + r.PointTimes.total() +
+	return r.NewSeries.Count + r.Unsupported.Count + r.Exponential.Count + r.Attributes.Count + r.PointTimes.total() +
 		r.Spans.Count + r.SpanTimes.total() + r.LogTimes.total()
 }
 
-// Unstorable is the part of Total that no limit is the reason for: records that
-// cannot be stored, however few there are.
+// Unstorable is the part of Total that is not over the workspace's limit of series:
+// records that obstack does not take, whoever sends them.
 func (r Rejected) Unstorable() int {
 	return r.Total() - r.NewSeries.Count
 }
@@ -128,8 +129,10 @@ func (r Rejected) Message() string {
 		atLimit += fmt.Sprintf(" The Pro plan takes %s.", thousands(DefaultSeriesCap))
 	}
 	say("metric", r.NewSeries, atLimit)
-	say("metric", r.Unsupported, "obstack does not store exponential histograms. "+
-		"Send a histogram with explicit buckets.")
+	say("metric", r.Unsupported, "obstack does not take native histograms over remote write. "+
+		"Send them with an OpenTelemetry Collector.")
+	say("metric", r.Exponential, fmt.Sprintf("obstack takes %s exponential histograms in one request. "+
+		"Send smaller batches.", thousands(maxExpPoints)))
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
 	sayTimes("metric", r.PointTimes)
 	say("span", r.Spans, "each lacks a trace id, a span id or a start time, and could not be found again without them. "+

@@ -97,13 +97,12 @@ them into OTLP.
 
 {/* D363 */}
 
-**One kind of metric is not stored: exponential histograms**, which Prometheus
-calls native. Gauges, sums, summaries and histograms with explicit buckets
-[are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
-many data points were rejected and why, and an OpenTelemetry Collector logs that
-as the warning `Partial success response`. There is no PromQL and no recording rule:
+**There is no PromQL and no recording rule**, and no exemplars are stored:
 [a collector scrapes your exporters](/docs/guides/prometheus-exporters). By remote write,
-a histogram has no percentiles, because its buckets are not stored.
+a histogram has no percentiles, because its buckets are not stored, and native
+histograms are rejected. By OTLP, [every kind of metric](/docs/sdks/bring-your-own-otel#metrics)
+is stored. When data points are rejected, the answer to the export says how many and why,
+and an OpenTelemetry Collector logs that as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 

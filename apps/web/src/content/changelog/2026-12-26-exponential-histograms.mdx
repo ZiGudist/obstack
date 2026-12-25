@@ -1,0 +1,9 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "new",
+  title: "Exponential histograms are stored, with close percentiles and no buckets to choose",
+};
+
+obstack now stores the exponential histograms of OpenTelemetry's SDKs, and Prometheus' native histograms when a collector scrapes them. Before, it rejected both and said so. They need no list of buckets from you, and percentiles, charts and alert rules work on them as on ordinary histograms, over many servers at once. In our tests with latencies from 1 ms to 10 s, the 95th percentile was off by 0.3% on average and by 1.2% at most. One metric name should have one kind: ordinary and exponential histograms cannot be added up, so where you switch over, a percentile is that of the kind with the most values. By Prometheus remote write, native histograms are still rejected. If you run obstack yourself, upgrade the web app together with ingest.
+
+Two corrections come with it. If you keep telemetry in ClickHouse, a counter no longer loses part of its growth when a database is slow. An export that ran out of time could be answered as not stored after obstack had already noted the counter's new total. When the sender repeated it, nothing seemed to have grown, and charts of requests or errors were too low for that time. And where one metric has histograms with a different number of buckets, an alert rule on a percentile now takes the kind with the most values, as the chart does. Before, it added them up as if they were alike, so its percentile was wrong or missing, and it might never fire.

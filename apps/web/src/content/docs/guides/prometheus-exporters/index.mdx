@@ -146,7 +146,8 @@ every 15 seconds, they make it 3 requests a minute instead of 5 to 9.
 - **After an outage of obstack, Prometheus sends what was missed.** It keeps that for
   about two hours.
 - **It is version 1.0 of remote write**, which is what Prometheus sends if you don't
-  choose. Native histograms and exemplars are not stored.
+  choose. Native histograms and exemplars are not stored. The collector can take the
+  first, [see below](#how-your-metrics-arrive).
 
 ## Check that it worked
 
@@ -171,9 +172,12 @@ obstack-monitor deployment/obstack-prometheus`:
 | histogram | one metric, without `_bucket` in its name: `p50` to `p99`, `avg`. By remote write, only `_count` and `_sum` | `histogram_quantile()` |
 | summary | `_count` and `_sum` as counters, and a gauge for the quantiles | the same three names |
 
-Group a summary's gauge by `quantile`, or the median and the slowest are mixed. Native
-histograms are not stored. If a program serves both kinds, the collector takes the
-buckets.
+Group a summary's gauge by `quantile`, or the median and the slowest are mixed.
+
+Native histograms need `scrape_native_histograms: true` in their job of the collector.
+Without it, a program that serves both kinds gives you the ordinary buckets, and one that
+serves only native ones gives you `avg` and no percentiles. With it you get
+[an exponential histogram](/docs/sdks/bring-your-own-otel#metrics).
 
 - **Counting begins at the first scrape.** What a counter had before that is not shown.
   A new label value begins at its own first scrape, so the very first error of a kind

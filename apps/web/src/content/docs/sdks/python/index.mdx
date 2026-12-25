@@ -97,6 +97,10 @@ so capturing them is not something this SDK does quietly by default.
 You rarely need it: the stock providers already flush at exit, and `init()` has them
 flush [when the process is told to stop](#when-the-process-is-told-to-stop).
 
+Neither holds a program for long when telemetry can't be delivered. An address that
+takes no connection is not tried again. One that takes it and doesn't answer has 5
+seconds, or as long as the export timeout [below](#environment) says if you set it.
+
 ## What is instrumented
 
 Exactly this, and nothing else:

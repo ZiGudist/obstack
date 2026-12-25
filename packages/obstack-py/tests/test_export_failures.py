@@ -49,6 +49,11 @@ def test_an_address_nobody_answers_is_named() -> None:
         (403, "refused the API key (HTTP 403); check OTEL_EXPORTER_OTLP_HEADERS"),
         (404, "takes no telemetry (HTTP 404); check OTEL_EXPORTER_OTLP_ENDPOINT"),
         (400, "answered HTTP 400"),
+        (
+            307,
+            "sent a redirect (HTTP 307), which an export does not follow; "
+            "check OTEL_EXPORTER_OTLP_ENDPOINT",
+        ),
     ],
 )
 def test_a_refusal_is_named(status: int, problem: str) -> None:
@@ -59,6 +64,32 @@ def test_a_refusal_is_named(status: int, problem: str) -> None:
         f"obstack: telemetry is not arriving: {received.url} {problem}. "
         "The application is not affected."
     ]
+
+
+@pytest.mark.parametrize("headers", ["", f"Authorization: Bearer {KEY}"])
+def test_a_missing_key_is_told_apart_from_a_wrong_one(headers: str) -> None:
+    with receiver(401) as received:
+        result = _run(
+            OTEL_EXPORTER_OTLP_ENDPOINT=received.url,
+            OTEL_EXPORTER_OTLP_HEADERS=headers,
+        )
+
+    # OpenTelemetry has a line of its own about a header that it cannot read.
+    assert [line for line in _telemetry_lines(result) if "obstack" in line] == [
+        f"obstack: telemetry is not arriving: {received.url} got no API key "
+        "(HTTP 401); set OTEL_EXPORTER_OTLP_HEADERS to Authorization=Bearer%20<key>. "
+        "The application is not affected."
+    ]
+
+
+def test_one_slash_at_the_end_of_the_address_changes_nothing() -> None:
+    with receiver() as received:
+        said = _telemetry_lines(
+            _run(OTEL_EXPORTER_OTLP_ENDPOINT=f"{received.url}/base/")
+        )
+
+    assert said == []
+    assert set(received.paths) == {"/base/v1/traces", "/base/v1/logs"}
 
 
 def test_an_address_that_is_not_one_is_named() -> None:

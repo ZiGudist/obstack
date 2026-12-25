@@ -120,6 +120,7 @@ const OTEL_ENV_ROWS: readonly (readonly [string, string])[] = [
     "init() defaults it to http, so FastAPI emits the stable http.request.method rather than the legacy http.method; the api layer does not depend on it, since http.route classifies the span in either mode",
   ],
   ["OTEL_BSP_SCHEDULE_DELAY / OTEL_BLRP_SCHEDULE_DELAY", "export interval, ms"],
+  ["OTEL_EXPORTER_OTLP_TIMEOUT", "how long an export may take, in seconds"],
 ];
 
 /** The rows as data, for the mirror test — the component renders exactly these. */

@@ -64,11 +64,23 @@ for (const [status, problem] of [
   [403, "refused the API key (HTTP 403); check OTEL_EXPORTER_OTLP_HEADERS"],
   [404, "takes no telemetry (HTTP 404); check OTEL_EXPORTER_OTLP_ENDPOINT"],
   [400, "answered HTTP 400"],
+  [307, "sent a redirect (HTTP 307), which an export does not follow; check OTEL_EXPORTER_OTLP_ENDPOINT"],
   [503, "is not taking telemetry right now"],
 ] as const) {
   test(`HTTP ${status} is named`, async () => {
     await answering(status, async (url) => {
       assert.equal(await stderrOf({ OTEL_EXPORTER_OTLP_ENDPOINT: url }), line(`${url} ${problem}`));
+    });
+  });
+}
+
+for (const headers of ["", `Authorization: Bearer ${KEY}`]) {
+  test(`a missing key is told apart from a wrong one: "${headers.slice(0, 14)}"`, async () => {
+    await answering(401, async (url) => {
+      assert.equal(
+        await stderrOf({ OTEL_EXPORTER_OTLP_ENDPOINT: url, OTEL_EXPORTER_OTLP_HEADERS: headers }),
+        line(`${url} got no API key (HTTP 401); set OTEL_EXPORTER_OTLP_HEADERS to Authorization=Bearer%20<key>`),
+      );
     });
   });
 }

@@ -95,6 +95,7 @@ const AUTH_TABLES = [
  * strangers up and invites them, and `account.integration.test.ts` (D707)
  * signs strangers up, renames them, changes their addresses and opens and ends
  * their sessions — between them they write six of the seven tables below — and
+ * `billing/qa-a2-reconcile.test.ts` writes two organizations with their people, and
  * node runs test files in PARALLEL (measured), with every file taking its DSN
  * from the same variable. Every row either file creates is reachable from a
  * user whose email carries its literal, and each asserts that of its own
@@ -110,8 +111,8 @@ const AUTH_TABLES = [
  * (the account file asserts so around its email changes), so it stays counted
  * whole.
  */
-const SIBLING_LITERALS = ["inv-it-", "acct-it-"] as const;
-/** Bound as `$2` and `$3`, in this order, everywhere the counts run. */
+const SIBLING_LITERALS = ["inv-it-", "acct-it-", "bill-it-"] as const;
+/** Bound as `$2`, `$3` and `$4`, in this order, everywhere the counts run. */
 const SIBLING_ROWS = SIBLING_LITERALS.map((literal) => `%${literal}%`);
 
 /**
@@ -141,17 +142,17 @@ const SIBLING_ROWS = SIBLING_LITERALS.map((literal) => `%${literal}%`);
  * file fires the matrix's own body to demonstrate, watching `organization` and
  * `member` move under a bypassed guard.
  */
-const SIBLING_USERS = `(SELECT id FROM "user" WHERE email LIKE $2 OR email LIKE $3)`;
+const SIBLING_USERS = `(SELECT id FROM "user" WHERE email LIKE $2 OR email LIKE $3 OR email LIKE $4)`;
 
 const AUTH_TABLE_COUNTS: Record<string, string> = {
-  user: `(SELECT count(*)::int FROM "user" WHERE email NOT LIKE $2 AND email NOT LIKE $3)`,
+  user: `(SELECT count(*)::int FROM "user" WHERE email NOT LIKE $2 AND email NOT LIKE $3 AND email NOT LIKE $4)`,
   session: `(SELECT count(*)::int FROM "session" WHERE "userId" NOT IN ${SIBLING_USERS})`,
   account: `(SELECT count(*)::int FROM "account" WHERE "userId" NOT IN ${SIBLING_USERS})`,
   verification: `(SELECT count(*)::int FROM "verification")`,
-  organization: `(SELECT count(*)::int FROM "organization" WHERE name NOT LIKE $2 AND name NOT LIKE $3)`,
+  organization: `(SELECT count(*)::int FROM "organization" WHERE name NOT LIKE $2 AND name NOT LIKE $3 AND name NOT LIKE $4)`,
   member: `(SELECT count(*)::int FROM "member" WHERE "userId" NOT IN ${SIBLING_USERS})`,
   invitation: `(SELECT count(*)::int FROM "invitation"
-                 WHERE email NOT LIKE $2 AND email NOT LIKE $3 AND "inviterId" NOT IN ${SIBLING_USERS})`,
+                 WHERE email NOT LIKE $2 AND email NOT LIKE $3 AND email NOT LIKE $4 AND "inviterId" NOT IN ${SIBLING_USERS})`,
 };
 
 /** All eight counts in ONE statement, so a snapshot is internally consistent. */

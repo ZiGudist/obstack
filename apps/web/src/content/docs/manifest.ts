@@ -75,6 +75,7 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["guides", "monitor-kubernetes"], section: "Guides" },
   { slug: ["guides", "docker-logs"], section: "Guides" },
   { slug: ["guides", "linux-server"], section: "Guides" },
+  { slug: ["guides", "docker-containers"], section: "Guides" },
   { slug: ["guides", "prometheus-exporters"], section: "Guides" },
   { slug: ["compare", "langfuse"], section: "Compare" },
   { slug: ["compare", "langsmith"], section: "Compare" },

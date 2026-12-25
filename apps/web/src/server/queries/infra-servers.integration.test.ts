@@ -141,6 +141,7 @@ test("the servers of a workspace against a seeded store", async (t) => {
       // One minute so far, and it is not over: no rate yet.
       networkOutBytesPerSecond: null,
       hasLogs: false,
+      containers: null,
     });
   });
 
@@ -167,5 +168,81 @@ test("the servers of a workspace against a seeded store", async (t) => {
   await t.test("servers without a name are said, not listed", async () => {
     const nameless = await queryInfraSnapshot(forWorkspace(NAMELESS));
     assert.deepEqual([nameless.hasUnnamedServers, nameless.totalServers, nameless.asOf], [true, 0, isoMinute(minutesAgo(1))]);
+  });
+});
+
+const BOXES = `ws_box_${id()}`;
+const BOXES_NEXT = `ws_boxb_${id()}`;
+const GIB = 2 ** 30;
+
+/** A container's gauges in each of these minutes, and the restarts that were added in them. */
+const box = (workspace: string, host: string, container: string, minutes: number[], c: { mem?: number; limit?: number; restarts?: Record<number, number>; more?: Record<string, string> } = {}) => {
+  const at = { "host.name": host, "container.name": container, ...c.more };
+  return [
+    ...minutes.flatMap((ago) => [
+      point(workspace, "container.memory.usage.total", (c.mem ?? GIB) + ago, at, minutesAgo(ago)),
+      point(workspace, "container.memory.usage.limit", c.limit ?? 8 * GIB, at, minutesAgo(ago)),
+      point(workspace, "container.cpu.utilization", 100 + ago, at, minutesAgo(ago)),
+      point(workspace, "container.uptime", 9000 - ago * 60, at, minutesAgo(ago)),
+    ]),
+    ...Object.entries(c.restarts ?? {}).map(([ago, added]) => point(workspace, "container.restarts", added, at, minutesAgo(Number(ago)), "sum")),
+  ];
+};
+const from = (first: number, last: number) => Array.from({ length: first - last + 1 }, (_, i) => first - i);
+
+test("the containers of a server against a seeded store", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) {
+    assert.ok(!process.env.CI, skipReason);
+    return t.skip(`${skipReason} — skipped locally, fails on CI`);
+  }
+  const { queryInfraSnapshot } = await import("./infra");
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: [
+      ...reading(BOXES, "web-1", minutesAgo(1)),
+      ...box(BOXES, "web-1", "db", from(14, 1), { mem: 2 * GIB, limit: 4 * GIB, restarts: { 1: 1, 600: 2, [25 * 60]: 40 } }),
+      ...box(BOXES, "web-1", "proxy", [1], { restarts: { 1: 0 } }),
+      ...box(BOXES, "web-1", "stopped", from(309, 300)),
+      ...box(BOXES, "web-1", "job", from(308, 300)),
+      ...box(BOXES, "web-1", "yesterday", from(26 * 60 + 10, 26 * 60)),
+      // Only its containers are measured, and they went quiet with their collector.
+      ...box(BOXES, "web-2", "db", from(60, 40)),
+      ...box(BOXES, "web-3", "db", [1], { mem: 3 * GIB }),
+      // Another collector's: the same metric about a pod of the cluster.
+      ...box(BOXES, "web-1", "pod", from(14, 1), { more: { "k8s.pod.name": "db-0" } }),
+      ...box(BOXES_NEXT, "web-1", "db", from(14, 1), { mem: 7 * GIB, restarts: { 1: 9 } }),
+      ...box(BOXES_NEXT, "web-1", "theirs", from(14, 1)),
+    ],
+  });
+  const says = (workspace: string, host: string, service: string) => ({ ...line(workspace, host, minutesAgo(5)), service });
+  await seed.insert({ table: "logs", format: "JSONEachRow", values: [says(BOXES, "web-1", "proxy"), says(BOXES, "web-3", "other"), says(BOXES_NEXT, "web-1", "db")] });
+
+  const snap = await queryInfraSnapshot(forWorkspace(BOXES));
+  const under = (host: string) => snap.servers.find((s) => s.name === host)!;
+
+  await t.test("running, stopped, short and long gone, with the numbers of their newest minute", () => {
+    assert.deepEqual(under("web-1").containers, {
+      total: 3,
+      stopped: 1,
+      quietSince: null,
+      list: [
+        { name: "db", stoppedSince: null, memoryBytes: 2 * GIB + 1, memoryLimitBytes: 4 * GIB, cpuPercent: 101, restarts: 3, uptimeSeconds: 8940, hasLogs: false },
+        { name: "proxy", stoppedSince: null, memoryBytes: GIB + 1, memoryLimitBytes: null, cpuPercent: 101, restarts: 0, uptimeSeconds: 8940, hasLogs: true },
+        { name: "stopped", stoppedSince: isoMinute(minutesAgo(300)), memoryBytes: null, memoryLimitBytes: null, cpuPercent: null, restarts: null, uptimeSeconds: null, hasLogs: false },
+      ],
+    });
+  });
+
+  await t.test("a server known by its containers alone, reporting and quiet", () => {
+    assert.deepEqual([under("web-3").quiet, under("web-3").containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts, c.hasLogs])], [false, [["db", 3 * GIB + 1, null, false]]]);
+    assert.deepEqual([under("web-2").quiet, under("web-2").lastSeen, under("web-2").containers], [true, isoMinute(minutesAgo(40)), null]);
+    assert.deepEqual([snap.totalServers, snap.pods.length], [3, 0]);
+  });
+
+  await t.test("a second workspace has its own containers under the same names", async () => {
+    const [theirs] = (await queryInfraSnapshot(forWorkspace(BOXES_NEXT))).servers;
+    assert.deepEqual(theirs.containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts, c.hasLogs]), [["db", 7 * GIB + 1, 9, true], ["theirs", GIB + 1, null, false]]);
   });
 });

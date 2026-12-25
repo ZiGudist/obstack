@@ -67,6 +67,56 @@ export const SERVER_METRICS = [
 /** Bytes, one series for each network card and direction. */
 export const SERVER_NETWORK_METRIC = "system.network.io";
 
+/**
+ * What arrives about each Docker container of a server
+ * (deploy/collector/connectors/docker-containers.yaml), with `container.name` and
+ * `host.name` on it. The first one says that the container ran in that minute.
+ */
+export const CONTAINER_METRICS = {
+  memory: "container.memory.usage.total",
+  memoryLimit: "container.memory.usage.limit",
+  cpu: "container.cpu.utilization",
+  uptime: "container.uptime",
+  restarts: "container.restarts",
+} as const;
+/** The biggest of each server, and of the page as a whole. */
+export const INFRA_CONTAINER_CAP = 50;
+export const INFRA_CONTAINER_PAGE_CAP = 1000;
+/** A container that stopped stays under its server this long. */
+export const INFRA_CONTAINER_KEEP_HOURS = 24;
+/** Behind the others of its server by this much is stopped: one or two missed readings are not. */
+export const INFRA_CONTAINER_STOPPED_MINUTES = 5;
+/** One that ran for less than this and is gone was a job, and has no line. */
+export const INFRA_CONTAINER_MIN_MINUTES = 10;
+
+export interface InfraContainer {
+  name: string;
+  /** ISO UTC minute of its last point, when the others of its server went on without it. Every reading is null then. */
+  stoppedSince: string | null;
+  /** Without the page cache: the number `docker stats` shows. */
+  memoryBytes: number | null;
+  /** Null for one without a limit, and for the largest limit of a server where no container is without one. */
+  memoryLimitBytes: number | null;
+  /** 100 is one core. */
+  cpuPercent: number | null;
+  /** By its restart policy, in INFRA_CONTAINER_KEEP_HOURS. */
+  restarts: number | null;
+  uptimeSeconds: number | null;
+  /** The logs page has lines from this container of this server in its usual window. */
+  hasLogs: boolean;
+}
+
+/** The Docker containers of one server. */
+export interface InfraContainers {
+  /** Running ones and stopped ones. */
+  total: number;
+  stopped: number;
+  /** Nothing about any of them in the last INFRA_STALE_MINUTES, while the server reports: ISO UTC minute. Nothing is listed then. */
+  quietSince: string | null;
+  /** The biggest by memory first, the stopped ones last. */
+  list: InfraContainer[];
+}
+
 /** A host that is not a Kubernetes node, by its `host.name`. */
 export interface InfraServer {
   name: string;
@@ -88,6 +138,8 @@ export interface InfraServer {
   networkOutBytesPerSecond: number | null;
   /** The logs page has lines from this host in its usual window. */
   hasLogs: boolean;
+  /** Null when none reported in INFRA_CONTAINER_KEEP_HOURS, or the server is quiet. */
+  containers: InfraContainers | null;
 }
 
 export interface InfraNode {

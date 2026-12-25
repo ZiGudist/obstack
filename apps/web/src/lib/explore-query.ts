@@ -4,6 +4,7 @@
  * in the browser, so it is said once (D65, as `logs-filter.ts` is for the logs).
  */
 import {
+  CONTAINER_ATTR,
   HOST_ATTR,
   VALID_AGGS,
   type MetricAgg,
@@ -13,6 +14,12 @@ import {
 } from "./metrics-types";
 
 const RANGES: readonly MetricRange[] = ["1h", "6h", "24h"];
+
+/** What an address can narrow a chart to: its parameter, the attribute behind it, and its word on the page. */
+export const EXPLORE_FILTERS = [
+  { param: "host", attr: HOST_ATTR, thing: "server" },
+  { param: "container", attr: CONTAINER_ATTR, thing: "container" },
+] as const;
 
 type UrlParam = string | string[] | undefined;
 const one = (value: UrlParam): string => (typeof value === "string" ? value.trim() : "");
@@ -25,17 +32,17 @@ const one = (value: UrlParam): string => (typeof value === "string" ? value.trim
  * A metric is found by its name and its type together, because one name can arrive
  * as two types (D384); an address with the name alone still finds one of them.
  *
- * With a server in the address, the list has what servers report. If nothing here
- * names a host, the list stays whole and the chart is empty: the filter is on the
- * page to be taken off.
+ * With a server or a container in the address, the list has what those report. If
+ * nothing here names one, the list stays whole and the chart is empty: the filter
+ * is on the page to be taken off.
  */
 export function readExploreUrl(
   params: Record<string, UrlParam>,
   catalog: MetricCatalogEntry[],
 ): { offered: MetricCatalogEntry[]; query: MetricSeriesQuery | null } {
-  const host = one(params.host);
-  const byServer = host === "" ? [] : catalog.filter((m) => m.attrKeys.includes(HOST_ATTR));
-  const offered = byServer.length > 0 ? byServer : catalog;
+  const asked = EXPLORE_FILTERS.filter(({ param }) => one(params[param]) !== "");
+  const narrowed = catalog.filter((m) => asked.every(({ attr }) => m.attrKeys.includes(attr)));
+  const offered = narrowed.length > 0 ? narrowed : catalog;
 
   const [metric, type, agg, group] = [one(params.metric), one(params.type), one(params.agg), one(params.group)];
   const selected =
@@ -51,16 +58,22 @@ export function readExploreUrl(
       range: RANGES.find((r) => r === params.range) ?? "1h",
       agg: aggs.includes(agg as MetricAgg) ? (agg as MetricAgg) : aggs[0],
       groupBy: selected.attrKeys.includes(group) ? group : null,
-      filters: host === "" ? {} : { [HOST_ATTR]: host },
+      filters: Object.fromEntries(asked.map(({ param, attr }) => [attr, one(params[param])])),
     },
   };
 }
+
+/** The same chart for every server, or for every container. */
+export const withoutFilter = (query: MetricSeriesQuery, attr: string): MetricSeriesQuery => ({
+  ...query,
+  filters: Object.fromEntries(Object.entries(query.filters).filter(([key]) => key !== attr)),
+});
 
 /** The address of a chart. */
 export function exploreHref(query: MetricSeriesQuery): string {
   const { metric, type, range, agg, groupBy } = query;
   const params = new URLSearchParams({ metric, type, range, agg });
   if (groupBy) params.set("group", groupBy);
-  if (query.filters[HOST_ATTR]) params.set("host", query.filters[HOST_ATTR]);
+  for (const { param, attr } of EXPLORE_FILTERS) if (query.filters[attr]) params.set(param, query.filters[attr]);
   return `/app/explore?${params}`;
 }

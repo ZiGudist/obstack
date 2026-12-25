@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, INFRA_STALE_MINUTES } from "@/lib/infra-types";
+import {
+  INFRA_CONTAINER_CAP,
+  INFRA_CONTAINER_KEEP_HOURS,
+  INFRA_CONTAINER_PAGE_CAP,
+  INFRA_SERVER_CAP,
+  INFRA_SERVER_KEEP_DAYS,
+  INFRA_STALE_MINUTES,
+} from "@/lib/infra-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { queryInfraSnapshot } from "./infra";
 
@@ -38,7 +45,33 @@ function sent(host: string, s: { cpu?: number; mem?: number; load?: number; core
   ];
 }
 
-function store(answers: { fresh?: unknown[]; reported?: unknown[]; network?: unknown[]; logs?: string[] }) {
+const GIB = 2 ** 30;
+/** The machine every container without a limit gets as its limit. */
+const MACHINE = 8 * GIB;
+/** One container as the store hands it back: that it was there, and its newest numbers. */
+const box = (host: string, container: string, c: { mem?: number; limit?: number; cpu?: number; up?: number; last?: string; minutes?: number } = {}) => {
+  const at = { "host.name": host, "container.name": container };
+  const last = c.last ?? LATEST;
+  return {
+    seen: { host, container, last_seen_iso: last, minutes: c.minutes ?? 60 },
+    fresh: [
+      point("container.memory.usage.total", c.mem ?? GIB, at, last),
+      point("container.memory.usage.limit", c.limit ?? MACHINE, at, last),
+      point("container.cpu.utilization", c.cpu ?? 5, at, last),
+      point("container.uptime", c.up ?? 3600, at, last),
+    ],
+  };
+};
+const docker = (...boxes: ReturnType<typeof box>[]) => ({ containers: boxes.map((b) => b.seen), fresh: boxes.flatMap((b) => b.fresh) });
+
+function store(answers: {
+  fresh?: unknown[];
+  reported?: unknown[];
+  network?: unknown[];
+  logs?: (string | [string, string])[];
+  containers?: unknown[];
+  restarts?: unknown[];
+}) {
   const calls: Call[] = [];
   const ch: ScopedClickHouse = {
     async queryRows<Row>(sql: string, params: Record<string, unknown> = {}): Promise<Row[]> {
@@ -50,8 +83,12 @@ function store(answers: { fresh?: unknown[]; reported?: unknown[]; network?: unk
           : sql.includes("bytes_per_second")
             ? answers.network
             : sql.includes("obstack.logs")
-              ? answers.logs?.map((host) => ({ host }))
-              : answers.reported;
+              ? answers.logs?.map((from) => (typeof from === "string" ? { host: from, service: "" } : { host: from[0], service: from[1] }))
+              : sql.includes("min_minutes")
+                ? answers.containers
+                : sql.includes("AS restarts")
+                  ? answers.restarts
+                  : answers.reported;
       return (rows ?? []) as Row[];
     },
   };
@@ -83,6 +120,7 @@ test("a server's row is made of the numbers the collector's file sends", async (
       networkInBytesPerSecond: 2048,
       networkOutBytesPerSecond: 512,
       hasLogs: true,
+      containers: null,
     },
   );
   assert.deepEqual([snap.totalServers, snap.quietServers, snap.hasUnnamedServers], [1, 0, false]);
@@ -211,6 +249,105 @@ test("the list is capped, the totals are not, and only the shown ones are asked 
   assert.deepEqual(logs.params.hosts, snap.servers.map((s) => s.name));
 });
 
+const containersOf = async (answers: Parameters<typeof store>[0], host = "web-1") =>
+  (await queryInfraSnapshot(store({ reported: [reported(host)], ...answers }).ch)).servers.find((s) => s.name === host)!.containers;
+
+test("the containers of a server are under it, the biggest first, each with its own numbers", async () => {
+  const { ch } = store({
+    ...docker(
+      box("web-1", "proxy", { mem: 0.1 * GIB, cpu: 1.5, up: 60 }),
+      box("web-1", "db", { mem: 2 * GIB, limit: 4 * GIB, cpu: 140, up: 90_000 }),
+      box("web-2", "db", { mem: 3 * GIB }),
+    ),
+    reported: [reported("web-1"), reported("web-2")],
+    restarts: [{ host: "web-1", container: "db", restarts: 3 }, { host: "web-2", container: "db", restarts: 0 }],
+    logs: [["web-1", "db"], ["web-2", "proxy"]],
+  });
+  const [first, second] = (await queryInfraSnapshot(ch)).servers;
+  assert.deepEqual(first.containers, {
+    total: 2,
+    stopped: 0,
+    quietSince: null,
+    list: [
+      { name: "db", stoppedSince: null, memoryBytes: 2 * GIB, memoryLimitBytes: 4 * GIB, cpuPercent: 140, restarts: 3, uptimeSeconds: 90_000, hasLogs: true },
+      { name: "proxy", stoppedSince: null, memoryBytes: 0.1 * GIB, memoryLimitBytes: null, cpuPercent: 1.5, restarts: null, uptimeSeconds: 60, hasLogs: false },
+    ],
+  });
+  // The same name on another server is another container, with other logs and restarts.
+  assert.deepEqual(second.containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts, c.hasLogs]), [["db", 3 * GIB, 0, false]]);
+});
+
+test("the machine's memory is never shown as a container's limit", async () => {
+  const limits = async (...boxes: ReturnType<typeof box>[]) =>
+    Object.fromEntries((await containersOf(docker(...boxes)))!.list.map((c) => [c.name, c.memoryLimitBytes]));
+  assert.deepEqual(await limits(box("web-1", "free"), box("web-1", "tight", { limit: GIB })), { free: null, tight: GIB });
+  // Docker says no more than the machine has, so a limit above it is none.
+  assert.deepEqual(await limits(box("web-1", "free"), box("web-1", "above", { limit: MACHINE })), { free: null, above: null });
+  // Where nothing is without a limit, the largest cannot be told from the machine.
+  assert.deepEqual(await limits(box("web-1", "a", { limit: GIB }), box("web-1", "b", { limit: 2 * GIB })), { a: GIB, b: null });
+});
+
+test("a container that stopped says since when and shows no old number, and a short job has no line", async () => {
+  const gone = minutesAgo(7);
+  const containers = await containersOf(
+    docker(
+      box("web-1", "stays"),
+      box("web-1", "late", { last: minutesAgo(4), minutes: 2 }),
+      box("web-1", "stopped", { last: gone, minutes: 10, mem: 5 * GIB, limit: 6 * GIB }),
+      box("web-1", "job", { last: gone, minutes: 9 }),
+      box("web-1", "stopped-earlier", { last: minutesAgo(600), minutes: 10 }),
+    ),
+  );
+  assert.deepEqual(containers!.list.map((c) => [c.name, c.stoppedSince]), [
+    ["late", null],
+    ["stays", null],
+    ["stopped", gone],
+    ["stopped-earlier", minutesAgo(600)],
+  ]);
+  assert.deepEqual([containers!.total, containers!.stopped], [4, 2]);
+  const { memoryBytes, memoryLimitBytes, cpuPercent, uptimeSeconds } = containers!.list[2];
+  assert.deepEqual([memoryBytes, memoryLimitBytes, cpuPercent, uptimeSeconds], [null, null, null, null]);
+});
+
+test("when all of a server's containers end together it is the collector, and none is called stopped", async () => {
+  const last = minutesAgo(INFRA_STALE_MINUTES + 20);
+  const boxes = docker(box("web-1", "db", { last }), box("web-1", "proxy", { last: minutesAgo(INFRA_STALE_MINUTES + 30) }));
+  const { ch } = store({ reported: [reported("web-1")], containers: boxes.containers, fresh: sent("web-1") });
+  const [server] = (await queryInfraSnapshot(ch)).servers;
+  assert.deepEqual([server.quiet, server.containers], [false, { total: 0, stopped: 0, quietSince: last, list: [] }]);
+
+  // With the server gone too, the row says so already.
+  const silent = await queryInfraSnapshot(store({ reported: [reported("web-1", last)], containers: boxes.containers }).ch);
+  assert.deepEqual([silent.servers[0].quiet, silent.servers[0].containers], [true, null]);
+});
+
+test("a server that sends only its containers has a row, and is not quiet", async () => {
+  const [server] = (await queryInfraSnapshot(store({ reported: [reported("web-1")], ...docker(box("web-1", "db")) }).ch)).servers;
+  assert.deepEqual([server.quiet, server.cpuUsed, server.containers?.total], [false, null, 1]);
+});
+
+test("containers without a host.name are said, and a pod's or a nameless one is nobody's", async () => {
+  const at = { "container.name": "db" };
+  const nameless = await queryInfraSnapshot(store({ fresh: [point("container.memory.usage.total", 5, at)] }).ch);
+  assert.deepEqual([nameless.hasUnnamedServers, nameless.asOf], [true, LATEST]);
+  const others = [{ ...at, "k8s.pod.name": "db-0" }, { ...at, "k8s.node.name": "node-a" }, {}];
+  const snap = await queryInfraSnapshot(store({ fresh: others.map((attributes) => point("container.memory.usage.total", 5, attributes)) }).ch);
+  assert.deepEqual([snap.hasUnnamedServers, snap.pods, snap.asOf], [false, [], null]);
+});
+
+test("the containers are capped on each server and on the page, and only the listed ones are counted for restarts", async () => {
+  const many = (host: string, n: number) => Array.from({ length: n }, (_, i) => box(host, `app-${i}`, { mem: (i + 1) * 2 ** 20 }));
+  const one = store({ reported: [reported("web-1")], ...docker(...many("web-1", INFRA_CONTAINER_CAP + 23)) });
+  const { containers } = (await queryInfraSnapshot(one.ch)).servers[0];
+  assert.deepEqual([containers!.total, containers!.list.length, containers!.list[0].name], [INFRA_CONTAINER_CAP + 23, INFRA_CONTAINER_CAP, `app-${INFRA_CONTAINER_CAP + 22}`]);
+  const asked = one.calls.find((call) => call.sql.includes("AS restarts"))!;
+  assert.deepEqual(asked.params.containers, containers!.list.map((c) => c.name));
+
+  const hosts = Array.from({ length: 40 }, (_, i) => `web-${i}`);
+  const all = await queryInfraSnapshot(store({ reported: hosts.map((h) => reported(h)), ...docker(...hosts.flatMap((h) => many(h, 30))) }).ch);
+  assert.deepEqual(all.servers.map((s) => [s.containers!.total, s.containers!.list.length]), hosts.map(() => [30, INFRA_CONTAINER_PAGE_CAP / 40]));
+});
+
 test("every statement is scoped, bound and bounded, on both stores", async () => {
   const before = process.env.OBSTACK_TELEMETRY_STORE;
   try {
@@ -220,19 +357,21 @@ test("every statement is scoped, bound and bounded, on both stores", async () =>
       await queryInfraSnapshot({
         async queryRows<Row>(sql: string, params: Record<string, unknown> = {}): Promise<Row[]> {
           calls.push({ sql, params });
-          return (sql.includes("k8s.node.name") ? [reported("web-1")] : []) as Row[];
+          const rows = sql.includes("k8s.node.name") ? [reported("web-1")] : sql.includes("min_minutes") ? [box("web-1", "db").seen] : [];
+          return rows as Row[];
         },
       });
-      assert.equal(calls.length, 5, `${name}: four reads and the logs`);
+      assert.equal(calls.length, 7, `${name}: five reads, the logs and the restarts`);
       for (const { sql, params } of calls) {
         assert.ok(sql.includes("workspace_id = {workspace_id:String}"), `${name}: a read without a workspace`);
         assert.ok(!("workspace_id" in params), "only the scope binds it");
-        assert.ok(!sql.includes("web-1") && !sql.includes("system."), `${name}: a value is in the text of the statement`);
+        assert.ok(!sql.includes("web-1") && !sql.includes("system.") && !sql.includes("container.memory"), `${name}: a value is in the text of the statement`);
       }
       const bounds = calls.map(({ params }) => params.stale_minutes ?? params.window_hours ?? params.keep_days ?? params.scan);
       assert.ok(bounds.every((bound) => typeof bound === "number" && bound > 0), `${name}: a read without an end`);
       assert.ok(calls.some(({ params }) => params.keep_days === INFRA_SERVER_KEEP_DAYS));
-      assert.equal(calls.filter(({ params }) => params.stale_minutes === INFRA_STALE_MINUTES).length, 2);
+      assert.equal(calls.filter(({ params }) => params.stale_minutes === INFRA_STALE_MINUTES).length, 3);
+      assert.equal(calls.filter(({ params }) => params.window_hours === INFRA_CONTAINER_KEEP_HOURS && /container/.test(String(params.metric))).length, 2);
     }
   } finally {
     if (before === undefined) delete process.env.OBSTACK_TELEMETRY_STORE;

@@ -14,7 +14,7 @@ You can use either half without the other:
 
 | If you run servers, containers or a cluster | If you build with AI agents |
 |---|---|
-| **Infrastructure**: servers with their disks, memory and load; Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
+| **Infrastructure**: servers with their disks, memory and load, and the Docker containers on them; Kubernetes nodes and pods, restarts, and use against limits | **Traces**: every agent step, tool call and model call, as a waterfall |
 | **Logs** of every container, searched by text, service and level | **Prompts and answers**, where your setup sends them |
 | **Metrics** of clusters, Linux servers, Redis, PostgreSQL, MongoDB and Kafka, in charts and dashboards | **Tokens and cost** for each call, model and service |
 | **Service map** with the databases, queues and APIs your services call, and service pages, all drawn from your traces | **Issues**: failed runs with the same shape, grouped |
@@ -22,8 +22,9 @@ You can use either half without the other:
 
 To start with infrastructure, follow the guide for
 [a Kubernetes cluster](https://obstack.dev/docs/guides/monitor-kubernetes),
-[Docker container logs](https://obstack.dev/docs/guides/docker-logs) or
-[a Linux server](https://obstack.dev/docs/guides/linux-server). Each one adds a
+[Docker container logs](https://obstack.dev/docs/guides/docker-logs),
+[a Linux server](https://obstack.dev/docs/guides/linux-server) and
+[what its containers use](https://obstack.dev/docs/guides/docker-containers). Each one adds a
 collector next to what you run and leaves your apps as they are.
 
 ![An obstack trace: one request drawn as a waterfall of API, tool, agent and LLM steps, with the pods they ran on underneath](apps/web/public/shots/trace-pipeline.png)

@@ -45,16 +45,16 @@ import (
 func firingText(ruleName string, c Condition, obs observation) (title, detail string) {
 	title = fmt.Sprintf("%s: %s %s %s",
 		ruleName,
-		formatObserved(obs.value, obs.unit),
+		formatObserved(c, obs.value, obs.unit),
 		c.Op,
-		formatObserved(c.Threshold, obs.unit))
+		formatObserved(c, c.Threshold, obs.unit))
 	if c.Source == SourceLog {
 		return title, fmt.Sprintf("%s, more than the %s of the rule.", countedLines(c, obs), formatNumber(c.Threshold))
 	}
 	detail = fmt.Sprintf("%s measured %s against a threshold of %s.",
 		conditionScope(c),
-		formatObserved(obs.value, obs.unit),
-		formatObserved(c.Threshold, obs.unit))
+		formatObserved(c, obs.value, obs.unit),
+		formatObserved(c, c.Threshold, obs.unit))
 	return title, detail
 }
 
@@ -68,8 +68,8 @@ func resolutionText(ruleName string, c Condition, obs observation) (title, detai
 	}
 	detail = fmt.Sprintf("%s measured %s, back within the %s threshold.",
 		conditionScope(c),
-		formatObserved(obs.value, obs.unit),
-		formatObserved(c.Threshold, obs.unit))
+		formatObserved(c, obs.value, obs.unit),
+		formatObserved(c, c.Threshold, obs.unit))
 	return title, detail
 }
 
@@ -107,8 +107,8 @@ func dataBackDetail(c Condition, obs observation) string {
 	return fmt.Sprintf("%s%s measured %s, within the %s threshold.",
 		dataIsBackText,
 		conditionScope(c),
-		formatObserved(obs.value, obs.unit),
-		formatObserved(c.Threshold, obs.unit))
+		formatObserved(c, obs.value, obs.unit),
+		formatObserved(c, c.Threshold, obs.unit))
 }
 
 // formatQuiet renders whole minutes: "7m", "1h", "2h 5m".
@@ -205,8 +205,15 @@ func conditionSummary(c Condition) string {
 //
 // OTLP's dimensionless unit is the string "1" (and an unset unit is empty);
 // both render bare, because "0.93 1" is not a measurement anybody reads.
-func formatObserved(value float64, unit string) string {
-	return formatNumber(value) + unitSuffix(unit)
+//
+// A rate is the metric's own unit per second: a rule on the rate of a counter in
+// "By" measured bytes per second (`seriesUnit` in the app).
+func formatObserved(c Condition, value float64, unit string) string {
+	suffix := unitSuffix(unit)
+	if c.Agg == "rate" {
+		suffix += "/s"
+	}
+	return formatNumber(value) + suffix
 }
 
 // annotation is what UCUM, the unit code OpenTelemetry uses, puts in curly braces:
@@ -215,8 +222,8 @@ var annotation = regexp.MustCompile(`\{[^{}]*\}`)
 
 // unitSuffix is the part of a unit that belongs behind a number: nothing of
 // "{restart}", and "/s" of "{request}/s". The app writes units the same way
-// (`unitLabel`, apps/web/src/lib/format.ts), and `testdata/unit-fixtures.json`
-// holds the two together.
+// (`unitLabel` and `seriesUnit`, apps/web/src/lib/format.ts), and
+// `testdata/unit-fixtures.json` holds the two together.
 func unitSuffix(unit string) string {
 	unit = strings.TrimSuffix(annotation.ReplaceAllString(unit, ""), "/")
 	if unit == "1" {

@@ -402,9 +402,9 @@ export async function queryLogSearch(
 const HOST_LOG_SCAN = 20_000;
 
 const HOSTS_WITH_LOGS_SQL = `
-SELECT DISTINCT host
+SELECT DISTINCT host, service
 FROM (
-    SELECT resource_attributes['host.name'] AS host
+    SELECT resource_attributes['host.name'] AS host, service
     FROM obstack.logs
     WHERE workspace_id = {workspace_id:String}
       AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
@@ -415,9 +415,9 @@ FROM (
 WHERE host IN {hosts:Array(String)}`;
 
 const HOSTS_WITH_LOGS_SQL_PG = `
-SELECT DISTINCT host
+SELECT DISTINCT host, service
 FROM (
-    SELECT resource_attributes ->> 'host.name' AS host
+    SELECT resource_attributes ->> 'host.name' AS host, service
     FROM telemetry.logs
     WHERE workspace_id = {workspace_id:String}
       AND timestamp >= {since_ms:Int64} * 1000000
@@ -427,14 +427,16 @@ FROM (
 ) AS newest
 WHERE host = ANY ({hosts:Array(String)})`;
 
-/** Those of these hosts whose lines the logs page would show, in its usual window. */
-export async function queryHostsWithLogs(ch: ScopedClickHouse, hosts: string[]): Promise<Set<string>> {
-  const rows = await ch.queryRows<{ host: string }>(forStore(HOSTS_WITH_LOGS_SQL, HOSTS_WITH_LOGS_SQL_PG), {
+/** Those of these hosts whose lines the logs page would show, in its usual window, and the services that wrote them. */
+export async function queryHostsWithLogs(ch: ScopedClickHouse, hosts: string[]): Promise<Map<string, Set<string>>> {
+  const rows = await ch.queryRows<{ host: string; service: string }>(forStore(HOSTS_WITH_LOGS_SQL, HOSTS_WITH_LOGS_SQL_PG), {
     since_ms: Date.now() - DEFAULT_LOG_RANGE_MS,
     scan: HOST_LOG_SCAN,
     hosts,
   });
-  return new Set(rows.map((row) => row.host));
+  const services = new Map<string, Set<string>>();
+  for (const { host, service } of rows) services.set(host, (services.get(host) ?? new Set()).add(service));
+  return services;
 }
 
 // ---- one line ---------------------------------------------------------------

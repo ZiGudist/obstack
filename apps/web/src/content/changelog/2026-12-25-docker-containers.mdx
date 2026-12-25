@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Which Docker container takes the memory",
+};
+
+A server on Infrastructure can now show its Docker containers under its row, the biggest by memory first: memory as `docker stats` shows it and against the container's limit, processor, restarts in the last day, uptime, and a link to its log lines. One that stopped stays for a day and says since when. Each number leads to its chart for that container only, and one link draws the memory of the biggest over the last day. For that, a grouped chart in Explore now keeps the highest ten lines among those that were there equally long, and no longer the first ten by name. It is a collector of its own, which you add with one Compose file. Docker gives these numbers only through its socket, which is root on the machine, so the part that holds the socket has no network, and the part that has a network never sees the socket. [The guide](/docs/guides/docker-containers) says what that means before you start it. The agent and MCP read the same list.

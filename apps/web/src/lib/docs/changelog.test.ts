@@ -62,6 +62,7 @@ const BODY_PINS: Record<string, string> = {
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
   "2026-12-25-vercel-ai-streams",
+  "2026-12-25-tables-with-room",
   "2026-12-25-service-map-callers-left",
   "2026-12-25-servers",
   "2026-12-25-refused-records-say-why",
@@ -72,6 +73,7 @@ const RENDER_ORDER = [
   "2026-12-25-map-and-users-on-postgres",
   "2026-12-25-kubernetes-card",
   "2026-12-25-explain-reads-errors-first",
+  "2026-12-25-docker-containers",
   "2026-12-25-databases-on-the-map",
   "2026-12-25-anthropic-beta-in-typescript",
   "2026-12-25-alerts-on-log-lines",

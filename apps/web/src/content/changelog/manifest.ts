@@ -52,6 +52,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-alerts-on-log-lines" },
   { slug: "2026-12-25-anthropic-beta-in-typescript" },
   { slug: "2026-12-25-databases-on-the-map" },
+  { slug: "2026-12-25-docker-containers" },
   { slug: "2026-12-25-explain-reads-errors-first" },
   { slug: "2026-12-25-kubernetes-card" },
   { slug: "2026-12-25-map-and-users-on-postgres" },
@@ -62,5 +63,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-refused-records-say-why" },
   { slug: "2026-12-25-servers" },
   { slug: "2026-12-25-service-map-callers-left" },
+  { slug: "2026-12-25-tables-with-room" },
   { slug: "2026-12-25-vercel-ai-streams" },
 ];

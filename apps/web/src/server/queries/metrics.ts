@@ -398,15 +398,31 @@ export async function queryMetricSeries(
   // Ungrouped queries have exactly one synthetic group (`grp === ""`), which
   // always wins trivially. No synthetic "other" bucket (D13): groups past 10
   // are dropped, not folded together.
+  //
+  // What runs all day has the same count as everything else that does, so of equals
+  // the highest stay: with fourteen containers on a server, the ten first ones by
+  // name would leave out the one that took the memory. Their order goes by name, so
+  // that a line keeps its colour when the numbers move.
   const byGroup = new Map<string, RollupRow[]>();
   for (const row of rows) {
     const bucket = byGroup.get(row.grp);
     if (bucket) bucket.push(row);
     else byGroup.set(row.grp, [row]);
   }
+  type Group = [name: string, rows: RollupRow[]];
+  const byCount = (a: Group, b: Group) => b[1].length - a[1].length;
+  const byName = (a: Group, b: Group) => a[0].localeCompare(b[0]);
+  const highest = new Map(
+    [...byGroup].map(([grp, groupRows]) => [
+      grp,
+      groupRows.reduce((top, row) => Math.max(top, pointValue(q.type, q.agg, row, bucketSeconds) ?? -Infinity), -Infinity),
+    ]),
+  );
+  const byHighest = (a: Group, b: Group) => (highest.get(b[0]) ?? 0) - (highest.get(a[0]) ?? 0);
   const topGroups = [...byGroup.entries()]
-    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .slice(0, 10);
+    .sort((a, b) => byCount(a, b) || byHighest(a, b) || byName(a, b))
+    .slice(0, 10)
+    .sort((a, b) => byCount(a, b) || byName(a, b));
   // The ungrouped view names ONE series for the metric as a whole: a filter
   // combination that matches nothing still renders that series, honestly
   // empty (every point null), rather than vanishing. A grouped view has no

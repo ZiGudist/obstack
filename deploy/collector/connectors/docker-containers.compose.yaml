@@ -1,0 +1,66 @@
+# obstack-collector — what each Docker container on one server uses.
+#
+# Two containers, so that the one with a network never has the Docker socket. The
+# customer guide is apps/web/src/content/docs/guides/docker-containers/index.mdx.
+#
+# The Docker socket is root on the machine: whoever can write to it can start a
+# container that owns every file. `docker-read` holds it, and it has no network and
+# passes on four kinds of read-only request. `collector` has the network, and sees
+# only what the first one lets through.
+
+name: obstack-containers
+
+services:
+  docker-read:
+    # Pinned by content: a new image under the same name is not taken.
+    # Source: github.com/wollomatic/socket-proxy
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    # Root owns the Docker socket, so root it is, without any of root's privileges.
+    # 10001 is the collector's group: the filtered socket is for the two of them.
+    user: "0:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+    command:
+      - -proxysocketendpoint=/run/docker-read/docker.sock
+      - -proxysocketendpointfilemode=0660
+      # What the collector may ask, and nothing else: every other method is refused,
+      # and so is every other path. The proxy matches a rule against the whole path.
+      # Keep one rule for each path (an `a|b` in one rule would match more), and keep
+      # the id strict: Docker takes a container's "name" with slashes in it.
+      - '-allowGET=/v1\.44/containers/json'
+      - '-allowGET=/v1\.44/containers/[0-9a-f]{64}/json'
+      - '-allowGET=/v1\.44/containers/[0-9a-f]{64}/stats'
+      - '-allowGET=/v1\.44/events'
+      # Docker can make a new socket when it restarts. Ending here starts this
+      # container again, with the new one.
+      - -watchdoginterval=30
+      - -stoponwatchdog
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker-read:/run/docker-read
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.158.0
+    # It ends when the filtered socket is not there yet, and is started again.
+    restart: unless-stopped
+    depends_on: [docker-read]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: local }
+    environment:
+      OBSTACK_INGEST_ENDPOINT: ${OBSTACK_INGEST_ENDPOINT:?set it to the HTTP address of your ingest}
+      OBSTACK_COLLECTOR_API_KEY: ${OBSTACK_COLLECTOR_API_KEY:?set it to your obstack API key}
+      # Not taken from a variable of the same name: some versions of Docker replace
+      # that one before Compose can read it, and the server's name would be lost.
+      OTEL_RESOURCE_ATTRIBUTES: host.name=${SERVER_NAME:?set it to the name of this server}
+    volumes:
+      - ./docker-containers.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - docker-read:/run/docker-read:ro
+
+volumes:
+  docker-read:

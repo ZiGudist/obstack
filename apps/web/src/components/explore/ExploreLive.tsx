@@ -17,9 +17,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { exploreHref } from "@/lib/explore-query";
+import { EXPLORE_FILTERS, exploreHref, withoutFilter } from "@/lib/explore-query";
 import {
-  HOST_ATTR,
   VALID_AGGS,
   type MetricCatalogEntry,
   type MetricRange,
@@ -27,7 +26,7 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { Dashboard } from "@/lib/dashboard-types";
-import { fmtTick, unitLabel } from "@/lib/format";
+import { fmtTick, seriesUnit, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
@@ -220,8 +219,6 @@ export function ExploreLive({
     );
   }
 
-  const host = query.filters[HOST_ATTR];
-
   // Type-level only: `explore/page.tsx` resolves `query.metric` off the very
   // `catalog` array it passes here, so the lookup above always hits — this is
   // `find`'s `undefined` arm, not a state the page can produce.
@@ -273,20 +270,21 @@ export function ExploreLive({
         </div>
 
         <div className="mb-4 flex flex-wrap gap-5 rounded-lg border border-line bg-surface p-3.5">
-          {host && (
-            <div>
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">server</p>
+          {EXPLORE_FILTERS.filter(({ attr }) => query.filters[attr]).map(({ attr, thing }) => (
+            <div key={attr}>
+              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">{thing}</p>
               <button
                 type="button"
-                onClick={() => navigate({ ...query, filters: {} })}
-                aria-label={`Only ${host}. Show every server`}
+                onClick={() => navigate(withoutFilter(query, attr))}
+                aria-label={`Only ${query.filters[attr]}. Show every ${thing}`}
+                title={query.filters[attr]}
                 className="flex max-w-[260px] items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 font-mono text-[10.5px] text-ink hover:bg-overlay"
               >
-                <span className="truncate">{host}</span>
+                <span className="truncate">{query.filters[attr]}</span>
                 <X className="h-3 w-3 shrink-0 text-faint" />
               </button>
             </div>
-          )}
+          ))}
           <ChipGroup
             label="aggregation"
             options={VALID_AGGS[selected.type].map((a) => ({ value: a, label: a }))}
@@ -333,7 +331,7 @@ export function ExploreLive({
                 tickFormatter={(v: number) => fmtTick(v, selected.unit)}
                 width={66}
                 label={{
-                  value: unitLabel(selected.unit),
+                  value: seriesUnit(selected.unit, query.agg),
                   angle: -90,
                   position: "insideLeft",
                   fill: "var(--color-faint)",

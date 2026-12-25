@@ -154,7 +154,7 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
   }
 
   return (
-    <div className="px-5 py-4">
+    <div className="@container px-5 py-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
         <span className="font-mono text-[11px] text-faint">{countLine(snapshot)}</span>
@@ -230,38 +230,51 @@ function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
           </div>
         ))}
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        {/* pods */}
+      {/* The advice stands beside the pods where both have room. That depends on the
+          sidebar too, so it is asked of the page's box and not of the window. */}
+      <div className="grid gap-4 @min-[1120px]:grid-cols-[minmax(0,1fr)_300px]">
+        {/* pods: only the two names give way when room is short. The numbers keep
+            their line, and what does not fit is scrolled to. */}
         <section className="min-w-0 overflow-x-auto rounded-lg border border-line bg-surface">
           {totalPods > INFRA_POD_CAP && (
             <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
               {`showing ${INFRA_POD_CAP} of ${totalPods} pods`}
             </p>
           )}
-          <table className="w-full min-w-[760px] border-collapse">
+          <table className="w-full border-collapse whitespace-nowrap">
             <thead>
               <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
-                <th className="py-2 pl-3.5 font-medium">pod</th>
-                <th className="py-2 font-medium">node</th>
-                <th className="py-2 font-medium">phase</th>
-                <th className="py-2 text-right font-medium">restarts</th>
-                <th className="w-[190px] py-2 pl-6 font-medium">memory</th>
-                <th className="py-2 pl-6 font-medium">cpu</th>
+                <th className="w-full min-w-[190px] py-2 pr-4 pl-3.5 font-medium">pod</th>
+                <th className="py-2 pr-4 font-medium">node</th>
+                <th className="py-2 pr-4 font-medium">phase</th>
+                <th className="py-2 pr-4 text-right font-medium">restarts</th>
+                <th className="py-2 pr-4 font-medium">memory</th>
+                <th className="py-2 pr-4 font-medium">cpu</th>
                 <th className="py-2 pr-3.5 text-right font-medium">logs</th>
               </tr>
             </thead>
             <tbody>
               {pods.map((p) => (
                 <tr key={`${p.namespace}/${p.name}`} className="border-b border-line/50 last:border-0">
-                  <td className="py-2.5 pl-3.5">
-                    <span className="block truncate font-mono text-[11.5px] text-ink">
+                  <td className="max-w-0 py-2.5 pr-4 pl-3.5">
+                    <span
+                      className="block truncate font-mono text-[11.5px] text-ink"
+                      title={`${p.namespace}/${p.name}`}
+                    >
                       {`${p.namespace}/${p.name}`}
                     </span>
                   </td>
-                  <td className="py-2.5 font-mono text-[10px] text-faint">{p.node ?? MISSING}</td>
-                  <td className="py-2.5 font-mono text-[10.5px] text-mid">{p.phase ?? MISSING}</td>
+                  <td className="py-2.5 pr-4">
+                    <span
+                      className="block max-w-[130px] truncate font-mono text-[10px] text-faint"
+                      title={p.node ?? undefined}
+                    >
+                      {p.node ?? MISSING}
+                    </span>
+                  </td>
+                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">{p.phase ?? MISSING}</td>
                   <td
-                    className="py-2.5 text-right font-mono text-[11.5px]"
+                    className="py-2.5 pr-4 text-right font-mono text-[11.5px]"
                     style={{
                       color:
                         p.restarts === null || p.restarts === 0
@@ -273,10 +286,10 @@ function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
                   >
                     {p.restarts === null ? MISSING : p.restarts}
                   </td>
-                  <td className="py-2.5 pl-6 font-mono text-[10.5px] text-mid">
+                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">
                     {usageCell(p.memWorkingSetBytes, p.memLimitBytes, fmtBytes)}
                   </td>
-                  <td className="py-2.5 pl-6 font-mono text-[10.5px] text-mid">
+                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">
                     {usageCell(p.cpuUsageCores, p.cpuLimitCores, fmtCores)}
                   </td>
                   <td className="py-2.5 pr-3.5 text-right">

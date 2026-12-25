@@ -39,7 +39,15 @@ type postgresStore struct{ pool *pgxpool.Pool }
 
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
 // enough: a gauge's average is its sum over its count, whatever the grouping.
-func pgMetricSQL(filterCount int) string {
+func pgMetricSQL(filterCount int, addsHistograms bool) string {
+	mostValues := ""
+	if addsHistograms {
+		// An ordinary histogram can have as many counts as an exponential one has.
+		mostValues = `
+ GROUP BY cardinality(p.hist_counts), p.bounds = '{}'
+ ORDER BY cardinality(p.hist_counts) > 0 DESC, sum(p.h_count) DESC, cardinality(p.hist_counts)
+ LIMIT 1`
+	}
 	return `
 SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(min(p.gauge_min), 0),
@@ -52,7 +60,7 @@ SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(sum(p.h_count), 0),
        coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
        count(DISTINCT p.series_hash)
-` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", filterCount)
+` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", filterCount) + mostValues
 }
 
 // pgPointsSQL is the points of a condition's series, p and s, from a time on. They
@@ -81,7 +89,7 @@ func pgFilterSQL(filterCount int) string {
 }
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
+	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys), c.addsHistograms()), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
 		&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
 		&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
 	return row, err

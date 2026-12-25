@@ -313,9 +313,9 @@ have one percentile together:
   it can be off by 4.4% from 1 ms to 64 s if the metric is in seconds. In milliseconds
   it is 9% up to 16 s, and 19% above that.
 - Values below zero are counted as zero in a percentile. The average is not affected.
-- Ordinary and exponential histograms under one name cannot be added up. If you switch a
-  service over, its percentiles are missing or of one kind only while both are in view of
-  one step.
+- Ordinary and exponential histograms under one name cannot be added up, and neither can
+  ordinary ones with another number of buckets. A percentile in a chart or an alert rule is
+  then that of the kind with the most values. The average is over all of them.
 - One request can have 10,000 of them. What is over that is rejected, and the answer
   says so.
 

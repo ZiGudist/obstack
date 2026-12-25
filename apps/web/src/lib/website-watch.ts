@@ -10,6 +10,9 @@ export const PLACE_OF: readonly (readonly [string, Place])[] = [
   ["header", "top bar"],
   ['[data-depth="surface"]', "headline"],
   ["[data-ascent], footer", "page end"],
+  // The whole of `/pricing` and of `/contact` between the two above.
+  ["#pricing", "pricing"],
+  ["#contact", "contact"],
 ];
 
 export const SECTIONS: readonly (readonly [string, Section])[] = [

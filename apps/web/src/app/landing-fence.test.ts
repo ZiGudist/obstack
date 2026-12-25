@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
+import { HOSTED_PLANS } from "@/lib/plans";
 import { servers } from "@/mock/servers";
 
 // run with: npm test --workspace apps/web
@@ -27,7 +28,7 @@ import { servers } from "@/mock/servers";
 // that decide them — the `server/ingest-endpoint.test.ts` / D206 shape, one
 // direction per check:
 //
-//   (a) pricing        page numbers  <->  the plans seed in Postgres migrations
+//   (a) pricing        numbers on `/`, `/pricing` and in the docs  <->  the plans seed in Postgres migrations
 //   (b) banned claims  five public surfaces' sources  ->  EMPTY allowlist
 //   (b') banned claims  every PRERENDERED page of them  ->  the same allowlist
 //   (b'') coverage     every page `next build` wrote  ->  a declared surface
@@ -58,6 +59,8 @@ const read = (file: string) => readFileSync(file, "utf8");
 const PAGE = read(path.join(APP, "page.tsx"));
 const LOGIN = read(path.join(APP, "login/page.tsx"));
 const SIGNUP = read(path.join(APP, "signup/page.tsx"));
+const PRICING = read(path.join(APP, "pricing/page.tsx"));
+const CONTACT = read(path.join(APP, "contact/page.tsx"));
 const CONNECTORS = read(path.join(WEB, "src/components/connections/connectors.ts"));
 const SCREENS = read(path.join(MARKETING, "ScreensShowcase.tsx"));
 
@@ -130,7 +133,7 @@ function expand(text: string): number {
   return Number(m[1]) * scale;
 }
 
-function pagePlan(name: string): PlanNumbers {
+function pagePlan(name: string): Omit<PlanNumbers, "explainRuns"> {
   const block = tierBlock(name);
   const items = stringsIn(block);
   const find = (re: RegExp) => {
@@ -144,7 +147,6 @@ function pagePlan(name: string): PlanNumbers {
     events: expand(find(/^([\d.]+[kM]?) events/)),
     series: Number(find(/^([\d,]+) active metric series$/).replaceAll(",", "")),
     retentionDays: Number(find(/^(\d+)-day retention$/)),
-    explainRuns: Number(find(/^(\d+) Explain runs\/mo$/)),
     priceUsd: Number(price[1]),
   };
 }
@@ -153,12 +155,58 @@ test("(a) the two priced tiers restate the plans seed, number for number", () =>
   const seed = seedPlans();
   // Both directions in one assertion: a page number that drifts fails, and so
   // does a seed that changes without the page following it.
-  assert.deepEqual(pagePlan("Free"), seed.Free, "the Free tier no longer matches the plans seed");
-  assert.deepEqual(pagePlan("Pro"), seed.Pro, "the Pro tier no longer matches the plans seed");
+  // Explain runs are the one number a card leaves out: no AI model is behind Explain
+  // on the hosted version yet (`/docs/explain`), so they are nothing to sell.
+  for (const name of ["Free", "Pro"] as const) {
+    const { explainRuns, ...shown } = seed[name];
+    assert.ok(explainRuns > 0, "the seed parse found no Explain runs");
+    assert.deepEqual(pagePlan(name), shown, `the ${name} tier no longer matches the plans seed`);
+    assert.doesNotMatch(tierBlock(name), /explain/i, `the ${name} tier sells Explain`);
+  }
 
   // The falsification: the parse must be capable of disagreeing. If either side
   // stopped being read, both would be `{}` and deepEqual would pass on nothing.
   assert.ok(seed.Free.events > 0 && seed.Pro.events > seed.Free.events, "the seed parse returned nothing usable");
+});
+
+test("(a) the pricing page and the docs page say the same numbers as the plans seed", () => {
+  const seed = seedPlans();
+  assert.deepEqual(HOSTED_PLANS, { free: seed.Free, pro: seed.Pro }, "lib/plans.ts no longer matches the plans seed");
+
+  // The page types none of them itself. Comments and class names are not what a visitor reads.
+  const words = PRICING.replace(/\/\*[\s\S]*?\*\//g, "").replace(/className=("[^"]*"|\{[^}]*\})/g, "");
+  for (const plan of Object.values(HOSTED_PLANS)) {
+    for (const value of Object.values(plan).filter((number) => number > 0)) {
+      // An install of your own keeps 30 days too, which is another number (`server/plan-limits.ts`).
+      const own = words.replace("30 days of data, or as many as you set", "");
+      for (const typed of new Set([String(value), value.toLocaleString("en-US")])) {
+        assert.doesNotMatch(own, new RegExp(`\\b${typed}\\b`), `app/pricing/page.tsx types ${typed} by hand`);
+      }
+    }
+  }
+
+  // Both lists that name Explain runs say what Explain is on the hosted version, for as
+  // long as its own page does. When that sentence goes, so do these.
+  const docs = read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"));
+  const explain = read(path.join(WEB, "src/content/docs/explain/index.mdx"));
+  assert.match(explain, /The hosted obstack runs Explain in fake mode\s+today/);
+  for (const list of [docs, words.replaceAll("&apos;", "'")]) assert.match(list, /isn't connected to\s+an AI model yet/);
+
+  const row = (label: string) => {
+    const cells = new RegExp(`^\\| ${label} \\| ([^|]+) \\| ([^|]+) \\|$`, "m").exec(docs);
+    assert.ok(cells, `the docs' plan table has no row "${label}"`);
+    return [cells[1], cells[2]].map((cell) => Number(cell.replace(/[$,]|( \/ month| days)$/g, "")));
+  };
+  const table = {
+    priceUsd: row("Price"),
+    events: row("Events per month"),
+    series: row("Active metric series"),
+    retentionDays: row("Retention"),
+    explainRuns: row("Explain runs per month"),
+  };
+  for (const [column, plan] of [seed.Free, seed.Pro].entries()) {
+    assert.deepEqual(Object.fromEntries(Object.entries(table).map(([name, cells]) => [name, cells[column]])), plan);
+  }
 });
 
 test("(a) Scale quotes no number, because the seed has no Scale row", () => {
@@ -215,10 +263,10 @@ test("(a) Scale quotes no number, because the seed has no Scale row", () => {
  * the docs surface below sweeps `content/docs/**` — a needle written whole would
  * be a hit on itself. Prose here therefore refers to claims by NUMBER.
  */
-type SurfaceId = "landing" | "auth" | "docs" | "status" | "changelog";
+type SurfaceId = "landing" | "auth" | "docs" | "status" | "changelog" | "pricing" | "contact";
 
 /** Every surface a stranger can reach without an account. */
-const PUBLIC_SURFACES: readonly SurfaceId[] = ["landing", "auth", "docs", "status", "changelog"];
+const PUBLIC_SURFACES: readonly SurfaceId[] = ["landing", "auth", "docs", "status", "changelog", "pricing", "contact"];
 
 interface BannedClaim {
   /** Assembled from parts, and lower case: the matcher folds, the needle does not. */
@@ -498,6 +546,23 @@ const SURFACES: Record<SurfaceId, Surface> = {
     ],
     pages: () => ["changelog.html"],
   },
+  // Their shared parts are in components/marketing, which the landing surface reads.
+  pricing: {
+    what: "`/pricing` — what the hosted plans cost",
+    sources: () => [
+      ["app/pricing/page.tsx", PRICING],
+      ["lib/plans.ts", read(path.join(WEB, "src/lib/plans.ts"))],
+    ],
+    pages: () => ["pricing.html"],
+  },
+  contact: {
+    what: "`/contact` — how to reach the maintainer",
+    sources: () => [
+      ["app/contact/page.tsx", CONTACT],
+      ["lib/community.ts", read(path.join(WEB, "src/lib/community.ts"))],
+    ],
+    pages: () => ["contact.html"],
+  },
 };
 
 /**
@@ -551,7 +616,7 @@ test("(b) no public surface makes a claim the product cannot keep — in source"
       for (const needle of foldedHits(text, claimsOn(id))) hits.push(`${id} ${name}: ${needle}`);
     }
   }
-  assert.ok(swept >= 30, `the sweep only read ${swept} files across five surfaces`);
+  assert.ok(swept >= 30, `the sweep only read ${swept} files across seven surfaces`);
   assert.deepEqual(hits.sort(), [...ALLOWED].sort(), "a claim the product cannot keep is back on a public surface");
 
   // The fold is load-bearing and the allowlist is empty, so the proof that the
@@ -698,9 +763,9 @@ test("(b') no public surface renders one either", (t) => {
       for (const needle of foldedHits(html, renderedClaimsOn(id, host !== null))) hits.push(`${page}: ${needle}`);
     }
   }
-  // 1 + 2 + 14 + 1 + 1 — the count is asserted because "swept nothing" and
+  // 1 + 2 + 14 + 1 + 1 + 1 + 1 — the count is asserted because "swept nothing" and
   // "swept everything cleanly" are the same green.
-  assert.ok(read_ >= 19, `only ${read_} rendered pages were swept`);
+  assert.ok(read_ >= 21, `only ${read_} rendered pages were swept`);
   assert.deepEqual(hits.sort(), [...ALLOWED].sort(), "a claim the product cannot keep is RENDERED on a public page");
 
   // The decode is load-bearing rather than decorative, in both of the ways it
@@ -1028,7 +1093,7 @@ function makeResolver(routes: Route[]) {
   };
 }
 
-test("(e) every link on the three public pages leads somewhere that exists", () => {
+test("(e) every link on the five public pages leads somewhere that exists", () => {
   const routes: Route[] = [];
   collectRoutes(APP, "", routes);
   assert.ok(routes.length > 20, `route discovery found only ${routes.length} routes`);
@@ -1084,6 +1149,8 @@ test("(e) every link on the three public pages leads somewhere that exists", () 
     ["app/page.tsx", PAGE],
     ["app/login/page.tsx", LOGIN],
     ["app/signup/page.tsx", SIGNUP],
+    ["app/pricing/page.tsx", PRICING],
+    ["app/contact/page.tsx", CONTACT],
   ];
 
   let checked = 0;
@@ -1106,7 +1173,7 @@ test("(e) every link on the three public pages leads somewhere that exists", () 
           `${name} links to ${href} and nothing on that page carries the id`,
         );
       } else {
-        assert.ok(href.startsWith("/"), `${name} links to ${href} — the only external links are the two in lib/community`);
+        assert.ok(href.startsWith("/"), `${name} links to ${href} — the only external links are those in lib/community`);
         assert.ok(resolves(href), `${name} links to ${href}, which is not a route in this build`);
       }
     }
@@ -1222,15 +1289,16 @@ function appLinkLabels(src: string): string[] {
   );
 }
 
-/** The three public pages that are the same bytes in both images. */
+/** The public pages that are the same bytes in both images. `/pricing` and `/contact` share one frame. */
 const SINGLE_BUILD_PAGES: readonly [string, string][] = [
   ["app/docs/[[...slug]]/page.tsx", read(path.join(APP, "docs/[[...slug]]/page.tsx"))],
   ["app/status/page.tsx", read(path.join(APP, "status/page.tsx"))],
   ["app/changelog/page.tsx", read(path.join(APP, "changelog/page.tsx"))],
+  ["components/marketing/WebsitePage.tsx", read(path.join(MARKETING, "WebsitePage.tsx"))],
 ];
 
 test("(g) a link to /app is called a demo only where the mode is known", () => {
-  // The three that cannot know.
+  // Those that cannot know.
   let labelled = 0;
   for (const [name, src] of SINGLE_BUILD_PAGES) {
     const labels = appLinkLabels(src);
@@ -1245,7 +1313,7 @@ test("(g) a link to /app is called a demo only where the mode is known", () => {
       );
     }
   }
-  assert.ok(labelled >= 3, `only ${labelled} labels were read across the three pages`);
+  assert.ok(labelled >= 4, `only ${labelled} labels were read across these pages`);
 
   // The landing's three, exactly — one in the nav, one in the hero, one in the
   // closing CTA. They are one claim in three places, and the way they went

@@ -409,9 +409,11 @@ test("the connector counts and names are the catalog's", () => {
 /** The few number words the corpus spells out. */
 function numberWord(n: number): string {
   const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen"];
-  assert.ok(words[n], `no word for ${n}`);
-  return words[n];
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  const tens = ["", "", "twenty", "thirty", "forty"];
+  const word = words[n] ?? [tens[Math.floor(n / 10)], n % 10 && words[n % 10]].filter(Boolean).join("-");
+  assert.ok(words[n] || tens[Math.floor(n / 10)], `no word for ${n}`);
+  return word;
 }
 
 test("the receiver routes the connector pages print are the routes ingest registers", () => {
@@ -648,6 +650,12 @@ test("D528(ii): /docs/retention states that incidents outlive the plan window un
     `/docs/retention does not state the ${batch[1]}-row Postgres batch`,
   );
   assert.ok(flatPage.includes(`${timeout[1]}-second timeout`), `/docs/retention does not state the ${timeout[1]}-second Postgres timeout`);
+});
+
+test("the absences page states how many it lists, one for each paragraph that opens in bold", () => {
+  const listed = pages.absences.match(/^\*\*/gm)?.length ?? 0;
+  assert.ok(listed > 20, `only ${listed} were found, so this reads the page wrongly`);
+  assert.match(pages.absences, new RegExp(`The ${numberWord(listed)} absences,`), `the page lists ${listed}`);
 });
 
 // S7.4 (§7.7): nothing coupled the absences page to `live-routes.ts`, so a flip

@@ -122,7 +122,7 @@ export default function Landing() {
           <a href="#infrastructure">Infrastructure</a>
           <a href="#agents">Agents</a>
           <a href="#connections">Connections</a>
-          <a href="#pricing">Pricing</a>
+          <Link href="/pricing">Pricing</Link>
           {/* D257: the surfaces a stranger most needs - the documentation this
               build serves, and the page that says what is running. */}
           <Link href="/docs">Docs</Link>
@@ -214,8 +214,9 @@ export default function Landing() {
               <div>
                 <h3>Ask why it failed</h3>
                 <p>
-                  One click on a failed trace and Explain reads the evidence, spans and logs together, then
-                  tells you what broke. Every citation links to the span or log line it came from.
+                  Run obstack yourself with an AI model connected, and Explain reads the spans and logs of a
+                  failed trace together and says what broke. On the hosted version it only restates the trace
+                  for now. Every citation links to the span or log line it came from.
                 </p>
               </div>
               <div>
@@ -384,11 +385,13 @@ export default function Landing() {
               no product: it states intent and carries no specifics at all
               (D229). Self-hosted is different (D236) — running obstack yourself
               is what ships today; only the supported paid tier is unbuilt, so
-              the planned label sits on the price, not on the tier. */}
+              the planned label sits on the price, not on the tier. Explain runs
+              are a column too, and no card names them: on the hosted version
+              Explain has no AI model yet, so they are no reason to buy. */}
             <p className="ground-lead">
               Free and Pro are the plans the product carries today, and you can self-host obstack today for
               nothing. Scale is what we intend to build. It has no numbers yet, because there is nothing behind
-              it to quote.
+              it to quote. <Link href="/pricing">See what an event is and what happens at a limit</Link>
             </p>
             <div className="plans">
             {[
@@ -396,14 +399,14 @@ export default function Landing() {
                 name: "Free",
                 price: "$0",
                 per: "",
-                items: ["50k events/mo", "3,000 active metric series", "7-day retention", "20 Explain runs/mo"],
+                items: ["50k events/mo", "3,000 active metric series", "7-day retention"],
               },
               {
                 name: "Pro",
                 price: "$49",
                 per: "/mo",
                 hot: true,
-                items: ["1M events included", "25,000 active metric series", "30-day retention", "200 Explain runs/mo"],
+                items: ["1M events/mo", "25,000 active metric series", "30-day retention"],
               },
               {
                 name: "Scale",
@@ -478,6 +481,7 @@ export default function Landing() {
             <footer>
               <Wordmark mono />
               <nav aria-label="Footer">
+                <Link href="/pricing">Pricing</Link>
                 <Link href="/docs">Docs</Link>
                 <Link href="/docs/what-obstack-does-not-do">What obstack does not do</Link>
                 <Link href="/changelog">Changelog</Link>
@@ -488,6 +492,7 @@ export default function Landing() {
                 <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">
                   Discord
                 </a>
+                <Link href="/contact">Contact</Link>
               </nav>
               <p>© 2026 obstack</p>
             </footer>

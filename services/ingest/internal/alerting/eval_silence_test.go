@@ -150,7 +150,10 @@ func TestTwoHundredServersThatStopAreOneMessage(t *testing.T) {
 	f := newFixture(ctx, t)
 	store.Forget(t, f.workspace)
 	const servers = 200
-	seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, 8, int(inMinutes(historyOf))+20)
+	// A day of 200 servers in one statement takes a small ClickHouse more memory than it has.
+	for from, to := 8, int(inMinutes(historyOf))+20; from < to; from += 200 {
+		seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, from, min(from+199, to))
+	}
 	rule := f.seedRule(ctx, t, "Disk", `{"source":"metric","metric":"disk","type":"gauge","agg":"last","window":"5m","op":">","threshold":1000,"filters":{},"groupBy":["host.name"],"onNoData":"alert"}`,
 		"critical", f.seedChannel(ctx, t, "hook", notify.KindWebhook, in.URL, true))
 	ev := newEvaluatorAgainstStore(ctx, t, f.pool)

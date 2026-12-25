@@ -193,7 +193,7 @@ export function WidgetLive({
 }) {
   const query = widgetQuery(widget);
   const notes =
-    !load.ok || isEmptyResult(load.result) ? [] : widget.kind === "timeseries" ? metricNotes(query, load.result) : cardNotes(query);
+    !load.ok || isEmptyResult(load.result) ? [] : (widget.kind === "timeseries" ? metricNotes : cardNotes)(query, load.result);
   const title = (
     <h3 className="truncate font-mono text-[11px] uppercase tracking-widest text-faint">{widget.title}</h3>
   );

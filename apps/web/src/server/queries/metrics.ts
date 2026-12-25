@@ -182,6 +182,13 @@ interface Columns {
   ofGroup: string;
 }
 
+/**
+ * The last reading of each series in the bucket, and the average of those where there are
+ * several. The newest of all would be the one of whoever sent last, and among equals any
+ * of them. An alert rule's `last` is the same (`eval_metric.go`).
+ */
+const AVERAGE_OF_LAST = "avg(series_last) AS gauge_last";
+
 function chColumns(type: MetricType, agg: MetricAgg): Columns {
   const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
   if (type === "sum") return both("sum(sum_delta) AS sum_delta");
@@ -198,7 +205,7 @@ function chColumns(type: MetricType, agg: MetricAgg): Columns {
     case "max":
       return both("max(gauge_max) AS gauge_max");
     case "last":
-      return { ofSeries: "argMaxMergeState(gauge_last) AS gauge_last_state", ofGroup: "argMaxMerge(gauge_last_state) AS gauge_last" };
+      return { ofSeries: "argMaxMerge(gauge_last) AS series_last", ofGroup: `${AVERAGE_OF_LAST}, toUInt32(count()) AS series_count` };
     default:
       return { ofSeries: "avgMergeState(gauge_avg) AS gauge_avg_state", ofGroup: "avgMerge(gauge_avg_state) AS gauge_avg" };
   }
@@ -216,11 +223,12 @@ const addsHistograms = (type: MetricType, agg: MetricAgg) => type === "histogram
  * trace_summaries house rule carried over verbatim): the inner query GROUPs
  * BY the series key (`series_hash`) plus the requested bucket width and the
  * groupBy attribute (or a constant for the ungrouped case) — never FINAL,
- * never a bare SELECT. `avg`/`gauge_last`/histogram `hist_counts` are
- * re-emitted as `-MergeState` rather than finalized here, because
- * avg-of-avgs (and argMax-of-argMaxes) across the OUTER regroup would be
- * mathematically wrong; only the outer query finalizes them, with a single
- * `-Merge` each. `sum`/`min`/`max`/`anyLast` are associative and safe to
+ * never a bare SELECT. `avg`/histogram `hist_counts` are re-emitted as
+ * `-MergeState` rather than finalized here, because avg-of-avgs across the
+ * OUTER regroup would be mathematically wrong; only the outer query finalizes
+ * them, with a single `-Merge` each. `last` is the average of what each series
+ * read last, so its inner query does finalize.
+ * `sum`/`min`/`max`/`anyLast` are associative and safe to
  * re-apply directly at both levels (measured against the pinned engine:
  * combining across sub-buckets and combining across series in one group are
  * the same operation to these combinators, regardless of which physical rows
@@ -286,10 +294,8 @@ function pgColumns(type: MetricType, agg: MetricAgg): Columns {
       return both("min(gauge_min) AS gauge_min");
     case "max":
       return both("max(gauge_max) AS gauge_max");
-    case "last": {
-      const last = "(array_agg(gauge_last ORDER BY gauge_last_at DESC))[1] AS gauge_last";
-      return { ofSeries: `${last}, max(gauge_last_at) AS gauge_last_at`, ofGroup: last };
-    }
+    case "last":
+      return { ofSeries: "(array_agg(gauge_last ORDER BY bucket DESC))[1] AS series_last", ofGroup: `${AVERAGE_OF_LAST}, count(*) AS series_count` };
     default:
       return {
         ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
@@ -372,6 +378,7 @@ interface RollupRow {
   gauge_max: number;
   gauge_avg: number;
   gauge_last: number;
+  series_count: number;
   bounds: number[];
   hist_counts: number[];
   h_sum: number;
@@ -549,5 +556,10 @@ export async function queryMetricSeries(
   const totalGroups = q.groupBy === null ? series.length : byGroup.size;
   const minutes = (untilS - lastS) / 60;
   const unfinished = q.agg === "sum" && minutes < bucketMinutes && series.some((s) => s.points.at(-1)?.v !== null);
-  return { series, totalGroups, ...(unfinished && { unfinished: { minutes, of: bucketMinutes } }) };
+  return {
+    series,
+    totalGroups,
+    ...(unfinished && { unfinished: { minutes, of: bucketMinutes } }),
+    ...(q.agg === "last" && rows.some((row) => row.series_count > 1) && { averaged: true }),
+  };
 }

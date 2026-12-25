@@ -373,7 +373,7 @@ const proposeAlertRule = z.object({
       source: z.literal("metric"),
       metric: z.string().min(1),
       type: z.enum(["gauge", "sum", "histogram"]),
-      agg: z.string().describe("an aggregation the type allows, as get_metric_series takes it"),
+      agg: z.string().describe("an aggregation the type allows, as get_metric_series takes it; last is the average of what each series read last, so take max or min to catch one of several, such as a full disk"),
       window,
       op,
       threshold: z.number(),

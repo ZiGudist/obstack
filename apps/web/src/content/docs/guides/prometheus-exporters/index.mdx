@@ -172,6 +172,9 @@ obstack-monitor deployment/obstack-prometheus`:
 | histogram | one metric, without `_bucket` in its name: `p50` to `p99`, `avg`. By remote write, only `_count` and `_sum` | `histogram_quantile()` |
 | summary | `_count` and `_sum` as counters, and a gauge for the quantiles | the same three names |
 
+`last` is what a series read last. Where there are several, it is the average of those, in
+a chart as in an alert.
+
 Group a summary's gauge by `quantile`, or the median and the slowest are mixed.
 
 Native histograms need `scrape_native_histograms: true` in their job of the collector.

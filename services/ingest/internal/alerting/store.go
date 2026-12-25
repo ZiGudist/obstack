@@ -67,10 +67,14 @@ func (s postgresStore) read(ctx context.Context, limit time.Duration, do func(tx
 }
 
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
-// enough: a gauge's average is its sum over its count, whatever the grouping.
-func pgMetricSQL(filterCount int, addsHistograms bool) string {
-	mostValues := ""
-	if addsHistograms {
+// enough: a gauge's average is its sum over its count, whatever the grouping. For
+// `last` the points are the newest one of each series, and nothing else is read.
+func pgMetricSQL(c Condition) string {
+	mostValues, points := "", "OFFSET 0"
+	if c.Agg == "last" {
+		points = "ORDER BY bucket DESC LIMIT 1"
+	}
+	if c.addsHistograms() {
 		// An ordinary histogram can have as many counts as an exponential one has.
 		mostValues = `
  GROUP BY cardinality(p.hist_counts), p.bounds = '{}'
@@ -82,26 +86,27 @@ SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(min(p.gauge_min), 0),
        coalesce(max(p.gauge_max), 0),
        coalesce(sum(p.sum_delta) / sum(p.points), 0),
-       coalesce((array_agg(p.gauge_last ORDER BY p.gauge_last_at DESC))[1], 0),
+       coalesce(avg(p.gauge_last), 0),
        coalesce(max(p.bounds), '{}'),
        telemetry.sum_counts(p.hist_counts),
        coalesce(sum(p.h_sum), 0),
        coalesce(sum(p.h_count), 0),
        coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
        count(DISTINCT p.series_hash)
-` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", filterCount) + mostValues
+` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", points, len(c.Filters)) + mostValues
 }
 
 // pgPointsSQL is the points of a condition's series, p and s, from a time on. They
-// are looked up series by series, and OFFSET 0 is what keeps Postgres from making a
-// plain join of it: metrics.ts says what that join did in a new workspace.
-func pgPointsSQL(since string, filterCount int) string {
+// are looked up series by series, and OFFSET 0 (or a LIMIT) is what keeps Postgres
+// from making a plain join of it: metrics.ts says what that join did in a new
+// workspace.
+func pgPointsSQL(since, points string, filterCount int) string {
 	return `  FROM telemetry.metric_series s
  CROSS JOIN LATERAL (
 	SELECT * FROM telemetry.metric_points_1m
 	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
 	   AND bucket >= ` + since + `
-	OFFSET 0) p
+	` + points + `) p
  WHERE s.workspace_id = $1
    AND s.name = $2
    AND s.type = $3::text::telemetry.metric_type` + pgFilterSQL(filterCount)
@@ -119,7 +124,7 @@ func pgFilterSQL(filterCount int) string {
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
 	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, pgMetricSQL(len(filterKeys), c.addsHistograms()), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
+		return tx.QueryRow(ctx, pgMetricSQL(c), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
 			&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
 			&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
 	})

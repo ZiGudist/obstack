@@ -98,6 +98,8 @@ export interface MetricSeriesResult {
   series: MetricSeries[];
   totalGroups: number;
   unfinished?: Unfinished;
+  /** `last` over several series: a point is the average of their last readings. */
+  averaged?: true;
 }
 
 /** How long a minute is given to arrive before a chart counts it as over. */

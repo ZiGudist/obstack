@@ -93,6 +93,10 @@ somewhere is not this SDK's decision.
 stops. You rarely need it: the same is sent when Python exits, and
 [when the process is told to stop](#when-the-process-is-told-to-stop).
 
+Neither holds a program for long when telemetry can't be delivered. An address that
+takes no connection is not tried again. One that takes it and doesn't answer has 5
+seconds, or as long as `OTEL_EXPORTER_OTLP_TIMEOUT` says, in seconds, if you set that.
+
 ## What is instrumented
 
 Exactly this, and nothing else:
@@ -243,6 +247,7 @@ setting.
 | `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer%20<key>` — **URL-encoded**, so the space is %20 |
 | `OTEL_SEMCONV_STABILITY_OPT_IN` | `init()` defaults it to `http`, so FastAPI emits the stable `http.request.method` rather than the legacy `http.method`; the api layer does not depend on it, since `http.route` classifies the span in either mode |
 | `OTEL_BSP_SCHEDULE_DELAY` / `OTEL_BLRP_SCHEDULE_DELAY` | export interval, ms |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | how long an export may take, in seconds |
 
 For obstack's cloud the endpoint is `https://ingest.obstack.dev`. For one on your
 own machine:

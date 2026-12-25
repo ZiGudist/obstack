@@ -65,8 +65,10 @@ def _is_export_noise(logger: logging.Logger, record: logging.LogRecord) -> bool:
     return record.name.startswith("opentelemetry.exporter.") and not logger.hasHandlers()
 
 
-def logger_provider() -> Any:
+def logger_provider() -> tuple[Any, Any]:
     """A LoggerProvider exporting over OTLP, with the bridge handler attached.
+
+    And the processor that sends for it, which shutdown() needs.
 
     OpenTelemetry 1.46 renamed the three modules this needs and will remove the
     old names; 1.45 has only those. A release with neither, or without the bridge,
@@ -92,15 +94,14 @@ def logger_provider() -> Any:
     from ._sdk import _export_timeout
 
     provider = LoggerProvider()
-    provider.add_log_record_processor(
-        BatchLogRecordProcessor(
-            watch(
-                OTLPLogExporter,
-                "LOGS",
-                timeout=_export_timeout("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
-            )
+    processor = BatchLogRecordProcessor(
+        watch(
+            OTLPLogExporter,
+            "LOGS",
+            timeout=_export_timeout("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
         )
     )
+    provider.add_log_record_processor(processor)
     set_logger_provider(provider)
 
     # The filter keeps OpenTelemetry's own diagnostics out: an export failure logs
@@ -108,4 +109,4 @@ def logger_provider() -> Any:
     handler = LoggingHandler(logger_provider=provider)
     handler.addFilter(lambda record: not record.name.startswith("opentelemetry"))
     export_with(handler)
-    return provider
+    return provider, processor

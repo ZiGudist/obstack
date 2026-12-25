@@ -4,12 +4,14 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { batchSettings } from "./batches";
 import { warnAboutBundled } from "./bundled";
 import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
 import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
 import { OpenAIInstrumentation } from "./instrumentation/openai";
+import { limited, metricExporters } from "./shutdown";
 import { VercelAiTranslationProcessor, followVercelAiStreams } from "./vercel-ai";
 import { registerVercelAiV7Integration } from "./vercel-ai-v7";
 
@@ -18,7 +20,8 @@ import { registerVercelAiV7Integration } from "./vercel-ai-v7";
  *  an app's back is a surprise nobody asked for. */
 export interface ObstackSDK {
   /** Flushes and stops the exporters. Await it before a deliberate exit.
-   *  Never rejects — see the note on the implementation. */
+   *  Never rejects — see the note on the implementation. It waits for an address that
+   *  does not answer for 5 seconds, or for as long as OTEL_EXPORTER_OTLP_TIMEOUT says. */
   shutdown(): Promise<void>;
 }
 
@@ -56,6 +59,8 @@ export function init(): ObstackSDK {
   let clients: Clients = [];
   try {
     clients = [new OpenAIInstrumentation(), new AnthropicInstrumentation()];
+    const traces = watched(new OTLPTraceExporter(), "TRACES");
+    const logs = watched(new OTLPLogExporter(), "LOGS");
     // No OTEL_SEMCONV_STABILITY_OPT_IN default here, deliberately (D91).
     // @opentelemetry/instrumentation-http at the pinned range contains zero
     // references to that variable and emits the stable `http.request.method`
@@ -66,19 +71,19 @@ export function init(): ObstackSDK {
     const node = new NodeSDK({
       // `spanProcessors` rather than `traceExporter` because the Vercel-AI
       // translation has to be a processor, and the two options are mutually
-      // exclusive in NodeSDK. The cost is that OTEL_BSP_* batch tuning is not
-      // read (sdk-node keeps that helper internal); everything that decides
+      // exclusive in NodeSDK. The cost is that OTEL_BSP_* batch tuning has to be
+      // read here (sdk-node keeps that helper internal); everything that decides
       // where telemetry goes — endpoint, headers, timeout, compression — is
       // read by the exporter itself, from the environment, as usual.
       spanProcessors: [
         new VercelAiTranslationProcessor(),
-        new BatchSpanProcessor({ exporter: watched(new OTLPTraceExporter(), "TRACES") }),
+        new BatchSpanProcessor({ exporter: traces, ...batchSettings("OTEL_BSP") }),
       ],
       // Logs get a provider and an exporter and nothing else this sprint
       // (D84): code using the OTel logs API is exported, but obstack-js ships
       // no bridge from console/pino/winston. The README says so plainly.
       logRecordProcessors: [
-        new BatchLogRecordProcessor({ exporter: watched(new OTLPLogExporter(), "LOGS") }),
+        new BatchLogRecordProcessor({ exporter: logs, ...batchSettings("OTEL_BLRP") }),
       ],
       instrumentations: [
         // The api layer of the four-layer trace, for free, in every app: a
@@ -122,10 +127,11 @@ export function init(): ObstackSDK {
     // telemetry backend was down — precisely the failure D83 exists to prevent.
     // So the handle swallows it. The export that failed has said why by then
     // (failures.ts), which leaves this one to diag.
+    const stop = limited(() => node.shutdown(), [traces, logs, ...metricExporters(node)]);
     sdk = {
       shutdown: async () => {
         try {
-          await node.shutdown();
+          await stop();
         } catch (error) {
           swallowed("flushing telemetry on shutdown", error);
         }

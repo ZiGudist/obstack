@@ -257,11 +257,11 @@ services:
   # outside the product build, exactly like demo/agent-app.
   #
   # The env blocks differ between the two on purpose, and the difference is
-  # measured rather than stylistic (D89/D91): obstack-py's batch processors do
-  # read OTEL_BSP_*/OTEL_BLRP_*, obstack-js's do not, and the pinned JS HTTP
-  # instrumentation does not consult OTEL_SEMCONV_STABILITY_OPT_IN either. A
-  # variable nothing reads, set here, would advertise an effect it does not
-  # have — so neither block carries one. See each sample's README.
+  # measured rather than stylistic (D89/D91): obstack-js does not read the
+  # variables that choose an exporter, and the pinned JS HTTP instrumentation
+  # does not consult OTEL_SEMCONV_STABILITY_OPT_IN. A variable nothing reads,
+  # set here, would advertise an effect it does not have — so neither block
+  # carries one. See each sample's README.
   sdk-sample-py:
     build:
       context: ../..

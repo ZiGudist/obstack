@@ -85,5 +85,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-vercel-ai-streams" },
   { slug: "2026-12-26-filter-charts" },
   { slug: "2026-12-26-logs-by-server" },
+  { slug: "2026-12-26-programs-end-in-time" },
   { slug: "2026-12-26-which-one-stopped" },
 ];

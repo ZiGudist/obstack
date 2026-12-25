@@ -53,30 +53,48 @@ _handle: "Obstack | None" = None
 class Obstack:
     """The handle `init()` returns. Owns the two providers it created, if any."""
 
-    def __init__(
-        self,
-        tracer_provider: Any = None,
-        logger_provider: Any = None,
-    ) -> None:
-        self._providers = tuple(
-            p for p in (tracer_provider, logger_provider) if p is not None
-        )
+    def __init__(self, *pipelines: tuple[Any, Any]) -> None:
+        # A provider and the batch processor that sends for it, for each signal.
+        self._pipelines = pipelines
 
     def shutdown(self) -> None:
         """Flush and stop both pipelines.
 
-        The stock providers already flush at exit, and init() has them flush on
-        SIGTERM, so this is for processes that want the last request's telemetry
-        gone before they return — a test, a short-lived job, a worker being
-        drained. Calling it on a handle whose init() failed does nothing.
+        init() has them flushed at exit and on SIGTERM, so this is for processes that
+        want the last request's telemetry gone before they return — a test, a
+        short-lived job, a worker being drained. It waits for an address that does not
+        answer for 5 seconds, or for as long as `OTEL_EXPORTER_OTLP_TIMEOUT` says.
+        Calling it on a handle whose init() failed, or for a second time, does nothing.
         """
-        if self._providers:
-            _end_open_streams()
-        for provider in self._providers:
+        pipelines, self._pipelines = self._pipelines, ()
+        if not pipelines:
+            return
+        _end_open_streams()
+        from ._failures import begin_last_wait
+
+        begin_last_wait()
+        for provider, processor in pipelines:
+            try:
+                _cut_off(processor)
+            except Exception:  # noqa: BLE001 — then it takes as long as it takes
+                _log.debug("obstack could not limit %r", processor, exc_info=True)
             try:
                 provider.shutdown()
             except Exception:  # noqa: BLE001 — shutdown is not the app's problem
                 _log.warning("obstack could not shut down %r", provider, exc_info=True)
+
+
+def _cut_off(processor: Any) -> None:
+    """Give up the export that a batch processor is busy with, if it takes too long.
+
+    OpenTelemetry's processor takes a time limit that its provider does not pass on.
+    Not in threads, as on SIGTERM, because Python starts none while it exits.
+    """
+    from ._failures import outlasts
+
+    batches = processor._batch_processor
+    if outlasts(batches._exporter):
+        batches.shutdown(timeout_millis=0)
 
 
 def init() -> Obstack:
@@ -115,30 +133,32 @@ def _configure() -> Obstack:
     hide_headers()
 
     tracer_provider = TracerProvider()
-    tracer_provider.add_span_processor(
-        BatchSpanProcessor(
-            watch(
-                OTLPSpanExporter,
-                "TRACES",
-                timeout=_export_timeout("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"),
-            )
+    processor = BatchSpanProcessor(
+        watch(
+            OTLPSpanExporter,
+            "TRACES",
+            timeout=_export_timeout("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"),
         )
     )
+    tracer_provider.add_span_processor(processor)
     trace.set_tracer_provider(tracer_provider)
-    # Python runs these last in, first out: before the provider's own shutdown.
-    atexit.register(_end_open_streams)
 
     # Traces are on from here. Whatever fails below costs its own part only.
-    logger_provider = _try("log export", _logger_provider)
+    pipelines = [(tracer_provider, processor)]
+    if logs := _try("log export", _logger_provider):
+        pipelines.append(logs)
     _try("the OpenAI instrumentation", _instrument_openai, tracer_provider)
     _try("the Anthropic instrumentation", _instrument_anthropic, tracer_provider)
     _try("the FastAPI instrumentation", _instrument_fastapi, tracer_provider)
 
-    providers = [p for p in (tracer_provider, logger_provider) if p is not None]
-    flushes = [p.force_flush for p in providers]
+    flushes = [provider.force_flush for provider, _ in pipelines]
     _try("sending on SIGTERM", send_on_sigterm, flushes, _end_open_streams)
 
-    return Obstack(tracer_provider, logger_provider)
+    handle = Obstack(*pipelines)
+    # Python runs these last in, first out: before the shutdown that each provider
+    # registered for itself, which has no limit.
+    atexit.register(handle.shutdown)
+    return handle
 
 
 def _end_open_streams() -> None:
@@ -161,7 +181,7 @@ def _try(part: str, turn_on: Callable[..., Any], *args: Any) -> Any:
         return None
 
 
-def _logger_provider() -> Any:
+def _logger_provider() -> tuple[Any, Any]:
     from ._logs import logger_provider
 
     return logger_provider()

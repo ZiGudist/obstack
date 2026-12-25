@@ -61,7 +61,9 @@ function describe(error: unknown, signal: string): string {
   switch (code) {
     case 401:
     case 403:
-      return `${address} refused the API key (HTTP ${code}); check ${HEADERS_VARIABLE}`;
+      return hasKey(signal)
+        ? `${address} refused the API key (HTTP ${code}); check ${HEADERS_VARIABLE}`
+        : `${address} got no API key (HTTP ${code}); set ${HEADERS_VARIABLE} to Authorization=Bearer%20<key>`;
     case 404:
     case 405:
       return `${address} takes no telemetry (HTTP ${code}); check ${ENDPOINT_VARIABLE}`;
@@ -77,6 +79,10 @@ function describe(error: unknown, signal: string): string {
     case "ETIMEDOUT":
       return `${address} did not answer in time`;
   }
+  // A doubled slash gets one, and so does http:// where https:// is meant.
+  if (typeof code === "number" && code >= 300 && code < 400) {
+    return `${address} sent a redirect (HTTP ${code}), which an export does not follow; check ${ENDPOINT_VARIABLE}`;
+  }
   if (typeof code === "number") return `${address} answered HTTP ${code}`;
   if (typeof code === "string" && /^[A-Z0-9_]+$/.test(code)) return `sending to ${address} failed with ${code}`;
   // Two failures OpenTelemetry names in its text and not in a code. The text
@@ -84,6 +90,14 @@ function describe(error: unknown, signal: string): string {
   if (message === "Request timed out") return `${address} did not answer in time`;
   if (message === "Export failed with retryable status") return `${address} is not taking telemetry right now`;
   return `sending to ${address} failed`;
+}
+
+/** Whether the variables hold a header in the form that the exporter reads, `name=value`.
+ *  Any header, because another backend may take its key in one of its own. */
+function hasKey(signal: string): boolean {
+  return [`OTEL_EXPORTER_OTLP_${signal}_HEADERS`, HEADERS_VARIABLE].some((variable) =>
+    /[^\s,=]\s*=\s*[^\s,]/.test(process.env[variable] ?? ""),
+  );
 }
 
 function addressOf(url: string): string | undefined {

@@ -10,7 +10,7 @@ import contextlib
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
@@ -53,6 +53,7 @@ class Received:
     url: str = ""
     spans: list[Span] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
+    paths: list[str] = field(default_factory=list)
 
     @property
     def model_calls(self) -> list[Span]:
@@ -60,13 +61,21 @@ class Received:
 
 
 @contextlib.contextmanager
-def receiver(status: int = 200) -> Iterator[Received]:
-    """Serve OTLP on a free port, answering every export with `status`."""
+def receiver(
+    status: int = 200, after: Callable[[], Any] | None = None
+) -> Iterator[Received]:
+    """Serve OTLP on a free port, answering every export with `status`.
+
+    `after` runs before each answer, so it decides how long that takes.
+    """
     received = Received()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler's naming
             body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.paths.append(self.path)
+            if after is not None:
+                after()
             if self.path == "/v1/traces":
                 received.spans += _spans(body)
             elif self.path == "/v1/logs":

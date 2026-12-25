@@ -33,6 +33,7 @@ import {
   type RightsizingRec,
 } from "@/lib/infra-types";
 import { CONTAINER_ATTR as DOCKER_CONTAINER_ATTR, HOST_ATTR } from "@/lib/metrics-types";
+import { ALWAYS_FULL } from "@/lib/server-history";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
 import { queryHostsWithLogs } from "./logs";
@@ -554,9 +555,6 @@ function compareRecs(a: RightsizingRec, b: RightsizingRec): number {
 }
 
 // ---- servers ---------------------------------------------------------------
-
-/** Images that are written once and mounted full, so "100%" says nothing about them. */
-const ALWAYS_FULL = new Set(["squashfs", "iso9660", "erofs", "udf"]);
 
 /** How close a server is to a limit of its own: 1 is there, and a load can go past it. */
 function pressure(s: InfraServer): number {

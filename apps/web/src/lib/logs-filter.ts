@@ -101,7 +101,7 @@ function one(value: UrlParam): string {
 }
 
 /** The longest window there is to ask for, which holds for a link as for the bar. */
-const MAX_SPAN_MS = logRangeMs("24h");
+export const MAX_SPAN_MS = logRangeMs("24h");
 
 /** Times from here on are outside what a store can hold. */
 const LAST_MS = Date.UTC(2200, 0);

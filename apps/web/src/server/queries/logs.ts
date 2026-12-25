@@ -392,6 +392,25 @@ export async function queryLogSearch(
   };
 }
 
+/**
+ * The newest lines that match, for a page that shows a few of them beside other
+ * things: no option lists, and `ReadTimeout` past `timeoutSeconds`.
+ */
+export async function queryNewestLines(
+  ch: ScopedClickHouse,
+  filter: LogFilter,
+  limit: number,
+  timeoutSeconds: number,
+): Promise<LogLine[]> {
+  const { params, terms, span } = searchParams(filter);
+  const rows = await ch.queryRows<LogSearchRow>(
+    forStore(logRowsSql(terms, span).join(""), logRowsSqlPg(terms, span).join("")),
+    { ...params, fetch_limit: limit },
+    timeoutSeconds,
+  );
+  return toLogLines(rows);
+}
+
 // ---- which servers have lines -----------------------------------------------
 
 /**

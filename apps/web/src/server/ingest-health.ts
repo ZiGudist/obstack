@@ -74,6 +74,22 @@ export const PRICE_PER_MTOK_MAX = 10_000;
  */
 export const RATE_WINDOW_MINUTES = 5;
 
+/**
+ * How many days ingest keeps the minutes in which something was refused
+ * (`refusalRetention` in `metering.go`; it keeps the others for 15 minutes).
+ */
+export const REFUSAL_DAYS = 7;
+
+/** A refusal this recent is said to be going on. */
+const REFUSAL_RECENT_MS = 15 * 60_000;
+
+/**
+ * One request can hold records that are stored and records that are refused, and
+ * ingest stamps the two a moment apart, in either order. Times this close say
+ * nothing about which came last.
+ */
+const SAME_TIME_MS = 60_000;
+
 /** One key's health, as the tab lists it. `asOf` is null until the flusher writes a row. */
 export interface KeyHealth {
   keyId: string;
@@ -242,6 +258,34 @@ const WINDOW_SQL = `
      AND w.bucket_start <  date_trunc('minute', now())
    GROUP BY w.key_id`;
 
+/**
+ * Bounded by time and not by what ingest has trimmed, so the count is always over the
+ * days that the page names. The minute that is still filling is in it, unlike in
+ * `WINDOW_SQL`: this is a count, not a rate. `GREATEST` leaves a NULL out.
+ */
+const REFUSALS_SQL = `
+  SELECT h.key_id AS key_id,
+         coalesce(w.refused, 0) AS refused,
+         w.first_minute AS first_minute,
+         GREATEST(h.last_refused_at, w.last_minute) AS last_refused_at,
+         CASE WHEN w.last_minute IS NULL OR h.last_refused_at >= w.last_minute
+              THEN h.last_refusal END AS why,
+         h.last_event_at AS last_event_at,
+         now() AS now
+    FROM api_key_health h
+    LEFT JOIN (
+         SELECT key_id,
+                sum(dropped_decode + dropped_unsupported + dropped_cardinality) AS refused,
+                min(bucket_start) AS first_minute,
+                max(bucket_start) AS last_minute
+           FROM api_key_health_windows
+          WHERE workspace_id = $1
+            AND bucket_start >= now() - ($2::int * INTERVAL '1 day')
+            AND dropped_decode + dropped_unsupported + dropped_cardinality > 0
+          GROUP BY key_id) w ON w.key_id = h.key_id
+   WHERE h.workspace_id = $1
+     AND (h.last_refused_at IS NOT NULL OR w.last_minute IS NOT NULL)`;
+
 /** Ordered by match so the list reads the same on every load. */
 const OVERRIDES_SQL = `
   SELECT id, match, input_per_mtok, output_per_mtok, updated_at
@@ -309,6 +353,16 @@ type HealthRow = {
 type WindowRow = {
   key_id: string;
   accepted: string;
+};
+
+type RefusalRow = {
+  key_id: string;
+  refused: string;
+  first_minute: Date | null;
+  last_refused_at: Date;
+  why: string | null;
+  last_event_at: Date | null;
+  now: Date;
 };
 
 type OverrideRow = {
@@ -387,6 +441,60 @@ export async function getAcceptedRates(
 ): Promise<Map<string, number>> {
   const rows = await query<WindowRow>(WINDOW_SQL, [workspaceId, RATE_WINDOW_MINUTES]);
   return new Map(rows.map((row) => [row.key_id, toCount(row.accepted) / RATE_WINDOW_MINUTES]));
+}
+
+/**
+ * What a key had refused, and what came after:
+ * - `refused`: nothing was accepted since the last refusal;
+ * - `partly`: records are refused beside others that are accepted;
+ * - `past`: it is over, records were accepted after the last refusal.
+ */
+export type RefusalState = "refused" | "partly" | "past";
+
+export interface KeyRefusals {
+  state: RefusalState;
+  /** Within the last `REFUSAL_DAYS`. */
+  count: number;
+  /** The minute of the first one within those days; null when there is none. */
+  first: Date | null;
+  /** However long ago. */
+  last: Date;
+  /** Ingest's own sentence about the last one. It can quote a name that the sender chose. */
+  why: string | null;
+}
+
+export function refusalState(last: Date, lastAccepted: Date | null, now: Date): RefusalState {
+  if (lastAccepted === null) return "refused";
+  const after = lastAccepted.getTime() - last.getTime();
+  if (after < -SAME_TIME_MS) return "refused";
+  if (after <= SAME_TIME_MS || now.getTime() - last.getTime() < REFUSAL_RECENT_MS) return "partly";
+  return "past";
+}
+
+/**
+ * When each key last had something refused, and why. A key with no refusal, or only
+ * ones from before ingest kept their time, is absent.
+ *
+ * The time does not depend on `last_refused_at`: a receiver from before that column
+ * writes the minutes all the same, and then only the reason is missing.
+ */
+export async function getRefusals(
+  workspaceId: string,
+  query: QueryRows,
+): Promise<Map<string, KeyRefusals>> {
+  const rows = await query<RefusalRow>(REFUSALS_SQL, [workspaceId, REFUSAL_DAYS]);
+  return new Map(
+    rows.map((row) => [
+      row.key_id,
+      {
+        state: refusalState(row.last_refused_at, row.last_event_at, row.now),
+        count: toCount(row.refused),
+        first: row.first_minute,
+        last: row.last_refused_at,
+        why: row.why,
+      },
+    ]),
+  );
 }
 
 /** This workspace's overrides, by match. */

@@ -8,6 +8,7 @@ import { categories, connectors, guideHref, type Connector } from "./connectors"
 import { ConnectModal, type ModalEndpoints } from "./ConnectModal";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { fmtPerMin } from "@/lib/format";
+import type { RefusalState } from "@/server/ingest-health";
 
 const sourceStatus: Record<
   ConnectedSource["status"],
@@ -50,6 +51,17 @@ export interface LiveSource {
    * zero nothing measured.
    */
   ratePerMin: number | null;
+  /**
+   * When and why records were refused (`KeyRefusals`), its times formatted. Null with a
+   * drop count above zero means that ingest did not keep their time yet.
+   */
+  refusals: {
+    state: RefusalState;
+    count: number;
+    first: string | null;
+    last: string;
+    why: string | null;
+  } | null;
 }
 
 /**
@@ -86,13 +98,15 @@ export type ConnectedPanel =
        * endpoints and the formatted instants already take (D277).
        */
       rateWindowMinutes: number;
+      /** How many days `refusals.count` covers; a prop for the same reason. */
+      refusalDays: number;
     }
   | { mode: "demo"; sources: ConnectedSource[] };
 
 /** Errors: decode plus unsupported plus cardinality-cap drops. Unsupported is
  *  two things that ask for the same answer, a change in the sender: a request of
- *  a type obstack does not read, and a record it cannot store, such as a point of
- *  a summary metric. Deliberately NOT quota drops — a sampled-out record is the
+ *  a type obstack does not read, and a record it cannot store, such as a log line
+ *  from next year. Deliberately NOT quota drops — a sampled-out record is the
  *  degradation the plan bought, and summing it in would tell an operator their
  *  exporter is broken while it is working exactly as designed (the basis
  *  `server/ingest-health.ts` states, D162). Cardinality drops join the other two
@@ -123,13 +137,42 @@ export function connectedSourcesOf(sources: LiveSource[]): LiveSource[] {
 /** A revoked key that carried events is listed and SAID to be revoked — the
  *  events happened, and the key no longer works. `silent` is the key records
  *  arrived on of which none was ever accepted: not healthy, and not a receive
- *  error either when the plan's quota sampled them all out. */
+ *  error either when the plan's quota sampled them all out.
+ *
+ *  The error count is for the key's whole life, so it alone says nothing about now:
+ *  a key that had records refused and has been fine since is healthy. */
 export function liveSourceStatus(
   source: LiveSource,
-): "healthy" | "degraded" | "silent" | "revoked" {
+): "healthy" | "refused" | "partly" | "silent" | "revoked" {
   if (source.revoked) return "revoked";
-  if (sourceErrors(source) > 0) return "degraded";
+  if (sourceErrors(source) > 0) {
+    if (source.lastEvent === null) return "refused";
+    if (source.refusals && source.refusals.state !== "past") return source.refusals.state;
+  }
   return source.lastEvent === null ? "silent" : "healthy";
+}
+
+/** The line under a key that had something refused: how many, when, what came after. */
+export function refusalNote(source: LiveSource, days: number): string | null {
+  const errors = sourceErrors(source);
+  if (errors === 0) return null;
+  const n = (count: number) => count.toLocaleString("en-US");
+
+  const { refusals } = source;
+  if (!refusals) return `${n(errors)} refused earlier. obstack did not keep when and why.`;
+
+  const { count, first, last } = refusals;
+  const single = first === null || first === last;
+  let when = `${n(count)} refused ${single ? "at" : `since ${first}, the last at`} ${last}.`;
+  if (count === 0) when = `${n(errors)} refused, the last at ${last}.`;
+  else if (count < errors) when = `${n(count)} refused in the last ${days} days, the last at ${last}.`;
+
+  const after = {
+    refused: "Nothing has been accepted since.",
+    partly: "Other records were accepted.",
+    past: "Since then records were accepted and none refused.",
+  }[refusals.state];
+  return `${when} ${after}`;
 }
 
 const liveStatusStyle: Record<
@@ -137,11 +180,8 @@ const liveStatusStyle: Record<
   { color: string; label: string }
 > = {
   healthy: { color: "var(--color-ok)", label: "healthy" },
-  // "errors", not "receive errors": the count behind this label now includes
-  // cardinality-cap drops, which happen after receipt (mapping/admission), so
-  // naming only the receive path would misdescribe a workspace degraded
-  // purely by a label-explosion bug.
-  degraded: { color: "var(--color-warn)", label: "errors" },
+  refused: { color: "var(--color-err)", label: "refused" },
+  partly: { color: "var(--color-warn)", label: "partly refused" },
   silent: { color: "var(--color-warn)", label: "nothing accepted" },
   revoked: { color: "var(--color-err)", label: "revoked" },
 };
@@ -231,14 +271,17 @@ export function ConnectionsHub({
           ) : (
             <div className="divide-y divide-line/50">
               {liveRows.map((s) => {
-                const st = liveStatusStyle[liveSourceStatus(s)];
+                const status = liveSourceStatus(s);
+                const st = liveStatusStyle[status];
                 const errors = sourceErrors(s);
+                const current = status === "refused" || status === "partly";
+                const note = refusalNote(s, data.refusalDays);
                 return (
                   <div
                     key={s.keyId}
                     className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-2.5"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
                       <p className="truncate text-[13px] text-ink">{s.name}</p>
                       <p className="font-mono text-[10.5px] text-faint">{s.prefix}…</p>
                     </div>
@@ -271,10 +314,21 @@ export function ConnectionsHub({
                     </span>
                     <span
                       className="w-16 text-right font-mono text-[11px]"
-                      style={{ color: errors ? "var(--color-warn)" : "var(--color-faint)" }}
+                      style={{ color: current ? st.color : "var(--color-faint)" }}
                     >
                       {errors.toLocaleString("en-US")} errs
                     </span>
+                    {note && (
+                      <div className="basis-full text-[12px] leading-relaxed text-mid">
+                        <p style={current ? { color: st.color } : undefined}>{note}</p>
+                        {/* Ingest wrote the sentence, but the name in it is the sender's. */}
+                        {s.refusals?.why && (
+                          <p className="wrap-anywhere">
+                            {s.refusals.count === 1 ? "Reason" : "Reason for the last"}: {s.refusals.why}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -334,7 +388,7 @@ export function ConnectionsHub({
              counters, and both are as fresh as the last metering flush. */
           <p className="border-t border-line px-3.5 py-2 font-mono text-[10.5px] leading-relaxed text-faint">
             {data.asOf
-              ? `rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops: requests obstack could not read, records it cannot store, and new series over the limit${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`
+              ? `rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops: requests obstack could not read, records it cannot store, and new series over the limit, all of them since the key was made${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`
               : "no events on any key yet — these counts start with the first accepted record"}
           </p>
         )}

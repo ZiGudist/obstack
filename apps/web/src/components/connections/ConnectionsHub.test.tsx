@@ -27,7 +27,7 @@ const origLoad = (Module as unknown as { _load: (r: string, ...a: unknown[]) => 
   return origLoad.call(this, request, ...rest);
 };
 
-const { connectedSourcesOf, formatRate, liveSourceStatus, sourceErrors } = createRequire(
+const { connectedSourcesOf, formatRate, liveSourceStatus, refusalNote, sourceErrors } = createRequire(
   fileURLToPath(import.meta.url),
 )("./ConnectionsHub.tsx") as typeof import("./ConnectionsHub");
 
@@ -44,6 +44,7 @@ const source = (overrides: Partial<LiveSource> & { keyId: string }): LiveSource 
   droppedCardinality: 0,
   lastEvent: null,
   ratePerMin: null,
+  refusals: null,
   ...overrides,
 });
 
@@ -71,7 +72,7 @@ test("errors are the receive-path drops and never the quota ones", () => {
 test("cardinality-cap drops are errors too, and still never the quota ones", () => {
   const s = source({ keyId: "k1", droppedCardinality: 12 });
   assert.equal(sourceErrors(s), 12);
-  assert.equal(liveSourceStatus(s), "degraded");
+  assert.equal(liveSourceStatus(s), "refused");
 });
 
 // The empty state is about RECORDS, not rows: a workspace that issued three keys
@@ -105,7 +106,7 @@ test("a key that only ever dropped records is a source, and a broken one", () =>
     connectedSourcesOf([rejected, sampledOut, source({ keyId: "k3" })]).map((s) => s.keyId),
     ["k1", "k2"],
   );
-  assert.equal(liveSourceStatus(rejected), "degraded");
+  assert.equal(liveSourceStatus(rejected), "refused");
   // Nothing accepted is not "healthy", and quota sampling is not a fault.
   assert.equal(liveSourceStatus(sampledOut), "silent");
   // Such a row has no last event to print, and says so.
@@ -118,14 +119,61 @@ test("a key that only ever dropped records is a source, and a broken one", () =>
 test("status is derived from the counters, not asserted", () => {
   const arrived = { accepted: 500, lastEvent: "2026-08-20 13:40 UTC" };
   assert.equal(liveSourceStatus(source({ keyId: "k1", ...arrived })), "healthy");
-  assert.equal(
-    liveSourceStatus(source({ keyId: "k2", ...arrived, droppedUnsupported: 2 })),
-    "degraded",
-  );
-  assert.equal(liveSourceStatus(source({ keyId: "k3", ...arrived, droppedDecode: 1 })), "degraded");
   assert.equal(liveSourceStatus(source({ keyId: "k4", ...arrived, revoked: true })), "revoked");
   // Sampling is not a fault (same basis as `sourceErrors`).
   assert.equal(liveSourceStatus(source({ keyId: "k5", ...arrived, droppedQuota: 9_000 })), "healthy");
+});
+
+// The error count is for the key's whole life. One bad record used to keep the label on
+// "errors" for good, the same as a sender whose every record is refused.
+test("a refusal that is over and one that goes on read differently", () => {
+  const refusals = (over: Partial<NonNullable<LiveSource["refusals"]>>): LiveSource["refusals"] => ({
+    state: "past",
+    count: 1,
+    first: "2026-08-19 09:00 UTC",
+    last: "2026-08-19 09:00 UTC",
+    why: null,
+    ...over,
+  });
+  const key = (errors: number, over: Partial<NonNullable<LiveSource["refusals"]>> | null) =>
+    source({
+      keyId: "k",
+      accepted: 500,
+      lastEvent: "2026-08-20 13:40 UTC",
+      droppedUnsupported: errors,
+      refusals: over && refusals(over),
+    });
+  const reads = (s: LiveSource) => [liveSourceStatus(s), refusalNote(s, 7)];
+
+  assert.deepEqual(reads(key(0, null)), ["healthy", null]);
+  assert.deepEqual(reads(key(1, {})), [
+    "healthy",
+    "1 refused at 2026-08-19 09:00 UTC. Since then records were accepted and none refused.",
+  ]);
+  assert.deepEqual(reads(key(1_200, { state: "partly", count: 1_200, last: "2026-08-20 13:40 UTC" })), [
+    "partly",
+    "1,200 refused since 2026-08-19 09:00 UTC, the last at 2026-08-20 13:40 UTC. Other records were accepted.",
+  ]);
+  // More in the key's life than in the days whose minutes are kept: "since" would name
+  // a start that was not one.
+  assert.deepEqual(reads(key(40, { state: "refused", count: 30, last: "2026-08-20 14:00 UTC" })), [
+    "refused",
+    "30 refused in the last 7 days, the last at 2026-08-20 14:00 UTC. Nothing has been accepted since.",
+  ]);
+  assert.deepEqual(reads(key(40, { count: 0, first: null, last: "2026-07-01 08:00 UTC" })), [
+    "healthy",
+    "40 refused, the last at 2026-07-01 08:00 UTC. Since then records were accepted and none refused.",
+  ]);
+  // From before ingest kept the time: nothing is claimed about it.
+  assert.deepEqual(reads(key(3, null)), [
+    "healthy",
+    "3 refused earlier. obstack did not keep when and why.",
+  ]);
+});
+
+test("the reason for a refusal is rendered as text", () => {
+  assert.ok(hubSource.includes("{s.refusals.why}"));
+  assert.doesNotMatch(hubSource, /dangerouslySetInnerHTML/);
 });
 
 // T3 done-check, asserted: the live surface may not import mock data (D125/

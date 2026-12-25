@@ -6,10 +6,11 @@ package alerting
 // The table alert_rule_groups (migration 0024) has one row for each group that people
 // were TOLD of, and why: it is over the threshold, or it sends no data. Every tick
 // compares the rows with who is over or missed now, and the difference is one message,
-// whoever it names: a bad moment for 200 servers is not 200 messages. After a message the rule says nothing for messageWait, and the next
-// one has the whole difference since. Nothing is stored in between, because each tick
-// makes the comparison again. So the second server is told up to five minutes late, and
-// one that goes over and comes back within them is not mentioned.
+// whoever it names: a bad moment for 200 servers is not 200 messages. After a message the
+// rule says nothing for messageWait, and the next one has the whole difference since.
+// Nothing is stored in between, because each tick makes the comparison again. So the
+// second server is told up to five minutes late, and one that goes over and comes back
+// within them is not mentioned.
 //
 // A group that stops sending is neither over nor back. It stays firing, as a rule on
 // everything together does, but not for ever: a container that was replaced never

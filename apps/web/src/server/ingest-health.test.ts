@@ -131,7 +131,7 @@ test("the health read is a LEFT JOIN, so a key with no events is listed rather t
   assert.equal(health.keys[1].revoked, true, "a revoked key stays visible, like the keys tab");
 });
 
-test("the workspace totals are sums of the rows listed beside them, and errors exclude quota drops", async () => {
+test("the workspace totals are sums of the rows listed beside them", async () => {
   const { query } = recordingQuery([
     healthRow(),
     healthRow({ key_id: "key_2", accepted: "5", dropped_decode: "2", dropped_unsupported: "0", dropped_quota: "7" }),
@@ -139,16 +139,7 @@ test("the workspace totals are sums of the rows listed beside them, and errors e
   const health = await getIngestHealth("ws_a", query);
 
   assert.equal(health.accepted, 125);
-  // 3 + 1 + 2 + 0 — the receive-path drops, and NOT the 47 sampled away: a trace
-  // dropped over quota is the degradation the plan bought, not a fault in the
-  // customer's instrumentation.
-  assert.equal(health.receiveErrors, 6);
   assert.equal(health.droppedQuota, 47);
-  assert.equal(
-    health.receiveErrors + health.droppedQuota,
-    health.keys.reduce((n, k) => n + k.droppedDecode + k.droppedUnsupported + k.droppedQuota, 0),
-    "a drop is counted in exactly one of the two totals",
-  );
 });
 
 test("as_of is the freshest health row, and pg's bigint strings become numbers", async () => {
@@ -167,7 +158,7 @@ test("as_of is the freshest health row, and pg's bigint strings become numbers",
 test("an empty workspace has nothing to date", async () => {
   const { query } = recordingQuery([]);
   const health = await getIngestHealth("ws_a", query);
-  assert.deepEqual(health, { keys: [], accepted: 0, receiveErrors: 0, droppedQuota: 0, asOf: null });
+  assert.deepEqual(health, { keys: [], accepted: 0, droppedQuota: 0, asOf: null });
 });
 
 // ---- D164(f): the cap is the statement's, not a caller's ----

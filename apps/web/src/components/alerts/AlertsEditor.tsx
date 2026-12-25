@@ -16,6 +16,7 @@ import {
 } from "@/lib/alert-types";
 import { unitLabel } from "@/lib/format";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
+import { forgetOpener } from "@/lib/opened-by";
 import type { SloRow } from "@/lib/slo-types";
 import {
   createAlertRule,
@@ -655,18 +656,26 @@ function RuleForm({
   );
 }
 
-/** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
+/**
+ * Two children for a row that wraps: the button beside the heading, and the open form in a line of its own.
+ * With an objective (`?slo=`) the form starts open and filled in for it. Once closed, the next one starts empty.
+ */
 export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
-  const [open, setOpen] = useState(slo !== undefined);
+  const router = useRouter();
+  const [form, setForm] = useState<{ slo?: SloRow } | null>(slo ? { slo } : null);
+  const close = () => {
+    setForm(null);
+    forgetOpener(router, "slo");
+  };
   return (
     <>
-      <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
-        {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-        {open ? "close" : "New rule"}
+      <button type="button" className={BUTTON} onClick={form ? close : () => setForm({})}>
+        {form ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+        {form ? "close" : "New rule"}
       </button>
-      {open && (
+      {form && (
         <div className="basis-full">
-          <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
+          <RuleForm rule={null} slo={form.slo} channels={channels} onDone={close} />
         </div>
       )}
     </>

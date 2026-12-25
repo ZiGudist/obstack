@@ -108,22 +108,13 @@ export interface KeyHealth {
 }
 
 /**
- * The workspace's ingest health: its keys, and the three totals the exit
- * criterion asks to be visible.
- *
- * `receiveErrors` is decode plus unsupported — a request of a type obstack does
- * not read, or a record it cannot store — and deliberately NOT quota drops:
- * a sampled-out trace is degradation the customer's plan bought, not a fault in
- * their instrumentation, and summing the two would tell an operator their
- * exporter is broken when it is working exactly as designed. The basis is
- * stated on the surface for the same reason D162 gives — write-path drops are
- * not in these rows at all (the writer knows the workspace, not the key), so
- * this count is receive-path errors and says so.
+ * The workspace's ingest health: its keys, and the totals of what they carried and
+ * of what the plan's sampling left out. There is no total of what was refused: that
+ * is about one key and one time, and `lib/key-refusals.ts` says it.
  */
 export interface WorkspaceIngestHealth {
   keys: KeyHealth[];
   accepted: number;
-  receiveErrors: number;
   droppedQuota: number;
   /** The freshest health row's `updated_at` — the one staleness statement (D162). */
   asOf: Date | null;
@@ -416,7 +407,6 @@ export async function getIngestHealth(
   return {
     keys,
     accepted: keys.reduce((sum, key) => sum + key.accepted, 0),
-    receiveErrors: keys.reduce((sum, key) => sum + key.droppedDecode + key.droppedUnsupported, 0),
     droppedQuota: keys.reduce((sum, key) => sum + key.droppedQuota, 0),
     asOf,
   };

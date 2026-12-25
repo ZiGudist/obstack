@@ -16,6 +16,7 @@ import {
   type McpSetupTarget,
   type McpToolName,
 } from "@/lib/mcp-types";
+import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { spanTree } from "@/lib/span-tree";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
@@ -24,7 +25,7 @@ import { listChangeEvents } from "@/server/changes";
 import { readIncidentTimeline } from "@/server/incident-timeline";
 import { getIncident, listIncidents } from "@/server/incidents";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
-import { getIngestHealth } from "@/server/ingest-health";
+import { REFUSAL_DAYS, getIngestHealth, getRefusals, type KeyHealth, type KeyRefusals } from "@/server/ingest-health";
 import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/context";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
@@ -343,14 +344,24 @@ const issueIngestKey: ToolDefinition<{ name: string }> = {
   },
 };
 
+/**
+ * What was refused last on a key, with the sentence that Connections has under it. The
+ * reason stays a field of its own: ingest wrote it, but a name in it is the sender's.
+ */
+function lastRefusal(key: KeyHealth, refusals: KeyRefusals | undefined) {
+  const note = refusalNote({ ...key, refusals: refusals ? shownRefusals(refusals) : null }, REFUSAL_DAYS);
+  return note && { at: refusals?.last.toISOString() ?? null, note, reason: refusals?.why ?? null };
+}
+
 const checkArrival: ToolDefinition<{ keyId?: string }> = {
   name: "check_arrival",
   inputSchema: z.object({ keyId: z.string().min(1).max(64).optional().describe("narrow to one key") }),
   handler: ({ keyId }, ctx) =>
     guard("check_arrival", "the health store", async () => {
-      const [status, health] = await Promise.all([
+      const [status, health, refusals] = await Promise.all([
         getOnboardingStatus(ctx.workspaceId, ctx.data, ctx.query),
         getIngestHealth(ctx.workspaceId, ctx.query),
+        getRefusals(ctx.workspaceId, ctx.query),
       ]);
       const keys = (keyId ? health.keys.filter((k) => k.keyId === keyId) : health.keys).map((k) => ({
         keyId: k.keyId,
@@ -363,6 +374,7 @@ const checkArrival: ToolDefinition<{ keyId?: string }> = {
         droppedQuota: k.droppedQuota,
         droppedCardinality: k.droppedCardinality,
         lastEventAt: k.lastEventAt ? k.lastEventAt.toISOString() : null,
+        lastRefusal: lastRefusal(k, refusals.get(k.keyId)),
       }));
       if (keyId && keys.length === 0) return refusal(noSuch("key"));
       return ok({

@@ -204,8 +204,10 @@ function AccountMenu({ account }: { account: Account | null }) {
  * `live` still reaches the bell, whose unread count is a claim about the
  * operator's own inbox (D21/F6/F7 again). It also decides the sign-up link: the
  * demo shows it on every page, in both views, and a signed-in person never sees it.
+ *
+ * `tour`: is there anything on the pages for the tour to point at?
  */
-export function TopBar({ live, account }: { live: boolean; account: Account | null }) {
+export function TopBar({ live, account, tour }: { live: boolean; account: Account | null; tour: boolean }) {
   const openPalette = () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
   };
@@ -236,7 +238,7 @@ export function TopBar({ live, account }: { live: boolean; account: Account | nu
         <div className="relative isolate flex h-8 items-center gap-1 px-1.5 max-sm:gap-0">
           <span aria-hidden className="glass glass-panel absolute inset-0 -z-10 rounded-full" />
           <LookSwitch className="rounded-md p-1.5 text-mid transition-colors hover:bg-raised hover:text-ink [&>svg]:h-4 [&>svg]:w-4" />
-          <StartTourButton />
+          {tour && <StartTourButton />}
           <NotificationsBell live={live} />
           <AccountMenu account={account} />
         </div>

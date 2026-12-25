@@ -22,11 +22,13 @@ import {
   REC_MEMORY_OVERSIZED_BELOW,
   SERVER_METRICS,
   SERVER_NETWORK_METRIC,
+  type InfraBrief,
   type InfraContainer,
   type InfraContainers,
   type InfraLate,
   type InfraNode,
   type InfraPod,
+  type InfraReporting,
   type InfraServer,
   type InfraSnapshot,
   type PodPhase,
@@ -776,10 +778,13 @@ function byHost<Row>(rows: Row[], hostOf: (row: Row) => string): Map<string, Row
 }
 
 /**
- * Every host that reported in the last days and is not a node of the cluster. A
- * collector in the cluster can send host metrics too: its series carry the node's
- * name, or their `host.name` is a node's.
+ * A host that is not a node of the cluster. A collector in the cluster can send host
+ * metrics too: its series carry the node's name, or their `host.name` is a node's.
  */
+const isServer = (row: ReportedRow, nodeNames: ReadonlySet<string>): boolean =>
+  row.host !== "" && row.node === "" && !nodeNames.has(row.host);
+
+/** Every one of them that reported in the last days. */
 function buildServers(
   reported: ReportedRow[],
   fresh: FreshRow[],
@@ -794,7 +799,7 @@ function buildServers(
   const readingsByHost = byHost(freshContainers, (row) => row.attributes[HOST_ATTR]);
   const staleIso = new Date(Date.now() - INFRA_STALE_MINUTES * 60_000).toISOString();
   return reported
-    .filter((row) => row.host !== "" && row.node === "" && !nodeNames.has(row.host))
+    .filter((row) => isServer(row, nodeNames))
     .map((row) =>
       serverFrom(
         row.host,
@@ -807,27 +812,45 @@ function buildServers(
     .sort(compareServers(new Date(Date.now() - 86_400_000).toISOString()));
 }
 
+const readReported = (ch: ScopedClickHouse): Promise<ReportedRow[]> =>
+  ch.queryRows<ReportedRow>(forStore(REPORTED_SQL, REPORTED_SQL_PG), {
+    names: REPORTED_NAMES,
+    keep_days: INFRA_SERVER_KEEP_DAYS,
+  });
+
 /**
- * The page: what is there at once, in four reads and a fifth when there are
- * servers (which of them have logs), and what comes later, in the two reads of a
- * whole day. Those start when the others are done, so they never slow them down,
- * and the snapshot has no restarts and no recs in it.
- *
- * Nodes, pods and containers are assembled from the fresh set; the recs join that
- * set's LATEST limits against the window's peaks, so a limit that stopped being
- * reported takes its recommendations with it rather than leaving a stale one on
- * the page.
+ * Has this workspace a server or a cluster at all, and who of them reports now. It is
+ * the one of the page's reads that looks at no points, so whoever only needs to know
+ * that much does not wait for the others. Null when it could not be read.
  */
-export async function readInfra(ch: ScopedClickHouse): Promise<{ snapshot: InfraSnapshot; late: InfraLate }> {
+export async function whoReports(ch: ScopedClickHouse): Promise<InfraReporting | null> {
+  const rows = await orNotRead("who reports", readReported(ch));
+  if (rows === null) return null;
+  const staleIso = new Date(Date.now() - INFRA_STALE_MINUTES * 60_000).toISOString();
+  const nodeNames = new Set(rows.map((row) => row.node).filter((name) => name !== ""));
+  const servers = rows.filter((row) => isServer(row, nodeNames));
+  return {
+    any: rows.length > 0,
+    servers: servers.length,
+    quietServers: servers.filter((row) => row.last_seen_iso < staleIso).length,
+    nodes: new Set(rows.filter((row) => row.node !== "" && row.last_seen_iso >= staleIso).map((row) => row.node)).size,
+  };
+}
+
+/**
+ * What is there now, in four reads: the snapshot without who has logs, the restarts
+ * and the recs, and beside it the limits that the recs are made against. No list is
+ * cut short yet.
+ *
+ * Nodes, pods and containers are assembled from the fresh set.
+ */
+async function readNow(ch: ScopedClickHouse): Promise<{ snapshot: InfraSnapshot; limits: Map<string, ContainerDraft> }> {
   const [fresh, reported, network, containerRows] = await Promise.all([
     ch.queryRows<FreshRow>(forStore(FRESH_SERIES_SQL, FRESH_SERIES_SQL_PG), {
       names: FRESH_NAMES,
       stale_minutes: INFRA_STALE_MINUTES,
     }),
-    ch.queryRows<ReportedRow>(forStore(REPORTED_SQL, REPORTED_SQL_PG), {
-      names: REPORTED_NAMES,
-      keep_days: INFRA_SERVER_KEEP_DAYS,
-    }),
+    readReported(ch),
     ch.queryRows<NetworkRow>(forStore(NETWORK_SQL, NETWORK_SQL_PG), {
       metric: SERVER_NETWORK_METRIC,
       stale_minutes: INFRA_STALE_MINUTES,
@@ -966,51 +989,90 @@ export async function readInfra(ch: ScopedClickHouse): Promise<{ snapshot: Infra
     .sort(comparePods);
 
   const servers = buildServers(reported, serverSeries, network, containerRows, containerSeries);
-  const shown = capContainers(servers.slice(0, INFRA_SERVER_CAP));
-  const logs =
-    shown.length === 0
-      ? new Map<string, Set<string>>()
-      : await queryHostsWithLogs(
-          ch,
-          shown.map((server) => server.name),
-        );
-
   const nodeTimes = reported.filter((row) => row.node !== "").map((row) => row.last_seen_iso);
   const clusterIsQuiet = !hasKubeletMetrics && !hasClusterMetrics && nodeTimes.length > 0;
 
   const snapshot: InfraSnapshot = {
-    nodes: nodeRows.slice(0, INFRA_NODE_CAP),
+    nodes: nodeRows,
     totalNodes: nodeRows.length,
-    pods: podRows.slice(0, INFRA_POD_CAP),
+    pods: podRows,
     totalPods: podRows.length,
     recs: [],
     totalRecs: 0,
     hasKubeletMetrics,
     hasClusterMetrics,
     clusterQuietSince: clusterIsQuiet ? nodeTimes.reduce(later) : null,
-    servers: shown.map((server) => ({
-      ...server,
-      hasLogs: logs.has(server.name),
-      containers: server.containers && {
-        ...server.containers,
-        list: server.containers.list.map((c) => ({
-          ...c,
-          hasLogs: logs.get(server.name)?.has(c.name) ?? false,
-        })),
-      },
-    })),
+    servers,
     totalServers: servers.length,
     quietServers: servers.filter((server) => server.quiet).length,
     hasUnnamedServers,
     asOf,
   };
+  return { snapshot, limits: containersByKey };
+}
+
+/** The servers that a page has room for, with their containers. */
+const shownOf = (servers: InfraServer[]) => capContainers(servers.slice(0, INFRA_SERVER_CAP));
+
+const readRestarts = (ch: ScopedClickHouse, servers: InfraServer[]) =>
+  orNotRead("the restarts of the containers", restartsOf(ch, servers));
+
+/**
+ * The page: what is there at once, with a fifth read when there are servers (which of
+ * them have logs), and what comes later, in the two reads of a whole day. Those start
+ * when the others are done, so they never slow them down, and the snapshot has no
+ * restarts and no recs in it.
+ *
+ * The recs join the LATEST limits against the window's peaks, so a limit that stopped
+ * being reported takes its recommendations with it rather than leaving a stale one on
+ * the page.
+ */
+export async function readInfra(ch: ScopedClickHouse): Promise<{ snapshot: InfraSnapshot; late: InfraLate }> {
+  const { snapshot, limits } = await readNow(ch);
+  const servers = shownOf(snapshot.servers);
+  const logs =
+    servers.length === 0
+      ? new Map<string, Set<string>>()
+      : await queryHostsWithLogs(
+          ch,
+          servers.map((server) => server.name),
+        );
   return {
-    snapshot,
+    snapshot: {
+      ...snapshot,
+      nodes: snapshot.nodes.slice(0, INFRA_NODE_CAP),
+      pods: snapshot.pods.slice(0, INFRA_POD_CAP),
+      servers: servers.map((server) => ({
+        ...server,
+        hasLogs: logs.has(server.name),
+        containers: server.containers && {
+          ...server.containers,
+          list: server.containers.list.map((c) => ({
+            ...c,
+            hasLogs: logs.get(server.name)?.has(c.name) ?? false,
+          })),
+        },
+      })),
+    },
     late: {
-      restarts: orNotRead("the restarts of the containers", restartsOf(ch, shown)),
-      rightsizing: orNotRead("the peaks of the last day", rightsizingOf(ch, containersByKey)),
+      restarts: readRestarts(ch, servers),
+      rightsizing: orNotRead("the peaks of the last day", rightsizingOf(ch, limits)),
     },
   };
+}
+
+/**
+ * The Overview's part of it, with neither the logs nor the right-sizing: it shows
+ * neither, and it is opened far more often. Its lists are whole, because it looks
+ * through them for what needs a look and shows a few; only the restarts are those of the
+ * servers that the Infrastructure page lists. Null when it could not be read, which takes
+ * nothing else of that page away.
+ */
+export function readInfraBrief(ch: ScopedClickHouse): Promise<InfraBrief | null> {
+  return orNotRead(
+    "the servers and the cluster",
+    readNow(ch).then(({ snapshot }) => ({ snapshot, restarts: readRestarts(ch, shownOf(snapshot.servers)) })),
+  );
 }
 
 /** The same in one piece, for a reader who gets one answer: with what took too long named in `notRead`. */

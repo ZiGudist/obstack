@@ -9,16 +9,19 @@ import { topFailing } from "@/mock/metrics";
 import { pinnedWidgets } from "@/lib/widget-view";
 import { forWorkspace } from "@/server/clickhouse";
 import { listDashboards } from "@/server/dashboards";
-import { dataForSession, dataMode, type WorkspaceData } from "@/server/data";
+import { dataForSession, dataMode, referenceNowMs, type WorkspaceData } from "@/server/data";
 import { listOrgMembers } from "@/server/invites";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { agentMode } from "@/server/agent/provider";
 import { readHomeHealth } from "@/server/home";
 import { queryRows } from "@/server/postgres";
+import { readInfraBrief, whoReports } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
+import { sentTraces } from "@/server/queries/overview";
 import { getSessionContext } from "@/server/session";
 import { loadWidgetResults } from "@/server/widget-results";
 import { LatencyChart, RequestsChart, TokensChart } from "@/components/dash/Charts";
+import { InfraCounts, NeedsLook } from "@/components/dash/InfraBrief";
 import { WatchWidgets } from "@/components/dash/WatchWidgets";
 import { WatchWidgetsLive } from "@/components/dash/WatchWidgetsLive";
 import {
@@ -32,6 +35,7 @@ import type { HomeHealth } from "@/lib/home-health";
 import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
 import { demoHomeHealth } from "@/mock/home";
+import { infraSnapshot } from "@/mock/infra";
 import { WINDOW_HOURS } from "@/lib/issues-types";
 import type { Layer } from "@/lib/types";
 
@@ -41,15 +45,17 @@ function Card({
   title,
   href,
   hrefLabel,
+  className = "",
   children,
 }: {
   title: string;
   href?: string;
   hrefLabel?: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-3.5">
+    <section className={`min-w-0 rounded-lg border border-line bg-surface p-3.5 ${className}`}>
       <div className="mb-2.5 flex items-center justify-between">
         <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
           {title}
@@ -189,6 +195,9 @@ async function liveHealth(data: WorkspaceData): Promise<HomeHealth | null> {
   return readHomeHealth(session, data);
 }
 
+/** The sample company's restarts are in its snapshot. */
+const DEMO_INFRA = { snapshot: infraSnapshot, restarts: Promise.resolve(new Map<string, Map<string, number>>()) };
+
 export default async function OverviewPage() {
   const live = dataMode === "live";
   // Live numbers must not be baked into a static prerender (D27a) — connection()
@@ -198,14 +207,24 @@ export default async function OverviewPage() {
   // the label below is the workspace these numbers were queried under, not a
   // second resolution that could disagree with them (D13/D21).
   const data = await dataForSession();
-  const [{ points, stats, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health] = await Promise.all([
+  const ch = data.workspaceId === null ? null : forWorkspace(data.workspaceId);
+  const [{ points, stats, requests, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health, reporting] = await Promise.all([
     data.getOverview(),
     live ? liveChecklistFlags(data) : null,
     live ? liveWatchWidgets() : EMPTY_WATCH,
     live ? liveHealth(data) : demoHomeHealth(),
+    ch && whoReports(ch),
   ]);
   // Zeros and empty charts would say that all is quiet, where nothing was ever sent.
   const nothingYet = checklist !== null && !checklist.sourceConnected;
+  // The page has two halves and shows the ones that this workspace uses: those that sent
+  // something within a week. An app without a request since last night keeps its zeros,
+  // and nobody sees any for a half they do not have. When this cannot be read, the zeros stay.
+  const app = ch === null || requests > 0 || (!nothingYet && (await sentTraces(ch).catch(() => true)));
+  // Not awaited: it takes seconds for a big fleet, and comes into the page when it is there.
+  // When it is not known who reports, this is tried all the same, and says so if it fails too.
+  const hasInfra = !nothingYet && (reporting?.any ?? true);
+  const infra = !hasInfra ? null : ch === null ? Promise.resolve(DEMO_INFRA) : readInfraBrief(ch);
   return (
     <>
     <AgentHome health={health} />
@@ -228,7 +247,8 @@ export default async function OverviewPage() {
           />
           {live ? (
             <>
-              {nothingYet ? "waiting for data" : "last 6h"} · {data.workspaceId}
+              {nothingYet ? "waiting for data · " : app && "last 6h · "}
+              {data.workspaceId}
             </>
           ) : (
             <>sample data · loopwork-prod · last 6h</>
@@ -237,12 +257,15 @@ export default async function OverviewPage() {
       </div>
 
       {/* No SampleMark: its rows are this workspace's own answers now (D211). */}
-      {nothingYet ? null : checklist ? <OnboardingChecklist flags={checklist} /> : <DemoIntro />}
+      {nothingYet ? null : checklist ? <OnboardingChecklist flags={{ ...checklist, firstTrace: checklist.firstTrace || app, infrastructure: hasInfra }} /> : <DemoIntro />}
 
       {nothingYet && <NothingYet />}
       {!nothingYet && (
       <>
+      {!app && !infra && <div className="mb-4"><NothingYet elsewhere /></div>}
+
       {/* stat row */}
+      {app && (
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="rounded-lg border border-line bg-surface px-3.5 py-3">
@@ -260,15 +283,20 @@ export default async function OverviewPage() {
           </div>
         ))}
       </div>
+      )}
+      {infra && <InfraCounts read={infra} reporting={reporting} />}
 
+      {/* With both halves, what is wrong in either comes first, side by side. */}
       <div className="grid gap-3 lg:grid-cols-2" data-tour="overview-charts">
+        {app && (
+        <>
         <Card title="requests & errors" href="/app/traces?status=error" hrefLabel="view errors">
           {points.length ? <RequestsChart data={points} unfinished={unfinished} deployMarks={!live} /> : <NoData />}
         </Card>
         <Card title="latency" href="/app/traces?minMs=5000" hrefLabel="view slow traces">
           {points.length ? <LatencyChart data={points} deployMarks={!live} /> : <NoData />}
         </Card>
-        <Card title="token spend" href="/app/traces">
+        <Card title="token spend" href="/app/traces" className={infra ? "lg:col-span-2" : ""}>
           {points.length ? <TokensChart data={points} unfinished={unfinished} /> : <NoData />}
           {callsWithoutTokens > 0 && (
             <p className="mt-2 font-mono text-[10px] text-faint">
@@ -277,7 +305,7 @@ export default async function OverviewPage() {
           )}
         </Card>
         {live ? (
-          <Card title={`top errors · ${WINDOW_HOURS}h`} href="/app/issues" hrefLabel="view issues">
+          <Card title={`top errors · ${WINDOW_HOURS}h`} href="/app/issues" hrefLabel="view issues" className={infra ? "order-first" : ""}>
             <Suspense
               fallback={
                 <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">loading…</div>
@@ -287,7 +315,7 @@ export default async function OverviewPage() {
             </Suspense>
           </Card>
         ) : (
-        <Card title="top failing operations" href="/app/traces?status=error" hrefLabel="view errors">
+        <Card title="top failing operations" href="/app/traces?status=error" hrefLabel="view errors" className="order-first">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
@@ -325,6 +353,13 @@ export default async function OverviewPage() {
             </tbody>
           </table>
         </Card>
+        )}
+        </>
+        )}
+        {infra && (
+          <Card title="needs a look" href="/app/infra" hrefLabel="view infrastructure" className={app ? "order-first" : "lg:col-span-2"}>
+            <NeedsLook read={infra} nowMs={referenceNowMs()} />
+          </Card>
         )}
       </div>
 

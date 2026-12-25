@@ -329,3 +329,14 @@ test("in a workspace of one's own, the tour opens no page that only the demo has
   for (const step of onlyDemo) assert.match(step, /^    live: null,$/m);
   assert.match(source, /const tour = live \? liveSteps : steps;/);
 });
+
+test("the tour is offered once an app sent a trace, because nearly all of its steps point at traces", () => {
+  const bar = readFileSync(path.join(HERE, "TopBar.tsx"), "utf8");
+  const layout = readFileSync(path.join(HERE, "../../app/app/layout.tsx"), "utf8");
+  assert.ok(bar.includes("{tour && <StartTourButton />}"));
+  assert.ok(layout.includes("tour={tour}"));
+  // Whether it is known or not, the rest of the shell is there.
+  assert.ok(layout.includes("sentTraces(forWorkspace(session.workspaceId)).catch(() => false)"));
+  // The demo has everything the tour names, and asks no store.
+  assert.ok(layout.includes(": [MOCK_BANNER, [], new Map<string, string>(), true];"));
+});

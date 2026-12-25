@@ -130,7 +130,7 @@ const steps: TourStep[] = [
     path: "/app/connections",
     target: "connections",
     title: "Connections — every source plugs in",
-    body: "Plain OTLP, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code and OpenAI Codex connect today, each with copy-paste steps. Everything else on this page is marked coming soon, with a guide you can already follow. If it writes a log, it belongs here.",
+    body: "Plain OTLP, a Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code and OpenAI Codex connect today, each with copy-paste steps. Everything else on this page has a guide you can already follow, which nobody has tried with a live account yet. If it writes a log, it belongs here.",
   },
   {
     path: "/app/mcp",

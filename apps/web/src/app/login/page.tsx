@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { appHost } from "@/lib/app-href";
+import { noAccountYet } from "@/server/account";
 import { dataMode } from "@/server/data";
+import { queryRows } from "@/server/postgres";
 import { logIn } from "./actions";
 import { loginErrorMessage } from "./errors";
 
@@ -82,6 +84,30 @@ export default async function LoginPage({
   }
   // The code is mapped to fixed copy, never rendered (D121).
   const message = loginErrorMessage((await searchParams).error);
+  // Nobody has a password here yet. With one account and more, this is the form below,
+  // and it says nothing about who that is.
+  if (await noAccountYet(queryRows)) {
+    return (
+      <div className={PAGE}>
+        <div className="glass">
+          <Link href="/" aria-label="obstack">
+            <Wordmark size="lg" />
+          </Link>
+
+          <h1 className="mt-9 text-ink">Create the first account</h1>
+          <p className="mt-1.5 text-[14.5px] leading-relaxed text-mid">
+            Nobody has signed up on this obstack yet, so there is nothing to sign in to. The first
+            account gets a workspace of its own.
+          </p>
+          <div className="mt-7 flex flex-col">
+            <Link href="/signup" className="doorway-button glass glass-press text-center">
+              Create a workspace
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={PAGE}>
       <div className="glass">

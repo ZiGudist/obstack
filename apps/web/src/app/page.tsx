@@ -339,14 +339,14 @@ export default function Landing() {
             <h2 className="pressure">If it speaks OTel, it plugs in today.</h2>
             <p className="ground-lead">
               {
-                "Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is listed as coming soon."
+                "Any Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account."
               }
             </p>
             <ul className="connector-list">
               {connectors.map((c) => (
                 <li key={c.slug} data-soon={c.status === "coming-soon" || undefined}>
                   {c.name}
-                  {c.status === "coming-soon" && <span> soon</span>}
+                  {c.status === "coming-soon" && <span> guide</span>}
                 </li>
               ))}
             </ul>

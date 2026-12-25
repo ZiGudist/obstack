@@ -1,5 +1,6 @@
 import "server-only";
 import { fmtMs } from "@/lib/format";
+import { INFRA_SERVER_KEEP_DAYS } from "@/lib/infra-types";
 import { knownCost } from "@/lib/llm-labels";
 import { arrivedUntil, type Unfinished } from "@/lib/metrics-types";
 import type { MissingCalls } from "@/lib/types";
@@ -224,6 +225,28 @@ function unfinishedPoint(last: PointRow | undefined, bucketMinutes: number): Unf
     .map((s) => Math.floor(s / 60 / bucketMinutes) * bucketMinutes * 60)
     .find((s) => new Date(s * 1000).toISOString().slice(11, 16) === last?.t);
   return start === undefined ? undefined : { minutes: Math.max(1, (untilS - start) / 60), of: bucketMinutes };
+}
+
+const SENT_TRACES_SQL = `
+SELECT 1 AS found
+FROM obstack.trace_summaries
+WHERE workspace_id = {workspace_id:String}
+  AND max_seen_date >= toDate(now() - toIntervalDay({days:UInt32}))
+LIMIT 1`;
+
+const SENT_TRACES_SQL_PG = `
+SELECT 1 AS found
+FROM telemetry.trace_summaries
+WHERE workspace_id = {workspace_id:String}
+  AND min_start >= telemetry.seconds_ago({days:UInt32} * 86400)
+LIMIT 1`;
+
+/**
+ * Is there an app behind the zeros of a quiet window, or has this workspace none? An app
+ * is remembered for as long as a server that went quiet.
+ */
+export async function sentTraces(ch: ScopedClickHouse): Promise<boolean> {
+  return (await ch.queryRows(forStore(SENT_TRACES_SQL, SENT_TRACES_SQL_PG), { days: INFRA_SERVER_KEEP_DAYS })).length > 0;
 }
 
 /** The scope is the first parameter (D113): both reads bind the workspace it carries. */

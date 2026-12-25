@@ -84,6 +84,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-prometheus-remote-write" },
   { slug: "2026-12-25-refused-records-say-why" },
   { slug: "2026-12-25-servers" },
+  { slug: "2026-12-25-servers-on-the-overview" },
   { slug: "2026-12-25-service-map-callers-left" },
   { slug: "2026-12-25-syslog" },
   { slug: "2026-12-25-tables-with-room" },

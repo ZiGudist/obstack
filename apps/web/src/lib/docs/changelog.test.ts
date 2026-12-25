@@ -66,6 +66,7 @@ const RENDER_ORDER = [
   "2026-12-25-tables-with-room",
   "2026-12-25-syslog",
   "2026-12-25-service-map-callers-left",
+  "2026-12-25-servers-on-the-overview",
   "2026-12-25-servers",
   "2026-12-25-refused-records-say-why",
   "2026-12-25-prometheus-remote-write",

@@ -878,15 +878,15 @@ test("(d) the breadth sentence names exactly the connectors that are available",
   const available = rows.filter((r) => r.status === "available");
   const comingSoon = rows.filter((r) => r.status === "coming-soon");
 
-  // The catalog, as `connectors.test.ts` also pins it: eleven of twenty-three.
-  assert.equal(rows.length, 23, "the connector catalog changed size");
-  assert.equal(available.length, 11, "the number of available connectors changed — the breadth sentence must follow");
+  // The catalog, as `connectors.test.ts` also pins it: twelve of twenty-four.
+  assert.equal(rows.length, 24, "the connector catalog changed size");
+  assert.equal(available.length, 12, "the number of available connectors changed — the breadth sentence must follow");
   assert.equal(comingSoon.length, 12);
 
   // The sentence, wherever it is written. It is one string used twice — the
   // connections wall and the showcase blurb — so it is found by its tail rather
   // than by a line number.
-  const TAIL = "the rest of the catalog is listed as coming soon";
+  const TAIL = "the rest of the catalog has a guide to follow, not yet tried with a live account";
   const sentences = [...PAGE.matchAll(/"([^"]*)"/g), ...SCREENS.matchAll(/"([^"]*)"/g)]
     .map((m) => m[1])
     .filter((s) => s.includes(TAIL));

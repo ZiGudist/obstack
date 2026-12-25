@@ -17,7 +17,12 @@ export type ChecklistFlags = {
   firstTrace: boolean;
   /** the org has somebody in it besides its owner */
   teamInvited: boolean;
+  /** a server or a cluster reports, with or without an app beside it */
+  infrastructure?: boolean;
 };
+
+/** Servers and no app: a trace is then something to try next, and not a step that is missing. */
+const onlyInfrastructure = (flags: ChecklistFlags): boolean => flags.infrastructure === true && !flags.firstTrace;
 
 /**
  * The one row definition: one row per flag, and NOTHING ELSE.
@@ -58,7 +63,9 @@ export type ChecklistFlags = {
 export function checklistSteps(flags: ChecklistFlags) {
   return [
     { label: "Connect a source", done: flags.sourceConnected, href: "/app/connections" },
-    { label: "See your first trace", done: flags.firstTrace, href: flags.firstTrace ? "/app/traces" : "/app/onboarding" },
+    onlyInfrastructure(flags)
+      ? { label: "See your infrastructure", done: true, href: "/app/infra" }
+      : { label: "See your first trace", done: flags.firstTrace, href: flags.firstTrace ? "/app/traces" : "/app/onboarding" },
     { label: "Invite your team", done: flags.teamInvited, href: "/app/settings" },
   ];
 }
@@ -75,8 +82,10 @@ export function checklistSteps(flags: ChecklistFlags) {
  * traces list already filtered to failures: the traces worth explaining, and
  * the same `?status=error` view the dashboard's own error cards link to.
  */
-export const tryNext: readonly { label: string; href: string }[] = [
-  { label: "Explain a failing trace", href: "/app/traces?status=error" },
+export const tryNext = (flags: ChecklistFlags): readonly { label: string; href: string }[] => [
+  onlyInfrastructure(flags)
+    ? { label: "Trace an app", href: "/app/onboarding" }
+    : { label: "Explain a failing trace", href: "/app/traces?status=error" },
   { label: "Search your logs", href: "/app/logs" },
 ];
 
@@ -130,7 +139,7 @@ export function OnboardingChecklist({ flags }: { flags: ChecklistFlags }) {
         {/* The seam: past this label nothing is a step, so nothing carries a
             box to leave unticked (see `tryNext`). */}
         <span className="font-mono text-[10.5px] uppercase tracking-widest text-faint">try next</span>
-        {tryNext.map((s) => (
+        {tryNext(flags).map((s) => (
           <Link
             key={s.label}
             href={s.href}

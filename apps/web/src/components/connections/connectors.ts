@@ -23,7 +23,7 @@ import { GITHUB_ACTIONS_DEPLOY_STEP } from "@/lib/change-types";
 export type ConnectorCategory =
   | "Cloud"
   | "PaaS"
-  | "Containers & K8s"
+  | "Servers & containers"
   | "Databases"
   | "LLM & AI"
   | "Queues & Events"
@@ -42,7 +42,8 @@ export interface Connector {
   /**
    * `available`: we ran it with the real software and read the stored data back.
    * `coming-soon`: not yet. With a `guide`, it is built and tested, but nobody
-   * has tried it with a live account, and its page says so.
+   * has tried it with a live account, and its page says so. A reader can follow it
+   * today, so nothing on the screen calls it "soon".
    */
   status: "available" | "coming-soon";
   /** The connector's own docs page, as the docs write it: `/docs/…`. */
@@ -126,7 +127,7 @@ export const connectors: Connector[] = [
   {
     slug: "otlp",
     name: "OpenTelemetry (OTLP)",
-    category: "Containers & K8s",
+    category: "Servers & containers",
     status: "available",
     blurb: "Any OTel SDK or collector. Point your exporter at obstack — done.",
     mark: "OT",
@@ -148,9 +149,44 @@ export const connectors: Connector[] = [
     ],
   },
   {
+    slug: "linux-server",
+    name: "Linux server",
+    category: "Servers & containers",
+    status: "available",
+    guide: "/docs/guides/linux-server",
+    blurb: "Processor, memory, disks, network and uptime of a server, from one small collector on it.",
+    mark: "LX",
+    markColor: "var(--color-infra)",
+    connectSteps: [
+      {
+        title: "Set the variables",
+        body: "On the server, which needs Docker. The host.name keeps your servers apart: two with the same name are one server to obstack.",
+        snippet: `export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="host.name=$(hostname)"`,
+      },
+      {
+        title: "Start the collector",
+        body: "One on each server, and only one. It reads the kernel's own numbers every 30 seconds. It sees the server's disks read-only, and without them it would measure its own container.",
+        snippet: `curl -fsSLO ${CONFIG}/linux-server.yaml
+
+docker run -d --name obstack-server --restart unless-stopped \\
+  --network host --log-driver local \\
+  -v "$PWD/linux-server.yaml:/etc/otelcol-contrib/config.yaml:ro" \\
+  -v /:/hostfs:ro \\
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \\
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+      {
+        title: "Open Infrastructure",
+        body: "After a minute the server is in the list there. The full guide has an alert for a disk that fills up and one for a server that goes quiet, and leads on to what its Docker containers use.",
+      },
+    ],
+  },
+  {
     slug: "kubernetes",
     name: "Kubernetes",
-    category: "Containers & K8s",
+    category: "Servers & containers",
     status: "available",
     guide: "/docs/guides/monitor-kubernetes",
     blurb: "One file for a cluster you already have: nodes, pods, restarts, limits, events and container logs.",
@@ -185,7 +221,7 @@ kubectl get pods --namespace obstack-monitor`,
   {
     slug: "docker",
     name: "Docker",
-    category: "Containers & K8s",
+    category: "Servers & containers",
     status: "available",
     blurb: "One collector container that tails other containers' Docker logs and ships them as OTLP.",
     mark: "DK",
@@ -212,7 +248,7 @@ kubectl get pods --namespace obstack-monitor`,
   {
     slug: "syslog",
     name: "Syslog",
-    category: "Containers & K8s",
+    category: "Servers & containers",
     status: "available",
     guide: "/docs/guides/syslog",
     blurb: "Routers, firewalls, NAS boxes, hypervisors and old servers, through one small collector on your network.",
@@ -522,7 +558,7 @@ metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/metrics"
 
   /* ---------- coming soon ---------- */
   // Each of these is built, tested and has a guide that a reader can follow
-  // today, against the hosted ingest or their own. They still say "coming soon"
+  // today, against the hosted ingest or their own. They say "guide" and not "connect"
   // because none has been tried with a live account (D101/D208): the tests use
   // the vendor's documented formats, or its open source parts. A card moves to
   // `available` when somebody has done that and read the stored data back.
@@ -649,7 +685,7 @@ metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/metrics"
 ];
 
 export const categories: ConnectorCategory[] = [
-  "Containers & K8s",
+  "Servers & containers",
   "Cloud",
   "PaaS",
   "LLM & AI",

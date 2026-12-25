@@ -277,6 +277,7 @@ const logLine = (over: Partial<LogLine> & { id: string }): LogLine => ({
   service: "svc-1",
   namespace: "ns-1",
   pod: "pod-1",
+  host: "",
   ...over,
 });
 
@@ -318,7 +319,7 @@ test("each mock logs filter narrows with a control line that would otherwise pas
   assert.deepEqual(ids({ pod: "pod-1" }), ["keep-info", "ctl-debug", "ctl-service", "keep-trace"]);
   assert.deepEqual(ids({ pod: "pod-1", namespace: "ns-2" }), ["ctl-service"]);
   assert.deepEqual(ids({ service: "svc-1" }), ["keep-info", "ctl-debug", "ctl-pod", "keep-trace"]);
-  assert.deepEqual(ids({ host: "web-1" }), [], "no sample line names a host, so none is from this one");
+  assert.deepEqual(ids({ host: "web-1" }), [], "a line without a server is from none");
   assert.deepEqual(ids({ service: "svc-1", pod: "pod-1", minSeverity: "info" }), ["keep-info", "keep-trace"]);
   assert.deepEqual(ids({ onTraceOnly: true }), ["keep-trace"]);
   assert.deepEqual(ids({ q: "keeper" }), ["keep-info", "keep-trace"]);
@@ -347,6 +348,21 @@ test("mock logs service and pod options describe the window, never the current n
     "pod-b",
     "pod-old",
   ]);
+});
+
+test("the demo offers its two servers, and each has the lines that say so when they are opened", async () => {
+  const data = await dataForSession();
+  const all = mockSearchLogs(streamLogs, {});
+  assert.deepEqual(all.servers, { hosts: ["help-1", "staging-1"], services: all.services, pods: all.pods });
+  for (const host of ["help-1", "staging-1"]) {
+    const { logs, servers } = mockSearchLogs(streamLogs, { host });
+    assert.ok(logs.length > 0, `${host} has no line`);
+    assert.deepEqual(servers?.services, [...new Set(logs.map((l) => l.service))].sort());
+    assert.deepEqual(servers?.hosts, all.servers?.hosts, "the list shrank to the server that is chosen");
+    for (const line of logs) {
+      assert.equal((await data.getLogLine(line.id))?.lines[0].resourceAttributes["host.name"], host, line.id);
+    }
+  }
 });
 
 test("the cap is one slice and a proven fact, in mock mode too (E3)", () => {

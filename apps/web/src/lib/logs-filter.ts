@@ -75,7 +75,7 @@ export interface LogsFilters {
   service: string;
   namespace: string;
   pod: string;
-  /** The sender's `host.name`: how a server's row on Infrastructure leads to its lines. */
+  /** The sender's `host.name`, a server's or a device's. A server's row on Infrastructure leads here with it. */
   host: string;
   onTrace: boolean;
   range: LogRange;

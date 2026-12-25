@@ -39,7 +39,7 @@ import { CONTAINER_ATTR as DOCKER_CONTAINER_ATTR, HOST_ATTR } from "@/lib/metric
 import { ALWAYS_FULL } from "@/lib/server-history";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore, ReadTimeout } from "@/server/telemetry-store";
-import { inTurn, turnsOf } from "@/server/turns";
+import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
 import { queryHostsWithLogs } from "./logs";
 
 /**
@@ -71,14 +71,6 @@ import { queryHostsWithLogs } from "./logs";
 
 /** How long a read of a whole day may take, in seconds, from when it starts. */
 const INFRA_DAY_TIMEOUT_S = 5;
-/**
- * Two of them at a time in one process, whoever asked. They are the slowest reads
- * there are, and the pool has four connections (`clickhouse.ts`): without this, four
- * slow pages hold them all, and the next reader waits for the list itself. Whoever
- * gets no turn within ten seconds is told that it was not read.
- */
-const dayReads = turnsOf("reads of a whole day", 2);
-const DAY_READ_WAIT_MS = 10_000;
 
 /** The whole whitelist (D450), bound as one parameter — never spelled into the SQL (D11). */
 const CONTAINER_GAUGES = [CONTAINER_METRICS.memory, CONTAINER_METRICS.memoryLimit, CONTAINER_METRICS.cpu, CONTAINER_METRICS.uptime];

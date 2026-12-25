@@ -14,6 +14,8 @@ export interface StreamLog {
   namespace: string;
   pod: string;
   container: string;
+  /** its `host.name`, which only the two services outside the cluster have */
+  host: string;
   traceId?: string;
 }
 
@@ -121,6 +123,7 @@ function buildStream(): StreamLog[] {
         namespace: l.namespace,
         pod: l.pod,
         container: l.container,
+        host: "",
         traceId: l.traceId,
       });
     }
@@ -138,6 +141,7 @@ function buildStream(): StreamLog[] {
       namespace: "loopwork-prod",
       pod: a.pod,
       container: a.container ?? "app",
+      host: "",
     });
   }
   // its own numbers, so the lines above stay the ones other demo pages speak of
@@ -153,6 +157,7 @@ function buildStream(): StreamLog[] {
       namespace: "",
       pod: "",
       container: "",
+      host: OUTSIDE[line].resource["host.name"],
     });
   }
   return out.sort((a, b) => b.ts - a.ts);

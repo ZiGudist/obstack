@@ -389,7 +389,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
   // D13: one rule, two implementations. Free text on this surface is the body
   // and only the body, so an equivalent mock fixture is just the same string.
   await t.test("live and mock return the same free-text verdicts over an equivalent fixture", async () => {
-    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, service: SERVICE, namespace: "it-ns", pod: POD });
+    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, service: SERVICE, namespace: "it-ns", pod: POD, host: "" });
     const cases: [string, boolean, boolean][] = [
       [ONLYBODY, true, false],
       [ACCENT_QUERY, false, true],
@@ -506,6 +506,107 @@ test("two namespaces that share a service and a pod name are told apart", async 
     const staging = await seen({ namespace: "staging", pod: "db-0" });
     assert.deepEqual([staging.namespaces, staging.services, staging.pods], [["shop", "staging"], ["db", "web"], ["db-0", "web-1"]]);
     assert.deepEqual((await seen({ rangeMs: 9 * 3_600_000 })).namespaces, ["old", "shop", "staging"]);
+  });
+});
+
+test("a server can be chosen, and keeps to its own lines", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { LOG_SEARCH_CAP, countLogLines, queryLogSearch } = await import("./logs");
+  const WORKSPACE = `ws_ithost_${randomBytes(4).toString("hex")}`;
+  const NEIGHBOUR = `ws_ithostb_${randomBytes(4).toString("hex")}`;
+  const NAMELESS = `ws_ithostc_${randomBytes(4).toString("hex")}`;
+  const ch = forWorkspace(WORKSPACE);
+  const now = Date.now();
+  const line = (secondsAgo: number, host: string, service: string, body: string, more: Partial<Parameters<typeof logRow>[0]> = {}) =>
+    logRow({
+      timestamp: chTimestamp(BigInt(now - secondsAgo * 1000) * NS_PER_MS),
+      workspace_id: WORKSPACE,
+      k8s_namespace: "",
+      k8s_pod: "",
+      service,
+      body,
+      resource_attributes: host ? { "host.name": host, "os.type": "linux" } : {},
+      ...more,
+    });
+  await seed.insert({
+    table: "logs",
+    format: "JSONEachRow",
+    values: [
+      line(1, "web-1", "nginx", "GET / 500", { severity_number: 17 }),
+      line(2, "web-2", "nginx", "GET / 500", { severity_number: 17 }),
+      line(3, "web-1", "sshd", "accepted"),
+      line(4, "fw01", "filterlog", "block"),
+      line(5, "", "cron", "done"),
+      // Kubernetes: a node that has a name, and an app that calls its pod its host.
+      line(6, "node-a", "cart", "ready", { k8s_namespace: "shop", k8s_pod: "cart-1" }),
+      line(7, "cart-2", "cart", "ready", { k8s_namespace: "shop", k8s_pod: "cart-2" }),
+      line(8, "ghost", "", "", { prompt: "a content carrier" }),
+      line(8 * 3_600, "old-1", "nginx", "GET / 200"),
+      ...Array.from({ length: LOG_SEARCH_CAP + 5 }, (_, i) => line(60 + i, "busy-1", "worker", `job ${i}`)),
+      line(1, "theirs-1", "nginx", "GET / 500", { workspace_id: NEIGHBOUR }),
+      line(1, "", "nginx", "GET / 500", { workspace_id: NAMELESS }),
+    ],
+  });
+  /** The answer with the servers in it, whenever they come. */
+  const settled = async (scope: typeof ch, filter: Parameters<typeof queryLogSearch>[1]) => {
+    const { logs, truncated, namespaces, servers, late } = await queryLogSearch(scope, filter);
+    const known = servers ?? (await late);
+    assert.ok(known, "listing the servers took too long");
+    return { logs, truncated, namespaces, ...known };
+  };
+  const read = (filter: Parameters<typeof queryLogSearch>[1]) => settled(ch, filter);
+  const bodies = async (filter: Parameters<typeof queryLogSearch>[1]) => (await read(filter)).logs.map((l) => `${l.service} ${l.body}`);
+
+  await t.test("the servers are those that wrote a line in the window, and a pod's own name is not one", async () => {
+    assert.deepEqual((await read({})).hosts, ["busy-1", "fw01", "node-a", "web-1", "web-2"]);
+    assert.deepEqual((await read({})).logs.slice(0, 6).map((l) => l.host), ["web-1", "web-2", "web-1", "fw01", "", "node-a"], "each line names its own");
+    assert.deepEqual((await read({ rangeMs: 9 * 3_600_000 })).hosts, ["busy-1", "fw01", "node-a", "old-1", "web-1", "web-2"]);
+    const span = { fromMs: now - 4_500, toMs: now - 1_500 };
+    assert.deepEqual((await read({ span })).hosts, ["fw01", "web-1", "web-2"]);
+  });
+
+  await t.test("another workspace's servers are not offered, and one without any has an empty list", async () => {
+    assert.deepEqual((await settled(forWorkspace(NEIGHBOUR), {})).hosts, ["theirs-1"]);
+    assert.deepEqual((await settled(forWorkspace(NAMELESS), {})).hosts, []);
+  });
+
+  await t.test("a server has its own services and pods, and every server stays in the list", async () => {
+    const web = await read({ host: "web-1" });
+    assert.deepEqual([web.services, web.pods, web.namespaces], [["nginx", "sshd"], [], ["shop"]]);
+    assert.deepEqual(web.hosts, ["busy-1", "fw01", "node-a", "web-1", "web-2"]);
+    const node = await read({ host: "node-a", namespace: "shop" });
+    assert.deepEqual([node.services, node.pods], [["cart"], ["cart-1"]]);
+    assert.deepEqual((await read({ namespace: "shop" })).hosts, web.hosts);
+  });
+
+  await t.test("it combines with every other filter, and the count is that of the lines", async () => {
+    const cases: [Parameters<typeof queryLogSearch>[1], string[]][] = [
+      [{ host: "web-1" }, ["nginx GET / 500", "sshd accepted"]],
+      [{ host: "web-1", service: "nginx" }, ["nginx GET / 500"]],
+      [{ host: "web-1", minSeverity: "error" }, ["nginx GET / 500"]],
+      [{ host: "web-1", q: "accepted" }, ["sshd accepted"]],
+      [{ host: "web-1", namespace: "shop" }, []],
+      [{ host: "node-a", namespace: "shop" }, ["cart ready"]],
+      [{ host: "web-1", span: { fromMs: now - 4_500, toMs: now - 1_500 } }, ["sshd accepted"]],
+      [{ host: "cart-2" }, ["cart ready"]],
+      [{ host: "web" }, []],
+      [{ host: "old-1" }, []],
+      [{ host: "theirs-1" }, []],
+    ];
+    for (const [filter, expected] of cases) {
+      assert.deepEqual(await bodies(filter), expected, JSON.stringify(filter));
+      assert.equal(await countLogLines(ch, filter), expected.length, `count of ${JSON.stringify(filter)}`);
+    }
+  });
+
+  await t.test("the cap counts the server's lines and not those of the others", async () => {
+    const busy = await read({ host: "busy-1" });
+    assert.deepEqual([busy.logs.length, busy.truncated], [LOG_SEARCH_CAP, true]);
+    assert.ok(busy.logs.every((l) => l.service === "worker"));
+    assert.equal(await countLogLines(ch, { host: "busy-1" }), LOG_SEARCH_CAP + 5);
+    assert.equal((await read({ host: "web-1" })).truncated, false);
   });
 });
 

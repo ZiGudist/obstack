@@ -15,6 +15,8 @@ const DATABASE = "obstack";
  * workspace to forget.
  */
 export interface ScopedClickHouse {
+  /** whose rows it reads, for what is kept between two requests; a stand-in in a test can have none */
+  readonly workspaceId?: string;
   /** A read past its time fails with `ReadTimeout`. `timeoutSeconds` is for one worth less than the 30 seconds the store allows. */
   queryRows<Row>(sql: string, params?: Record<string, unknown>, timeoutSeconds?: number, plan?: ReadPlan): Promise<Row[]>;
 }
@@ -209,6 +211,7 @@ export function forWorkspace(workspaceId: string): ScopedClickHouse {
     );
   }
   return {
+    workspaceId,
     queryRows<Row>(sql: string, params: Record<string, unknown> = {}, timeoutSeconds?: number, plan?: ReadPlan): Promise<Row[]> {
       return runScoped<Row>(workspaceId, sql, params, timeoutSeconds, plan);
     },

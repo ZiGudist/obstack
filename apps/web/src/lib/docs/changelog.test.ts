@@ -62,6 +62,7 @@ const BODY_PINS: Record<string, string> = {
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
   "2026-12-26-which-one-stopped",
+  "2026-12-26-logs-by-server",
   "2026-12-26-filter-charts",
   "2026-12-25-vercel-ai-streams",
   "2026-12-25-tables-with-room",

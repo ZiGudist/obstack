@@ -12,7 +12,9 @@ import {
 import { parseLogLineId } from "@/lib/log-line";
 import type { Severity } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { forStore } from "@/server/telemetry-store";
+import { Kept } from "@/server/kept";
+import { forStore, ReadTimeout } from "@/server/telemetry-store";
+import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
 import { splitSearchTerms } from "./traces";
 
 /**
@@ -86,7 +88,16 @@ export interface LogLine {
   namespace: string;
   /** `k8s_pod`, empty for senders that carry no k8s resource attributes */
   pod: string;
+  /** the sender's `host.name`: a server, a device, or in a pod often the pod itself */
+  host: string;
   traceId?: string;
+}
+
+/** Every server that wrote a line in the window, and the services and pods of the chosen one, or of all. */
+export interface LogServers {
+  hosts: string[];
+  services: string[];
+  pods: string[];
 }
 
 export interface LogSearchResult {
@@ -97,6 +108,9 @@ export interface LogSearchResult {
   namespaces: string[];
   services: string[];
   pods: string[];
+  /** Null when listing them took too long. Not there while they are being listed: then `late` answers with them. */
+  servers?: LogServers | null;
+  late?: Promise<LogServers | null>;
   /**
    * The reference clock this request bound its window to: the query's execution
    * time live, the mock clock in mock mode (D50). Row ages render against it
@@ -222,9 +236,11 @@ SELECT
     service,
     k8s_namespace,
     k8s_pod,
+    host,
     ${LINE_PRINT} AS print
 FROM (
     SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
+        resource_attributes['host.name'] AS host,
         ${SEVERITY_RANK} AS severity_rank`,
 `
     FROM obstack.logs
@@ -252,9 +268,10 @@ SELECT
     service,
     k8s_namespace,
     k8s_pod,
+    coalesce(resource_attributes ->> 'host.name', '') AS host,
     ${LINE_PRINT_PG} AS print
 FROM (
-    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod, resource_attributes,
         ${SEVERITY_RANK_PG} AS severity_rank`,
 `
     FROM telemetry.logs
@@ -283,23 +300,73 @@ ORDER BY ${ROW_ORDER}`];
  * and the carrier rule only, not by the other filters: an option list that shrank
  * to the pod already selected would be a control that eats itself. A name with no
  * renderable row in the window is not offered. `logOptions` takes out the services
- * and pods of other namespaces, which eats nothing: the namespaces all stay.
+ * and pods of other namespaces and servers, which eats nothing: those all stay.
  *
- * One read for the three lists, because each would go over the same window.
+ * One read for the three lists, because each would go over the same window. The
+ * servers have one of their own (`readServers`).
  */
-const OPTIONS_SQL = `
-SELECT DISTINCT k8s_namespace, service, k8s_pod
+const optionsSql = (columns: string) => `
+SELECT DISTINCT ${columns}
 FROM obstack.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
   AND ${NOT_CONTENT_CARRIER}`;
 
-const OPTIONS_SQL_PG = `
-SELECT DISTINCT k8s_namespace, service, k8s_pod
+const optionsSqlPg = (columns: string) => `
+SELECT DISTINCT ${columns}
 FROM telemetry.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= {since_ms:Int64} * 1000000
   AND ${NOT_CONTENT_CARRIER}`;
+
+const OPTION_COLUMNS = "k8s_namespace, service, k8s_pod";
+
+interface OptionRow {
+  k8s_namespace: string;
+  service: string;
+  k8s_pod: string;
+}
+
+type ServerRow = OptionRow & { host: string };
+
+/** How long listing the servers may take, in seconds, from when it starts. */
+const SERVERS_TIMEOUT_S = 5;
+const servers = new Kept<ServerRow[] | null>(60_000);
+
+/**
+ * Who wrote a line in the window, with the server it came from. Null when that took
+ * too long.
+ *
+ * The server is an attribute without an index. On Postgres its cost depends on how
+ * large the attributes are: short ones are in the line, and 3 million lines take
+ * 1.2 s. Over 2 kB they are kept apart from it, and a day of 1.6 million such lines
+ * takes half a minute, where the other lists take less than a second. So this is a
+ * read of its own, which nothing waits for, and it starts when the lines are there,
+ * so that it does not slow them down either.
+ *
+ * The other filters do not change the answer. It is kept for a minute, and a filter
+ * change takes it from there or joins the read that is under way. Nothing is kept
+ * for a scope that does not say whose it is.
+ */
+function readServers(ch: ScopedClickHouse, filter: LogFilter, params: Record<string, unknown>) {
+  const until = filter.span !== undefined;
+  const read = () =>
+    inTurn(dayReads, DAY_READ_WAIT_MS, () =>
+      ch.queryRows<ServerRow>(
+        forStore(
+          optionsSql(`${OPTION_COLUMNS}, resource_attributes['host.name'] AS host`) + (until ? UNTIL : ""),
+          optionsSqlPg(`${OPTION_COLUMNS}, coalesce(resource_attributes ->> 'host.name', '') AS host`) + (until ? UNTIL_PG : ""),
+        ),
+        { since_ms: params.since_ms, until_ms: params.until_ms },
+        SERVERS_TIMEOUT_S,
+      ),
+    ).catch((error: unknown) => {
+      if (!(error instanceof ReadTimeout)) console.error("[logs] the servers could not be listed", error);
+      return null;
+    });
+  if (!ch.workspaceId) return { read: read(), answer: undefined };
+  return servers.get(JSON.stringify([ch.workspaceId, filter.span ?? filter.rangeMs ?? DEFAULT_LOG_RANGE_MS]), read);
+}
 
 interface LogSearchRow {
   at_ns: string;
@@ -309,6 +376,7 @@ interface LogSearchRow {
   service: string;
   k8s_namespace: string;
   k8s_pod: string;
+  host: string;
   print: string;
 }
 
@@ -332,6 +400,7 @@ function toLogLines(rows: LogSearchRow[]): LogLine[] {
       service: row.service,
       namespace: row.k8s_namespace,
       pod: row.k8s_pod,
+      host: row.host,
       traceId: row.trace_id || undefined,
     };
   });
@@ -355,14 +424,19 @@ export function optionNames(names: string[]): string[] {
   return [...new Set(names)].filter((name) => name !== "").sort();
 }
 
-/** The filters' option lists, out of where the lines of a window come from. */
+/**
+ * The filters' option lists, out of where the lines of a window come from. In a pod
+ * `host.name` is often the pod's own name, which the pod filter has, so that one is
+ * no server.
+ */
 export function logOptions(
-  from: Pick<LogLine, "namespace" | "service" | "pod">[],
-  namespace?: string,
-): Pick<LogSearchResult, "namespaces" | "services" | "pods"> {
-  const chosen = namespace ? from.filter((line) => line.namespace === namespace) : from;
+  from: Pick<LogLine, "namespace" | "service" | "pod" | "host">[],
+  { namespace, host }: Pick<LogFilter, "namespace" | "host">,
+): LogServers & { namespaces: string[] } {
+  const chosen = from.filter((line) => (!namespace || line.namespace === namespace) && (!host || line.host === host));
   return {
     namespaces: optionNames(from.map((line) => line.namespace)),
+    hosts: optionNames(from.filter((line) => line.host !== line.pod).map((line) => line.host)),
     services: optionNames(chosen.map((line) => line.service)),
     pods: optionNames(chosen.map((line) => line.pod)),
   };
@@ -397,6 +471,9 @@ function searchParams(filter: LogFilter) {
  *
  * Both reads run through the ONE scope handed in (D113), so the window and its
  * option list can no more disagree about the workspace than about the clock.
+ *
+ * The servers are not waited for (`readServers`): this answers with them, or with
+ * the promise of them.
  */
 export async function queryLogSearch(
   ch: ScopedClickHouse,
@@ -405,17 +482,29 @@ export async function queryLogSearch(
   const { params, nowMs, terms, span } = searchParams(filter);
   const [rows, options] = await Promise.all([
     ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms, span).join(""), logRowsSqlPg(terms, span).join("")), params),
-    ch.queryRows<{ k8s_namespace: string; service: string; k8s_pod: string }>(
-      forStore(OPTIONS_SQL + (span ? UNTIL : ""), OPTIONS_SQL_PG + (span ? UNTIL_PG : "")),
+    ch.queryRows<OptionRow>(
+      forStore(optionsSql(OPTION_COLUMNS) + (span ? UNTIL : ""), optionsSqlPg(OPTION_COLUMNS) + (span ? UNTIL_PG : "")),
       { since_ms: params.since_ms, until_ms: params.until_ms },
     ),
   ]);
+  const { answer, read } = readServers(ch, filter, params);
+  const { namespaces, services, pods } = logOptions(options.map((row) => toSource({ ...row, host: "" })), { namespace: filter.namespace });
+  const toServers = (all: ServerRow[] | null): LogServers | null => {
+    if (!all) return null;
+    const { hosts, services, pods } = logOptions(all.map(toSource), filter);
+    return { hosts, services, pods };
+  };
   return {
     ...capLogRows(toLogLines(rows)),
-    ...logOptions(options.map((row) => ({ namespace: row.k8s_namespace, service: row.service, pod: row.k8s_pod })), filter.namespace),
+    namespaces,
+    services,
+    pods,
+    ...(answer ? { servers: toServers(answer.value) } : { late: read.then(toServers) }),
     nowMs,
   };
 }
+
+const toSource = (row: ServerRow) => ({ namespace: row.k8s_namespace, service: row.service, pod: row.k8s_pod, host: row.host });
 
 /**
  * The newest lines that match, for a page that shows a few of them beside other
@@ -651,7 +740,7 @@ export async function countLogLines(ch: ScopedClickHouse, filter: LogFilter): Pr
 /** The services that wrote a line in the last hour. */
 export async function logServices(ch: ScopedClickHouse): Promise<string[]> {
   const rows = await ch.queryRows<{ service: string }>(
-    forStore(OPTIONS_SQL, OPTIONS_SQL_PG),
+    forStore(optionsSql("service"), optionsSqlPg("service")),
     { since_ms: Date.now() - logRangeMs("1h") },
     LOG_COUNT_TIMEOUT_S,
   );

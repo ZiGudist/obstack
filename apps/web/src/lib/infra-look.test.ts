@@ -53,7 +53,7 @@ test("a fleet that is well has nothing on the list, and neither has a missing re
 
 test("the limits: at them is on the list, below them is not", () => {
   const disk = (used: number) => server("s", { fullestDisk: { mountpoint: "/data", used } });
-  assert.deepEqual(said(snapshot({ servers: [disk(0.85)] })), ["server s: disk /data 85% full"]);
+  assert.deepEqual(said(snapshot({ servers: [disk(0.85)] })), ["server s: disk /data is 85% full"]);
   assert.deepEqual(said(snapshot({ servers: [disk(0.849)] })), []);
   assert.deepEqual(said(snapshot({ servers: [server("s", { memoryUsed: 0.9 })] })), ["server s: memory 90%"]);
   assert.deepEqual(said(snapshot({ servers: [server("s", { memoryUsed: 0.89 })] })), []);
@@ -75,7 +75,7 @@ test("the most urgent first: what is gone, a disk, memory, restarts, and what is
     "node n1: not ready",
     "server gone: quiet since 2026-03-10 10:15 UTC",
     "pod shop/dead: failed",
-    "server full: disk / 97% full, memory 95%",
+    "server full: disk / is 97% full, memory 95%",
     "container web / db: memory 95% of its limit",
     "container web / job: restarted 12 times in 24h",
     "server old: quiet since 2026-03-07 09:30 UTC",

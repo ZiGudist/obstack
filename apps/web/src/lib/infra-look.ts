@@ -102,7 +102,7 @@ export function needsLook(s: InfraSnapshot, restarts: RestartCounts | null, nowM
     const { containers } = server;
     add("server", server.name, serverHref(server.name), [
       ...(server.quiet ? [silent(server.lastSeen)] : []),
-      ...(disk !== null && disk.used >= LOOK_DISK_FROM ? [[DISK, `disk ${disk.mountpoint} ${pct(disk.used)} full`] as const] : []),
+      ...(disk !== null && disk.used >= LOOK_DISK_FROM ? [[DISK, `disk ${disk.mountpoint} is ${pct(disk.used)} full`] as const] : []),
       ...(server.memoryUsed !== null && server.memoryUsed >= LOOK_MEMORY_FROM ? [[MEMORY, `memory ${pct(server.memoryUsed)}`] as const] : []),
       ...(containers !== null && containers.quietSince !== null ? [[RESTARTS, `no numbers about its containers since ${minuteUtc(containers.quietSince)}`] as const] : []),
     ]);

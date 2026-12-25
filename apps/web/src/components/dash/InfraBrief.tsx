@@ -109,13 +109,13 @@ function List({ items, restarts }: { items: InfraLook[]; restarts: string | null
       <ul>
         {items.slice(0, SHOWN).map((item) => (
           <li key={`${item.kind} ${item.name}`} className="border-b border-line/50 last:border-0">
-            {/* The reason goes under the name where the two have no room beside each other. */}
+            {/* On a phone the reason goes under the name. */}
             <Link href={item.href} className="group flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-[7px] font-mono text-[12px]">
               <span className="w-[66px] shrink-0 text-[10.5px] text-faint">{item.kind}</span>
               <span className="min-w-0 flex-1 basis-[170px] truncate text-mid group-hover:text-ink" title={item.name}>
                 {item.name}
               </span>
-              <span className="max-w-full wrap-anywhere" style={{ color: `var(--color-${item.down ? "err" : "warn"})` }}>
+              <span className="max-w-full wrap-anywhere max-sm:w-full max-sm:pl-[78px]" style={{ color: `var(--color-${item.down ? "err" : "warn"})` }}>
                 {item.words}
               </span>
             </Link>

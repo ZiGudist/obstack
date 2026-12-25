@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
+import { QuickstartSnippets } from "@/components/docs/QuickstartSnippets";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { integrateGuide } from "@/lib/integrate-guide";
 import {
@@ -460,5 +461,23 @@ test("D322: the docs render the snippets, and no page carries a copy of one", ()
         `${page.file}:${i + 1} hand-copies a snippet line — render it from @/components/docs/QuickstartSnippets instead: ${line.trim()}`,
       );
     }
+  }
+});
+
+// The snippets on the public page send to the reader's own computer. Someone who signed
+// up on the hosted version has to hear that before copying one.
+test("the public quickstart sends hosted sign-ups to the snippets in their workspace", () => {
+  const before = process.env.OBSTACK_APP_ORIGIN;
+  const said = () => JSON.stringify(QuickstartSnippets());
+  try {
+    delete process.env.OBSTACK_APP_ORIGIN;
+    assert.ok(!said().includes("Did you sign up on"), "an install of one's own has no other host to name");
+    process.env.OBSTACK_APP_ORIGIN = "https://app.example.test";
+    const page = said();
+    assert.ok(page.includes("Did you sign up on") && page.includes("app.example.test"));
+    assert.ok(page.indexOf("Did you sign up on") < page.indexOf("OTEL_EXPORTER_OTLP"), "it comes after the snippets");
+  } finally {
+    if (before === undefined) delete process.env.OBSTACK_APP_ORIGIN;
+    else process.env.OBSTACK_APP_ORIGIN = before;
   }
 });

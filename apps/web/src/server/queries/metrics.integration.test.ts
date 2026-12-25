@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
+import { postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
 // run with: docker compose -f deploy/compose/docker-compose.yml up -d --wait clickhouse
@@ -371,6 +372,55 @@ test("sum + histogram temperaments against a seeded ClickHouse", async (t) => {
       /invalid aggregation "last"/,
     );
   });
+});
+
+test("histograms with many bounds are added up over minutes and series, and never with ones of another size", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { histogramQuantile, queryMetricSeries } = await import("./metrics");
+  const ch = forWorkspace(WORKSPACE_ID);
+  const metric = `it.many.${randomBytes(6).toString("hex")}`;
+  const bucketStartS = (Math.floor(Date.now() / 1000 / 300) - 1) * 300;
+  const bounds = Array.from({ length: 19 }, (_, i) => (i + 1) * 10);
+  const counts = (seed: number) => Array.from({ length: 20 }, (_, i) => (i * 7 + seed * 5) % 11);
+  const histogram = (series_hash: number, minute: number, own: number[], bucket_counts: number[]) =>
+    point({
+      workspace_id: WORKSPACE_ID,
+      name: metric,
+      type: "histogram",
+      series_hash,
+      timestamp: chTimestamp(BigInt(bucketStartS + minute * 60) * NS_PER_SECOND),
+      bounds: own,
+      bucket_counts,
+      h_count: bucket_counts.reduce((sum, n) => sum + n, 0),
+      h_sum: 1,
+      attributes: { instance: String(series_hash) },
+    });
+  const all = [1, 2, 3, 4].map(counts);
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: all.map((bucketCounts, i) => histogram(300 + (i % 2), Math.floor(i / 2), bounds, bucketCounts)),
+  });
+
+  const merged = counts(0).map((_, i) => all.reduce((sum, one) => sum + one[i], 0));
+  const values = async (agg: "p50" | "p99") => {
+    const { series } = await queryMetricSeries(ch, { metric, type: "histogram", range: "6h", agg, groupBy: null, filters: {} });
+    return series[0].points.map((p) => p.v).filter((v) => v !== null);
+  };
+  for (const [agg, q] of [["p50", 0.5], ["p99", 0.99]] as const) {
+    assert.deepEqual(await values(agg), [histogramQuantile(bounds, merged, q)], agg);
+  }
+
+  // ClickHouse still adds these up by position.
+  if (!postgresTelemetry()) return;
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: [histogram(302, 0, [1, 2], [5, 5, 5]), { ...histogram(303, 0, [], []), h_count: 1_000_000 }],
+  });
+  assert.deepEqual(await values("p50"), [histogramQuantile(bounds, merged, 0.5)], "of those with buckets, the size with more values is shown");
 });
 
 // D378/D384: a name genuinely emitted as two types (a mapping bug, or two

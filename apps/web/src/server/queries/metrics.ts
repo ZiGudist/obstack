@@ -224,54 +224,100 @@ GROUP BY grp, wide_bucket
 ORDER BY grp, wide_bucket`;
 }
 
+/** How many of a histogram's counts are summed one by one. OpenTelemetry's own bounds make 16. */
+const PLAIN_COUNTS = 16;
+
+/**
+ * `telemetry.sum_counts` for histograms of one size, their number of counts. It calls
+ * into SQL for each row, so only the counts past `PLAIN_COUNTS` go through it.
+ */
+function sumCounts(size: string): string {
+  const plain = Array.from({ length: PLAIN_COUNTS }, (_, i) => `sum(hist_counts[${i + 1}])`).join(", ");
+  return `(ARRAY[${plain}])[1:${size}]
+        || telemetry.sum_counts(hist_counts[${PLAIN_COUNTS + 1}:]) FILTER (WHERE ${size} > ${PLAIN_COUNTS})`;
+}
+
+/**
+ * What an aggregation needs: of the points of one series in a bucket, and then of the
+ * series of a group. A chart of many servers reads hundreds of thousands of points, so
+ * nothing is computed that `pointValue` does not ask for.
+ */
+function pgColumns(type: MetricType, agg: MetricAgg): { ofSeries: string; ofGroup: string } {
+  const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
+  if (type === "sum") return both("sum(sum_delta) AS sum_delta");
+  if (type === "histogram") {
+    if (agg === "avg") return both("sum(h_sum) AS h_sum, sum(h_count) AS h_count");
+    const histogram = (size: string) => `max(bounds) AS bounds, ${sumCounts(size)} AS hist_counts, sum(h_count) AS h_count`;
+    return { ofSeries: `cardinality(hist_counts) AS size, ${histogram("cardinality(hist_counts)")}`, ofGroup: histogram("size") };
+  }
+  switch (agg) {
+    case "min":
+      return both("min(gauge_min) AS gauge_min");
+    case "max":
+      return both("max(gauge_max) AS gauge_max");
+    case "last": {
+      const last = "(array_agg(gauge_last ORDER BY gauge_last_at DESC))[1] AS gauge_last";
+      return { ofSeries: `${last}, max(gauge_last_at) AS gauge_last_at`, ofGroup: last };
+    }
+    default:
+      return {
+        ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
+        ofGroup: "sum(sum_delta) / sum(points) AS gauge_avg",
+      };
+  }
+}
+
 /**
  * The same read on Postgres, where a (series, minute) has one row and the name,
  * type and attributes are on the series. An average is kept as its sum and count.
- * `max(bounds)` is any of them: series that disagree on their bounds have no
- * common histogram on either store.
  *
- * The points are looked up series by series, and `OFFSET 0` is what keeps Postgres
- * from making a plain join of it. In a workspace that its statistics do not know
- * yet, that join read all the workspace's points again for each series, and one
+ * The points are looked up and added up series by series, which the GROUP BY inside
+ * the join also makes sure of. As a plain join, in a workspace that its statistics do
+ * not know yet, Postgres read all the workspace's points again for each series, and one
  * chart ran past the 30 seconds a read may take.
+ *
+ * Histograms with another number of counts have other bounds and cannot be added up.
+ * Where a group has both in one bucket, the ones with more values are shown.
+ * `max(bounds)` is any of them: series that disagree on their bounds alone have no
+ * common histogram on either store.
  */
-function seriesSqlPg(filterCount: number, grouped: boolean): string {
+function seriesSqlPg(type: MetricType, agg: MetricAgg, filterCount: number, grouped: boolean): string {
   const filterClauses = Array.from(
     { length: filterCount },
-    (_, i) => `\n  AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
+    (_, i) => `\n      AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
   ).join("");
-  const groupGate = grouped ? "\n  AND attributes ? {group_by:String}" : "";
+  const groupGate = grouped ? "\n      AND attributes ? {group_by:String}" : "";
   const groupExpr = grouped ? "(attributes ->> {group_by:String}) COLLATE pg_c_utf8" : "''";
+  const { ofSeries, ofGroup } = pgColumns(type, agg);
+  const sized = type === "histogram" && agg !== "avg";
   return `
-SELECT
-    ${groupExpr} AS grp,
-    telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000    AS bucket_epoch_s,
-    sum(sum_delta)                                                            AS sum_delta,
-    min(gauge_min)                                                            AS gauge_min,
-    max(gauge_max)                                                            AS gauge_max,
-    sum(sum_delta) / sum(points)                                              AS gauge_avg,
-    (array_agg(gauge_last ORDER BY gauge_last_at DESC))[1]                    AS gauge_last,
-    max(bounds)                                                               AS bounds,
-    coalesce(telemetry.sum_counts(hist_counts) FILTER (WHERE type = 'histogram'), '{}') AS hist_counts,
-    sum(h_sum)                                                                AS h_sum,
-    sum(h_count)                                                              AS h_count
-FROM telemetry.metric_series AS series
+SELECT${sized ? " DISTINCT ON (grp, bucket_epoch_s)" : ""}
+    grp,
+    bucket_epoch_s,
+    ${ofGroup}
+FROM (
+    SELECT workspace_id, series_hash, ${groupExpr} AS grp
+    FROM telemetry.metric_series
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND type::text = {type:String}${groupGate}${filterClauses}
+) AS series
 CROSS JOIN LATERAL (
-    SELECT *
+    SELECT
+        telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000 AS bucket_epoch_s,
+        ${ofSeries}
     FROM telemetry.metric_points_1m
     WHERE workspace_id = series.workspace_id
       AND series_hash = series.series_hash
       AND bucket >= {since_s:UInt32} * 1000000000
       AND bucket < {until_s:UInt32} * 1000000000
-    OFFSET 0
+    GROUP BY bucket_epoch_s${sized ? ", size" : ""}
 ) AS point
-WHERE series.workspace_id = {workspace_id:String}
-  AND name = {metric:String}
-  AND type::text = {type:String}${groupGate}${filterClauses}
-GROUP BY grp, bucket_epoch_s
-ORDER BY grp, bucket_epoch_s`;
+GROUP BY grp, bucket_epoch_s${sized ? ", size" : ""}
+ORDER BY grp, bucket_epoch_s${sized ? ", size > 0 DESC, sum(h_count) DESC, size" : ""}`;
 }
 
+/** On Postgres a row has only the columns its aggregation needs (`pgColumns`). */
 interface RollupRow {
   grp: string;
   bucket_epoch_s: number;
@@ -284,6 +330,11 @@ interface RollupRow {
   hist_counts: number[];
   h_sum: number;
   h_count: number;
+}
+
+/** The one place that takes a histogram from a row. */
+function rowQuantile(row: RollupRow, q: number): number | null {
+  return histogramQuantile(row.bounds, row.hist_counts, q);
 }
 
 /** `sum_delta / bucket-seconds` per the packet's own rate definition (D363 §3's `metric_points_1m` comment). */
@@ -316,13 +367,13 @@ function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeco
         case "avg":
           return row.h_count > 0 ? row.h_sum / row.h_count : null;
         case "p50":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.5);
+          return rowQuantile(row, 0.5);
         case "p90":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.9);
+          return rowQuantile(row, 0.9);
         case "p95":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.95);
+          return rowQuantile(row, 0.95);
         case "p99":
-          return histogramQuantile(row.bounds, row.hist_counts, 0.99);
+          return rowQuantile(row, 0.99);
         default:
           throw new Error(`unreachable: "${agg}" already validated against type "histogram"`);
       }
@@ -392,7 +443,10 @@ export async function queryMetricSeries(
   });
 
   const shape = [filterEntries.length, q.groupBy !== null] as const;
-  const rows = await ch.queryRows<RollupRow>(forStore(seriesSql(...shape), seriesSqlPg(...shape)), params);
+  const rows = await ch.queryRows<RollupRow>(
+    forStore(seriesSql(...shape), seriesSqlPg(q.type, q.agg, ...shape)),
+    params,
+  );
 
   // Rank groups by point count — "top 10 groups by point count", D363 §0.
   // Ungrouped queries have exactly one synthetic group (`grp === ""`), which

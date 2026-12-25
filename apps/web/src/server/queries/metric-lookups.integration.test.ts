@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { Client } from "pg";
+import { VALID_AGGS } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { bindForPostgres, postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
@@ -25,9 +26,14 @@ test("Postgres looks points up by their series, also in a workspace its statisti
   };
   await queryInfraSnapshot(recorder);
   await queryServerPage(recorder, "a", "24h");
-  const chart = { metric: "cpu", type: "gauge", agg: "avg", range: "1h" } as const;
-  await queryMetricSeries(recorder, { ...chart, groupBy: null, filters: {} });
-  await queryMetricSeries(recorder, { ...chart, groupBy: "state", filters: { host: "a" } });
+  const pages = sent.length;
+  for (const type of ["gauge", "sum", "histogram"] as const) {
+    for (const agg of VALID_AGGS[type]) {
+      const chart = { metric: "cpu", type, agg, range: "24h" } as const;
+      await queryMetricSeries(recorder, { ...chart, groupBy: null, filters: {} });
+      await queryMetricSeries(recorder, { ...chart, groupBy: "state", filters: { host: "a" } });
+    }
+  }
 
   const points = (workspace_id: string) =>
     seed.insert({
@@ -51,20 +57,25 @@ test("Postgres looks points up by their series, also in a workspace its statisti
     await points(unknown);
 
     let scans = 0;
-    for (const { sql, params } of sent) {
+    for (const [i, { sql, params }] of sent.entries()) {
+      const before = scans;
       const { text, values } = bindForPostgres(sql, { ...params, workspace_id: unknown });
       const plan = (await client.query(`EXPLAIN ${text}`, values)).rows.map((row) => row["QUERY PLAN"] as string);
-      plan.forEach((line, i) => {
+      plan.forEach((line, at) => {
         if (!line.includes(" on metric_points_1m")) return;
         scans++;
-        assert.match(plan[i + 1], /Index Cond: .*series_hash = /, `${sql}\n${plan.join("\n")}`);
+        assert.match(plan[at + 1], /Index Cond: .*series_hash = /, `${sql}\n${plan.join("\n")}`);
       });
+      if (i >= pages) assert.equal(scans - before, 1, "a chart reads the points once");
+      if (i === pages - 1) {
+        assert.equal(
+          scans,
+          7,
+          "Infrastructure's fresh values, its last day, its network and its containers, and one server's gauges, traffic and containers",
+        );
+      }
     }
-    assert.equal(
-      scans,
-      9,
-      "Infrastructure's fresh values, its last day, its network and its containers, one server's gauges, traffic and containers, and the two charts",
-    );
+    assert.equal(sent.length - pages, 22, "every aggregation, over the whole metric and as a filtered group");
   } finally {
     await client.end();
   }

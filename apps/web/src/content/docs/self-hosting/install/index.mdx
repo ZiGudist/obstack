@@ -47,6 +47,7 @@ Settings are in `.env`. After an edit, run `./install.sh` again.
 | `OBSTACK_RETENTION_DAYS` | days of telemetry to keep, 1 to 90 |
 | `OBSTACK_WEB_PORT`, `OBSTACK_OTLP_HTTP_PORT`, `OBSTACK_OTLP_GRPC_PORT` | the ports, if 3000, 4318 or 4317 is taken |
 | `OBSTACK_PROMETHEUS_REMOTE_WRITE` | `false` turns off the address for [Prometheus remote write](/docs/guides/prometheus-exporters#from-a-prometheus-that-you-already-run) |
+| `OBSTACK_LOKI_PUSH` | `false` turns off the address for [agents that send to Loki](/docs/guides/loki-agents) |
 | `OBSTACK_BIND` | `127.0.0.1` is this machine only. `0.0.0.0` lets other machines in |
 | `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com`. An alert's message links to the first |
 

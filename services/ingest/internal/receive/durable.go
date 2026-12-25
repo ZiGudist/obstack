@@ -56,7 +56,7 @@ func (s *Server) storeTraces(ctx context.Context, identity auth.Identity, td ptr
 	return rejected, nil
 }
 
-func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.Logs, unread unreadEntries) (rejected mapping.Rejected, err error) {
+func (s *Server) storeLogs(ctx context.Context, store LogStore, identity auth.Identity, ld plog.Logs, unread unreadEntries) (rejected mapping.Rejected, err error) {
 	shed := 0
 	if s.overQuota(identity.WorkspaceID) {
 		shed = s.sampleLogs(ld)
@@ -71,19 +71,19 @@ func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.
 	usage := usageOf(identity)
 	usage.Logs, usage.DroppedQuota = int64(records), int64(shed)
 	usage.DroppedDecode, usage.Refusal = int64(unread.count), unread.message()
-	rejected, err = s.cfg.Durable.StoreLogs(ctx, identity.WorkspaceID, ld, usage)
+	rejected, err = store.StoreLogs(ctx, identity.WorkspaceID, ld, usage)
 	if err != nil {
 		return rejected, err
 	}
-	s.countStoredDrop(s.cfg.Durable, identity, dropQuota, shed)
-	s.countStoredDrop(s.cfg.Durable, identity, dropUnstorable, rejected.Unstorable())
+	s.countStoredDrop(store, identity, dropQuota, shed)
+	s.countStoredDrop(store, identity, dropUnstorable, rejected.Unstorable())
 	if accepted := records - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalLogs).Add(float64(accepted))
-		if !s.cfg.Durable.CountsUsage() {
+		if !store.CountsUsage() {
 			s.meterAccepted(identity, 0, int64(accepted))
 		}
 	}
-	s.countStoredDrop(s.cfg.Durable, identity, dropUnread, unread.count)
+	s.countStoredDrop(store, identity, dropUnread, unread.count)
 	s.recordStoredRefusal(identity, refusalOf(unread, rejected))
 	return rejected, nil
 }
@@ -117,7 +117,7 @@ func usageOf(identity auth.Identity) metering.Usage {
 }
 
 // countStoredDrop is countDrop for records lost from an export that was stored.
-func (s *Server) countStoredDrop(store MetricStore, identity auth.Identity, reason dropReason, records int) {
+func (s *Server) countStoredDrop(store usageCounter, identity auth.Identity, reason dropReason, records int) {
 	if !store.CountsUsage() {
 		s.countDrop(identity, reason, records)
 	} else if records > 0 {

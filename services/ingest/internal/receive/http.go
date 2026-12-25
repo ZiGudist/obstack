@@ -91,6 +91,7 @@ func (s *Server) httpHandler() http.Handler {
 		mux.HandleFunc("POST "+changesPath, s.changesHandler)
 	}
 	mux.HandleFunc("POST "+RemoteWritePath, s.remoteWriteHandler)
+	mux.HandleFunc("POST "+LokiPushPath, s.lokiPushHandler)
 	return s.settleFirst(recoverPanics(mux))
 }
 

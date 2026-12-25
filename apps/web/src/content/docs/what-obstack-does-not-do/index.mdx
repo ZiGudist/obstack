@@ -86,10 +86,12 @@ parsed out of message text to manufacture a correlation.
 {/* D264b */}
 
 **Ingest receives OTLP, the Vercel and CloudWatch routes and the change-event
-route (`POST /v1/changes`), and nothing else** except Prometheus remote write, if you
-run obstack yourself. It reads no Pub/Sub, no Event Hub, no syslog, and no Fly.io,
-Railway or Heroku Cedar logs, and it has no Loki or Elasticsearch compatibility
-endpoint. For Google Cloud, Azure, Fly.io, Render's
+route (`POST /v1/changes`), and nothing else**, unless you run obstack yourself. Then it
+also takes Prometheus remote write, and logs from
+[agents that send to Loki](/docs/guides/loki-agents). Grafana can't read obstack as a
+Loki or a Prometheus. It reads no Pub/Sub, no Event Hub, no syslog, and no Fly.io,
+Railway or Heroku Cedar logs, and it has no Elasticsearch compatibility endpoint. For
+Google Cloud, Azure, Fly.io, Render's
 logs and Heroku Cedar, the guide has you run a small program in between that turns
 them into OTLP.
 

@@ -25,6 +25,7 @@ func TestLoadDefaults(t *testing.T) {
 		AdminAddr:     DefaultAdminAddr,
 		MigrateOnBoot: true,
 		RemoteWrite:   true,
+		LokiPush:      true,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -202,28 +203,33 @@ func TestLoadMode(t *testing.T) {
 	}
 }
 
-// Remote write is many small requests, so where each is paid for somebody has to ask
-// for it.
-func TestLoadRemoteWrite(t *testing.T) {
-	for _, tc := range []struct {
-		mode, value   string
-		want, wantErr bool
-	}{
-		{want: true},
-		{value: "false"},
-		{mode: ModeServerless},
-		{mode: ModeServerless, value: "true", want: true},
-		{value: "on", wantErr: true},
+// Remote write and the agents of Loki send many small requests, so where each is paid
+// for somebody has to ask for it.
+func TestLoadWhatIsOffInServerlessMode(t *testing.T) {
+	for name, on := range map[string]func(Config) bool{
+		EnvRemoteWrite: func(c Config) bool { return c.RemoteWrite },
+		EnvLokiPush:    func(c Config) bool { return c.LokiPush },
 	} {
-		t.Run(tc.mode+"/"+tc.value, func(t *testing.T) {
-			t.Setenv("CLICKHOUSE_DSN", "clickhouse://x@y:9000/obstack")
-			t.Setenv(EnvMode, tc.mode)
-			t.Setenv(EnvRemoteWrite, tc.value)
-			cfg, err := Load()
-			if (err != nil) != tc.wantErr || cfg.RemoteWrite != tc.want {
-				t.Errorf("RemoteWrite = %v, %v; want %v, an error: %v", cfg.RemoteWrite, err, tc.want, tc.wantErr)
-			}
-		})
+		for _, tc := range []struct {
+			mode, value   string
+			want, wantErr bool
+		}{
+			{want: true},
+			{value: "false"},
+			{mode: ModeServerless},
+			{mode: ModeServerless, value: "true", want: true},
+			{value: "on", wantErr: true},
+		} {
+			t.Run(name+"/"+tc.mode+"/"+tc.value, func(t *testing.T) {
+				t.Setenv("CLICKHOUSE_DSN", "clickhouse://x@y:9000/obstack")
+				t.Setenv(EnvMode, tc.mode)
+				t.Setenv(name, tc.value)
+				cfg, err := Load()
+				if (err != nil) != tc.wantErr || on(cfg) != tc.want {
+					t.Errorf("on: %v, %v; want %v, an error: %v", on(cfg), err, tc.want, tc.wantErr)
+				}
+			})
+		}
 	}
 }
 

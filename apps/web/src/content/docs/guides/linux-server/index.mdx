@@ -118,7 +118,10 @@ servers together, and the data has stopped only when none of them reports.
 - **No processes, and no Docker containers by itself.** It says that memory is short, not
   which program took it. For the containers there is a second collector, which needs the
   Docker socket: [See what each Docker container uses](/docs/guides/docker-containers).
-- **No log files** of the server itself.
+- **No log files** of the server itself. If you run obstack yourself,
+  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. For
+  the hosted version, use a collector with the
+  [`filelog` receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver).
 - **node_exporter does not put a server in the list.** Its metrics have other names. They
   are charts in Explore, and this collector can run beside it.
 - **Not Windows or macOS.** The receiver can do it, this file was not tried there.

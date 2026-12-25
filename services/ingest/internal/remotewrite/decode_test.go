@@ -12,6 +12,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite"
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite/remotewritetest"
+	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
 const limit = 1 << 20
@@ -79,14 +80,14 @@ func TestDecodeOfPrometheus(t *testing.T) {
 func TestDecodeChecksTheSizeFirst(t *testing.T) {
 	claim := binary.AppendUvarint(nil, 1<<32-1)
 	allocated := testing.AllocsPerRun(10, func() {
-		if _, err := remotewrite.Decode(claim, limit); !errors.Is(err, remotewrite.ErrTooLarge) {
+		if _, err := remotewrite.Decode(claim, limit); !errors.Is(err, snappyproto.ErrTooLarge) {
 			t.Fatalf("Decode = %v, want ErrTooLarge", err)
 		}
 	})
 	if allocated > 1 { // the map of the types
 		t.Errorf("Decode allocated %v times before it refused the size", allocated)
 	}
-	if _, err := remotewrite.Decode(snappy.Encode(nil, make([]byte, limit+1)), limit); !errors.Is(err, remotewrite.ErrTooLarge) {
+	if _, err := remotewrite.Decode(snappy.Encode(nil, make([]byte, limit+1)), limit); !errors.Is(err, snappyproto.ErrTooLarge) {
 		t.Errorf("Decode of one byte too many = %v, want ErrTooLarge", err)
 	}
 }

@@ -79,6 +79,9 @@ type Config struct {
 
 	// RemoteWrite takes Prometheus remote write; see EnvRemoteWrite.
 	RemoteWrite bool
+
+	// LokiPush takes what agents send to Loki; see EnvLokiPush.
+	LokiPush bool
 }
 
 // PlansApply reports whether plans limit anything here. Without them no export is
@@ -141,6 +144,11 @@ const EnvAppURL = "OBSTACK_APP_URL"
 // with one or two requests a minute.
 const EnvRemoteWrite = "OBSTACK_PROMETHEUS_REMOTE_WRITE"
 
+// EnvLokiPush turns the route for the agents of Grafana Loki on or off. Unset it is on,
+// and off in serverless mode, for the same reason: at their defaults each of them sends
+// once a second, and Docker's driver does so for every container.
+const EnvLokiPush = "OBSTACK_LOKI_PUSH"
+
 // EnvCronSecret is the name Vercel Cron reads its bearer secret from, so it is
 // the platform's spelling rather than an OBSTACK_ one.
 const EnvCronSecret = "CRON_SECRET"
@@ -190,6 +198,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	lokiPush, err := EnvBool(EnvLokiPush, !serverless)
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg := Config{
 		ClickHouseDSN:     dsn,
@@ -204,6 +216,7 @@ func Load() (Config, error) {
 		RevokeDevKey:      revokeDevKey,
 		AppURL:            loadAppURL(),
 		RemoteWrite:       remoteWrite,
+		LokiPush:          lokiPush,
 	}
 	if serverless {
 		if cfg.ListenAddr, err = loadPort(); err != nil {

@@ -6,7 +6,7 @@ import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraLate, type InfraSer
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
 import { serverHref } from "@/lib/server-history";
 import { Containers, CONTAINERS_NOTE } from "./Containers";
-import { MISSING, UtilBar } from "./parts";
+import { MISSING, STACK, UtilBar } from "./parts";
 
 /**
  * The servers: hosts that report on their own and are not nodes of a cluster. A
@@ -32,7 +32,7 @@ function Share({ share, href, label, of }: { share: number | null; href: string;
       </span>
       <span className="text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
       {of !== undefined && (
-        <span className="max-w-[170px] truncate text-[10px] text-faint" title={of}>
+        <span className={`max-w-[170px] truncate text-[10px] text-faint ${STACK.whole}`} title={of}>
           {of}
         </span>
       )}
@@ -44,9 +44,13 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   const overloaded = s.load5m !== null && s.cores !== null && s.load5m >= s.cores;
   const text = "text-mid hover:text-ink";
   const none = <span className="text-faint">{MISSING}</span>;
+  // A quiet server has no value at all. On a phone that would be a line for each.
+  const value = s.quiet ? "max-md:hidden" : STACK.cell;
   return (
-    <tr className={`font-mono text-[10.5px] ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}>
-      <td className="py-2.5 pr-3 pl-3.5">
+    <tr
+      className={`font-mono text-[10.5px] max-md:px-3.5 max-md:py-3 ${STACK.row} ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}
+    >
+      <td className={`py-2.5 pr-3 pl-3.5 ${STACK.name}`}>
         <span className="flex items-center gap-2">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -56,20 +60,20 @@ function ServerRow({ server: s }: { server: InfraServer }) {
             href={serverHref(s.name)}
             prefetch={false}
             title={s.name}
-            className="max-w-[220px] truncate font-mono text-[11.5px] text-ink hover:underline"
+            className={`max-w-[220px] truncate font-mono text-[11.5px] text-ink hover:underline ${STACK.whole}`}
           >
             {s.name}
           </Link>
         </span>
       </td>
-      <td className="py-2.5 pr-3 text-faint">
+      <td data-name="last seen" className={`py-2.5 pr-3 text-faint ${STACK.cell} ${s.quiet ? STACK.wide : ""}`}>
         {s.quiet ? (
           <span style={{ color: "var(--color-err)" }}>{`quiet since ${minuteUtc(s.lastSeen)}`}</span>
         ) : (
           s.lastSeen.slice(11, 16)
         )}
       </td>
-      <td className="py-2.5 pr-3">
+      <td data-name="uptime" className={`py-2.5 pr-3 ${value}`}>
         {s.uptimeSeconds === null ? (
           none
         ) : (
@@ -78,13 +82,13 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         )}
       </td>
-      <td className="py-2.5 pr-3">
+      <td data-name="cpu" className={`py-2.5 pr-3 ${value}`}>
         <Share share={s.cpuUsed} href={serverChartHref(s, "cpu")} label={`Processor of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-3">
+      <td data-name="memory" className={`py-2.5 pr-3 ${value}`}>
         <Share share={s.memoryUsed} href={serverChartHref(s, "memory")} label={`Memory of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-3">
+      <td data-name="fullest disk" className={`py-2.5 pr-3 ${value} ${STACK.wide}`}>
         <Share
           share={s.fullestDisk?.used ?? null}
           of={s.fullestDisk?.mountpoint}
@@ -92,7 +96,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           label={`Disks of ${s.name}`}
         />
       </td>
-      <td className="py-2.5 pr-3">
+      <td data-name="load / cores" className={`py-2.5 pr-3 ${value} ${STACK.wide}`}>
         {s.load5m === null ? (
           none
         ) : (
@@ -106,8 +110,8 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         )}
       </td>
-      {[s.networkInBytesPerSecond, s.networkOutBytesPerSecond].map((rate, i) => (
-        <td key={i} className="py-2.5 pr-3 text-right">
+      {Object.entries({ "net in": s.networkInBytesPerSecond, "net out": s.networkOutBytesPerSecond }).map(([name, rate]) => (
+        <td key={name} data-name={name} className={`py-2.5 pr-3 text-right ${value}`}>
           {rate === null ? (
             none
           ) : (
@@ -117,7 +121,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           )}
         </td>
       ))}
-      <td className="py-2.5 pr-3.5 text-right">
+      <td className={`py-2.5 pr-3.5 text-right ${STACK.logs}`}>
         {s.hasLogs && (
           <Link
             href={`/app/logs?host=${encodeURIComponent(s.name)}`}
@@ -155,8 +159,8 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
       {totalServers > 0 && (
         <>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="w-full border-collapse whitespace-nowrap">
-              <thead>
+            <table className={`w-full border-collapse whitespace-nowrap ${STACK.table}`}>
+              <thead className={STACK.head}>
                 <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
                   <th className="py-2 pr-3 pl-3.5 font-medium">server</th>
                   <th className="py-2 pr-3 font-medium">last seen</th>
@@ -170,13 +174,13 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
                   <th className="py-2 pr-3.5 text-right font-medium">logs</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-md:block">
                 {servers.map((server) => (
                   <Fragment key={server.name}>
                     <ServerRow server={server} />
                     {server.containers !== null && (
-                      <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
-                        <td colSpan={10} className="pr-3.5 pb-2.5 pl-7">
+                      <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0 max-md:block">
+                        <td colSpan={10} className="pr-3.5 pb-2.5 pl-7 max-md:block max-md:pl-3.5">
                           <Containers server={server} containers={server.containers} late={late} />
                         </td>
                       </tr>

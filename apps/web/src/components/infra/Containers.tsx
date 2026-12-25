@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { fmtBytes, fmtUptime } from "@/lib/format";
 import type { InfraContainer, InfraContainers, InfraLate, InfraServer } from "@/lib/infra-types";
 import { containerChartHref, containersLine, containersMemoryHref, minuteUtc } from "@/lib/infra-words";
-import { MISSING, UtilBar } from "./parts";
+import { MISSING, STACK, UtilBar } from "./parts";
 
 /**
  * The Docker containers of one server, closed under its row: how many there are and
@@ -23,7 +23,7 @@ function Memory({ container: c, server }: { container: InfraContainer; server: s
   const share = c.memoryLimitBytes === null ? null : Math.round((c.memoryBytes / c.memoryLimitBytes) * 100);
   return (
     <Link href={containerChartHref(server, c, "memory")} prefetch={false} aria-label={`Memory of ${c.name}`} className="group flex items-center gap-2">
-      <span className="w-10 shrink-0">{share !== null && <UtilBar pct={share} />}</span>
+      <span className={`w-10 shrink-0 ${share === null ? "max-md:hidden" : ""}`}>{share !== null && <UtilBar pct={share} />}</span>
       <span className="text-mid group-hover:text-ink">{fmtBytes(c.memoryBytes)}</span>
       {c.memoryLimitBytes !== null && <span className="text-[10px] text-faint">{`${share}% of ${fmtBytes(c.memoryLimitBytes)}`}</span>}
     </Link>
@@ -70,22 +70,22 @@ async function LateRestarts({ container, server, late }: { container: InfraConta
  */
 function ContainerRow({ container: c, server, late }: { container: InfraContainer; server: string; late?: InfraLate["restarts"] }) {
   return (
-    <tr className="border-t border-line/50">
-      <td className="py-1.5 pr-4 sm:pr-6">
+    <tr className={`border-t border-line/50 max-md:py-2 ${STACK.row}`}>
+      <td className={`py-1.5 pr-4 sm:pr-6 ${STACK.name}`}>
         <span className="flex items-center gap-2">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
             style={{ background: c.stoppedSince === null ? "var(--color-ok)" : "var(--color-faint)" }}
           />
-          <span className={`max-w-[120px] truncate sm:max-w-[260px] ${c.stoppedSince === null ? "text-ink" : "text-mid"}`} title={c.name}>
+          <span className={`max-w-[260px] truncate ${STACK.whole} ${c.stoppedSince === null ? "text-ink" : "text-mid"}`} title={c.name}>
             {c.name}
           </span>
         </span>
       </td>
-      <td className="py-1.5 pr-4 sm:pr-6">
+      <td data-name="memory" className={`py-1.5 pr-4 sm:pr-6 ${STACK.cell} ${STACK.wide}`}>
         <Memory container={c} server={server} />
       </td>
-      <td className="py-1.5 pr-4 sm:pr-6 text-right">
+      <td data-name="cpu" className={`py-1.5 pr-4 sm:pr-6 text-right ${STACK.cell}`}>
         {c.cpuPercent === null ? (
           none
         ) : (
@@ -94,7 +94,7 @@ function ContainerRow({ container: c, server, late }: { container: InfraContaine
           </Link>
         )}
       </td>
-      <td className="py-1.5 pr-4 sm:pr-6 text-right">
+      <td data-name="restarts 24h" className={`py-1.5 pr-4 sm:pr-6 text-right ${STACK.cell}`}>
         {late ? (
           <Suspense fallback={<span className="text-faint">…</span>}>
             <LateRestarts container={c} server={server} late={late} />
@@ -103,7 +103,7 @@ function ContainerRow({ container: c, server, late }: { container: InfraContaine
           <Restarts container={c} server={server} restarts={c.restarts} />
         )}
       </td>
-      <td className="py-1.5 pr-4 sm:pr-6">
+      <td data-name="uptime" className={`py-1.5 pr-4 sm:pr-6 ${STACK.cell} ${STACK.wide}`}>
         {c.stoppedSince !== null ? (
           <span className="text-faint">{`stopped since ${minuteUtc(c.stoppedSince)}`}</span>
         ) : c.uptimeSeconds === null ? (
@@ -114,7 +114,7 @@ function ContainerRow({ container: c, server, late }: { container: InfraContaine
           </Link>
         )}
       </td>
-      <td className="py-1.5 text-right">
+      <td className={`py-1.5 text-right ${STACK.logs}`}>
         {c.hasLogs && (
           <Link
             href={`/app/logs?${new URLSearchParams({ host: server, service: c.name })}`}
@@ -141,7 +141,7 @@ export function Containers({ server, containers, late }: { server: InfraServer; 
   const biggest = containers.list.filter((c) => c.memoryBytes !== null).slice(0, NAMED);
   return (
     <details className="group/containers">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-faint hover:text-ink [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer max-md:flex-wrap list-none items-center gap-1.5 text-faint hover:text-ink [&::-webkit-details-marker]:hidden">
         <ChevronRight className="h-3 w-3 shrink-0 transition-transform group-open/containers:rotate-90 motion-reduce:transition-none" />
         <span className="text-mid">{containersLine(containers)}</span>
         {biggest.map((c) => (
@@ -154,8 +154,8 @@ export function Containers({ server, containers, late }: { server: InfraServer; 
           </span>
         ))}
       </summary>
-      <table className="mt-2 mb-1 ml-[18px] border-collapse whitespace-nowrap">
-        <thead>
+      <table className={`mt-2 mb-1 ml-[18px] border-collapse whitespace-nowrap max-md:ml-0 ${STACK.table}`}>
+        <thead className={STACK.head}>
           <tr className="text-left text-[10px] uppercase tracking-widest text-faint">
             <th className="pb-1.5 pr-4 sm:pr-6 font-medium">container</th>
             <th className="pb-1.5 pr-4 sm:pr-6 font-medium">memory</th>
@@ -165,13 +165,13 @@ export function Containers({ server, containers, late }: { server: InfraServer; 
             <th className="pb-1.5 text-right font-medium">logs</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-md:block">
           {containers.list.map((c) => (
             <ContainerRow key={c.name} container={c} server={server.name} late={late} />
           ))}
         </tbody>
       </table>
-      <p className="mt-1.5 mb-1 ml-[18px] text-[10px] text-faint">
+      <p className="mt-1.5 mb-1 ml-[18px] text-[10px] max-md:ml-0 text-faint">
         {containers.total > containers.list.length &&
           `showing the ${containers.list.length} biggest by memory of ${containers.total} containers · `}
         <Link href={containersMemoryHref(server.name)} prefetch={false} className="hover:text-ink hover:underline">

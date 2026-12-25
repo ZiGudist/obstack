@@ -114,7 +114,7 @@ test("A2/D392: the page and the live component read no fixture and ship no clien
 
 test("the tables keep a number on its line, and a name that is cut can still be read", () => {
   for (const [label, src] of [["pods", LIVE], ["servers", SERVERS], ["containers", CONTAINERS]] as const) {
-    assert.match(src, /<table className="[^"]*\bwhitespace-nowrap\b[^"]*">/, `${label}: a cell can break into several lines`);
+    assert.match(src, /<table className=\{`[^`]*\bwhitespace-nowrap\b[^`]*`\}>/, `${label}: a cell can break into several lines`);
     // The containers are inside the servers' table and scroll with it.
     if (label !== "containers") assert.match(src, /overflow-x-auto[^"]*">[\s\S]*?<table/, `${label}: what does not fit cannot be scrolled to`);
     for (const [tag] of src.matchAll(/<(?:span|Link)\s(?:(?!=>)[^>]|=>)*?\btruncate\b(?:(?!=>)[^>]|=>)*>/g)) {
@@ -123,7 +123,23 @@ test("the tables keep a number on its line, and a name that is cut can still be 
   }
   // Without a width of its own the cell grows with the name, and pushes the numbers out.
   assert.match(LIVE, /<th className="w-full min-w-\[190px\][^"]*">pod<\/th>/);
-  assert.match(LIVE, /<td className="max-w-0 [^"]*">\s*<span\s+className="block truncate/);
+  assert.match(LIVE, /<td className=\{`max-w-0 [^`]*`\}>\s*<span\s+className=\{`block truncate/);
+});
+
+test("on a phone every value stands behind the name of its column", () => {
+  const PARTS = code(read("../../../components/infra/parts.tsx"));
+  assert.match(PARTS, /cell: "[^"]*max-md:before:content-\[attr\(data-name\)\]/);
+  for (const [label, src] of [["pods", LIVE], ["servers", SERVERS], ["containers", CONTAINERS]] as const) {
+    const headings = [...src.matchAll(/<th className="[^"]*">([^<]+)<\/th>/g)].map(([, name]) => name);
+    assert.equal(headings.at(-1), "logs", label);
+    // The heading is gone there, so a cell that lost its name, or has another one, would mislead.
+    const named = [...src.matchAll(/<td\s+data-name="([^"]+)"|"(net \w+)": s\.network/g)].map((found) => found[1] ?? found[2]);
+    assert.deepEqual(named, headings.slice(1, -1), `${label}: between the name and the link to the logs`);
+    assert.match(src, /<table className=\{`[^`]*\$\{STACK\.table\}`\}>\s*<thead className=\{STACK\.head\}>/, label);
+    for (const [tag] of src.matchAll(/<td\s(?:(?!=>)[^>]|=>)*>/g)) {
+      assert.match(tag, /STACK\.(?:name|cell|logs)\}|\$\{value\}|colSpan/, `${label}: a cell that is laid out as in a table: ${tag}`);
+    }
+  }
 });
 
 test("D459: the states of the cluster are on the live surface with their exact sentences", () => {
@@ -345,7 +361,7 @@ test("D458: the recs panel states its basis, its three sentences and its per-sta
 
 test("what comes later has its place from the start, and says so when it does not come", () => {
   // Around the one cell: around a server's list, the list would close under the reader's hand.
-  assert.match(CONTAINERS, /<td className="[^"]*text-right">\s*\{late \? \(\s*<Suspense fallback=\{<span className="text-faint">…<\/span>\}>\s*<LateRestarts [^>]*\/>\s*<\/Suspense>/);
+  assert.match(CONTAINERS, /<td data-name="restarts 24h" className=\{`[^`]*text-right[^`]*`\}>\s*\{late \? \(\s*<Suspense fallback=\{<span className="text-faint">…<\/span>\}>\s*<LateRestarts [^>]*\/>\s*<\/Suspense>/);
   assert.equal(CONTAINERS.match(/<Suspense/g)?.length, 1);
   assert.equal(SERVERS.includes("Suspense"), false);
   assert.match(CONTAINERS, />\s*not read\s*<\/Link>/);

@@ -13,7 +13,7 @@ import {
   type RightsizingRec,
 } from "@/lib/infra-types";
 import { count, countLine, minuteUtc } from "@/lib/infra-words";
-import { MISSING, UtilBar } from "./parts";
+import { MISSING, STACK, UtilBar } from "./parts";
 import { Servers } from "./Servers";
 
 /**
@@ -235,7 +235,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
         {nodes.map((n) => (
           <div key={n.name} className="rounded-lg border border-line bg-surface p-3.5">
             <div className="flex items-center justify-between">
-              <p className="truncate font-mono text-[12px] text-ink">{n.name}</p>
+              <p className={`truncate font-mono text-[12px] text-ink ${STACK.whole}`}>{n.name}</p>
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{
@@ -277,8 +277,8 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
               {`showing ${INFRA_POD_CAP} of ${totalPods} pods`}
             </p>
           )}
-          <table className="w-full border-collapse whitespace-nowrap">
-            <thead>
+          <table className={`w-full border-collapse whitespace-nowrap ${STACK.table}`}>
+            <thead className={STACK.head}>
               <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
                 <th className="w-full min-w-[190px] py-2 pr-4 pl-3.5 font-medium">pod</th>
                 <th className="py-2 pr-4 font-medium">node</th>
@@ -289,28 +289,34 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                 <th className="py-2 pr-3.5 text-right font-medium">logs</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block">
               {pods.map((p) => (
-                <tr key={`${p.namespace}/${p.name}`} className="border-b border-line/50 last:border-0">
-                  <td className="max-w-0 py-2.5 pr-4 pl-3.5">
+                <tr
+                  key={`${p.namespace}/${p.name}`}
+                  className={`border-b border-line/50 last:border-0 max-md:px-3.5 max-md:py-3 ${STACK.row}`}
+                >
+                  <td className={`max-w-0 py-2.5 pr-4 pl-3.5 ${STACK.name}`}>
                     <span
-                      className="block truncate font-mono text-[11.5px] text-ink"
+                      className={`block truncate font-mono text-[11.5px] text-ink ${STACK.whole}`}
                       title={`${p.namespace}/${p.name}`}
                     >
                       {`${p.namespace}/${p.name}`}
                     </span>
                   </td>
-                  <td className="py-2.5 pr-4">
+                  <td data-name="node" className={`py-2.5 pr-4 font-mono text-[10.5px] ${STACK.cell} ${STACK.wide}`}>
                     <span
-                      className="block max-w-[130px] truncate font-mono text-[10px] text-faint"
+                      className={`block max-w-[130px] truncate font-mono text-[10px] text-faint ${STACK.whole}`}
                       title={p.node ?? undefined}
                     >
                       {p.node ?? MISSING}
                     </span>
                   </td>
-                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">{p.phase ?? MISSING}</td>
+                  <td data-name="phase" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell}`}>
+                    {p.phase ?? MISSING}
+                  </td>
                   <td
-                    className="py-2.5 pr-4 text-right font-mono text-[11.5px]"
+                    data-name="restarts"
+                    className={`py-2.5 pr-4 text-right font-mono text-[11.5px] max-md:text-[10.5px] ${STACK.cell}`}
                     style={{
                       color:
                         p.restarts === null || p.restarts === 0
@@ -322,13 +328,13 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                   >
                     {p.restarts === null ? MISSING : p.restarts}
                   </td>
-                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">
+                  <td data-name="memory" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell} ${STACK.wide}`}>
                     {usageCell(p.memWorkingSetBytes, p.memLimitBytes, fmtBytes)}
                   </td>
-                  <td className="py-2.5 pr-4 font-mono text-[10.5px] text-mid">
+                  <td data-name="cpu" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell} ${STACK.wide}`}>
                     {usageCell(p.cpuUsageCores, p.cpuLimitCores, fmtCores)}
                   </td>
-                  <td className="py-2.5 pr-3.5 text-right">
+                  <td className={`py-2.5 pr-3.5 text-right ${STACK.logs}`}>
                     {/* D61: pod intent is the logs surface's POD FILTER, with
                         the whole name — free text there reads the log body
                         only (D51(e)). */}

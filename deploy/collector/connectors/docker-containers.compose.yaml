@@ -55,7 +55,9 @@ services:
     environment:
       OBSTACK_INGEST_ENDPOINT: ${OBSTACK_INGEST_ENDPOINT:?set it to the HTTP address of your ingest}
       OBSTACK_COLLECTOR_API_KEY: ${OBSTACK_COLLECTOR_API_KEY:?set it to your obstack API key}
-      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:?set it to host.name=the name of this server}
+      # Not taken from a variable of the same name: some versions of Docker replace
+      # that one before Compose can read it, and the server's name would be lost.
+      OTEL_RESOURCE_ATTRIBUTES: host.name=${SERVER_NAME:?set it to the name of this server}
     volumes:
       - ./docker-containers.yaml:/etc/otelcol-contrib/config.yaml:ro
       - docker-read:/run/docker-read:ro

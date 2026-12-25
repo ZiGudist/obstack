@@ -165,10 +165,11 @@ kubectl create secret generic obstack-web \
 ```
 
 ```yaml
+retentionDays: 30         # 1 to 90, for every workspace
 clickhouse:
   existingSecret: obstack-stores
   storage:
-    size: 100Gi           # events per day × retention, with headroom
+    size: 100Gi           # what arrives in a day × retentionDays, with headroom
 postgres:
   existingSecret: obstack-stores
   storage:
@@ -194,6 +195,9 @@ ingest:
       secretName: obstack-otlp-tls
 ```
 
+Choose the ClickHouse size before the first install, because Kubernetes refuses a new
+one later. The default, 20Gi, has room for about 700 MB a day at 30 days.
+
 Your application's pods send to the ingest Service inside the cluster —
 `http://<release>-ingest.<namespace>.svc:4318` — and never need the Ingress;
 ingest's Ingress is for senders outside it (a laptop, a CI job posting a
@@ -213,7 +217,7 @@ components. A cluster with no route to the internet brings the certificate
 instead — issued off the node by a DNS challenge and loaded as the Secret; the
 air-gapped section below.
 
-### 4. Install, sign up, and the plan
+### 4. Install and sign up
 
 ```bash
 helm install obstack deploy/helm/obstack -f my-values.yaml --timeout 900s --wait
@@ -224,32 +228,19 @@ curl -sI https://obstack.<your-domain>/login | head -1    # 200, over TLS
 Sign up at `/signup`; the first account creates the workspace, and the General
 tab of Settings prints its workspace id.
 
-A fresh workspace is on the `free` plan — the hosted product's quota and
-retention (the numbers are on [Billing and plans](/docs/billing-and-plans)) —
-and the billing rail that would move it is the hosted product's, not yours:
-`OBSTACK_BILLING_MODE` stays `fake` here, so there is no checkout to run. Real
-traffic crosses the free quota in hours, and what follows is head sampling and
-a short retention sweep — an install evaluating obstack on that plan is
-evaluating a throttled one. Move the workspace to `pro` by one row; the row is
-the one authority everything reads:
-
-```bash
-kubectl exec statefulset/obstack-postgres -- psql -U obstack -d obstack -c \
-  "INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ('<workspace id>', 'pro')
-   ON CONFLICT (workspace_id) DO UPDATE SET plan_id = 'pro', updated_at = now();"
-```
-
-A self-hosted install has no reason to carry the hosted product's plan table at
-all; a `self-hosted` plan, or retention as a chart value, is the open question
-this row stands in for, and until it is answered the row is the stated posture.
+Your install has no plans and no quotas. Every span and log line you send is stored,
+and every workspace keeps its data for `retentionDays`; [Retention](/docs/retention) says
+how the old data goes. Only the metric series have a limit, 25,000 for each workspace.
+`plans.enabled: true` gives each workspace a plan of the hosted product instead, with its
+days and its limits.
 
 ### 5. The two keys: the seeded one and the one you issue
 
 The Postgres migrations seed `ok_dev_local` — a public credential, printed in
 this repository — so that a clean boot has a key for the collector, the demo
 pod and every harness. Once ingest's Ingress is up, that is a write door anyone
-can open into `ws_demo`: not your workspace, but your ClickHouse, your quota
-and a log stream nobody asked for. Right after signing up, in this order:
+can open into `ws_demo`: not your workspace, but your ClickHouse's disk and a
+log stream nobody asked for. Right after signing up, in this order:
 
 1. Issue an `ingest` key in Settings → API keys (the default scope; the key is
    shown once).
@@ -302,12 +293,12 @@ span, a cost priced at ingest, and the collector's correlated logs beside it.
 
 `web.explainMode` is `fake` unless you set it: the panel explains a trace with
 the fake provider and says so. `anthropic`, with the key in the web Secret's
-`explain-api-key`, makes Explain and incident RCA real; runs are metered per
-plan, and a missing key is a per-request refusal, never a boot failure. A value
-outside those two fails `helm template`.
+`explain-api-key`, makes Explain and incident RCA real. Runs have no monthly
+limit, and each one is on your key's bill. A missing key is a per-request refusal,
+never a boot failure. A value outside those two fails `helm template`.
 
 The same setting connects the agent. In `anthropic` mode it answers questions and
-looks into alerts by itself, on the same monthly runs; each workspace can switch
+looks into alerts by itself, on the same key; each workspace can switch
 the alerts part off on the agent's page. In `fake` mode there is no agent, and
 its page says so.
 
@@ -358,6 +349,12 @@ brought as the TLS Secret the Ingresses name, so no certificate authority is
 contacted from inside.
 
 ### 10. Upgrades, and the first numbers
+
+Read the chart README's "Upgrading to" part for the new version first. 0.10.0 can need
+much more disk. A workspace that you had not moved to `pro` kept 7 days and now keeps 30:
+four times as much. And past the plan's monthly limit one trace in ten was stored, where
+now all are: up to ten times as much a day. `retentionDays: 7` keeps the 7 days, and
+`plans.enabled: true` keeps both as they were.
 
 An upgrade is a reviewed values file with a new sha and digest, then
 `helm upgrade obstack deploy/helm/obstack -f my-values.yaml --timeout 300s --wait`.

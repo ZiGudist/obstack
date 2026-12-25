@@ -654,8 +654,8 @@ the `sdk` profile's three sample services — all built from the repository root
 | Service | Host port | What only it proves |
 |---------|-----------|---------------------|
 | `sdk-sample-py` | 8010 | the Python SDK's four-layer trace, and the correlated logs its root-logger handler produces (D84) |
-| `sdk-sample-ts` | 8100 | obstack-js on `ai` 6, where `generateText` is opted in per call with `experimental_telemetry`, plus both instrumented `openai` surfaces — chat completions and the Responses API (D308) |
-| `sdk-sample-ts-ai7` | 8110 | obstack-js on `ai` 7, where the same `generateText` call passes **no telemetry option at all**: the span is on by default, and an app carrying no obstack option landing the same four layers is the only way to show it (D307). A copy of `sdk-sample-ts` otherwise — see its `package.json` `//twin` note for the complete list of differences. |
+| `sdk-sample-ts` | 8100 | the TypeScript SDK on `ai` 6, where `generateText` is opted in per call with `experimental_telemetry`, plus both instrumented `openai` surfaces — chat completions and the Responses API (D308) |
+| `sdk-sample-ts-ai7` | 8110 | the TypeScript SDK on `ai` 7, where the same `generateText` call passes **no telemetry option at all**: the span is on by default, and an app carrying no obstack option landing the same four layers is the only way to show it (D307). A copy of `sdk-sample-ts` otherwise — see its `package.json` `//twin` note for the complete list of differences. |
 
 It fires one documented request at each, and asserts, printing one `ok`/`FAIL`
 line per claim: four layers under one `trace_id` with the full D8 set and a

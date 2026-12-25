@@ -141,21 +141,21 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-npm install obstack-js
+npm install obstack
 ```
 
 It needs Node 20 or newer.
 
 ```ts
 // telemetry.ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 ```
 
 ```ts
 import "./telemetry.js"; // first
 import OpenAI from "openai";
-import { traceAgent, traceTool } from "obstack-js";
+import { traceAgent, traceTool } from "obstack";
 
 const openai = new OpenAI();
 

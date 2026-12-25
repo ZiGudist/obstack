@@ -28,7 +28,7 @@ export type ResolvedEndpoints = { http: string | null; grpc: string | null };
 /** The lines that install our own packages. The SDK pages of the docs show them too. */
 export const SDK_INSTALL = {
   python: "pip install 'obstack-py[fastapi]'",
-  typescript: "npm install obstack-js",
+  typescript: "npm install obstack",
 };
 
 /**
@@ -161,7 +161,7 @@ export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${key}
       `${SDK_INSTALL.typescript}
 
 // telemetry.ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 
 // your entry point: this line goes FIRST, above every other import

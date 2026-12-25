@@ -94,7 +94,7 @@ test("obstack's own SDKs are named once: what they are, and that the user has to
   const rule = text.split("\n3. ")[1].split("\n4. ")[0];
   const says = rule.replace(/\s+/g, " ");
   assert.ok(says.startsWith("**Install standard OpenTelemetry packages.**"));
-  assert.ok(says.includes("SDKs of its own, `obstack-py` on PyPI and `obstack-js` on npm"));
+  assert.ok(says.includes("SDKs of its own, `obstack-py` on PyPI and `obstack` on npm"));
   // The guide's default is no message text, and theirs is all of it.
   assert.ok(says.includes("send prompts and answers in full, so add one only if the user asks for it"));
   // Together with a recipe, an SDK counts each call twice.

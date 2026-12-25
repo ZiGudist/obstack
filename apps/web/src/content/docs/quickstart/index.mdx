@@ -89,7 +89,7 @@ stale gets refreshed by a button, not by waiting.
 - **In Next.js, keep the model client out of the bundle.** If you call `openai` or
   `@anthropic-ai/sdk` yourself, add the ones you use to your Next.js config:
   `serverExternalPackages: ["openai", "@anthropic-ai/sdk"]`. Inside the bundle an
-  instrumentation can't reach them. With obstack-js you can pass the client to
+  instrumentation can't reach them. With the TypeScript SDK you can pass the client to
   [`wrap()`](/docs/sdks/typescript#nextjs) instead.
 - **Check what is actually instrumented.** The pages of the
   [Python](/docs/sdks/python#what-is-instrumented) and the

@@ -18,7 +18,7 @@
  * which agent step is running, which tool it reached for — are the two
  * `traceAgent` / `traceTool` calls in agent.ts.
  */
-import { init } from "obstack-js";
+import { init } from "obstack";
 
 const sdk = init();
 

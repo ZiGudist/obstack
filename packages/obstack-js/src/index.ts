@@ -1,7 +1,7 @@
 /**
  * obstack-js — the whole public surface.
  *
- *   import { init } from "obstack-js";
+ *   import { init } from "obstack";
  *   init();
  *
  * in a file that is imported first, then `traceAgent` / `traceTool` around

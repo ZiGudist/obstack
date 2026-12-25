@@ -72,7 +72,7 @@ const providers: Awaited<ReturnType<typeof fakeProvider>>[] = [];
 before(async () => {
   // Real paths, as Node has them: macOS keeps its temporary directory behind a link.
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "obstack-js-")));
-  const obstack = path.join(root, "node_modules", "obstack-js");
+  const obstack = path.join(root, "node_modules", "obstack");
   mkdirSync(obstack, { recursive: true });
   cpSync(path.join(PACKAGE, "package.json"), path.join(obstack, "package.json"));
   await run(process.execPath, [
@@ -182,7 +182,7 @@ const COMMONJS = `
       return next(url, context);
     },
   });
-  const obstack = require("obstack-js");
+  const obstack = require("obstack");
   obstack.init();
   const { OpenAI } = require("openai");
   const { Anthropic } = require("@anthropic-ai/sdk");
@@ -195,10 +195,10 @@ const IMPORT_CLIENTS = `
   import Anthropic from "@anthropic-ai/sdk";
 `;
 const IMPORT_REST = `
-  import * as obstack from "obstack-js";
+  import * as obstack from "obstack";
   import { allCalls, betaCalls, openaiAt, plainCalls, run } from "./client-calls.mjs";
 `;
-const TELEMETRY = `import { init } from "obstack-js"; init();`;
+const TELEMETRY = `import { init } from "obstack"; init();`;
 const ALL = `await run(obstack, allCalls({ OpenAI, Anthropic }));`;
 const SOME = `await run(obstack, plainCalls({ OpenAI, Anthropic }));`;
 const BETA = `await run(obstack, betaCalls({ Anthropic }));`;
@@ -297,7 +297,7 @@ describe("one call is one model call", { concurrency: 4 }, () => {
   test("with init() called twice, and by a second copy of obstack-js", async () => {
     const app = `${IMPORT_CLIENTS}${IMPORT_REST}
       import { cpSync } from "node:fs";
-      cpSync("../node_modules/obstack-js", "node_modules/copy", { recursive: true });
+      cpSync("../node_modules/obstack", "node_modules/copy", { recursive: true });
       const copy = await import("copy");
       if (copy.init === obstack.init) throw new Error("there is only one copy");
       const handles = [obstack.init(), obstack.init(), copy.init()];
@@ -452,7 +452,7 @@ describe("streamText is recorded, whichever way the application loads it", { con
     "app.mjs": `import { streamText } from "ai"; ${IMPORT_REST} obstack.init(); await run(obstack, ${calls});`,
     "app.cjs": `
       const { streamText } = require("ai");
-      const obstack = require("obstack-js");
+      const obstack = require("obstack");
       obstack.init();
       import("./client-calls.mjs").then(({ run }) => run(obstack, ${calls}));`,
   };
@@ -497,7 +497,7 @@ test("an ES module gets the span of a request it serves", async () => {
 test("a CommonJS application that loads a client before init() is told so, once", async () => {
   const app = `
     const { OpenAI } = require("openai");
-    const obstack = require("obstack-js");
+    const obstack = require("obstack");
     obstack.init();
     obstack.init();
   `;

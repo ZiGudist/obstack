@@ -24,7 +24,7 @@
  */
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateText } from "ai";
-import { traceAgent, traceTool } from "obstack-js";
+import { traceAgent, traceTool } from "obstack";
 import OpenAI from "openai";
 import { PORT } from "./config";
 

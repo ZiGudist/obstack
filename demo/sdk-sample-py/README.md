@@ -109,7 +109,7 @@ one request lands 3 spans (agent, tool, llm); with `init()` first, 7 spans and a
 four layers.
 
 So the two lines sit at the top of `main.py`, above the imports, and the imports
-below them carry `# noqa: E402`. This is the same rule `obstack-js` states for
+below them carry `# noqa: E402`. This is the same rule the TypeScript SDK states for
 JavaScript — `init()` before the instrumented imports.
 
 ## The model provider

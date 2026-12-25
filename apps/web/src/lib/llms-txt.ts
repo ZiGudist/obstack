@@ -45,7 +45,7 @@ export function llmsTxt(sections: readonly LlmsSection[]): string {
     "- It serves a read-only MCP endpoint, so a coding agent can read the traces.",
     "- The core is AGPL-3.0 and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
     ...(host ? [`- There is a hosted version at ${host}, with a free plan.`] : []),
-    "- The SDKs are obstack-py on PyPI and obstack-js on npm. The package called obstack on PyPI is somebody else's.",
+    "- The SDKs are obstack-py on PyPI and obstack on npm. The package called obstack on PyPI is somebody else's.",
     "",
     "## Start",
     "",

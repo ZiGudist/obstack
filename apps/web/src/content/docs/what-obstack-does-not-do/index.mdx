@@ -12,13 +12,13 @@ instead of finding it in production.
 
 {/* D259 */}
 
-**There is no logging-framework bridge in obstack-js:** it registers an
+**There is no logging-framework bridge in the TypeScript SDK:** it registers an
 OpenTelemetry `LoggerProvider`, but there is no bridge from `console`, `pino` or
 `winston`, so ordinary log calls are not captured.
 
 {/* D259 */}
 
-**obstack-js does not record `generateObject` and `streamObject` on `ai` 7**, the newest
+**The TypeScript SDK does not record `generateObject` and `streamObject` on `ai` 7**, the newest
 Vercel AI SDK. It does on `ai` 5 and 6, and on 7 it records `generateText` and
 `streamText` with `Output.object()`. A streamed chat completion of `openai` has no token counts unless the app
 asks OpenAI for them, and a stream that the app stops reading has only the counts that
@@ -32,7 +32,7 @@ came before.
 `responses.retrieve(id, { stream: true })` are not covered, and below `openai`
 4.87 the Responses module does not exist at all.
 
-**obstack-js does not find a model client that is inside your bundle.** In
+**The TypeScript SDK does not find a model client that is inside your bundle.** In
 `next dev` one line on the console says so, except for `openai` 4. Elsewhere, do not
 count on a warning. Pass the client to `wrap()`, or keep the packages outside: with
 esbuild that is `--packages=external`, and with Next.js
@@ -40,9 +40,9 @@ esbuild that is `--packages=external`, and with Next.js
 
 {/* D302 */}
 
-**Register obstack-js or `@ai-sdk/otel`, not both.** Both emit an llm span for
+**Register the TypeScript SDK or `@ai-sdk/otel`, not both.** Both emit an llm span for
 the same `ai` 7 model call, so registering them together doubles the llm layer
-of every trace and the cost column with it; obstack-js has no way to detect the
+of every trace and the cost column with it; the TypeScript SDK has no way to detect the
 other and stand down.
 
 {/* D316 */}

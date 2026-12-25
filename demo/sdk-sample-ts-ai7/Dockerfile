@@ -22,7 +22,7 @@ FROM node:22.24.0-slim
 
 WORKDIR /app
 
-COPY --from=sdk /sdk/obstack-js-0.1.0.tgz ./
+COPY --from=sdk /sdk/obstack-0.1.0.tgz ./
 COPY demo/sdk-sample-ts-ai7/package.json ./
 RUN npm install --no-audit --no-fund
 

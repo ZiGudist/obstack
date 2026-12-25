@@ -89,7 +89,7 @@ test("the TypeScript coverage table's peer ranges are package.json's", () => {
   };
   const flatPage = flat(pages.typescript);
   const entries = Object.entries(pkg.peerDependencies);
-  assert.equal(entries.length, 3, "obstack-js declares a different number of optional peers now");
+  assert.equal(entries.length, 3, "the TypeScript SDK declares a different number of optional peers now");
   for (const [name, range] of entries) {
     assert.ok(
       flatPage.includes(`${name} ${range}`),

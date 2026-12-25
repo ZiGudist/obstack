@@ -3,7 +3,7 @@ dist/
 
 # The obstack-js tarball is packed out of packages/obstack-js on every run
 # (D79), so it is a build product, never a committed artifact.
-obstack-js-*.tgz
+obstack-[0-9]*.tgz
 
 # No committed lockfile: the tarball above changes on every pack, and a
 # lockfile pinning its integrity hash would be stale the moment the SDK is

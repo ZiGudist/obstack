@@ -24,7 +24,7 @@ import { getAuth } from "@/server/auth";
 import { listAvatarEtags } from "@/server/avatars";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
-import { getUsage } from "@/server/usage";
+import { getUsage, resetsOn } from "@/server/usage";
 import { listWorkspaceChoices } from "@/server/workspaces";
 
 /**
@@ -38,22 +38,6 @@ const MOCK_BANNER: UsageBannerProps = {
   eventQuota: mockUsage.events.quota,
   resets: mockUsage.resetsOn,
 };
-
-/**
- * The period rolls over at the start of the month after the one being metered —
- * `periodStart` is the UTC month start (D163), so the reset is that month plus
- * one. Formatted here, in UTC, because the banner is a client component and a
- * date formatted there is formatted in two timezones across hydration.
- */
-function resetsOn(periodStart: Date): string {
-  const next = new Date(Date.UTC(periodStart.getUTCFullYear(), periodStart.getUTCMonth() + 1, 1));
-  return next.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 /**
  * The live shell's banner numbers, from THE usage definition (D171) — the same

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ConnectionsHub } from "@/components/connections/ConnectionsHub";
+import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { getEventOutlook } from "@/server/event-outlook";
 import {
   getAcceptedRates,
   getIngestHealth,
@@ -35,7 +37,8 @@ export const metadata: Metadata = { title: "Connections — obstack" };
  * S3.3 exit bundle §6.4) — all three reads are the flush's own rows, so what this
  * page shows per key is what ingest counted, formatted, with the freshest health
  * row's `updated_at` carried as the panel's "as of". No span query counts the
- * same events a second way.
+ * same events a second way. How long the month's events last comes from the same
+ * flush's ledger; only the name of the service that sends the most is the telemetry's.
  */
 export default async function ConnectionsPage() {
   if (dataMode !== "live") {
@@ -49,13 +52,14 @@ export default async function ConnectionsPage() {
   // workspace off a null.
   if (!session) redirect("/login");
 
-  // Three reads, in parallel: the cumulative health rows every live surface uses,
-  // and the windowed rate and the refusals only this panel renders (D260 — kept
-  // separate reads so the onboarding poll does not pay for what it never shows).
-  const [health, rates, refusals] = await Promise.all([
+  // In parallel: the cumulative health rows every live surface uses, and the windowed
+  // rate, the refusals and the outlook only this page renders (D260 — kept separate
+  // reads so the onboarding poll does not pay for what it never shows).
+  const [health, rates, refusals, outlook] = await Promise.all([
     getIngestHealth(session.workspaceId, queryRows),
     getAcceptedRates(session.workspaceId, queryRows),
     getRefusals(session.workspaceId, queryRows),
+    getEventOutlook(session.workspaceId, queryRows, forWorkspace(session.workspaceId)),
   ]);
   const refusalsOf = (keyId: string) => {
     const of = refusals.get(keyId);
@@ -87,6 +91,7 @@ export default async function ConnectionsPage() {
         })),
         asOf: health.asOf ? asMinute(health.asOf) : null,
         limited: plansApply(),
+        outlook,
         rateWindowMinutes: RATE_WINDOW_MINUTES,
         refusalDays: REFUSAL_DAYS,
       }}

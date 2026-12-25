@@ -73,6 +73,8 @@ export type ConnectedPanel =
       asOf: string | null;
       /** False where no plan applies (`server/plan-limits.ts`), so nothing is ever sampled. */
       limited: boolean;
+      /** Said when the plan's events are used up before the month is over (`server/event-outlook.ts`). */
+      outlook: string | null;
       /**
        * How many complete minutes `ratePerMin` was averaged over. It arrives as
        * a prop rather than being imported because the definition lives in the
@@ -186,6 +188,10 @@ export function ConnectionsHub({
           />
         </div>
       </div>
+
+      {data.mode === "live" && data.outlook && (
+        <p className="mb-4 max-w-prose text-[13px] leading-relaxed wrap-anywhere text-ink">{data.outlook}</p>
+      )}
 
       {/* connected sources — live: this workspace's keys and what has actually
           arrived on them; demo: the fabricated sample rows (D208). The tour

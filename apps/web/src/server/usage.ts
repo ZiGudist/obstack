@@ -189,6 +189,22 @@ export const getUsage = cache(
   },
 );
 
+/** The period rolls over at the start of the month after the one that is metered (D163). */
+export const periodEnd = (periodStart: Date): Date =>
+  new Date(Date.UTC(periodStart.getUTCFullYear(), periodStart.getUTCMonth() + 1, 1));
+
+/**
+ * That moment as a date. Formatted on the server, in UTC, because a date formatted in a
+ * client component is formatted in two timezones across hydration.
+ */
+export const resetsOn = (periodStart: Date): string =>
+  periodEnd(periodStart).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
 /**
  * Every plan we sell, read from the catalog rather than restated in TypeScript.
  * The billing surface shows what a plan costs and includes from these rows, and

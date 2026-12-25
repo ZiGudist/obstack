@@ -462,9 +462,15 @@ function plans() {
     /WHEN 'free' THEN (\d+) WHEN 'pro' THEN (\d+)/,
   );
   assert.ok(quota, "0006_explain_quota.sql no longer sets both explain quotas");
+  // Every plan has the migration's number, and the hosted free plan the lower one that
+  // is set in the hosted database.
+  const series = repo("services/ingest/pgmigrations/0023_series_limit.sql").match(/series_limit INT NOT NULL DEFAULT (\d+)/);
+  assert.ok(series, "0023_series_limit.sql no longer gives every plan a series limit");
+  const hosted = repo("deploy/vercel/README.md").match(/UPDATE plans SET series_limit = (\d+) WHERE id = '"'free'"'/);
+  assert.ok(hosted, "deploy/vercel/README.md no longer sets the hosted free plan's series limit");
   return {
-    free: { ...row("free"), explain: Number(quota[1]) },
-    pro: { ...row("pro"), explain: Number(quota[2]) },
+    free: { ...row("free"), series: Number(hosted[1]), explain: Number(quota[1]) },
+    pro: { ...row("pro"), series: Number(series[1]), explain: Number(quota[2]) },
   };
 }
 
@@ -477,6 +483,7 @@ test("every plan number in the docs is a column in the seeded catalog", () => {
   for (const row of [
     `| Price | $${free.price} | $${pro.price} / month |`,
     `| Events per month | ${fmt(free.events)} | ${fmt(pro.events)} |`,
+    `| Active metric series | ${fmt(free.series)} | ${fmt(pro.series)} |`,
     `| Retention | ${free.retention} days | ${pro.retention} days |`,
     `| Explain runs per month | ${free.explain} | ${pro.explain} |`,
   ]) {

@@ -55,8 +55,9 @@ func keyIDOf(workspaceID string) string { return "key_" + workspaceID }
 // otherwise a test asserting that two reads share one table would be asserting
 // that a map returned the same struct twice.
 type stateRows struct {
-	overQuota bool
-	overrides []pricing.Rate
+	overQuota   bool
+	seriesLimit int
+	overrides   []pricing.Rate
 }
 
 // fakeState is the other round trip: the two statements the workspace-state
@@ -73,7 +74,7 @@ func (f *fakeState) fn(_ context.Context, workspaceID string) (State, error) {
 		return State{}, f.err
 	}
 	r := f.rows[workspaceID]
-	return State{OverQuota: r.overQuota, Prices: pricing.Default.WithOverrides(r.overrides)}, nil
+	return State{OverQuota: r.overQuota, SeriesLimit: r.seriesLimit, Prices: pricing.Default.WithOverrides(r.overrides)}, nil
 }
 
 func newTestStore(t *testing.T, rows map[string]string) (*Store, *fakeLookup, *fakeClock) {
@@ -354,6 +355,45 @@ func TestWorkspaceStateRefreshesPiggybackOnTokenResolution(t *testing.T) {
 	if s.State("ws_a").OverQuota {
 		t.Error("State still reports over quota after the refresh read it clear")
 	}
+}
+
+// The series limit outlives what the rest of the state does not: a refresh that is due,
+// under way or failing. Otherwise a free workspace would have Pro's limit for a moment
+// after every TTL, and for all of an outage of ours. A changed plan is in force with
+// the next refresh.
+func TestTheSeriesLimitIsTheLastOneRead(t *testing.T) {
+	s, _, state, clock := newStateStore(t,
+		map[string]string{"ok_live_known": "ws_a"},
+		map[string]stateRows{"ws_a": {overQuota: true, seriesLimit: 3_000}},
+	)
+	want := func(when string, limit int) {
+		t.Helper()
+		if got := s.SeriesLimit("ws_a"); got != limit {
+			t.Errorf("%s the limit is %d, want %d", when, got, limit)
+		}
+	}
+	state.err = errors.New("postgres is away")
+	mustResolve(t, s, "ok_live_known", "ws_a")
+	want("before the first read", 0)
+
+	state.err = nil
+	mustResolve(t, s, "ok_live_known", "ws_a")
+	want("on free", 3_000)
+
+	clock.advance(keyCacheTTL)
+	want("once a refresh is due", 3_000)
+	state.err = errors.New("postgres is away")
+	clock.advance(24 * time.Hour)
+	mustResolve(t, s, "ok_live_known", "ws_a")
+	want("while Postgres is away", 3_000)
+	if s.State("ws_a").OverQuota {
+		t.Error("the quota did not fail open")
+	}
+
+	state.err = nil
+	state.rows["ws_a"] = stateRows{seriesLimit: 25_000}
+	mustResolve(t, s, "ok_live_known", "ws_a")
+	want("after the upgrade", 25_000)
 }
 
 // State is a map read and nothing else: the consume path calls it per request,

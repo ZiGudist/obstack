@@ -14,7 +14,6 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite"
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite/remotewritetest"
-	"github.com/ZiGudist/obstack/services/ingest/internal/write"
 )
 
 func startRemoteWrite(t *testing.T) *slsEnv {
@@ -177,18 +176,20 @@ func TestRemoteWriteIsOffInServerlessMode(t *testing.T) {
 
 // The cap refuses new series and nothing else: what is already sent goes on.
 func TestRemoteWriteAtTheSeriesCap(t *testing.T) {
+	const free = 3_000
 	e := startRemoteWrite(t)
+	e.exec(t, "UPDATE plans SET series_limit = $1 WHERE id = 'free'", free)
 	learned := remotewrite.Request{Types: map[string]string{"up": "gauge", "other": "gauge"}}
 	learned.Series = []remotewrite.Series{remotewritetest.Series("up", time.Now().UnixMilli(), 1)}
 	if status, _, body, _ := e.remoteWrite(t, learned); status != http.StatusNoContent {
 		t.Fatalf("status %d (%s), want 204", status, body)
 	}
 	var many remotewrite.Request
-	for i := range write.DefaultSeriesCap + 9 {
+	for i := range free + 9 {
 		many.Series = append(many.Series, remotewritetest.Series("other", time.Now().UnixMilli(), 1, "n", fmt.Sprint(i)))
 	}
 	status, samples, body, _ := e.remoteWrite(t, many)
-	if status != http.StatusBadRequest || samples != fmt.Sprint(write.DefaultSeriesCap-1) || !strings.Contains(body, "25000 active series") {
+	if status != http.StatusBadRequest || samples != fmt.Sprint(free-1) || !strings.Contains(body, "3,000 active series") {
 		t.Errorf("status %d, %s samples, %q; want 400 and all but 10", status, samples, body)
 	}
 	if status, _, body, _ := e.remoteWrite(t, learned); status != http.StatusNoContent {

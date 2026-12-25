@@ -97,7 +97,7 @@ func NewDirect(cfg Config) (*Direct, error) {
 		return nil, fmt.Errorf("open clickhouse: %w", err)
 	}
 	d := &Direct{opts: opts, prices: pricesFor(cfg)}
-	d.metrics = newMetricTurns(cfg.SeriesCap, d.activeSeries)
+	d.metrics = newMetricTurns(cfg, d.activeSeries)
 	d.baselines = pgtelemetry.Baselines{Pool: cfg.Pool, HasRows: func(ctx context.Context, workspaceID string, series []uint64) (map[uint64]bool, error) {
 		return hasRows(ctx, *d.conn.Load(), workspaceID, series)
 	}}

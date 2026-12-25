@@ -42,12 +42,6 @@ const (
 	DefaultFlushInterval = time.Second
 )
 
-// DefaultSeriesCap is the D363 §2 cardinality cap admitted through
-// mapping.NewSeriesCache: 25,000 active series per workspace, sized to cover a
-// mid-size k8s cluster's metrics volume with headroom while still catching a
-// label-explosion bug within minutes.
-const DefaultSeriesCap = 25_000
-
 // Column lists are spelled out rather than left to INSERT's positional default:
 // the writer must keep setting `layer` on every row (D22), and a schema change
 // that silently shifted a column would otherwise mis-type data instead of
@@ -100,17 +94,16 @@ type Config struct {
 	MaxRows       int
 	FlushInterval time.Duration
 
-	// SeriesCap bounds the per-workspace active-series count
-	// mapping.NewSeriesCache admits (D376). Defaults to DefaultSeriesCap; tests
-	// lower it to prove the cap without generating 25,000 series.
+	// SeriesCap is how many active series a workspace may have, asked once per
+	// metrics export (D376). Nil means mapping.DefaultSeriesCap for every one.
 	//
-	// TEST SEAM ONLY (D385): the cap is a product constant, cross-pinned to
-	// the web's SERIES_CAP by a parity test — never wire this to an env var,
-	// a flag, or chart values. Making it deployment-configurable is a
-	// pre-registered advisor escalation whose precondition is a web-visible
-	// source of the effective value (D13): a cap the product cannot state is
-	// not one an operator should be able to move.
-	SeriesCap int
+	// It answers with the plan's `series_limit`, which the web app reads from the same
+	// row to say what a workspace's limit is, and with the default where no plan
+	// applies, which a parity test pins to the web's SERIES_CAP. That is what D385
+	// asked for before the cap could differ at all: a source of the effective number
+	// that the product can state (D13). An env var, a flag or a chart value is still
+	// not one.
+	SeriesCap func(workspaceID string) int
 
 	// Prices resolves the price table a workspace's spans are costed with: the
 	// embedded list with that workspace's D108 overrides layered on, built once
@@ -166,15 +159,11 @@ func New(ctx context.Context, cfg Config) (*Writer, error) {
 	if interval <= 0 {
 		interval = DefaultFlushInterval
 	}
-	seriesCap := cfg.SeriesCap
-	if seriesCap <= 0 {
-		seriesCap = DefaultSeriesCap
-	}
 
 	// Boot reconciliation (D376): a process that just started must not re-reject
 	// a series merely because it has not personally seen it yet, so the cache
 	// starts seeded from what obstack.metric_series already considers active.
-	seriesCache := mapping.NewSeriesCache(seriesCap)
+	seriesCache := newSeriesCache(cfg)
 	if err := seedSeriesCache(ctx, conn, seriesCache); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("seed series cache: %w", err)
@@ -196,6 +185,13 @@ func New(ctx context.Context, cfg Config) (*Writer, error) {
 	w.stopRefresh = stop
 	w.refreshing.Go(func() { w.keepSeriesFresh(refreshCtx) })
 	return w, nil
+}
+
+// newSeriesCache is the cache both writers admit series through.
+func newSeriesCache(cfg Config) *mapping.SeriesCache {
+	cache := mapping.NewSeriesCache(mapping.DefaultSeriesCap)
+	cache.CapOf = cfg.SeriesCap
+	return cache
 }
 
 // keepSeriesFresh repeats the boot reconciliation every seriesRefresh, as metricTurns
@@ -288,7 +284,7 @@ func (w *Writer) ConsumeLogs(_ context.Context, workspaceID string, ld plog.Logs
 }
 
 // ConsumeMetrics maps and enqueues a decoded metrics export through the shared
-// SeriesCache (D376): admission against the 25k-series cap happens inside
+// SeriesCache (D376): admission against the workspace's cap happens inside
 // MetricRows itself, never here — this method plumbs the cache in and hands
 // what was rejected back across the receive.Consumer boundary, which is what
 // lets receive.go tell the sender and lets its countDrop fire both drop surfaces

@@ -276,9 +276,10 @@ DaemonSet; the cluster receiver's much wider `list`/`watch` set is gated on
 **The series budget.** Per node: 3 from the kubelet plus 4 from the cluster
 collector. Per pod: 2 plus 1. Per container: 2 plus 5. So one
 single-container pod costs about **10 series**, and a 50-node cluster running
-30 pods per node lands near **15k** — inside the store's 25k active-series
-cap, where "active" means seen within the current UTC day, so pod churn
-counts once per day rather than forever. A cluster materially larger than
+30 pods per node lands near **15k** — inside the 25k active series that a
+workspace has in an install of your own and on the hosted Pro plan. The hosted
+free plan has 3k: about 290 such pods on 10 nodes. "Active" means seen within
+the current UTC day, so pod churn counts once per day rather than forever. A cluster materially larger than
 that is where the whitelist stops being enough and the cap needs revisiting.
 
 **Validating `config.yaml` off-cluster** takes two extras the other config

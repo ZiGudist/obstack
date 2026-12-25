@@ -309,7 +309,8 @@ them, such as Go's `go_gc_duration_seconds`:
   without a value, because nothing was measured lately, is left out.
 
 Each of these is a series, once for every combination of attributes. A summary with
-five quantiles is seven, and all count towards the workspace's 25,000 active series.
+five quantiles is seven, and all count towards the workspace's active series: 3,000 on
+the hosted [free plan](/docs/billing-and-plans), 25,000 on Pro and on your own install.
 
 To send what a Prometheus server scrapes today, see
 [Bring your Prometheus exporters in](/docs/guides/prometheus-exporters).

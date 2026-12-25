@@ -170,7 +170,7 @@ func overCap(points int) mapping.Rejected {
 // HTTP and an OK over gRPC, because an exporter must not send those points again.
 func TestRejectedPointsAreAPartialSuccess(t *testing.T) {
 	const want = `Data points rejected. 1 (first metric: "queue.depth"): each would start a new series, and the ` +
-		`workspace is at its limit of 25000 active series. Send fewer series, for example without ids or URLs ` +
+		`workspace is at its limit of 25,000 active series. Send fewer series, for example without ids or URLs ` +
 		`as attributes. The count starts again at 00:00 UTC.`
 	srv := startServerWith(t, &recorder{rejected: overCap(1)})
 	req := pmetricotlp.NewExportRequestFromMetrics(metricsFixture())

@@ -100,9 +100,9 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 	var writer receive.DurableConsumer
 	reconnect := pool.Reset
 	if cfg.PostgresTelemetry {
-		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys)})
+		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys), SeriesCap: seriesCap(cfg, keys)})
 	} else {
-		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), Pool: pool})
+		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), SeriesCap: seriesCap(cfg, keys), Pool: pool})
 		if err != nil {
 			return err
 		}

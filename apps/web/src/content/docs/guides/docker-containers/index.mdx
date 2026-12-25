@@ -123,10 +123,11 @@ In **Alerts**, choose **New rule** and pick the metric from the list:
 
 ## Keep a container out
 
-Every container makes five series, and a workspace holds 25,000 active ones: thirty
-containers are 150. What counts is the **name**. A new version of the same container goes on
-in the same five, and a container without a name of its own gets a new one from Docker each
-time. A server that builds software can make thousands in a day.
+Every container makes five series, so thirty containers are 150. The hosted free plan takes
+3,000 active ones for a workspace, and Pro and your own install take 25,000. What counts is
+the **name**. A new version of the same container goes on in the same five, and a container
+without a name of its own gets a new one from Docker each time. A server that builds
+software can make thousands in a day.
 
 Leave those out by their image, in `docker-containers.yaml` under `docker_stats`:
 

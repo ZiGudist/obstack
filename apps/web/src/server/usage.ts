@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import type { QueryRows } from "@/server/postgres";
-import { NO_PLAN_NAME, installRetentionDays, plansApply } from "@/server/plan-limits";
+import { NO_PLAN_NAME, SERIES_CAP, installRetentionDays, plansApply } from "@/server/plan-limits";
 
 /**
  * THE usage definition (D171). One function answers "how much of its plan has
@@ -40,6 +40,8 @@ export interface WorkspaceUsage {
   /** Null where no plan applies (`server/plan-limits.ts`): usage is counted, and nothing is it out of. */
   eventQuota: number | null;
   eventsUsed: number;
+  /** How many metric series may be active in one UTC day: never null, because every install has a limit (`SERIES_CAP`). */
+  seriesLimit: number;
   retentionDays: number;
   /** Start of the billing period: the calendar month, UTC (D163). */
   periodStart: Date;
@@ -51,6 +53,7 @@ export interface Plan {
   id: string;
   name: string;
   eventQuota: number;
+  seriesLimit: number;
   retentionDays: number;
   priceUsdMonth: number;
 }
@@ -86,6 +89,7 @@ const USAGE_SQL = `
   SELECT p.id             AS plan_id,
          p.name           AS plan_name,
          p.event_quota    AS event_quota,
+         p.series_limit   AS series_limit,
          p.retention_days AS retention_days,
          date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS period_start,
          coalesce(l.events, 0) AS events_used,
@@ -103,7 +107,7 @@ const USAGE_SQL = `
 
 /** The catalog, cheapest first — five rows at most, and the ONE place plans are defined (D163). */
 const PLANS_SQL = `
-  SELECT id, name, event_quota, retention_days, price_usd_month
+  SELECT id, name, event_quota, series_limit, retention_days, price_usd_month
     FROM plans
    ORDER BY price_usd_month, id`;
 
@@ -119,6 +123,7 @@ type UsageRow = {
   plan_id: string;
   plan_name: string;
   event_quota: string;
+  series_limit: number;
   retention_days: number;
   period_start: Date;
   events_used: string;
@@ -129,6 +134,7 @@ type PlanRow = {
   id: string;
   name: string;
   event_quota: string;
+  series_limit: number;
   retention_days: number;
   price_usd_month: string;
 };
@@ -164,9 +170,15 @@ export const getUsage = cache(
       ? {
           planName: row.plan_name,
           eventQuota: toCount(row.event_quota),
+          seriesLimit: row.series_limit,
           retentionDays: row.retention_days,
         }
-      : { planName: NO_PLAN_NAME, eventQuota: null, retentionDays: installRetentionDays() };
+      : {
+          planName: NO_PLAN_NAME,
+          eventQuota: null,
+          seriesLimit: SERIES_CAP,
+          retentionDays: installRetentionDays(),
+        };
     return {
       planId: row.plan_id,
       ...plan,
@@ -189,6 +201,7 @@ export async function listPlans(query: QueryRows): Promise<Plan[]> {
     id: row.id,
     name: row.name,
     eventQuota: toCount(row.event_quota),
+    seriesLimit: row.series_limit,
     retentionDays: row.retention_days,
     priceUsdMonth: toCount(row.price_usd_month),
   }));

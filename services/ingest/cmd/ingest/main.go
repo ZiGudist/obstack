@@ -28,6 +28,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/changes"
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/keystore"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/migrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
@@ -275,9 +276,10 @@ func run() error {
 	// cannot reach ClickHouse should fail to boot, not accept exports it will
 	// only drop (D23 makes those drops invisible to the client).
 	writeCfg := write.Config{
-		DSN:    cfg.ClickHouseDSN,
-		Prices: pricesFor(keys),
-		Pool:   pool,
+		DSN:       cfg.ClickHouseDSN,
+		Prices:    pricesFor(keys),
+		SeriesCap: seriesCap(cfg, keys),
+		Pool:      pool,
 	}
 	writer, err := write.New(connectCtx, writeCfg)
 	if err != nil {
@@ -493,13 +495,28 @@ func overQuota(cfg config.Config, keys *keystore.Store) func(workspaceID string)
 	return func(workspaceID string) bool { return cfg.PlansApply() && keys.State(workspaceID).OverQuota }
 }
 
+// seriesCap is how many active series a workspace may have: what its plan takes, and
+// the default where no plan applies, whatever the table says, or where the plan was
+// never read. That is the largest there is: an outage of ours refuses nobody's series.
+func seriesCap(cfg config.Config, keys *keystore.Store) func(workspaceID string) int {
+	return func(workspaceID string) int {
+		if cfg.PlansApply() {
+			if limit := keys.SeriesLimit(workspaceID); limit > 0 {
+				return limit
+			}
+		}
+		return mapping.DefaultSeriesCap
+	}
+}
+
 // remoteWrite is what the remote write route needs, or nil to leave it off. The names
-// it keeps are bounded by the number of series that a workspace can have.
+// it keeps are bounded by the number of series that a workspace can have at most, on
+// any plan: this bound is about memory.
 func remoteWrite(cfg config.Config, pool *pgxpool.Pool, store receive.MetricStore) *receive.RemoteWrite {
 	if !cfg.RemoteWrite {
 		return nil
 	}
-	return &receive.RemoteWrite{Types: remotewrite.NewTypes(pool, write.DefaultSeriesCap), Store: store}
+	return &receive.RemoteWrite{Types: remotewrite.NewTypes(pool, mapping.DefaultSeriesCap), Store: store}
 }
 
 // revokeDevKey turns off the key that pgmigrations/0004 seeds. The row stays, so

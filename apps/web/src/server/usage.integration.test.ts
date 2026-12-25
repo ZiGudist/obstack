@@ -200,8 +200,9 @@ async function catalog(planId: string) {
   const [row] = await queryRows<{
     name: string;
     event_quota: string;
+    series_limit: number;
     retention_days: number;
-  }>(`SELECT name, event_quota, retention_days FROM plans WHERE id = $1`, [planId]);
+  }>(`SELECT name, event_quota, series_limit, retention_days FROM plans WHERE id = $1`, [planId]);
   return row;
 }
 
@@ -228,10 +229,11 @@ test("the DSN this run was given answers, and it holds the metering schema", { s
 test("D163: the seeded catalog is the plan catalog of record", { skip }, async () => {
   // The numbers the landing page and the mock suite show became real pricing on
   // this sprint's user notice. Nothing in TypeScript defines them — this read is
-  // the whole definition reaching the product, so it is pinned here.
+  // the whole definition reaching the product, so it is pinned here. The hosted free
+  // plan takes fewer series; that is set in its database and not by a migration.
   assert.deepEqual(await listPlans(queryRows), [
-    { id: "free", name: "Free", eventQuota: 50000, retentionDays: 7, priceUsdMonth: 0 },
-    { id: "pro", name: "Pro", eventQuota: 1000000, retentionDays: 30, priceUsdMonth: 49 },
+    { id: "free", name: "Free", eventQuota: 50000, seriesLimit: 25000, retentionDays: 7, priceUsdMonth: 0 },
+    { id: "pro", name: "Pro", eventQuota: 1000000, seriesLimit: 25000, retentionDays: 30, priceUsdMonth: 49 },
   ]);
 });
 
@@ -250,6 +252,7 @@ test("a workspace with no plan row and no events is on free, at zero", { skip },
     assert.equal(usage.planId, "free");
     assert.equal(usage.planName, free.name);
     assert.equal(usage.eventQuota, Number(free.event_quota));
+    assert.equal(usage.seriesLimit, free.series_limit);
     assert.equal(usage.retentionDays, free.retention_days);
     assert.equal(usage.eventsUsed, 0);
     // Never metered: there is no moment to state, and the surface says so
@@ -320,6 +323,7 @@ test("a plan row moves quota, retention and name to that catalog row", { skip },
     assert.equal(onPro.planId, "pro");
     assert.equal(onPro.planName, pro.name);
     assert.equal(onPro.eventQuota, Number(pro.event_quota));
+    assert.equal(onPro.seriesLimit, pro.series_limit);
     assert.equal(onPro.retentionDays, pro.retention_days);
     // The plan changed what the usage is measured AGAINST and not the usage:
     // one ledger, one number, whatever is being billed for it (D110).
@@ -328,6 +332,25 @@ test("a plan row moves quota, retention and name to that catalog row", { skip },
     assert.notEqual(onPro.eventQuota, onFree.eventQuota);
     assert.notEqual(onPro.retentionDays, onFree.retentionDays);
   });
+});
+
+test("the series limit is the plan's own, whatever the other plans have", { skip }, async () => {
+  const planId = `test_series_${randomBytes(6).toString("hex")}`;
+  await queryRows(
+    `INSERT INTO plans (id, name, event_quota, retention_days, price_usd_month, explain_quota, series_limit)
+          VALUES ($1, 'Series (test)', 1, 1, 0, 0, 3000)`,
+    [planId],
+  );
+  try {
+    await withWorkspacePair(async (a, b) => {
+      await queryRows(`INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ($1, $2)`, [a, planId]);
+      assert.equal((await getUsage(a, queryRows)).seriesLimit, 3000);
+      assert.equal((await getUsage(b, queryRows)).seriesLimit, (await catalog("free")).series_limit);
+      await queryRows(`DELETE FROM workspace_plans WHERE workspace_id = $1`, [a]);
+    });
+  } finally {
+    await queryRows(`DELETE FROM plans WHERE id = $1`, [planId]);
+  }
 });
 
 test("one workspace's ledger never enters another's number", { skip }, async () => {

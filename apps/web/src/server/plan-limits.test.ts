@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import { billingMode, createBillingClient, metersUsage } from "@/server/billing";
 import { isPolar } from "@/server/billing/client";
 import { getExplainQuota, runsLeftOf, spendExplainRun } from "@/server/explain/quota";
-import { installRetentionDays, plansApply } from "@/server/plan-limits";
+import { SERIES_CAP, installRetentionDays, plansApply } from "@/server/plan-limits";
 import type { QueryRows } from "@/server/postgres";
 import { getUsage } from "@/server/usage";
 
@@ -27,6 +27,7 @@ const overFree = (async (sql: string) => {
       plan_id: "free",
       plan_name: "Free",
       event_quota: "50000",
+      series_limit: 3000,
       retention_days: 7,
       period_start: new Date("2026-12-01T00:00:00Z"),
       events_used: "900000",
@@ -38,18 +39,21 @@ const overFree = (async (sql: string) => {
 test("unset: the plan's quota and retention are what a workspace has", async () => {
   assert.equal(plansApply(), true);
   const usage = await getUsage("ws", overFree);
-  assert.deepEqual([usage.planName, usage.eventQuota, usage.retentionDays], ["Free", 50000, 7]);
+  assert.deepEqual(
+    [usage.planName, usage.eventQuota, usage.seriesLimit, usage.retentionDays],
+    ["Free", 50000, 3000, 7],
+  );
   assert.deepEqual(await getExplainQuota("ws", overFree), { quota: 20, used: 500 });
   assert.deepEqual(await spendExplainRun("ws", overFree), { allowed: false, quota: 20, used: 500 });
 });
 
-test("off: usage is still counted, and nothing is limited or named after a plan", async () => {
+test("off: usage is still counted, and no plan limits or names anything", async () => {
   process.env.OBSTACK_BILLING_MODE = "off";
   assert.equal(plansApply(), false);
   const usage = await getUsage("ws", overFree);
   assert.deepEqual(
-    [usage.planName, usage.eventQuota, usage.eventsUsed, usage.retentionDays],
-    ["this install", null, 900000, 30],
+    [usage.planName, usage.eventQuota, usage.eventsUsed, usage.seriesLimit, usage.retentionDays],
+    ["this install", null, 900000, SERIES_CAP, 30],
   );
   const quota = await getExplainQuota("ws", overFree);
   assert.deepEqual(quota, { quota: null, used: 500 });

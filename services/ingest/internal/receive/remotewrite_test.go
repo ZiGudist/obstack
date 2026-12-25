@@ -162,7 +162,7 @@ func TestRemoteWriteRefusedSamples(t *testing.T) {
 	native.Samples, native.Histograms = nil, []int64{now}
 
 	got := remoteWrite(t, srv, testKey, samples(remotewritetest.Series("a", now, 1), remotewritetest.Series("b", now, 1), remotewritetest.Series("c", now, 1), native))
-	if got.status != http.StatusBadRequest || got.samples != "1" || !strings.Contains(got.body, "limit of 25000 active series") {
+	if got.status != http.StatusBadRequest || got.samples != "1" || !strings.Contains(got.body, "limit of 25,000 active series") {
 		t.Errorf("the answer is %+v, want 400, 1 sample and the reason", got)
 	}
 	if len(store.stored) != 1 {
@@ -171,7 +171,7 @@ func TestRemoteWriteRefusedSamples(t *testing.T) {
 	if n := meter.droppedRecords(t, metering.DropCardinality); n != 2 {
 		t.Errorf("%d dropped at the cap, want 2", n)
 	}
-	if whys := meter.refusalSentences(); len(whys) != 1 || !strings.Contains(whys[0], "limit of 25000 active series") {
+	if whys := meter.refusalSentences(); len(whys) != 1 || !strings.Contains(whys[0], "limit of 25,000 active series") {
 		t.Errorf("the key's owner is told %q, want the reason once", whys)
 	}
 }

@@ -126,10 +126,14 @@ Every metric carries `kafka.cluster.id`, and where they apply `topic`,
 `partition` and `group`. Lag counts messages, not seconds.
 
 A topic with 12 partitions and one group reading it makes 76 series: 4 for each
-partition, 2 more for each partition a group reads, and a few totals. A workspace
-holds 25,000 active series. On a big cluster, narrow `topic_match` and
-`group_match` in `kafka.yaml`. Topics that start with an underscore are already
-left out.
+partition, 2 more for each partition a group reads, and a few totals. Topics that
+start with an underscore are already left out.
+
+**An ordinary cluster can be too big for the hosted free plan.** It takes 3,000 active
+series, which is 39 topics like that one. Pro and your own install take 25,000, which is about
+330. Above that, new series from any source are refused. Name the topics and groups that
+matter in `topic_match` and `group_match` in `kafka.yaml`, before you start the
+collector: what it has sent counts until the end of the day, in UTC.
 
 ## The newer consumer protocol
 

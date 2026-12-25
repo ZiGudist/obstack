@@ -51,7 +51,7 @@ import { queryHostsWithLogs } from "./logs";
  * network traffic, and the Docker containers of the last day. Everything after
  * that — which series belongs to which server, node, pod and container, the caps,
  * the totals and the recs — is TypeScript over at most a few thousand rows (the
- * ingest series cap is 25k per workspace per day, and this reads a slice of it by
+ * ingest series cap is at most 25k per workspace per day, and this reads a slice of it by
  * name). Two more are asked about what is shown only: who has logs, and how often
  * a container restarted.
  *

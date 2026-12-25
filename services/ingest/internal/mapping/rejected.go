@@ -3,6 +3,7 @@ package mapping
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,8 +122,12 @@ func (r Rejected) Message() string {
 		say(kind, rejected.Ahead, fmt.Sprintf("more than %d days ahead. "+cause,
 			maxAhead/(24*time.Hour), rejected.AheadAt.Format(time.RFC3339)))
 	}
-	say("metric", r.NewSeries, fmt.Sprintf("each would start a new series, and the workspace is at its limit of %d active series. "+
-		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", r.SeriesCap))
+	atLimit := fmt.Sprintf("each would start a new series, and the workspace is at its limit of %s active series. "+
+		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", thousands(r.SeriesCap))
+	if r.SeriesCap < DefaultSeriesCap {
+		atLimit += fmt.Sprintf(" The Pro plan takes %s.", thousands(DefaultSeriesCap))
+	}
+	say("metric", r.NewSeries, atLimit)
 	say("metric", r.Unsupported, "obstack does not store exponential histograms. "+
 		"Send a histogram with explicit buckets.")
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
@@ -142,4 +147,12 @@ func (r Rejected) Message() string {
 		what = "Log records"
 	}
 	return what + " rejected. " + strings.Join(parts, " ")
+}
+
+// thousands writes a limit as the product's pages do: 3,000.
+func thousands(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
 }

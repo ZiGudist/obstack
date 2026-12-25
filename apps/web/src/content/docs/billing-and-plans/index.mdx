@@ -1,14 +1,15 @@
 export const frontmatter = {
   title: "Plans and billing",
-  description: "The two plans that exist, what an event is, and what happens over quota.",
+  description: "The two plans that exist, what an event is, how many metric series a plan takes, and what happens at the limits.",
 };
 
 # Plans and billing
 
 This page is about the hosted obstack. [Your own install](/docs/self-hosting/install)
-has no plans, no quotas and nothing to pay.
+has no plans, no quotas and nothing to pay. Only the metric series have a limit there
+too: 25,000 for each workspace.
 
-Two plans exist. These four columns are the whole catalog — every number below
+Two plans exist. These five columns are the whole catalog — every number below
 is a column in the product's own plan table, and nothing in the product defines
 a plan anywhere else.
 
@@ -16,6 +17,7 @@ a plan anywhere else.
 |---|---|---|
 | Price | $0 | $49 / month |
 | Events per month | 50,000 | 1,000,000 |
+| Active metric series | 3,000 | 25,000 |
 | Retention | 7 days | 30 days |
 | Explain runs per month | 20 | 200 |
 
@@ -45,6 +47,23 @@ A hard cut-off would make the product go dark exactly when someone is trying to
 work out why it is busy. What the degradation costs is counted — in the
 operator's metrics, and in the per-key health rows the product shows, where it
 reads as sampling rather than as errors.
+
+## Metrics are limited by series, not by events
+
+A data point is not an event, so metrics use nothing of the monthly quota. What they
+have is a number of **active series**. A series is one metric with one combination of
+attributes, and it is active if it sent something since 00:00 UTC. The **Billing &
+usage** tab shows how many you have today, and of how many.
+
+At the limit, the series that are already active go on as before, and a data point
+that would start a new one is refused. The sender is told so in the answer, and
+**Connections** shows the reason next to the key. At 00:00 UTC the count starts again.
+Nothing that is stored is deleted for this.
+
+A workspace whose plan ends keeps the series it had that day until the day is over,
+in UTC. From then on it has the limit of the free plan.
+
+## Retention
 
 [Retention](/docs/retention) is enforced separately, by a daily sweep against
 the same plan column.

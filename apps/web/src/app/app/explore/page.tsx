@@ -9,8 +9,9 @@ import { dataMode } from "@/server/data";
 import { listDashboards } from "@/server/dashboards";
 import { queryRows } from "@/server/postgres";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
+import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
-import { activeSeriesCount, SERIES_CAP } from "./series-cap";
+import { getUsage } from "@/server/usage";
 
 export const metadata: Metadata = { title: "Explore metrics — obstack" };
 
@@ -40,15 +41,17 @@ export default async function ExplorePage({
   if (!session) redirect("/login");
 
   const ch = forWorkspace(session.workspaceId);
-  // Three independent reads, in parallel (the `connections/page.tsx:50` idiom):
+  // Four independent reads, in parallel (the `connections/page.tsx:50` idiom):
   // the discovered catalog, the workspace's active-series count (the cap
-  // banner states this from `metric_series` itself rather than inferring), and
+  // banner states this from `metric_series` itself rather than inferring), the
+  // limit it is held against (the layout's own `getUsage`, so no query more), and
   // the workspace's dashboards (D433) — `ExploreLive`'s "save to dashboard"
   // list, read straight from `server/dashboards.ts` rather than through the
   // mutation-only server actions in `components/dashboards/actions.ts`.
-  const [catalog, active, dashboards] = await Promise.all([
+  const [catalog, active, { seriesLimit }, dashboards] = await Promise.all([
     listMetricCatalog(ch),
     activeSeriesCount(ch),
+    getUsage(session.workspaceId, queryRows),
     listDashboards(session.workspaceId, queryRows),
   ]);
 
@@ -60,8 +63,8 @@ export default async function ExplorePage({
         catalog={catalog}
         query={null}
         result={{ series: [], totalGroups: 0 }}
-        seriesCap={SERIES_CAP}
-        capReached={active >= SERIES_CAP}
+        seriesCap={seriesLimit}
+        capReached={active >= seriesLimit}
         dashboards={dashboards}
       />
     );
@@ -74,8 +77,8 @@ export default async function ExplorePage({
       catalog={offered}
       query={query}
       result={result}
-      seriesCap={SERIES_CAP}
-      capReached={active >= SERIES_CAP}
+      seriesCap={seriesLimit}
+      capReached={active >= seriesLimit}
       dashboards={dashboards}
     />
   );

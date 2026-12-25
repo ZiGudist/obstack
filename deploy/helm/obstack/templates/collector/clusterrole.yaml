@@ -3,32 +3,39 @@
 # (serviceaccount.yaml), so a widening lands here rather than as a second role.
 #
 # UNCONDITIONAL — the DaemonSet, which every release runs:
-#   `pods`/`namespaces` is the T1 hand-off (deploy/collector/README.md, "What
-#   config.yaml assumes of its DaemonSet"): `k8s_attributes` runs
-#   `auth_type: serviceAccount` and watches the API to resolve pod identity. It
-#   reads no labels and no owner references, which is why its own needs stop
-#   there.
-#   `nodes/stats` and `nodes/proxy` are the metrics leg's (D452/D454):
-#   `kubelet_stats` authenticates to its own node's kubelet with this
-#   ServiceAccount's token, and the kubelet authorises the summary endpoint
-#   against exactly these two subresources. `get` only — a scrape is one read,
-#   there is nothing to list or watch.
+#   `pods` is the T1 hand-off (deploy/collector/README.md, "What config.yaml
+#   assumes of its DaemonSet"): `k8s_attributes` runs `auth_type:
+#   serviceAccount` and watches the API to resolve pod identity. It reads no
+#   labels and no owner references, so it watches pods and nothing else.
+#   `nodes/stats` is the metrics leg's (D452/D454): `kubelet_stats`
+#   authenticates to its own node's kubelet with this ServiceAccount's token,
+#   and the kubelet authorises `/stats/summary` against this subresource. `get`
+#   only — a scrape is one read, there is nothing to list or watch.
+#
+#   NEVER `nodes/proxy`, which was here until 0.11.0 and which nothing used. It
+#   is the kubelet's right for everything else it serves, and that includes
+#   running a command in any container on the node. The verb `get` does not make
+#   it a read: such a command can be a websocket `GET`. A scrape that is refused
+#   is fixed with the subresource it asks for, never with this one. README.md,
+#   "Upgrading to 0.11.0". `acceptance.ts render` and
+#   services/ingest/internal/mapping/chart_contract_test.go refuse it.
 #
 # GATED on `collector.cluster.enabled` — the cluster collector
 # (templates/collector/cluster-deployment.yaml), which a release can turn off:
 #   `events` for the `k8s_events` receiver, which can do nothing without a
 #   watch on the Event stream, and the rest for `k8s_cluster`, whose informers
-#   list and watch the objects it derives node/pod/container state from. That
-#   set is the upstream receiver's own documented ClusterRole at the pinned
-#   v0.158.0, minus the dead `extensions` API group (removed from Kubernetes in
-#   1.16) and minus the `events` already granted just above it.
+#   list and watch the objects it derives node/pod/container state from (its
+#   `pods` are the rule above). That
+#   set is what the receiver at the pinned v0.158.0 watches with
+#   files/collector-cluster-config.yaml, read from the API server's audit log.
+#   Upstream documents more: `*/status` and `nodes/spec`, which no informer
+#   asks for, and persistent volumes, their claims and endpoint slices, which
+#   it watches only when one of their metrics is switched on. Switch one on and
+#   its rule belongs here.
 #
-# `replicasets` IS in that set, and this is the rule's one previously stated
-# absence: it used to say `replicasets` was deliberately absent because
-# `k8s_attributes` reads no owner references. That is still true of
-# `k8s_attributes` — it is the receiver below, whose informers cover the whole
-# owner chain (Deployment → ReplicaSet → Pod), that needs it, and only while
-# the feature is on. Turn `collector.cluster.enabled` off and every rule below
+# `replicasets` IS in that set, though `k8s_attributes` reads no owner
+# references: the receiver's informers cover the whole owner chain (Deployment →
+# ReplicaSet → Pod). Turn `collector.cluster.enabled` off and every rule below
 # the gate goes with it, instead of leaving a standing cluster-wide read
 # nothing in the release consumes.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -40,32 +47,17 @@ metadata:
     app.kubernetes.io/component: collector
 rules:
   - apiGroups: [""]
-    resources: ["pods", "namespaces"]
+    resources: ["pods"]
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
-    resources: ["nodes/stats", "nodes/proxy"]
+    resources: ["nodes/stats"]
     verbs: ["get"]
   {{- if .Values.collector.cluster.enabled }}
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
-    resources:
-      - "namespaces"
-      - "namespaces/status"
-      - "nodes"
-      - "nodes/spec"
-      - "persistentvolumes"
-      - "persistentvolumeclaims"
-      - "pods"
-      - "pods/status"
-      - "replicationcontrollers"
-      - "replicationcontrollers/status"
-      - "resourcequotas"
-      - "services"
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["discovery.k8s.io"]
-    resources: ["endpointslices"]
+    resources: ["namespaces", "nodes", "replicationcontrollers", "resourcequotas", "services"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]

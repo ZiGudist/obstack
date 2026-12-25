@@ -16,7 +16,7 @@ import {
 } from "@/lib/alert-types";
 import { unitLabel } from "@/lib/format";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
-import type { SloRow } from "@/lib/slo-types";
+import { forgetOpener } from "@/lib/opened-by";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -30,7 +30,6 @@ import {
 import {
   chosenFilters,
   conditionFrom,
-  draftForSlo,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
@@ -43,6 +42,7 @@ import {
   type ConditionDraft,
   type FilterDraft,
   type LogLinesNow,
+  type RuleStart,
 } from "./condition-draft";
 
 /**
@@ -477,23 +477,23 @@ function LogCount({ draft }: { draft: ConditionDraft }) {
 
 function RuleForm({
   rule,
-  slo,
+  start,
   channels,
   onDone,
 }: {
   rule: AlertRuleRow | null;
-  /** The objective that a new rule starts from. */
-  slo?: SloRow;
+  /** What a new rule starts with. */
+  start?: RuleStart;
   channels: NotificationChannelRow[];
   onDone: () => void;
 }) {
   const { notice, pending, call } = useAlertMutation();
-  const [name, setName] = useState(rule?.name ?? slo?.name ?? "");
+  const [name, setName] = useState(rule?.name ?? start?.name ?? "");
   const [severity, setSeverity] = useState<AlertSeverity>(rule?.severity ?? "warning");
-  const [channelId, setChannelId] = useState(rule?.channelId ?? slo?.channelId ?? channels[0]?.id ?? "");
+  const [channelId, setChannelId] = useState(rule?.channelId ?? start?.channelId ?? channels[0]?.id ?? "");
   const [runbook, setRunbook] = useState(rule?.runbook ?? "");
   const [draft, setDraft] = useState<ConditionDraft>(
-    rule ? draftFrom(rule.condition) : slo ? draftForSlo(slo) : EMPTY_DRAFT,
+    rule ? draftFrom(rule.condition) : (start?.draft ?? EMPTY_DRAFT),
   );
   const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(draft.source === "metric" ? ATTRIBUTES_PATH : null);
 
@@ -655,18 +655,27 @@ function RuleForm({
   );
 }
 
-/** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
-export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
-  const [open, setOpen] = useState(slo !== undefined);
+/**
+ * Two children for a row that wraps: the button beside the heading, and the open form in a line of its own.
+ * When the address says what to watch (`?slo=`, or `?host=` and `?metric=`), the form starts open and filled
+ * in for it. Once closed, the next one starts empty.
+ */
+export function NewRuleButton({ channels, start }: { channels: NotificationChannelRow[]; start?: RuleStart }) {
+  const router = useRouter();
+  const [form, setForm] = useState<{ start?: RuleStart } | null>(start ? { start } : null);
+  const close = () => {
+    setForm(null);
+    forgetOpener(router, "slo", "host", "metric");
+  };
   return (
     <>
-      <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
-        {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-        {open ? "close" : "New rule"}
+      <button type="button" className={BUTTON} onClick={form ? close : () => setForm({})}>
+        {form ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+        {form ? "close" : "New rule"}
       </button>
-      {open && (
+      {form && (
         <div className="basis-full">
-          <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
+          <RuleForm rule={null} start={form.start} channels={channels} onDone={close} />
         </div>
       )}
     </>

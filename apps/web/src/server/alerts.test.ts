@@ -14,6 +14,7 @@ import {
   deleteNotificationChannel,
   listAlertEvents,
   listAlertEventsInWindow,
+  listServerAlertEvents,
   listAlertRules,
   listNotificationChannels,
   maskTarget,
@@ -255,6 +256,18 @@ test("the timeline's alerts leg carries the feed's projection, not a second shap
   );
   assert.match(window.sql, /LEFT JOIN alert_rules r ON r.id = e.rule_id/);
   assert.match(window.sql, /LEFT JOIN slos s ON s.id = e.slo_id/);
+});
+
+test("a server's alerts are the feed's rows, of the rules that name that server, newest first", async () => {
+  const { query, seen } = recordingQuery(engine());
+  await listAlertEvents("ws_a", 50, query);
+  await listServerAlertEvents("ws_a", "web-1", WINDOW_START, 11, query);
+  const [feed, server] = seen;
+  assert.equal(projection(server.sql), projection(feed.sql));
+  assert.equal(orderBy(server.sql), orderBy(feed.sql));
+  assert.match(server.sql, /WHERE e\.workspace_id = \$1 AND e\.created_at >= \$2\s/);
+  assert.match(server.sql, /r\.condition -> 'filters' ->> 'host\.name' = \$3/);
+  assert.deepEqual(server.params, ["ws_a", WINDOW_START, "web-1", 11]);
 });
 
 test("the alerts leg is half-open [from, until), reads FORWARD, and holds no clock of its own", async () => {

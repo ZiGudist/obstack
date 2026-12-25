@@ -7,7 +7,7 @@ import {
   validateAlertCondition,
   type AlertCondition,
 } from "@/lib/alert-types";
-import { VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
+import { HOST_ATTR, VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
 import { SLO_SILENCE_WINDOW } from "@/lib/silence";
 import type { SloRow } from "@/lib/slo-types";
 
@@ -110,6 +110,42 @@ export function draftForSlo(slo: SloRow): ConditionDraft {
     onNoData: "alert me",
   };
 }
+
+/** What the form of a new rule starts with, when a link says what it is for. */
+export interface RuleStart {
+  name: string;
+  channelId?: string | null;
+  draft: ConditionDraft;
+}
+
+export const startForSlo = (slo: SloRow): RuleStart => ({ name: slo.name, channelId: slo.channelId, draft: draftForSlo(slo) });
+
+/**
+ * The rules a server's page offers, by the metric they watch: the state, the
+ * aggregation and the direction in which the metric says something. Without its
+ * state a share is the mean of all of them, which never changes. The limit stays
+ * the author's, but for the last one, which is the Linux guide's rule for a server
+ * that stopped or has just restarted.
+ */
+const SERVER_RULES: Record<string, { about: string; state?: string } & Partial<ConditionDraft>> = {
+  "system.cpu.utilization": { about: "processor", state: "idle", op: "<", window: "15m" },
+  "system.memory.utilization": { about: "memory", state: "used", window: "15m" },
+  "system.cpu.load_average.5m": { about: "load", window: "15m" },
+  "system.filesystem.utilization": { about: "disk", agg: "max", window: "15m" },
+  "system.network.io": { about: "network", metricType: "sum", agg: "rate", window: "15m" },
+  "system.uptime": { about: "stopped or restarted", agg: "min", op: "<", threshold: "300", onNoData: "alert me" },
+};
+
+/** The rule `/app/alerts?host=<host.name>&metric=<metric>` starts, or null when the address names no such rule. */
+export function startForServer(host: string, metric: string): RuleStart | null {
+  if (host === "" || !Object.hasOwn(SERVER_RULES, metric)) return null;
+  const { about, state, ...rest } = SERVER_RULES[metric];
+  const filters = [{ key: HOST_ATTR, value: host }, ...(state === undefined ? [] : [{ key: "state", value: state }])];
+  return { name: `${host}: ${about}`, draft: { ...EMPTY_DRAFT, metric, filters, ...rest } };
+}
+
+export const serverAlertHref = (host: string, metric: string): string =>
+  `/app/alerts?${new URLSearchParams({ host, metric })}`;
 
 /** The draft with another metric. An aggregation that its type does not have gives way to the type's first (D390). */
 export function withMetric(draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft {

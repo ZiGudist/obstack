@@ -297,7 +297,7 @@ function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
                         the whole name — free text there reads the log body
                         only (D51(e)). */}
                     <Link
-                      href={`/app/logs?pod=${encodeURIComponent(p.name)}`}
+                      href={`/app/logs?${new URLSearchParams({ namespace: p.namespace, pod: p.name })}`}
                       className="inline-flex items-center gap-0.5 font-mono text-[10px] hover:underline"
                       style={{ color: "var(--color-api)" }}
                     >

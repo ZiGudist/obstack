@@ -314,6 +314,22 @@ const LIST_EVENTS_IN_WINDOW_SQL = `
    ORDER BY e.created_at, e.id
    LIMIT $4`;
 
+/**
+ * The events of the rules whose filter names one server, newest first, for that
+ * server's page. A rule without the filter watches every server together, so what
+ * it says is about none of them. The feed's projection, as above.
+ */
+const LIST_SERVER_EVENTS_SQL = `
+  SELECT e.id, e.rule_id, r.name AS rule_name, e.slo_id, s.name AS slo_name,
+         e.severity, e.title, e.detail, e.link, e.delivery, e.created_at
+    FROM alert_events e
+    LEFT JOIN alert_rules r ON r.id = e.rule_id
+    LEFT JOIN slos s ON s.id = e.slo_id
+   WHERE e.workspace_id = $1 AND e.created_at >= $2
+     AND r.condition ->> 'source' = 'metric' AND r.condition -> 'filters' ->> 'host.name' = $3
+   ORDER BY e.created_at DESC
+   LIMIT $4`;
+
 /** D488/D491: a test notification is a rule-less pending event that names its
  *  own channel at emit time — web performs NO egress, the Go deliverer picks
  *  this row up on its own ticker exactly as it would a rule-fired one. */
@@ -479,6 +495,18 @@ export async function listAlertEventsInWindow(
     untilIso,
     clampLimit(limit),
   ]);
+  return rows.map(toEvent);
+}
+
+/** What fired on one server since a time, by the rules that name it (`host.name` in their filter), newest first. */
+export async function listServerAlertEvents(
+  workspaceId: string,
+  host: string,
+  fromIso: string,
+  limit: number,
+  query: QueryRows,
+): Promise<AlertEventRow[]> {
+  const rows = await query<EventRow>(LIST_SERVER_EVENTS_SQL, [workspaceId, fromIso, host, clampLimit(limit)]);
   return rows.map(toEvent);
 }
 

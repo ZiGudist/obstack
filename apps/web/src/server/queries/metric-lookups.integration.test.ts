@@ -14,14 +14,17 @@ test("Postgres looks points up by their series, also in a workspace its statisti
 
   const { queryInfraSnapshot } = await import("./infra");
   const { queryMetricSeries } = await import("./metrics");
+  const { queryServerPage } = await import("./server-history");
   const sent: { sql: string; params: Record<string, unknown> }[] = [];
   const recorder: ScopedClickHouse = {
     async queryRows(sql, params = {}) {
       sent.push({ sql, params });
-      return [];
+      // The page of a server reads its points only when it has been seen.
+      return (sql.includes("AS last_seen_s") ? [{ last_seen_s: Date.now() / 1000 }] : []) as never[];
     },
   };
   await queryInfraSnapshot(recorder);
+  await queryServerPage(recorder, "a", "24h");
   const chart = { metric: "cpu", type: "gauge", agg: "avg", range: "1h" } as const;
   await queryMetricSeries(recorder, { ...chart, groupBy: null, filters: {} });
   await queryMetricSeries(recorder, { ...chart, groupBy: "state", filters: { host: "a" } });
@@ -57,7 +60,11 @@ test("Postgres looks points up by their series, also in a workspace its statisti
         assert.match(plan[i + 1], /Index Cond: .*series_hash = /, `${sql}\n${plan.join("\n")}`);
       });
     }
-    assert.equal(scans, 6, "the page's fresh values, its last day, its network and its containers, and the two charts");
+    assert.equal(
+      scans,
+      9,
+      "Infrastructure's fresh values, its last day, its network and its containers, one server's gauges, traffic and containers, and the two charts",
+    );
   } finally {
     await client.end();
   }

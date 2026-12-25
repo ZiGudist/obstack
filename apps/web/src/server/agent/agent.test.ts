@@ -38,7 +38,7 @@ const ctx = {
   data: {
     searchTraces: async () => ({ traces: [{ ...trace, spans: [] }], total: 1 }),
     getTrace: async (id: string) => (id === TRACE_ID ? trace : null),
-    searchLogs: async () => ({ logs: [], truncated: false, pods: [], nowMs: 0 }),
+    searchLogs: async () => ({ logs: [], truncated: false, namespaces: [], services: [], pods: [], nowMs: 0 }),
   },
   query: async () => [],
 } as unknown as McpContext;
@@ -194,6 +194,34 @@ test("the model and the page read the same servers and cluster, and what is not 
     [["web-1/app-209", "container, running", "150% of one core", "210 MiB (21% of its limit)", ""], false],
     [["shop/pod-0", "pod, failed", "no limit known", "no limit known", ""], true],
   ]);
+});
+
+test("asked about one server, the agent reads its day and shows it with a way to its page", async () => {
+  const lastS = Math.floor(Date.now() / 60_000) * 60 - 60;
+  const idle = {
+    name: "system.cpu.utilization",
+    attributes: { "host.name": "rack/2", state: "idle" },
+    at: [Math.floor(lastS / 900) * 900],
+    mean: [0.25],
+    low: [0.05],
+    high: [0.9],
+    newest: [0.4],
+    total: [1],
+    last_s: lastS,
+    minutes: 5,
+  };
+  const queryRows = async (sql: string, { names }: { names: string[] }) =>
+    sql.includes("AS last_seen_s") ? [{ last_seen_s: lastS }] : names.includes(idle.name) ? [idle] : [];
+  const { text, panel, refused } = await runTool("get_infrastructure", { server: "rack/2" }, { ...ctx, ch: { queryRows } } as unknown as McpContext);
+  assert.equal(refused, false);
+  assert.match(text, /"processorUsed":\{"now":0\.6,"lowest":0\.1,"lowestAt":"[^"]+","highest":0\.95,/);
+  const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
+  assert.deepEqual([drawn.title, drawn.href], ["rack/2, the last 24 hours", "/app/infra/servers/rack%2F2"]);
+  assert.deepEqual(drawn.rows.map((row) => row.cells.slice(0, 4)), [["processor", "60%", "10%", "95%"]]);
+
+  const unknown = await runTool("get_infrastructure", { server: "nobody" }, { ...ctx, ch: { queryRows: async () => [] } } as unknown as McpContext);
+  assert.deepEqual([unknown.refused, unknown.panel], [true, undefined]);
+  assert.match(unknown.text, /no server reports under this name in your workspace/);
 });
 
 test("what an alert says reaches the model without a claim that it was measured", () => {

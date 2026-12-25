@@ -178,13 +178,13 @@ The config is the whole distro, so everything else it needs is the
 deployment's job. A DaemonSet running this file must provide:
 
 - **A ServiceAccount** whose ClusterRole grants `get`, `list` and `watch` on
-  `pods` and `namespaces` cluster-wide — `k8s_attributes` uses
-  `auth_type: serviceAccount` and watches the API to resolve pod identity.
+  `pods` cluster-wide — `k8s_attributes` uses `auth_type: serviceAccount` and
+  watches the API to resolve pod identity.
   Nothing here reads labels or owner references, so `replicasets` is *not*
   needed for this processor; adding it later is what widens this rule, not a
-  chart preference. The same ServiceAccount also needs `get` on `nodes/stats`
-  and `nodes/proxy` — the two subresources the kubelet authorises the summary
-  endpoint against (see "Kubernetes metrics").
+  chart preference. The same ServiceAccount also needs `get` on `nodes/stats`,
+  the subresource the kubelet authorises `/stats/summary` against (see
+  "Kubernetes metrics"). **Never `nodes/proxy`**: that one runs commands.
 - **`/var/log/pods` mounted read-only** from the host. On containerd nodes
   the files there are real files; where they are symlinks into
   `/var/lib/docker/containers`, that directory must be mounted read-only
@@ -229,15 +229,22 @@ node, so neither half is derivable from the other; a cluster running only the
 DaemonSet gets usage with no limits, and `/app/infra` says so in those words
 rather than rendering a blank.
 
-**The seventeen names, and nothing else.** Both configs run a `filter/k8s`
+**The eighteen names, and nothing else.** Both configs run a `filter/k8s`
 processor whose `strict` whitelist is the exact wire contract — seven from
-`kubelet_stats`:
+`kubelet_stats` and one that `config.yaml` works out from them:
 
 ```
 k8s.node.cpu.usage   k8s.node.memory.working_set   k8s.node.memory.available
 k8s.pod.cpu.usage    k8s.pod.memory.working_set
 container.cpu.usage  container.memory.working_set
+obstack.container.memory_limit_percent
 ```
+
+The last one is how much of its memory limit a container uses, so that one
+alert rule can cover every container. The kubelet gives what is left up to the
+limit (`container.memory.available`), and nothing for a container without a
+limit, so such a container has no such number. File cache that can be dropped
+does not count: it is the working set, as in `kubectl top`.
 
 and ten from `k8s_cluster`:
 
@@ -267,18 +274,20 @@ DNS-resolvable from inside a pod on every distro while the host IP always is.
 kubelet's serving certificate is self-signed on kind and on most managed
 distros, so a verifying client gets `x509: certificate signed by unknown
 authority` and scrapes nothing at all. The connection is node-local and never
-leaves the machine it was made on. RBAC is `get` on `nodes/stats` and
-`nodes/proxy` — the two subresources the kubelet authorises the summary
-endpoint against — granted unconditionally because every release runs the
-DaemonSet; the cluster receiver's much wider `list`/`watch` set is gated on
-`collector.cluster.enabled` (`deploy/helm/obstack/README.md` has the rule).
+leaves the machine it was made on. RBAC is `get` on `nodes/stats`, the
+subresource the kubelet authorises `/stats/summary` against, granted
+unconditionally because every release runs the DaemonSet. `nodes/proxy` is not
+needed and must not come back: it is the right for everything else that the
+kubelet serves, commands in its containers included. The cluster receiver's much wider
+`list`/`watch` set is gated on `collector.cluster.enabled`
+(`deploy/helm/obstack/README.md` has the rule).
 
 **The series budget.** Per node: 3 from the kubelet plus 4 from the cluster
-collector. Per pod: 2 plus 1. Per container: 2 plus 5. So one
-single-container pod costs about **10 series**, and a 50-node cluster running
-30 pods per node lands near **15k** — inside the 25k active series that a
+collector. Per pod: 2 plus 1. Per container: 3 plus 5, with a memory limit. So one
+single-container pod costs about **11 series**, and a 50-node cluster running
+30 pods per node lands near **17k** — inside the 25k active series that a
 workspace has in an install of your own and on the hosted Pro plan. The hosted
-free plan has 3k: about 290 such pods on 10 nodes. "Active" means seen within
+free plan has 3k: about 265 such pods on 10 nodes. "Active" means seen within
 the current UTC day, so pod churn counts once per day rather than forever. A cluster materially larger than
 that is where the whitelist stops being enough and the cap needs revisiting.
 

@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "A page for each server",
+};
+
+A server's name on Infrastructure now leads to a page of its own, for the question what happened there and since when. It has charts of the processor, memory, load against cores, each disk, disk traffic and network traffic over an hour, 6 hours, a day or a week, and of each Docker container's memory and processor if you send them. Point at a moment in one chart and all of them show it. Beside each line are its last and its highest value, with the time. Below are the containers that stopped or restarted, the server's newest error lines with a link to the rest in Logs, and the alerts of the rules that name it. A link above most charts opens the form for a new alert, filled in for this server. The range is in the address, and a server that went quiet shows its last data. There is nothing new to install: the collector from [the Linux guide](/docs/guides/linux-server) already sends all of it. The agent and `get_infrastructure` in MCP take a server's name too, and answer with its last 24 hours: now, lowest and highest, with the times.

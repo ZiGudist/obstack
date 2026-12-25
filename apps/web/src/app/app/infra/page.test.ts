@@ -289,8 +289,8 @@ test("D459: the pod table's columns are the ruled ones, and `age` is not among t
   assert.equal(LIVE.includes("restarts 24h"), false);
   assert.ok(LIVE.includes("{`${p.namespace}/${p.name}`}"), "the pod cell is `ns/name`");
   assert.ok(
-    LIVE.includes("`/app/logs?pod=${encodeURIComponent(p.name)}`"),
-    "the pod row must deep-link to the logs surface's pod FILTER with the whole name (D61)",
+    LIVE.includes("`/app/logs?${new URLSearchParams({ namespace: p.namespace, pod: p.name })}`"),
+    "the pod row must deep-link to the logs surface's namespace and pod FILTERS with the whole names (D61)",
   );
   // Every null cell is the glyph, never a zero (D13).
   for (const cell of ["p.node ?? MISSING", "p.phase ?? MISSING", "p.restarts === null ? MISSING"]) {

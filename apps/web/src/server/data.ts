@@ -13,7 +13,7 @@ import { DEFAULT_LOG_SEVERITY, SEVERITY_ORDER } from "@/lib/logs-filter";
 import {
   DEFAULT_LOG_RANGE_MS,
   capLogRows,
-  optionNames,
+  logOptions,
   queryLogLine,
   queryLogSearch,
   type LogFilter,
@@ -201,6 +201,7 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
     (line) =>
       SEVERITY_ORDER.indexOf(line.severity) >= minRank &&
       (!filter.service || line.service === filter.service) &&
+      (!filter.namespace || line.namespace === filter.namespace) &&
       (!filter.pod || line.pod === filter.pod) &&
       // The sample lines come from the sample cluster's pods, and none names a host.
       !filter.host &&
@@ -209,10 +210,7 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
   );
   return {
     ...capLogRows(matched),
-    // Same rule as live: the window and the carrier state decide the options,
-    // never the other filters.
-    services: optionNames(inWindow.map((line) => line.service)),
-    pods: optionNames(inWindow.map((line) => line.pod)),
+    ...logOptions(inWindow, filter.namespace),
     nowMs: NOW,
   };
 }

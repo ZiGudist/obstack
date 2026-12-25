@@ -2596,33 +2596,31 @@ try {
     meter.main.slice(0, 400),
   );
 
-  step("the Data & ingest tab: what this workspace's keys carried, refused and shed (D100/D141)");
+  step("the Data & ingest tab: what this workspace's keys carried and shed, and where its refusals are (D100/D141)");
   // The tab is per WORKSPACE and sums its keys (`getIngestHealth`), so the
   // denominator here is the drive's own sum over both of alice's health rows —
   // read as its own statement, the way every other number in this drive is.
   const healthTotals = await pgOne(
-    `SELECT sum(accepted) AS accepted, sum(dropped_decode) AS dropped_decode,
-            sum(dropped_unsupported) AS dropped_unsupported, sum(dropped_quota) AS dropped_quota
+    `SELECT sum(accepted) AS accepted, sum(dropped_quota) AS dropped_quota
        FROM api_key_health WHERE workspace_id = $1`,
     [alice.workspaceId],
   );
   await openTab(alice, "Data & ingest", `document.querySelector("main")?.textContent.includes("ingest health · ")`);
   const ingestTab = await alice.evaluate(SETTINGS);
   check(
-    `the three totals are both health rows' own — ${EXPECTED_ACCEPTED} accepted · 1 receive-path error · ${EXPECTED_QUOTA_DROPS} sampled out`,
+    `the two totals are both health rows' own — ${EXPECTED_ACCEPTED} accepted · ${EXPECTED_QUOTA_DROPS} sampled out`,
     Number(healthTotals?.accepted) === EXPECTED_ACCEPTED &&
       statAfter(ingestTab.text, "events accepted") === Number(healthTotals?.accepted) &&
-      statAfter(ingestTab.text, "receive-path errors") === Number(healthTotals?.dropped_decode) &&
       statAfter(ingestTab.text, "sampled out (quota)") === Number(healthTotals?.dropped_quota),
-    `accepted=${statAfter(ingestTab.text, "events accepted")} errors=${statAfter(ingestTab.text, "receive-path errors")} ` +
+    `accepted=${statAfter(ingestTab.text, "events accepted")} ` +
       `sampled=${statAfter(ingestTab.text, "sampled out (quota)")} vs rows ${JSON.stringify(healthTotals)}`,
   );
   check(
     "attributed to the keys alice issued, with the basis and the staleness of the count stated (D162)",
     ingestTab.text.includes(`${prefix}…`) &&
       ingestTab.text.includes(`${firstPrefix}…`) &&
-      /receive-path errors, as of \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/.test(ingestTab.text) &&
-      ingestTab.text.includes("write-path failures are not counted here"),
+      /counted since each key was made, as of \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/.test(ingestTab.text) &&
+      ingestTab.text.includes("How many records were refused, when and why is on Connections."),
     ingestTab.text.slice(0, 240),
   );
 
@@ -2765,7 +2763,7 @@ try {
     "both nodes and every fresh pod render, each pod drilling to its OWN logs filter (D61)",
     k8s.nodeNames.every((n) => infra.html.includes(n)) &&
       k8s.podNames.every((p) => infra.html.includes(`exit-ns/${p}`)) &&
-      k8s.podNames.every((p) => infra.html.includes(`href="/app/logs?pod=${p}"`)),
+      k8s.podNames.every((p) => infra.html.includes(`href="/app/logs?namespace=exit-ns&amp;pod=${p}"`)),
     `missing: ${[...k8s.nodeNames, ...k8s.podNames].filter((n) => !infra.html.includes(n)).join(", ") || "none"}`,
   );
   /** A pod's own row, from its name cell to the end of the row: "5" and
@@ -4862,6 +4860,9 @@ try {
     // live-wired and this list never named (D565).
     "/app/costs",
     "/app/infra",
+    // One server's own page. Which name it is makes no difference to a browser with no
+    // session: it is sent away before the name is looked up.
+    "/app/infra/servers/any-server",
     // S6.3 (D21/D367): the dashboards list and one dashboard's own page joined
     // that list this sprint, and the id below is the row alice actually holds —
     // an anonymous browser must not reach it either.

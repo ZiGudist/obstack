@@ -16,6 +16,8 @@ import {
   type McpSetupTarget,
   type McpToolName,
 } from "@/lib/mcp-types";
+import { refusalNote, shownRefusals } from "@/lib/key-refusals";
+import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
@@ -24,12 +26,13 @@ import { listChangeEvents } from "@/server/changes";
 import { readIncidentTimeline } from "@/server/incident-timeline";
 import { getIncident, listIncidents } from "@/server/incidents";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
-import { getIngestHealth } from "@/server/ingest-health";
+import { REFUSAL_DAYS, getIngestHealth, getRefusals, type KeyHealth, type KeyRefusals } from "@/server/ingest-health";
 import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/context";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
+import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
 import { readSloSilence } from "@/server/slo-silence";
 import { listSlos } from "@/server/slos";
@@ -118,6 +121,7 @@ const getTrace: ToolDefinition<{ id: string }> = {
 const searchLogs: ToolDefinition<{
   q?: string;
   minSeverity?: (typeof SEVERITY_ORDER)[number];
+  namespace?: string;
   pod?: string;
   host?: string;
   onTraceOnly?: boolean;
@@ -127,7 +131,8 @@ const searchLogs: ToolDefinition<{
   inputSchema: z.object({
     q: z.string().max(200).optional().describe("free text over the log body"),
     minSeverity: z.enum(SEVERITY_ORDER as unknown as [string, ...string[]]).optional().describe("severity floor"),
-    pod: z.string().max(253).optional().describe("exact pod name"),
+    namespace: z.string().max(253).optional().describe("exact Kubernetes namespace"),
+    pod: z.string().max(253).optional().describe("exact pod name; two namespaces can have a pod of the same name"),
     host: z.string().max(253).optional().describe("exact server name, the host.name its lines carry"),
     onTraceOnly: z.boolean().optional().describe("only lines carrying a trace id"),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional(),
@@ -141,18 +146,24 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
   handler: (_args, ctx) => guard("get_service_map", "the trace store", async () => ok(asObject(await queryTopology(ctx.ch)))),
 };
 
-const getInfrastructure: ToolDefinition<Record<string, never>> = {
+const getInfrastructure: ToolDefinition<{ server?: string }> = {
   name: "get_infrastructure",
-  inputSchema: z.object({}),
+  inputSchema: z.object({
+    server: z.string().max(253).optional().describe("exact server name, its host.name: that server's last 24 hours instead of the list"),
+  }),
   // The page shows more pods and containers than a list here holds, so the rest is
   // counted. The containers of all servers are one list: the biggest anywhere first.
-  handler: (_args, ctx) =>
+  handler: ({ server }, ctx) =>
     guard("get_infrastructure", "the metrics store", async () => {
+      if (server) {
+        const page = await queryServerPage(ctx.ch, server, "24h");
+        return page ? ok(serverInNumbers(page)) : refusal("no server reports under this name in your workspace; get_infrastructure({}) lists them");
+      }
       const snapshot = await queryInfraSnapshot(ctx.ch);
       const { nodes, recs } = snapshot;
       const pods = snapshot.pods.slice(0, LIST_MAX);
-      const servers = snapshot.servers.map(({ containers, ...server }) => ({
-        ...server,
+      const servers = snapshot.servers.map(({ containers, ...row }) => ({
+        ...row,
         containers: containers && { total: containers.total, stopped: containers.stopped, quietSince: containers.quietSince },
       }));
       const containers = snapshot.servers
@@ -343,14 +354,24 @@ const issueIngestKey: ToolDefinition<{ name: string }> = {
   },
 };
 
+/**
+ * What was refused last on a key, with the sentence that Connections has under it. The
+ * reason stays a field of its own: ingest wrote it, but a name in it is the sender's.
+ */
+function lastRefusal(key: KeyHealth, refusals: KeyRefusals | undefined) {
+  const note = refusalNote({ ...key, refusals: refusals ? shownRefusals(refusals) : null }, REFUSAL_DAYS);
+  return note && { at: refusals?.last.toISOString() ?? null, note, reason: refusals?.why ?? null };
+}
+
 const checkArrival: ToolDefinition<{ keyId?: string }> = {
   name: "check_arrival",
   inputSchema: z.object({ keyId: z.string().min(1).max(64).optional().describe("narrow to one key") }),
   handler: ({ keyId }, ctx) =>
     guard("check_arrival", "the health store", async () => {
-      const [status, health] = await Promise.all([
+      const [status, health, refusals] = await Promise.all([
         getOnboardingStatus(ctx.workspaceId, ctx.data, ctx.query),
         getIngestHealth(ctx.workspaceId, ctx.query),
+        getRefusals(ctx.workspaceId, ctx.query),
       ]);
       const keys = (keyId ? health.keys.filter((k) => k.keyId === keyId) : health.keys).map((k) => ({
         keyId: k.keyId,
@@ -363,6 +384,7 @@ const checkArrival: ToolDefinition<{ keyId?: string }> = {
         droppedQuota: k.droppedQuota,
         droppedCardinality: k.droppedCardinality,
         lastEventAt: k.lastEventAt ? k.lastEventAt.toISOString() : null,
+        lastRefusal: lastRefusal(k, refusals.get(k.keyId)),
       }));
       if (keyId && keys.length === 0) return refusal(noSuch("key"));
       return ok({

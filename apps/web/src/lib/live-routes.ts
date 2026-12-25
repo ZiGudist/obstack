@@ -25,6 +25,7 @@ export const liveWiredRoutes: readonly string[] = [
   "/app/users", // impacted users, keyed by enduser.id / user.id on the first span of a request
   "/app/issues", // error spans grouped by fingerprint
   "/app/infra", // the workspace's own nodes and pods, from the collector's k8s metrics
+  "/app/infra/servers/", // and one of its servers over time
   "/app/costs", // LLM unit economics derived from this workspace's own llm spans
   "/app/alerts", // the workspace's own rules, evaluated events and channels (S7.1)
   "/app/changes", // the workspace's own change events, posted by its systems to /v1/changes (S7.2)

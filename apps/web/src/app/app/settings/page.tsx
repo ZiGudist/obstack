@@ -232,12 +232,10 @@ export default async function SettingsPage({
       prefix: key.prefix,
       revoked: key.revoked,
       accepted: key.accepted,
-      errors: key.droppedDecode + key.droppedUnsupported,
       sampled: key.droppedQuota,
       lastEvent: key.lastEventAt ? asMinute(key.lastEventAt) : null,
     })),
     accepted: health.accepted,
-    receiveErrors: health.receiveErrors,
     droppedQuota: health.droppedQuota,
     asOf: health.asOf ? asMinute(health.asOf) : null,
     overrides: overrides.map((override) => ({

@@ -4,13 +4,15 @@ import { ArrowUpRight } from "lucide-react";
 import { fmtByteRate, fmtUptime } from "@/lib/format";
 import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
+import { serverHref } from "@/lib/server-history";
 import { Containers, CONTAINERS_NOTE } from "./Containers";
 import { MISSING, UtilBar } from "./parts";
 
 /**
  * The servers: hosts that report on their own and are not nodes of a cluster. A
  * server component like the rest of the page, so every way out of it is a link:
- * each reading leads to its own chart in Explore, for this server only.
+ * the name leads to the server's own page (`ServerView.tsx`), and each reading to
+ * its chart in Explore, for this server only.
  */
 
 const ORDER_NOTE = `A server that went quiet in the last day is first, then the one closest to a limit. A quiet one stays here for ${INFRA_SERVER_KEEP_DAYS} days.`;
@@ -51,7 +53,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
             style={{ background: s.quiet ? "var(--color-err)" : "var(--color-ok)" }}
           />
           <Link
-            href={serverChartHref(s, "cpu")}
+            href={serverHref(s.name)}
             prefetch={false}
             title={s.name}
             className="max-w-[220px] truncate font-mono text-[11.5px] text-ink hover:underline"

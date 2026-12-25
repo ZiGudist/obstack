@@ -80,6 +80,7 @@ function ago(nowMs: number, ts: number): string {
  */
 export function LogsExplorer({
   logs,
+  namespaces,
   services,
   pods,
   truncated,
@@ -87,6 +88,7 @@ export function LogsExplorer({
   q: appliedQ,
   sev: appliedSev,
   service: appliedService,
+  namespace: appliedNamespace,
   pod: appliedPod,
   host: appliedHost,
   onTrace: appliedOnTrace,
@@ -95,6 +97,7 @@ export function LogsExplorer({
 }: {
   logs: LogLine[];
   /** filter options from the same data the rows came from, never a mock list */
+  namespaces: string[];
   services: string[];
   pods: string[];
   /** proven by the cap+1 fetch — more rows match than the surface renders */
@@ -106,6 +109,7 @@ export function LogsExplorer({
     q: appliedQ,
     sev: appliedSev,
     service: appliedService,
+    namespace: appliedNamespace,
     pod: appliedPod,
     host: appliedHost,
     onTrace: appliedOnTrace,
@@ -141,8 +145,10 @@ export function LogsExplorer({
 
   const set = (patch: Partial<LogsFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
-  // Only a sender on Kubernetes has pods, so the column is there when one does.
+  // Only a sender on Kubernetes has pods, so the column is there when one does. Two
+  // namespaces can have a pod of one name, so with lines of both it names them too.
   const hasPods = logs.some((l) => l.pod);
+  const nameNamespace = new Set(logs.map((l) => l.namespace).filter(Boolean)).size > 1;
 
   return (
     <div className="px-5 py-4">
@@ -183,6 +189,9 @@ export function LogsExplorer({
             </option>
           ))}
         </select>
+        {(namespaces.length > 0 || filters.namespace) && (
+          <NameFilter name="namespace" value={filters.namespace} names={namespaces} onPick={(namespace) => set({ namespace })} />
+        )}
         <NameFilter name="service" value={filters.service} names={services} onPick={(service) => set({ service })} />
         {(pods.length > 0 || filters.pod) && (
           <NameFilter name="pod" value={filters.pod} names={pods} onPick={(pod) => set({ pod })} />
@@ -236,7 +245,7 @@ export function LogsExplorer({
               </tr>
             )}
             {logs.map((l) => (
-              <LogRow key={l.id} line={l} nowMs={nowMs} hasPods={hasPods} />
+              <LogRow key={l.id} line={l} nowMs={nowMs} hasPods={hasPods} nameNamespace={nameNamespace} />
             ))}
           </tbody>
         </table>
@@ -252,7 +261,7 @@ function NameFilter({
   names,
   onPick,
 }: {
-  name: "service" | "pod" | "server";
+  name: "namespace" | "service" | "pod" | "server";
   value: string;
   names: string[];
   onPick: (value: string) => void;
@@ -283,7 +292,7 @@ function NameFilter({
  * its clicks arrive here like any other. On a phone the cells wrap: when, how
  * bad and who first, the text below them.
  */
-function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPods: boolean }) {
+function LogRow({ line, nowMs, hasPods, nameNamespace }: { line: LogLine; nowMs: number; hasPods: boolean; nameNamespace: boolean }) {
   const [open, setOpen] = useState(false);
   const details = useId();
 
@@ -333,6 +342,7 @@ function LogRow({ line, nowMs, hasPods }: { line: LogLine; nowMs: number; hasPod
         </td>
         {hasPods && (
           <td className="w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
+            {nameNamespace && line.namespace && `${line.namespace}/`}
             {line.pod}
           </td>
         )}

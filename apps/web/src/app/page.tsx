@@ -396,14 +396,14 @@ export default function Landing() {
                 name: "Free",
                 price: "$0",
                 per: "",
-                items: ["50k events/mo", "7-day retention", "20 Explain runs/mo"],
+                items: ["50k events/mo", "3,000 active metric series", "7-day retention", "20 Explain runs/mo"],
               },
               {
                 name: "Pro",
                 price: "$49",
                 per: "/mo",
                 hot: true,
-                items: ["1M events included", "30-day retention", "200 Explain runs/mo"],
+                items: ["1M events included", "25,000 active metric series", "30-day retention", "200 Explain runs/mo"],
               },
               {
                 name: "Scale",

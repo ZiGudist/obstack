@@ -12,6 +12,7 @@ import { avatarPath } from "@/lib/account-types";
 import { listApiKeys } from "@/server/api-keys";
 import { listAvatarEtags } from "@/server/avatars";
 import { CHECKOUT_RETURN_PARAM, reconcileCheckoutReturn } from "@/server/billing";
+import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import {
   BASE_PRICES_AS_OF,
@@ -24,6 +25,7 @@ import { getOrgName, inviteLinkPath, listInvitesForRole, listOrgMembers } from "
 import { getExplainQuota } from "@/server/explain/quota";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
+import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
 import { getUsage, listPlans } from "@/server/usage";
 import { settingsErrorMessage } from "./errors";
@@ -147,11 +149,17 @@ export default async function SettingsPage({
   await applyCheckoutReturn(params[CHECKOUT_RETURN_PARAM], session.workspaceId);
 
   const requestHeaders = await headers();
-  const [orgName, members, keys, usage, explain, plans, health, overrides] = await Promise.all([
+  const [orgName, members, keys, usage, series, explain, plans, health, overrides] = await Promise.all([
     getOrgName(session.orgId, queryRows),
     listOrgMembers(session.orgId, queryRows),
     listApiKeys(session.workspaceId, queryRows),
     getUsage(session.workspaceId, queryRows),
+    // The one read here that is not of the accounts. Without it the page still has its
+    // keys, members and plan, and says that it does not know this number.
+    activeSeriesCount(forWorkspace(session.workspaceId)).catch((error: unknown) => {
+      console.error("[settings] active series not read", error);
+      return null;
+    }),
     // The Explain meter's two numbers, from the one reader the trace panel and
     // the Explain route also read (D226/D231.3) — not a second definition here.
     getExplainQuota(session.workspaceId, queryRows),
@@ -193,6 +201,8 @@ export default async function SettingsPage({
     planName: usage.planName,
     eventsUsed: usage.eventsUsed,
     eventQuota: usage.eventQuota,
+    seriesToday: series,
+    seriesLimit: usage.seriesLimit,
     retentionDays: usage.retentionDays,
     periodStart: asMonth(usage.periodStart),
     asOf: usage.asOf ? asMinute(usage.asOf) : null,
@@ -203,6 +213,7 @@ export default async function SettingsPage({
       name: plan.name,
       priceUsdMonth: plan.priceUsdMonth,
       eventQuota: plan.eventQuota,
+      seriesLimit: plan.seriesLimit,
       retentionDays: plan.retentionDays,
       upgrade: plan.priceUsdMonth > currentPrice,
     })),

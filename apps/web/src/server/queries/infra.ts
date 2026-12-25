@@ -41,8 +41,8 @@ import { queryHostsWithLogs } from "./logs";
  * recommendations are made of, who reported in the last days, and the servers'
  * network traffic. Everything after that — which series belongs to which server,
  * node, pod and container, the caps, the totals and the recs — is TypeScript over
- * at most a few thousand rows (the ingest series cap is 25k per workspace per
- * day, and this reads a slice of it by name).
+ * at most a few thousand rows (the ingest series cap is at most 25k per workspace
+ * per day, and this reads a slice of it by name).
  *
  * There is NO `service` predicate anywhere below, deliberately: none of the
  * three receivers emits a `service.name`, so every series here has

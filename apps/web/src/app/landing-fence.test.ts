@@ -76,6 +76,7 @@ const marketingFiles = readdirSync(MARKETING)
  */
 interface PlanNumbers {
   events: number;
+  series: number;
   retentionDays: number;
   explainRuns: number;
   priceUsd: number;
@@ -93,9 +94,19 @@ function seedPlans(): { Free: PlanNumbers; Pro: PlanNumbers } {
   const explain = /explain_quota = CASE id WHEN 'free' THEN (\d+) WHEN 'pro' THEN (\d+) END/.exec(quota);
   assert.ok(explain, "the Explain quota seed no longer carries both plans in the shape this test reads");
 
+  // The page sells the hosted plans, and the hosted free one is lowered in its database.
+  const series = /series_limit INT NOT NULL DEFAULT (\d+)/.exec(
+    read(path.join(REPO_ROOT, "services/ingest/pgmigrations/0023_series_limit.sql")),
+  );
+  assert.ok(series, "0023 no longer gives every plan a series limit in the shape this test reads");
+  const hosted = /UPDATE plans SET series_limit = (\d+) WHERE id = '"'free'"'/.exec(
+    read(path.join(REPO_ROOT, "deploy/vercel/README.md")),
+  );
+  assert.ok(hosted, "deploy/vercel/README.md no longer sets the hosted free plan's series limit");
+
   return {
-    Free: { ...row("free", "Free"), explainRuns: Number(explain[1]) },
-    Pro: { ...row("pro", "Pro"), explainRuns: Number(explain[2]) },
+    Free: { ...row("free", "Free"), series: Number(hosted[1]), explainRuns: Number(explain[1]) },
+    Pro: { ...row("pro", "Pro"), series: Number(series[1]), explainRuns: Number(explain[2]) },
   };
 }
 
@@ -130,6 +141,7 @@ function pagePlan(name: string): PlanNumbers {
   assert.ok(price, `the ${name} tier's price is no longer a dollar figure`);
   return {
     events: expand(find(/^([\d.]+[kM]?) events/)),
+    series: Number(find(/^([\d,]+) active metric series$/).replaceAll(",", "")),
     retentionDays: Number(find(/^(\d+)-day retention$/)),
     explainRuns: Number(find(/^(\d+) Explain runs\/mo$/)),
     priceUsd: Number(price[1]),

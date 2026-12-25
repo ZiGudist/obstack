@@ -142,7 +142,7 @@ export function ExploreLive({
   /** Resolved and deep-link-safe by `explore/page.tsx`; `null` only when the workspace has no metrics yet. */
   query: MetricSeriesQuery | null;
   result: MetricSeriesResult;
-  /** `series-cap.ts`'s `SERIES_CAP` — the banner states the number the check below uses, so the two cannot drift apart. */
+  /** This workspace's own limit (`WorkspaceUsage.seriesLimit`) — the banner states the number the check below uses, so the two cannot drift apart. */
   seriesCap: number;
   /** Packet §2: this workspace's active-series count has reached the cap — computed from `metric_series`, never estimated. */
   capReached: boolean;

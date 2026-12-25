@@ -10,10 +10,8 @@ import { activeSeriesCount } from "./series-cap";
 // own unscoped-SQL tripwire is proven once, generically, in
 // metrics.test.ts/tenancy.test.ts — this file's SQL is fixed rather than
 // caller-built, so what it proves instead is that THIS statement carries the
-// placeholder (below), not that the generic refusal mechanism exists. The cap
-// NUMBER is not restated here: series-cap.parity.test.ts pins it against
-// write.go's DefaultSeriesCap by reading the Go source (D385), and a literal
-// 25_000 beside it would only be a third place to edit.
+// placeholder (below), not that the generic refusal mechanism exists. The number it
+// is compared with is `getUsage`'s (plan-limits.test.ts).
 
 type Call = { sql: string; params: Record<string, unknown> };
 

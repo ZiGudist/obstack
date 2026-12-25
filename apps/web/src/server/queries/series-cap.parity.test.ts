@@ -3,15 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { SERIES_CAP } from "./series-cap";
+import { SERIES_CAP } from "@/server/plan-limits";
 
 // run with: npm test --workspace apps/web
 //
 // D385 (S6.1 T7 round 2): SERIES_CAP is a genuinely cross-language literal —
 // services/ingest/internal/mapping/metrics.go's DefaultSeriesCap is ingest's own
-// ENFORCEMENT of the D363 §2 cardinality cap; series-cap.ts's copy exists only
-// so explore's banner can state the same number without importing Go
-// (server-cap.ts's own header comment). Nothing makes the two agree by
+// ENFORCEMENT of the D363 §2 cardinality cap where no plan applies; plan-limits.ts's
+// copy exists only so the pages can state the same number without importing Go. Nothing makes the two agree by
 // construction — exactly the failure class `layer_contract_test.go` exists to
 // catch for mapping.go's `Layer*` constants vs apps/web/src/lib/types.ts's
 // `Layer` union (PR #3). This is that same shape, mirrored from the TS side:
@@ -21,7 +20,7 @@ import { SERIES_CAP } from "./series-cap";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const METRICS_GO = path.join(
   HERE,
-  "../../../../../../services/ingest/internal/mapping/metrics.go",
+  "../../../../../services/ingest/internal/mapping/metrics.go",
 );
 
 test("D385: SERIES_CAP is the same number as metrics.go's DefaultSeriesCap, parsed from its real source", () => {
@@ -35,6 +34,6 @@ test("D385: SERIES_CAP is the same number as metrics.go's DefaultSeriesCap, pars
   assert.equal(
     SERIES_CAP,
     goValue,
-    "series-cap.ts's SERIES_CAP has drifted from metrics.go's DefaultSeriesCap — the two languages must agree on the D363 §2 cap",
+    "plan-limits.ts's SERIES_CAP has drifted from metrics.go's DefaultSeriesCap — the two languages must agree on the D363 §2 cap",
   );
 });

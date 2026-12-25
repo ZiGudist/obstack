@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exploreHref, readExploreUrl, withoutFilter } from "./explore-query";
+import { exploreHref, openMetric, readExploreUrl, withoutFilter } from "./explore-query";
 import { HOSTILE_URL_VALUES } from "./hostile-url-values";
 import { VALID_AGGS, type MetricCatalogEntry, type MetricSeriesQuery } from "./metrics-types";
 
@@ -38,6 +38,14 @@ test("with a server in the address the list has what servers report, and without
   const noServers = readExploreUrl({ host: "web-1" }, CATALOG.slice(0, 2));
   assert.equal(noServers.offered.length, 2);
   assert.deepEqual(noServers.query?.filters, { "host.name": "web-1" });
+});
+
+test("a press on a metric opens its first aggregation, and disk traffic by device", () => {
+  const from: MetricSeriesQuery = { metric: "a", type: "gauge", range: "6h", agg: "max", groupBy: "host.name", filters: { "host.name": "web-1" } };
+  const entry = (name: string, attrKeys: string[]): MetricCatalogEntry => ({ name, type: "sum", unit: "By", lastSeen: "", attrKeys });
+  assert.deepEqual(openMetric(from, entry("http.requests", ["device"])), { ...from, metric: "http.requests", type: "sum", agg: "sum", groupBy: null });
+  assert.equal(openMetric(from, entry("system.disk.io", ["device", "direction"])).groupBy, "device");
+  assert.equal(openMetric(from, entry("system.disk.io", ["direction"])).groupBy, null);
 });
 
 test("one filter comes off and the other stays", () => {

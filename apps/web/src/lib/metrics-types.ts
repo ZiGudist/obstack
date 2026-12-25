@@ -43,6 +43,16 @@ export const VALID_AGGS: Record<MetricCatalogEntry["type"], readonly MetricAgg[]
 export const HOST_ATTR = "host.name";
 /** And one Docker container's from another's: the filter behind `container`. */
 export const CONTAINER_ATTR = "container.name";
+/** A disk, or a partition of one. */
+export const DEVICE_ATTR = "device";
+
+/**
+ * Whether a sum of this metric over several devices has the same bytes in it twice: a
+ * server reports what a partition does for its disk too. The page of one server knows
+ * which devices are whole disks (`wholeDisks`), and a chart of a metric does not.
+ */
+export const addsUpPartitions = ({ metric, type }: Pick<MetricSeriesQuery, "metric" | "type">): boolean =>
+  type === "sum" && metric.startsWith("system.disk.");
 
 export interface MetricSeriesQuery {
   metric: string;

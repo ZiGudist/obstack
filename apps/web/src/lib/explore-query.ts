@@ -4,7 +4,9 @@
  * in the browser, so it is said once (D65, as `logs-filter.ts` is for the logs).
  */
 import {
+  addsUpPartitions,
   CONTAINER_ATTR,
+  DEVICE_ATTR,
   HOST_ATTR,
   VALID_AGGS,
   type MetricAgg,
@@ -62,6 +64,15 @@ export function readExploreUrl(
     },
   };
 }
+
+/** The chart a press on a metric in the list opens. Disk traffic is a line for each device, because their sum has partitions in it twice. */
+export const openMetric = (query: MetricSeriesQuery, { name, type, attrKeys }: MetricCatalogEntry): MetricSeriesQuery => ({
+  ...query,
+  metric: name,
+  type,
+  agg: VALID_AGGS[type][0],
+  groupBy: addsUpPartitions({ metric: name, type }) && attrKeys.includes(DEVICE_ATTR) ? DEVICE_ATTR : null,
+});
 
 /** The same chart for every server, or for every container. */
 export const withoutFilter = (query: MetricSeriesQuery, attr: string): MetricSeriesQuery => ({

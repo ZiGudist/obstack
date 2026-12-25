@@ -98,6 +98,14 @@ test("get_metric_series and the agent say that a sum's last point is not finishe
   }
 });
 
+test("get_metric_series says that disk traffic over every device has partitions in it twice", async () => {
+  const ctx = { ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const read = async (groupBy: string | null) =>
+    (await TOOL_DEFINITIONS.get_metric_series.handler({ metric: "system.disk.io", type: "sum", range: "1h", agg: "rate", groupBy, filters: {} } as never, ctx)).structuredContent!;
+  assert.match(String((await read(null)).notes), /counted on its disk too/);
+  assert.equal("notes" in (await read("device")), false);
+});
+
 test("check_arrival says what was refused last on a key, when and why, in the words of Connections", async () => {
   const at = (minute: string) => new Date(`2026-12-25T${minute}:00.000Z`);
   const key = (id: string, over: Record<string, unknown>) => ({

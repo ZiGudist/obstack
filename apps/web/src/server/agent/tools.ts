@@ -278,7 +278,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     detail: (a) => words(a.agg, a.metric, a.range && `over ${a.range}`),
     panel: (result, a) => {
       const q = a as unknown as MetricSeriesQuery;
-      const { series, unfinished } = result as MetricSeriesResult;
+      const { series, unfinished, notes } = result as MetricSeriesResult & { notes?: string[] };
       return {
         kind: "metric",
         key: `metric:${JSON.stringify(a)}`,
@@ -286,6 +286,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
         href: "/app/explore",
         series: series.slice(0, 5).map((s) => ({ name: clip(s.group ?? q.metric, 80), points: s.points })),
         ...(unfinished && { unfinished }),
+        ...(notes && { notes }),
       };
     },
     text: (result) => metricForModel(result as MetricSeriesResult),

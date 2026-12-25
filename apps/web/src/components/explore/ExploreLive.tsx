@@ -18,7 +18,7 @@ import {
   YAxis,
 } from "recharts";
 import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
-import { EXPLORE_FILTERS, exploreHref, withoutFilter } from "@/lib/explore-query";
+import { EXPLORE_FILTERS, exploreHref, openMetric, withoutFilter } from "@/lib/explore-query";
 import {
   HOST_ATTR,
   tooMuchData,
@@ -179,7 +179,7 @@ export function ExploreLive({
   const navigate = (next: MetricSeriesQuery) => router.replace(exploreHref(next), { scroll: false });
 
   const data = useMemo(() => chartRows(result?.series ?? [], result?.unfinished), [result]);
-  const notes = result ? metricNotes(result) : [];
+  const notes = query && result ? metricNotes(query, result) : [];
 
   const palette = Object.values(layerColor);
   const seriesNames = (result?.series ?? []).map((s) => s.group ?? (selected?.name ?? "value"));
@@ -231,7 +231,7 @@ export function ExploreLive({
             <button
               key={`${m.name}:${m.type}`}
               type="button"
-              onClick={() => navigate({ ...query, metric: m.name, type: m.type, agg: VALID_AGGS[m.type][0], groupBy: null })}
+              onClick={() => navigate(openMetric(query, m))}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] ${
                 m.name === query.metric && m.type === query.type
                   ? "bg-raised text-ink"

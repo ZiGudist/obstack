@@ -8,7 +8,6 @@ import type { AgentPanel } from "@/lib/agent-types";
 import { chartRows, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { fmtClock, fmtMs, fmtVal } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
-import { unfinishedNote } from "@/lib/metric-notes";
 import { barIn, timeSpan } from "@/lib/span-tree";
 import { ParentMark, ParentNotes } from "@/components/trace/ParentNotes";
 
@@ -194,7 +193,11 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
           ))}
         </ul>
       )}
-      {panel.unfinished && <p className="px-2 pt-2 text-[12px] text-mid">{unfinishedNote(panel.unfinished)}</p>}
+      {panel.notes?.map((note) => (
+        <p key={note} className="px-2 pt-2 text-[12px] leading-snug text-mid">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

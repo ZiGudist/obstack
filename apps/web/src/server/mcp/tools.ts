@@ -227,7 +227,7 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     return guard("get_metric_series", "the metrics store", () =>
       queryMetricSeries(ctx.ch, q).then(
         (result) => {
-          const notes = metricNotes(result);
+          const notes = metricNotes(q, result);
           return ok(asObject(notes.length ? { ...result, notes } : result));
         },
         (error: unknown) => {

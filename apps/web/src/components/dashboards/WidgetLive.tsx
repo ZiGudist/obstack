@@ -6,8 +6,8 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { chartRows, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { fmtTick } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
-import { metricNotes } from "@/lib/metric-notes";
-import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView } from "@/lib/widget-view";
+import { cardNotes, metricNotes } from "@/lib/metric-notes";
+import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView, widgetQuery } from "@/lib/widget-view";
 import type { DashboardWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { tooMuchData, type MetricSeriesResult } from "@/lib/metrics-types";
 
@@ -99,17 +99,8 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
           ))}
         </div>
       )}
-      <Notes notes={metricNotes(result)} />
     </div>
   );
-}
-
-function Notes({ notes }: { notes: string[] }) {
-  return notes.map((note) => (
-    <p key={note} className="mt-2 text-[11.5px] leading-snug text-mid">
-      {note}
-    </p>
-  ));
 }
 
 function StatBody({ result, widget }: { result: MetricSeriesResult; widget: DashboardWidget }) {
@@ -200,6 +191,9 @@ export function WidgetLive({
   /** The widget's home dashboard, when the card should link there (the overview watch, D425). */
   href?: string;
 }) {
+  const query = widgetQuery(widget);
+  const notes =
+    !load.ok || isEmptyResult(load.result) ? [] : widget.kind === "timeseries" ? metricNotes(query, load.result) : cardNotes(query);
   const title = (
     <h3 className="truncate font-mono text-[11px] uppercase tracking-widest text-faint">{widget.title}</h3>
   );
@@ -230,6 +224,11 @@ export function WidgetLive({
       ) : (
         <TableBody result={load.result} widget={widget} />
       )}
+      {notes.map((note) => (
+        <p key={note} className="mt-2 text-[11.5px] leading-snug text-mid">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

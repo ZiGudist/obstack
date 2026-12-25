@@ -37,7 +37,7 @@ export interface PanelSpan {
 export type AgentPanel = { key: string; title: string; href: string | null } & (
   | { kind: "trace"; durationMs: number; status: SpanStatus; spanCount: number; spans: PanelSpan[] }
   | { kind: "logs"; total: number; rows: { ts: number; severity: string; body: string; pod: string; traceId?: string }[] }
-  | { kind: "metric"; series: { name: string; points: { t: string; v: number | null }[] }[]; unfinished?: Unfinished }
+  | { kind: "metric"; series: { name: string; points: { t: string; v: number | null }[] }[]; unfinished?: Unfinished; notes?: string[] }
   | { kind: "table"; total: number; columns: string[]; rows: { cells: string[]; href?: string; bad?: boolean }[] }
 );
 

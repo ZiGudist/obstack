@@ -59,14 +59,15 @@ const tour = [
 
 /**
  * For people who run machines and no agents. Not pictures of the demo: obstack
- * itself, reading a small cluster that was really running, as the guide in
- * `content/docs/guides/monitor-kubernetes` sets it up.
+ * itself, reading a small cluster and two servers that were really running, as the
+ * guides in `content/docs/guides` set them up: monitor-kubernetes, linux-server and
+ * docker-containers.
  */
 const infrastructure = [
   {
     id: "infra",
     label: "Infrastructure",
-    blurb: "Nodes and pods, what they use of their limits, how often they restarted, and which limit is close.",
+    blurb: "Servers and their containers, nodes and pods: what they use of their limits, how often they restarted, and which limit is close.",
     src: {
       dark: "/shots/infrastructure.png",
       light: "/shots/infrastructure-light.png",
@@ -109,7 +110,7 @@ const sets = {
   tour: { shots: tour, from: `screenshots of the demo — ${SAMPLE_COPY}` },
   infrastructure: {
     shots: infrastructure,
-    from: "screenshots of obstack watching a small test cluster of ours — the shop on it and its traffic are samples",
+    from: "screenshots of obstack watching a small test cluster and two test servers of ours — the shop on them and its traffic are samples",
   },
 };
 

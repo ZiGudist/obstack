@@ -212,7 +212,10 @@ main() {
   if [ -z "$started" ] || [ "$open" != 0 ]; then
     docker compose ps -a </dev/null || true
     say ""
-    die "it did not start. If a port is taken, change it in $(pwd)/.env and run this again. Otherwise see: cd $(pwd) && docker compose logs"
+    say "The last lines of ingest and web:"
+    docker compose logs --tail 3 ingest web </dev/null || true
+    say ""
+    die "it did not start. If those lines name a setting, or a port is taken, change it in $(pwd)/.env and run this again. For everything: cd $(pwd) && docker compose logs"
   fi
 
   url="$(get OBSTACK_URL)"

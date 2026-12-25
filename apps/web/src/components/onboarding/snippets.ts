@@ -117,11 +117,15 @@ const OBSTACK_JS_VERSION = "0.1.0";
  * quickstart shows this, because the two SDK pages send their readers there for it.
  * The in-app quickstart does not: its reader has no checkout.
  */
-export const SDK_FROM_SOURCE = `# Python, from the root of the obstack repository
-pip install './packages/obstack-py[fastapi]'
+export const SDK_FROM_SOURCE = `# Python: pip builds it from the repository
+pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
 
-# TypeScript: pack from the same place, install from your app's directory
+# TypeScript: build it in a clone, then install it in your app
+git clone https://github.com/ZiGudist/obstack
+cd obstack
+npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination /path/to/your-app
+cd /path/to/your-app
 npm install ./obstack-js-${OBSTACK_JS_VERSION}.tgz`;
 
 /**

@@ -126,7 +126,7 @@ test("both tabs say what happens to message text", () => {
 // The two SDK pages send their readers to the docs quickstart for these lines.
 test("the lines that install our own packages name files that exist", () => {
   assert.ok(existsSync(path.join(REPO_ROOT, "packages/obstack-py/pyproject.toml")));
-  assert.ok(SDK_FROM_SOURCE.includes("pip install './packages/obstack-py[fastapi]'"));
+  assert.ok(SDK_FROM_SOURCE.includes("#subdirectory=packages/obstack-py'\n"));
   // `--pack-destination` is needed: without it the file lands in the repository and
   // the next line, run in the app's directory, does not find it (D331).
   assert.ok(SDK_FROM_SOURCE.includes("npm pack ./packages/obstack-js --pack-destination /path/to/your-app\n"));

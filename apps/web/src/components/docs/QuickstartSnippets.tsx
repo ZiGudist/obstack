@@ -71,8 +71,8 @@ export function QuickstartSnippets() {
       <h3 className={H3}>obstack&apos;s own SDKs</h3>
       <p className={P}>
         obstack-py and obstack-js are not on PyPI and npm yet. What is there under those names is an
-        empty placeholder. If you have a checkout of the obstack repository, you can install them
-        from it:
+        empty placeholder. Until then, install them from the repository. You need Git, and Node.js 20
+        or Python 3.10 or newer:
       </p>
       <pre className={PRE}>{SDK_FROM_SOURCE}</pre>
       <h3 className={H3}>If your deployment publishes gRPC only</h3>

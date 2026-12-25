@@ -158,3 +158,22 @@ test("the standard variables decide how much goes into a batch, and when", async
     },
   );
 });
+
+test("a program that runs to its end sends what is waiting, without shutdown()", async () => {
+  await serving(
+    (_request, response) => response.end(),
+    async (url, paths) => {
+      await run(process.execPath, ["--import", "tsx", FIXTURE, "never"], {
+        env: { PATH: process.env.PATH, OTEL_EXPORTER_OTLP_ENDPOINT: url },
+      });
+      assert.deepEqual([...paths].sort(), ["/v1/logs", "/v1/metrics", "/v1/traces"]);
+    },
+  );
+});
+
+test("and says so when it can't", async () => {
+  const { stderr } = await run(process.execPath, ["--import", "tsx", FIXTURE, "never"], {
+    env: { PATH: process.env.PATH, OTEL_EXPORTER_OTLP_ENDPOINT: DEAD },
+  });
+  assert.equal(stderr, line(`could not connect to ${DEAD}; check OTEL_EXPORTER_OTLP_ENDPOINT`));
+});

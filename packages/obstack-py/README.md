@@ -21,7 +21,8 @@ pip install 'obstack-py[fastapi]'
 
 It installs as `obstack-py` and imports as `obstack`. It needs Python 3.10 or
 newer. The first real release is 0.1.0; if pip gives you 0.0.1, an empty package
-that held the name, that release is not out yet.
+that held the name, that release is not out yet: install it
+[from the repository](#from-the-repository).
 
 The quotes are for zsh, which reads `[fastapi]` as a pattern. The `[fastapi]`
 extra adds the stock FastAPI instrumentation, which produces the API span; FastAPI
@@ -259,14 +260,15 @@ export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>
 uvicorn main:app --port 8000
 ```
 
-## From a copy of the repository
+## From the repository
 
-To run a version that is not released, install from the root of the obstack
-repository:
+To run a version that is not released, let pip build it. You need Git:
 
 ```bash
-pip install './packages/obstack-py[fastapi]'
+pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
 ```
+
+In a clone, `pip install './packages/obstack-py[fastapi]'` from its root does the same.
 
 `CONTRIBUTING.md` there says how to run the tests.
 

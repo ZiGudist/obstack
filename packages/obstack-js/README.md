@@ -19,7 +19,8 @@ npm install obstack-js
 ```
 
 It needs Node 20 or newer. The first real release is 0.1.0; if npm gives you
-0.0.1, an empty package that held the name, that release is not out yet.
+0.0.1, an empty package that held the name, that release is not out yet: install it
+[from the repository](#from-a-copy-of-the-repository).
 
 ## The two lines
 
@@ -162,8 +163,9 @@ sizes and delays of batches: `OTEL_BSP_*` for spans, `OTEL_BLRP_*` for logs and
 | `traceAgent<T>(step, fn): T \| Promise<T>` | Runs `fn` inside span `agent.<step>` with `obstack.agent.step=<step>`. |
 | `traceTool<T>(name, fn): T \| Promise<T>` | Runs `fn` inside span `tool.<name>` with `obstack.tool.name=<name>`. |
 
-`shutdown()` is not called for you: this library installs no process signal
-handlers. Await it yourself before a deliberate exit.
+A program that runs to its end sends what is waiting by itself. One that calls
+`process.exit()` or is stopped by a signal does not: this library installs no process
+signal handlers, so await `shutdown()` yourself there.
 
 It doesn't hold a program for long when telemetry can't be delivered. An address that
 takes no connection is tried once. One that takes it and doesn't answer has 5 seconds,
@@ -344,6 +346,7 @@ To run a version that is not released:
 
 ```bash
 # pack from the obstack repo root; install from your app's directory
+npm ci --workspace packages/obstack-js   # what it needs to build, once
 npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-js-0.1.0.tgz
 npm install ./obstack-js-0.1.0.tgz
 ```

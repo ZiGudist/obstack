@@ -1021,15 +1021,18 @@ async function k8sMetrics(demoPod: string): Promise<void> {
   }
 
   // D450's RESULT, verbatim: the store's k8s name set is a non-empty subset of
-  // the seventeen and nothing else. The list is READ from `lib/infra-types.ts`
+  // the eighteen and nothing else. The list is READ from `lib/infra-types.ts`
   // — the one home every metric-name literal has (run-goal condition 13) — so
   // a whitelist edit and this assertion cannot drift apart.
-  const WHITELIST = new Set<string>([...KUBELET_METRICS, ...CLUSTER_METRICS]);
+  // The share of the memory limit is made in the collector: only alerts and
+  // Explore read it, so it is in neither list.
+  const LIMIT_PERCENT = "obstack.container.memory_limit_percent";
+  const WHITELIST = new Set<string>([...KUBELET_METRICS, ...CLUSTER_METRICS, LIMIT_PERCENT]);
   const K8S_NAMES_SQL = `
 SELECT DISTINCT name
 FROM obstack.metric_points_1m
 WHERE workspace_id = {workspace_id:String}
-  AND (name LIKE 'k8s.%' OR name LIKE 'container.%')`;
+  AND (name LIKE 'k8s.%' OR name LIKE 'container.%' OR name LIKE 'obstack.container.%')`;
   const stored = (await ch.queryRows<{ name: string }>(K8S_NAMES_SQL)).map((r) => r.name);
   const strays = stored.filter((n) => !WHITELIST.has(n));
   if (stored.length === 0) fail("zero k8s metric names in the store after the snapshot went fresh");
@@ -1040,6 +1043,7 @@ WHERE workspace_id = {workspace_id:String}
   }
 
   const problems: string[] = [];
+  if (!stored.includes(LIMIT_PERCENT)) problems.push(`${LIMIT_PERCENT} is not in the store, and the demo pod has limits`);
 
   // A node the API server also names, with the cluster leg's allocatable and
   // condition decoded — 1 → true, never "anything fresh → ready" (D13).
@@ -1097,7 +1101,7 @@ WHERE workspace_id = {workspace_id:String}
   const live = pod as NonNullable<typeof pod>;
   const liveNode = node as NonNullable<typeof node>;
   console.log(
-    `acceptance:   D450 name set: ${stored.length} distinct k8s name(s) in the store, all inside the 17-name whitelist`,
+    `acceptance:   D450 name set: ${stored.length} distinct k8s name(s) in the store, all inside the 18-name whitelist`,
   );
   console.log(
     `acceptance:   D466 node ${liveNode.name}: ready=${liveNode.ready} allocatable=${liveNode.cpuAllocatableCores} cores (${snapshot.totalNodes} node(s), ${snapshot.totalPods} pod(s))`,

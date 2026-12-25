@@ -229,15 +229,22 @@ node, so neither half is derivable from the other; a cluster running only the
 DaemonSet gets usage with no limits, and `/app/infra` says so in those words
 rather than rendering a blank.
 
-**The seventeen names, and nothing else.** Both configs run a `filter/k8s`
+**The eighteen names, and nothing else.** Both configs run a `filter/k8s`
 processor whose `strict` whitelist is the exact wire contract — seven from
-`kubelet_stats`:
+`kubelet_stats` and one that `config.yaml` works out from them:
 
 ```
 k8s.node.cpu.usage   k8s.node.memory.working_set   k8s.node.memory.available
 k8s.pod.cpu.usage    k8s.pod.memory.working_set
 container.cpu.usage  container.memory.working_set
+obstack.container.memory_limit_percent
 ```
+
+The last one is how much of its memory limit a container uses, so that one
+alert rule can cover every container. The kubelet gives what is left up to the
+limit (`container.memory.available`), and nothing for a container without a
+limit, so such a container has no such number. File cache that can be dropped
+does not count: it is the working set, as in `kubectl top`.
 
 and ten from `k8s_cluster`:
 

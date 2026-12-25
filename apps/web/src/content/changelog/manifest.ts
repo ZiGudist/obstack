@@ -62,6 +62,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-exponential-histograms" },
   { slug: "2026-12-25-faster-metric-charts" },
   { slug: "2026-12-25-filter-charts" },
+  { slug: "2026-12-25-first-ten-minutes" },
   { slug: "2026-12-25-free-plan-series-limit" },
   { slug: "2026-12-25-helm-collector-rights" },
   { slug: "2026-12-25-helm-without-plans" },

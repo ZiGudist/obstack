@@ -194,7 +194,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "get_setup_recipe",
     kind: "setup",
     description:
-      "The exact install and configuration steps for a target — python, typescript, otel, otlp, kubernetes, docker, syslog, redis, postgres, mongodb, kafka, github-actions, claude-code or codex — with this deployment's real endpoints",
+      "The exact install and configuration steps for a target — python, typescript, otel, curl, otlp, kubernetes, docker, syslog, redis, postgres, mongodb, kafka, github-actions, claude-code or codex — with this deployment's real endpoints",
     example: 'get_setup_recipe({ target: "typescript" })',
   },
   {
@@ -224,6 +224,7 @@ export type McpSetupTarget =
   | "python"
   | "typescript"
   | "otel"
+  | "curl"
   | "otlp"
   | "kubernetes"
   | "docker"
@@ -239,6 +240,7 @@ export const MCP_SETUP_TARGETS: readonly McpSetupTarget[] = [
   "python",
   "typescript",
   "otel",
+  "curl",
   "otlp",
   "kubernetes",
   "docker",
@@ -320,7 +322,7 @@ export const MCP_PROMPTS: readonly McpPromptSpec[] = [
     arguments: [
       {
         name: "target",
-        description: "python, typescript, otel, otlp, kubernetes, docker, syslog, redis, postgres, mongodb, kafka, github-actions, claude-code or codex — omit to pick from the repository",
+        description: "python, typescript, otel, curl, otlp, kubernetes, docker, syslog, redis, postgres, mongodb, kafka, github-actions, claude-code or codex — omit to pick from the repository",
         required: false,
       },
       {
@@ -330,7 +332,7 @@ export const MCP_PROMPTS: readonly McpPromptSpec[] = [
       },
     ],
     steps: [
-      "Inspect this repository yourself and pick the setup target: `python` or `typescript` when the app sends no OpenTelemetry yet, `otel` when it already does, `otlp` for a plain exporter, `kubernetes` or `docker` for the collector, `github-actions` to record deploys. When the user asks for one of these by name, the target is `redis`, `postgres`, `mongodb` or `kafka` for a server's own metrics, `syslog` for the logs of routers, firewalls and other devices, and `claude-code` or `codex` for what a coding agent costs. obstack reads none of your files.",
+      "Inspect this repository yourself and pick the setup target: `python` or `typescript` when the app sends no OpenTelemetry yet, `otel` when it already does, `otlp` for a plain exporter, `kubernetes` or `docker` for the collector, `github-actions` to record deploys, `curl` to send one test trace without any app. When the user asks for one of these by name, the target is `redis`, `postgres`, `mongodb` or `kafka` for a server's own metrics, `syslog` for the logs of routers, firewalls and other devices, and `claude-code` or `codex` for what a coding agent costs. obstack reads none of your files.",
       "Call `get_setup_recipe` with that target. The recipe carries this deployment's real endpoints, and a placeholder where the key goes.",
       "Have the user put an ingest key in place. Ask them to issue one in Settings → API keys, with the scope `ingest`, and to write it into their env file or secret store themselves; name the file and the line. Never ask them to paste it to you, and do not open or print that file. If you are connected with a setup-scoped key you can call `issue_ingest_key` instead: tell the user that the new key then comes back into this conversation and stays in its history, and write it to the env file and nowhere else. Never commit the key: check that git ignores the env file.",
       "Apply the recipe: its set-up lines run first, after the env file is loaded and above every other import; the OTEL variables and the service name exactly as the recipe spells them; the placeholder stays in any example file.",

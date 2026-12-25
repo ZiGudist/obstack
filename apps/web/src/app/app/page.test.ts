@@ -9,8 +9,7 @@ import { resolvedImports } from "@/test-utils/import-specifiers";
 //
 // `app/app/page.tsx` mixes live and mock content ternary-by-ternary rather
 // than branching whole (unlike the D367 "mock returns before any await"
-// shape T3/T5 use elsewhere) — it ALSO renders live-real stat cards beside a
-// still-sample table, so a page-wide mock/live split does not fit. This guard
+// shape T3/T5 use elsewhere). This guard
 // reads SOURCE, the `issues/page.test.ts` fallback (D54(iii)): `WatchWidgets`
 // (mock) and `WatchWidgetsLive` (client-tree recharts) both throw at module
 // scope under `--conditions react-server`.
@@ -32,10 +31,9 @@ test("D425/D434: the watch slot renders WatchWidgetsLive in live mode and WatchW
     false,
     "SampleWidget is dead code once its one consumer (the watch slot wrapper) is gone (D434) — delete it",
   );
-  assert.ok(
-    PAGE.includes("SAMPLE_TITLE"),
-    "SAMPLE_TITLE stays — the ingesting-status header and the top-failing card still use it",
-  );
+  // The last made-up widget of the live overview was its table of failing operations.
+  assert.match(PAGE, /\{live \? \(\s*<Card title=\{`top errors[\s\S]*?<Suspense[\s\S]*?<LiveTopIssues \/>[\s\S]*?\) : \([\s\S]*?topFailing\.map/);
+  assert.equal(PAGE.includes("<SampleMark"), false, "a live widget is sample content again");
 });
 
 test("D428/D438: WatchWidgetsLive is a props-fed server component, zero mock/store imports", () => {
@@ -67,4 +65,14 @@ test("D428/D438: WatchWidgetsLive is a props-fed server component, zero mock/sto
     WATCH_LIVE.includes('<div data-tour="watches">'),
     "WatchWidgetsLive's root must carry the same tour anchor as the mock WatchWidgets, so the tour spotlights something in live mode too",
   );
+});
+
+test("a workspace that never received anything gets a place to start, not zeros", () => {
+  assert.ok(PAGE.includes("const nothingYet = checklist !== null && !checklist.sourceConnected;"));
+  assert.ok(PAGE.includes("{nothingYet && <NothingYet />}"));
+  // Every page that is empty until something was sent asks the same question.
+  for (const page of ["traces", "logs", "issues", "costs", "users", "map", "services"]) {
+    const source = read(`${page}/page.tsx`);
+    assert.match(source, /await nothingHasArrived\([\s\S]*?<NothingYetPage title="/, page);
+  }
 });

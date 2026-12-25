@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { UsersLive } from "@/components/users/UsersLive";
 import { UsersMock } from "@/components/users/UsersMock";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
 import { listImpactedUsers } from "@/server/queries/users";
 import { getSessionContext } from "@/server/session";
 
@@ -28,5 +31,8 @@ export default async function UsersPage() {
   const ch = forWorkspace(session.workspaceId);
   const { users, totalUsers } = await listImpactedUsers(ch);
 
+  if (totalUsers === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) {
+    return <NothingYetPage title="Users" />;
+  }
   return <UsersLive users={users} totalUsers={totalUsers} />;
 }

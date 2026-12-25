@@ -12,6 +12,8 @@ interface TourStep {
   target: string;
   title: string;
   body: string;
+  /** What it says in a workspace of one's own, where the demo's story is not. `null`: not a step there. */
+  live?: string | null;
 }
 
 // The tour narrates surfaces in both modes, and most of the surfaces it walks
@@ -25,6 +27,7 @@ const steps: TourStep[] = [
     target: "overview-charts",
     title: "Overview — your system at a glance",
     body: "Requests, errors, latency and LLM cost in one place. The sample data has one story in it: a spike at 13:05 that shows up in every chart and on every screen of this tour. The dashed violet line beside it marks a deploy.",
+    live: "Requests, errors, latency and LLM cost in one place, from the traces you send.",
   },
   {
     path: "/app",
@@ -53,6 +56,8 @@ const steps: TourStep[] = [
     target: "trace-waterfall",
     title: "The unified trace — obstack's core",
     body: "One request, every layer: API span, agent steps, LLM calls with prompts inline, and the infra track below — in the sample data those diamonds are the pod being OOM-killed mid-completion. Live, “Explain this trace” appears on any failed trace: it reads that trace's own spans and logs, its evidence links back to them, and the summary arrives as the model writes it — each run counts against your plan's monthly Explain runs, and out of runs, or with no model configured, the panel says so instead of guessing. Here the explanation is the demo's, prepared. Flip waterfall → replay to read the run as a transcript.",
+    // The demo's trace: in any other workspace that address is a 404.
+    live: null,
   },
   {
     // D60: this step annotates a LIVE-WIRED surface, so its words are a claim
@@ -77,6 +82,7 @@ const steps: TourStep[] = [
     target: "pipelines",
     title: "Pipelines — scheduled & event-driven flows",
     body: "Not built yet: this page is a design for crons, Kafka consumers and one-off backfills, each with its run history. In the sample data it is a backfill that triggers the incident — its 41 failures link straight to their traces.",
+    live: null,
   },
   {
     path: "/app/incidents",
@@ -140,6 +146,10 @@ const steps: TourStep[] = [
   },
 ];
 
+const liveSteps: TourStep[] = steps
+  .filter((step) => step.live !== null)
+  .map((step) => ({ ...step, body: step.live ?? step.body }));
+
 const CARD_W = 400;
 /** Until the card has been measured. Its height follows its words: 210 to 390 px. */
 const CARD_H_EST = 210;
@@ -152,7 +162,8 @@ interface Rect {
   height: number;
 }
 
-export function TourGuide() {
+export function TourGuide({ live }: { live: boolean }) {
+  const tour = live ? liveSteps : steps;
   const [idx, setIdx] = useState<number | null>(null);
   const [rect, setRect] = useState<Rect | null>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -162,7 +173,7 @@ export function TourGuide() {
 
   const measure = useCallback((stepIdx: number, scroll: boolean) => {
     setCardH(card.current?.offsetHeight ?? CARD_H_EST);
-    const el = document.querySelector<HTMLElement>(`[data-tour="${steps[stepIdx].target}"]`);
+    const el = document.querySelector<HTMLElement>(`[data-tour="${tour[stepIdx].target}"]`);
     if (!el) {
       setRect(null);
       return false;
@@ -171,7 +182,7 @@ export function TourGuide() {
     const r = el.getBoundingClientRect();
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     return true;
-  }, []);
+  }, [tour]);
 
   /** after navigation, poll until the target exists, then keep tracking it */
   const trackStep = useCallback(
@@ -194,13 +205,13 @@ export function TourGuide() {
 
   useEffect(() => {
     const start = () => {
-      router.push(steps[0].path);
+      router.push(tour[0].path);
       setIdx(0);
       trackStep(0);
     };
     window.addEventListener(TOUR_EVENT, start);
     return () => window.removeEventListener(TOUR_EVENT, start);
-  }, [router, trackStep]);
+  }, [router, tour, trackStep]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -223,14 +234,14 @@ export function TourGuide() {
   );
 
   if (idx === null) return null;
-  const step = steps[idx];
+  const step = tour[idx];
 
   const go = (next: number) => {
-    if (next < 0 || next >= steps.length) {
+    if (next < 0 || next >= tour.length) {
       setIdx(null);
       return;
     }
-    router.push(steps[next].path);
+    router.push(tour[next].path);
     setIdx(next);
     trackStep(next);
   };
@@ -278,7 +289,7 @@ export function TourGuide() {
           <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
             <span className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-widest" style={{ color: "var(--color-api)" }}>
               <Compass className="h-3.5 w-3.5" />
-              tour · {idx + 1} / {steps.length}
+              tour · {idx + 1} / {tour.length}
             </span>
             <button
               type="button"
@@ -295,7 +306,7 @@ export function TourGuide() {
           </div>
           <div className="flex items-center justify-between border-t border-line px-3.5 py-2.5">
             <div className="flex items-center gap-1" aria-hidden>
-              {steps.map((_, i) => (
+              {tour.map((_, i) => (
                 <span
                   key={i}
                   className="h-1 rounded-full transition-all"
@@ -322,8 +333,8 @@ export function TourGuide() {
                 className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
                 style={{ background: "var(--color-ink)" }}
               >
-                {idx === steps.length - 1 ? "Finish" : "Next"}
-                {idx < steps.length - 1 && <ArrowRight className="h-3.5 w-3.5" />}
+                {idx === tour.length - 1 ? "Finish" : "Next"}
+                {idx < tour.length - 1 && <ArrowRight className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>

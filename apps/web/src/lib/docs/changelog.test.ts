@@ -87,6 +87,7 @@ const RENDER_ORDER = [
   "2026-12-25-helm-without-plans",
   "2026-12-25-helm-collector-rights",
   "2026-12-25-free-plan-series-limit",
+  "2026-12-25-first-ten-minutes",
   "2026-12-25-filter-charts",
   "2026-12-25-faster-metric-charts",
   "2026-12-25-exponential-histograms",

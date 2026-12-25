@@ -2,7 +2,8 @@
  * An application that sends a trace, a log and the metrics of an HTTP request, stops,
  * and has nothing left to do. `shutdown.test.ts` runs it and watches how long that takes.
  *
- * Usage: `tsx shutdown.fixture.ts <milliseconds it lives before it stops>`
+ * Usage: `tsx shutdown.fixture.ts <milliseconds it lives before it stops, or "never">`
+ * With "never" it only runs to its end, as a script does.
  */
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -27,7 +28,7 @@ server.listen(0, "127.0.0.1", () => {
         traceAgent(`step_${i}`, () => i);
         logs.getLogger("fixture").emit({ body: `line ${i}` });
       }
-      setTimeout(() => void stop(), Number(process.argv[2]));
+      if (process.argv[2] !== "never") setTimeout(() => void stop(), Number(process.argv[2]));
     });
   });
 });

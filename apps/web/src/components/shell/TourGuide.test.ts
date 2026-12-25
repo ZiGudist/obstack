@@ -319,3 +319,13 @@ test("D404 (S6.4): the /app/costs tour step promises capability, not the demo's 
     assert.ok(surfaceFile(file).includes('data-tour="costs"'), `${file} dropped data-tour="costs", so the step spotlights nothing there`);
   }
 });
+
+test("in a workspace of one's own, the tour opens no page that only the demo has", () => {
+  const source = readFileSync(TOUR_GUIDE, "utf8");
+  const steps = source.slice(source.indexOf("const steps:"), source.indexOf("const liveSteps")).split(/^  \{$/m).slice(1);
+  assert.ok(steps.length > 10, "the steps were not found");
+  const onlyDemo = steps.filter((step) => /path: "\/app\/(?:traces\/|pipelines)/.test(step));
+  assert.equal(onlyDemo.length, 2);
+  for (const step of onlyDemo) assert.match(step, /^    live: null,$/m);
+  assert.match(source, /const tour = live \? liveSteps : steps;/);
+});

@@ -190,6 +190,11 @@ export function tracesSearchString(filters: TracesFilters): string {
   return p.toString();
 }
 
+/** Nothing narrows the list but the time range, so an empty one is no filter's doing. */
+export function onlyTraceRange(filters: TracesFilters): boolean {
+  return tracesSearchString({ ...filters, range: DEFAULT_TRACE_RANGE, page: 1 }) === "";
+}
+
 /** The href a query string addresses — every link and navigation in the bar. */
 export function tracesHref(search: string): string {
   return search ? `${TRACES_PATH}?${search}` : TRACES_PATH;

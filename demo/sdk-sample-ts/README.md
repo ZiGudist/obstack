@@ -24,6 +24,7 @@ An obstack ingest has to be reachable at `:4318` — from `deploy/compose`,
 
 ```bash
 # from the repository root: build the SDK tarball a customer would install
+npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination ./demo/sdk-sample-ts
 
 cd demo/sdk-sample-ts

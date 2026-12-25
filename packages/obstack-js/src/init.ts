@@ -15,11 +15,13 @@ import { limited, metricExporters } from "./shutdown";
 import { VercelAiTranslationProcessor, followVercelAiStreams } from "./vercel-ai";
 import { registerVercelAiV7Integration } from "./vercel-ai-v7";
 
-/** What `init()` hands back. Holding it is optional; shutting down is not
- *  automatic, because a library that installs process signal handlers behind
- *  an app's back is a surprise nobody asked for. */
+/** What `init()` hands back. Holding it is optional. A program that runs to its end
+ *  is shut down by itself; one that calls `process.exit()` or gets a signal is not,
+ *  because a library that installs process signal handlers behind an app's back is a
+ *  surprise nobody asked for. */
 export interface ObstackSDK {
-  /** Flushes and stops the exporters. Await it before a deliberate exit.
+  /** Flushes and stops the exporters. Await it before a deliberate exit. A second call
+   *  waits for the first.
    *  Never rejects — see the note on the implementation. It waits for an address that
    *  does not answer for 5 seconds, or for as long as OTEL_EXPORTER_OTLP_TIMEOUT says. */
   shutdown(): Promise<void>;
@@ -128,15 +130,16 @@ export function init(): ObstackSDK {
     // So the handle swallows it. The export that failed has said why by then
     // (failures.ts), which leaves this one to diag.
     const stop = limited(() => node.shutdown(), [traces, logs, ...metricExporters(node)]);
-    sdk = {
-      shutdown: async () => {
-        try {
-          await stop();
-        } catch (error) {
-          swallowed("flushing telemetry on shutdown", error);
-        }
-      },
-    };
+    let stopped: Promise<void> | undefined;
+    const shutdown = () =>
+      (stopped ??= stop().catch((error) => swallowed("flushing telemetry on shutdown", error)));
+    sdk = { shutdown };
+
+    // The batches wait on timers that do not keep a process alive, so a script that is
+    // done would end with its spans unsent, and nothing would say so. This event comes
+    // only when there is nothing left to do: a server never sees it, and
+    // `process.exit()` and signals skip it.
+    process.once("beforeExit", () => void shutdown());
   } catch (error) {
     // One warning, on the console, because a diag logger cannot have been
     // registered through this SDK yet and silence here would look like working

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowUp, Square } from "lucide-react";
 import { Mark } from "@/components/shell/Mark";
 import { MAX_QUESTION, type AgentMode, type AgentStep, type AgentTurn } from "@/lib/agent-types";
@@ -187,7 +188,19 @@ export function ModeNotice({ mode }: { mode: AgentMode }) {
   const words = {
     demo: "Sample data. These answers were written for the demo. In your own workspace the agent reads your data, once an AI model is connected.",
     scripted: "Test mode. Answers are scripted from your data and no AI model reads it.",
-    none: "No AI model is connected to this deployment. Whoever runs it sets OBSTACK_EXPLAIN_MODE=anthropic and ANTHROPIC_API_KEY on the server, then restarts it.",
+    none: "No AI model is connected to this deployment.",
   }[mode];
-  return <p className={`text-[12.5px] leading-relaxed ${mode === "none" ? "text-warn" : "text-mid"}`}>{words}</p>;
+  return (
+    <p className={`text-[12.5px] leading-relaxed ${mode === "none" ? "text-warn" : "text-mid"}`}>
+      {words}
+      {mode === "none" && (
+        <>
+          {" "}
+          <Link href="/app/docs/agent#connecting-a-model-on-a-self-hosted-deployment" className="underline underline-offset-2">
+            Read about connecting one
+          </Link>
+        </>
+      )}
+    </p>
+  );
 }

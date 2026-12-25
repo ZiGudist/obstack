@@ -443,15 +443,16 @@ test("the rules on each server say who is firing, and an edit that changes whom 
       const rule = await withTransaction((q) => createAlertRule(workspaceId, input, q));
       await queryRows(`UPDATE alert_rules SET state = 'firing' WHERE id = $1`, [rule.id]);
       await queryRows(
-        `INSERT INTO alert_rule_groups (rule_id, group_hash, labels, value, since)
-         SELECT $1, i, json_build_object('host.name', 'web-' || i, 'disk', chr(9) || '/'), '1', now() - make_interval(mins => i)
+        `INSERT INTO alert_rule_groups (rule_id, group_hash, labels, value, since, reason)
+         SELECT $1, i, json_build_object('host.name', 'web-' || i, 'disk', chr(9) || '/'), '1', now() - make_interval(mins => i),
+                CASE WHEN i = 6 THEN 'no_data' ELSE 'threshold' END
            FROM generate_series(1, 7) i`,
         [rule.id],
       );
       return { id: rule.id, input };
     };
     const [mine, theirs] = [await firing(a), await firing(b)];
-    const longestFirst = { names: ["web-7//", "web-6//", "web-5//", "web-4//", "web-3//"], all: 7 };
+    const longestFirst = { names: ["web-7//", "web-6// (no data)", "web-5//", "web-4//", "web-3//"], all: 7 };
     assert.deepEqual([...(await listFiringGroups(a, queryRows))], [[mine.id, longestFirst]]);
 
     const edit = (over: Partial<AlertCondition>) =>

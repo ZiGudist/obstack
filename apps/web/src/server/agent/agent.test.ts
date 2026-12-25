@@ -144,6 +144,14 @@ test("a proposed alert rule keeps its filters and what it does when the data sto
     assert.ok(proposal?.kind === "alert_rule", text);
     assert.deepEqual(proposal.input.condition, condition);
   }
+  // One rule for all servers, which says whose disk it is and which of them stopped.
+  const each = { source: "metric", metric: "system.filesystem.utilization", type: "gauge", agg: "max", filters: {}, groupBy: ["host.name"], onNoData: "alert", ...shared };
+  const servers = await runTool("propose_alert_rule", { name: "Disk", severity: "warning", condition: each }, withChannel);
+  assert.ok(servers.proposal?.kind === "alert_rule", servers.text);
+  assert.deepEqual(servers.proposal.input.condition, each);
+  const pods = await runTool("propose_alert_rule", { name: "Pods", severity: "warning", condition: { ...each, groupBy: ["k8s.namespace.name", "k8s.pod.name"] } }, withChannel);
+  assert.equal(pods.proposal, undefined);
+  assert.equal(pods.text, "onNoData cannot be combined with groupBy k8s.pod.name, which every release changes");
   const everyLine = { source: "log", service: null, minSeverity: null, text: null, ...shared };
   const { proposal, text } = await runTool("propose_alert_rule", { name: "All", severity: "warning", condition: everyLine }, withChannel);
   assert.equal(proposal, undefined);

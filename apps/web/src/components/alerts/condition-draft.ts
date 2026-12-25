@@ -7,7 +7,7 @@ import {
   validateAlertCondition,
   type AlertCondition,
 } from "@/lib/alert-types";
-import { alertAggs, eachOf, groupsOf } from "@/lib/alert-groups";
+import { alertAggs, eachOf, groupsOf, runLabelOf } from "@/lib/alert-groups";
 import { HOST_ATTR, VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
 import { SLO_SILENCE_WINDOW } from "@/lib/silence";
 import type { SloRow } from "@/lib/slo-types";
@@ -165,9 +165,13 @@ const withValidAgg = (draft: ConditionDraft): ConditionDraft => {
 export const withMetric = (draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft =>
   withValidAgg({ ...draft, metric, metricType });
 
-/** The draft that watches each of these on its own, or everything together. Only the second can watch for silence. */
+/** The draft that watches each of these on its own, or everything together. */
 export const withGroups = (draft: ConditionDraft, groupBy: string[]): ConditionDraft =>
-  withValidAgg({ ...draft, groupBy, onNoData: groupBy.length > 0 ? "do nothing" : draft.onNoData });
+  withValidAgg({ ...draft, groupBy, onNoData: runLabelOf(groupBy) === undefined ? draft.onNoData : "do nothing" });
+
+/** What the draft can do when no data arrives. */
+export const noDataChoices = (draft: ConditionDraft): readonly ConditionDraft["onNoData"][] =>
+  draft.source === "metric" && runLabelOf(draft.groupBy) !== undefined ? NO_DATA_CHOICES.slice(0, 1) : NO_DATA_CHOICES;
 
 /** What the form offers to watch: the labels, none of them for everything together, and how that reads. */
 export function groupChoices(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null, stored: string[]): { labels: string[]; text: string }[] {
@@ -271,7 +275,16 @@ export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] 
 /** What the choice means, in the form, for the draft as it stands. */
 export function noDataHint(draft: ConditionDraft): string {
   if (draft.source === "metric" && draft.groupBy.length > 0) {
-    return "If one stops sending, this rule says so only if that one was firing, and after an hour. To be told whenever its data stops, make another rule with a filter for it.";
+    const run = runLabelOf(draft.groupBy);
+    if (run === "k8s.pod.name") {
+      return "A new release gives every pod a new name, so this rule cannot tell one that stopped from one that was replaced. Watch each Kubernetes container for that.";
+    }
+    if (run !== undefined) {
+      return `A new release changes ${run}, so this rule cannot tell one that stopped from one that was replaced.`;
+    }
+    return draft.onNoData === "do nothing"
+      ? "If one stops sending, this rule says so only if that one was firing, and after an hour."
+      : `Names each one that sent regularly for a day and then stops for ${draft.window}, or for longer if longer gaps are usual. One that a new one replaced, or that rests at this hour every day, is not named.`;
   }
   if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
   const starts =

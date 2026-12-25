@@ -3238,9 +3238,8 @@ try {
   const overview = await pageFor(alice, "/app");
   /** The watch slot's own HTML: from the anchor the product tour spotlights to
    *  the end of the page region, which is where it ends (it is the last thing
-   *  in `<main>`). `/app` carries SAMPLE chips of its own ABOVE this slot and
-   *  Next's flight payload restates all of them BELOW `</main>`, so both bounds
-   *  are load-bearing and every claim here is about the SLICE (S6.2-L3). */
+   *  in `<main>`). Next's flight payload restates the page BELOW `</main>`, so
+   *  both bounds are load-bearing and these claims are about the SLICE (S6.2-L3). */
   const watchSlice = (html) => (html.split('data-tour="watches"')[1] ?? "").split("</main>")[0];
   const watch = watchSlice(overview.html);
   check(
@@ -3259,10 +3258,9 @@ try {
     widgetTitles.slice(1).filter((title) => watch.includes(title)).join(", "),
   );
   check(
-    "nothing in that slice claims to be sample content, while the same page above it still does — which is what makes the absence a fact about the slot (D21/F6)",
-    !watch.includes("still renders sample content") &&
-      overview.html.includes("still renders sample content"),
-    `slice ${labelHits(watch, "still renders sample content")} · page ${labelHits(overview.html, "still renders sample content")}`,
+    "and nothing on her overview is sample content any more (D21/F6)",
+    overview.html.includes("top errors") && !overview.html.includes("sample content"),
+    `top errors ${overview.html.includes("top errors")} · sample ${labelHits(overview.html, "sample content")}`,
   );
 
   step("and for the other stranger the same three URLs are empty — in the words D436 ruled, never hers (D142)");
@@ -3286,14 +3284,14 @@ try {
     `HTTP ${bobBoard.status} · sentence ${bobBoard.html.includes("no dashboard with this id in your workspace")} · ` +
       `${labelHits(bobBoard.html, aliceLabel)}× ${aliceLabel}`,
   );
-  const bobWatch = watchSlice((await pageFor(bob, "/app")).html);
+  // None of his keys ever carried anything: his rows were put into the store directly.
+  const bobOverview = (await pageFor(bob, "/app")).html;
   check(
-    "and his overview's watch slot is the empty state, in the very slice hers renders a widget in",
-    bobWatch.includes("nothing pinned to the overview yet — pin a widget from any dashboard") &&
-      !bobWatch.includes("pinned from your dashboards · 1") &&
-      labelHits(bobWatch, aliceLabel) === 0,
-    `sentence ${bobWatch.includes("nothing pinned to the overview yet")} · ` +
-      `${labelHits(bobWatch, aliceLabel)}× ${aliceLabel} in his slice`,
+    "and his overview says that nothing has arrived, where hers renders a widget",
+    bobOverview.includes("Nothing has arrived yet") &&
+      !bobOverview.includes("pinned from your dashboards · 1") &&
+      labelHits(bobOverview, aliceLabel) === 0,
+    `sentence ${bobOverview.includes("Nothing has arrived yet")} · ${labelHits(bobOverview, aliceLabel)}× ${aliceLabel}`,
   );
 
   const acceptedAfter = await acceptedOnTheirKeys();

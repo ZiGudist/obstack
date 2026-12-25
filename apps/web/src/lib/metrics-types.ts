@@ -43,6 +43,16 @@ export const VALID_AGGS: Record<MetricCatalogEntry["type"], readonly MetricAgg[]
 export const HOST_ATTR = "host.name";
 /** And one Docker container's from another's: the filter behind `container`. */
 export const CONTAINER_ATTR = "container.name";
+/** A disk, or a partition of one. */
+export const DEVICE_ATTR = "device";
+
+/**
+ * Whether a sum of this metric over several devices has the same bytes in it twice: a
+ * server reports what a partition does for its disk too. The page of one server knows
+ * which devices are whole disks (`wholeDisks`), and a chart of a metric does not.
+ */
+export const addsUpPartitions = ({ metric, type }: Pick<MetricSeriesQuery, "metric" | "type">): boolean =>
+  type === "sum" && metric.startsWith("system.disk.");
 
 export interface MetricSeriesQuery {
   metric: string;
@@ -87,7 +97,25 @@ export interface MetricSeries {
 export interface MetricSeriesResult {
   series: MetricSeries[];
   totalGroups: number;
+  unfinished?: Unfinished;
+  /** `last` over several series: a point is the average of their last readings. */
+  averaged?: true;
 }
+
+/** How long a minute is given to arrive before a chart counts it as over. */
+const ARRIVAL_SECONDS = 60;
+
+/** The end of the last minute that is over and has arrived, in seconds since the epoch. What a chart adds up ends there. */
+export const arrivedUntil = (nowMs: number): number => Math.floor((nowMs / 1000 - ARRIVAL_SECONDS) / 60) * 60;
+
+/** The last point of a chart of sums, while its time runs: how many of its minutes are in it. */
+export interface Unfinished {
+  minutes: number;
+  of: number;
+}
+
+/** What a page says where the list of metrics took too long. */
+export const LIST_TOO_LATE = "The list of metrics took too long to read.";
 
 /** What stands in the place of a chart whose read the store stopped for taking too long. */
 export const tooMuchData = (range: MetricRange): string =>

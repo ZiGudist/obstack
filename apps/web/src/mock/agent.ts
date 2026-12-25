@@ -45,7 +45,7 @@ const errorRate = (): AgentPanel => ({
   series: [
     {
       name: "failed requests",
-      points: timeseries().map((point) => ({ t: `2026-08-09T${point.t}:00.000Z`, v: Math.round((point.errors / point.requests) * 1000) / 10 })),
+      points: timeseries().map((point) => ({ t: point.t, v: Math.round((point.errors / point.requests) * 1000) / 10 })),
     },
   ],
 });

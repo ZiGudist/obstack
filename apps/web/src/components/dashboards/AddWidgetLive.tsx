@@ -10,7 +10,7 @@ import {
   type WidgetKind,
 } from "@/lib/dashboard-types";
 import { unitLabel } from "@/lib/format";
-import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry, type MetricRange } from "@/lib/metrics-types";
+import { LIST_TOO_LATE, VALID_AGGS, type MetricAgg, type MetricCatalogEntry, type MetricRange } from "@/lib/metrics-types";
 import { addWidget } from "./actions";
 
 /**
@@ -40,7 +40,8 @@ export function AddWidgetLive({
   onClose,
 }: {
   dashboardId: string;
-  catalog: MetricCatalogEntry[];
+  /** `null` when the list took too long. */
+  catalog: MetricCatalogEntry[] | null;
   /** The dashboard is already at MAX_WIDGETS_PER_DASHBOARD — the store would refuse. */
   full: boolean;
   onAdded: () => void;
@@ -56,7 +57,7 @@ export function AddWidgetLive({
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, run] = useTransition();
 
-  const metric = catalog[at] ?? null;
+  const metric = catalog?.[at] ?? null;
   // Every dependent choice is DERIVED from the selected metric rather than
   // reset by an effect: switching metric can never leave an agg or a group-by
   // behind that this metric was never seen with.
@@ -114,7 +115,7 @@ export function AddWidgetLive({
         {!metric ? (
           <div className="px-4 py-6 text-center">
             <p className="font-mono text-[12.5px] text-faint">
-              no metrics in this workspace yet — send some and they appear here
+              {catalog ? "no metrics in this workspace yet — send some and they appear here" : `${LIST_TOO_LATE} Reload the page to try again.`}
             </p>
           </div>
         ) : (
@@ -130,7 +131,7 @@ export function AddWidgetLive({
                 onChange={(e) => setAt(Number(e.target.value))}
                 className={FIELD}
               >
-                {catalog.map((m, i) => (
+                {catalog?.map((m, i) => (
                   <option key={`${m.name}\u0000${m.type}`} value={i}>
                     {m.name} · {m.type}
                     {unitLabel(m.unit) && ` · ${unitLabel(m.unit)}`}

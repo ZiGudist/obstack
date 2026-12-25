@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  arrivedUntil,
   VALID_AGGS,
   type MetricAgg,
   type MetricCatalogEntry,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { commonBounds, IS_EXPONENTIAL_PG, sumExponentialCountsPg } from "@/server/queries/exponential-histogram";
-import { forStore } from "@/server/telemetry-store";
+import { forStore, unlessLate } from "@/server/telemetry-store";
 
 type MetricType = "gauge" | "sum" | "histogram";
 
@@ -92,8 +93,17 @@ interface CatalogRow {
   attr_keys: string[];
 }
 
-export async function listMetricCatalog(ch: ScopedClickHouse): Promise<MetricCatalogEntry[]> {
-  const rows = await ch.queryRows<CatalogRow>(forStore(CATALOG_SQL, CATALOG_SQL_PG));
+/**
+ * How long a page waits for what it reads from the list of series. The list grows with
+ * them: 300,000 took one second on Postgres. A chart does not need it.
+ */
+export const METRIC_LIST_TIMEOUT_S = 5;
+
+/** The list for a page that opens without it: null when it took too long. */
+export const metricListInTime = (ch: ScopedClickHouse) => unlessLate(listMetricCatalog(ch, METRIC_LIST_TIMEOUT_S));
+
+export async function listMetricCatalog(ch: ScopedClickHouse, timeoutSeconds?: number): Promise<MetricCatalogEntry[]> {
+  const rows = await ch.queryRows<CatalogRow>(forStore(CATALOG_SQL, CATALOG_SQL_PG), {}, timeoutSeconds);
   return rows.map((row) => ({
     name: row.name,
     type: row.type,
@@ -172,6 +182,13 @@ interface Columns {
   ofGroup: string;
 }
 
+/**
+ * The last reading of each series in the bucket, and the average of those where there are
+ * several. The newest of all would be the one of whoever sent last, and among equals any
+ * of them. An alert rule's `last` is the same (`eval_metric.go`).
+ */
+const AVERAGE_OF_LAST = "avg(series_last) AS gauge_last";
+
 function chColumns(type: MetricType, agg: MetricAgg): Columns {
   const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
   if (type === "sum") return both("sum(sum_delta) AS sum_delta");
@@ -188,7 +205,7 @@ function chColumns(type: MetricType, agg: MetricAgg): Columns {
     case "max":
       return both("max(gauge_max) AS gauge_max");
     case "last":
-      return { ofSeries: "argMaxMergeState(gauge_last) AS gauge_last_state", ofGroup: "argMaxMerge(gauge_last_state) AS gauge_last" };
+      return { ofSeries: "argMaxMerge(gauge_last) AS series_last", ofGroup: `${AVERAGE_OF_LAST}, toUInt32(count()) AS series_count` };
     default:
       return { ofSeries: "avgMergeState(gauge_avg) AS gauge_avg_state", ofGroup: "avgMerge(gauge_avg_state) AS gauge_avg" };
   }
@@ -206,11 +223,12 @@ const addsHistograms = (type: MetricType, agg: MetricAgg) => type === "histogram
  * trace_summaries house rule carried over verbatim): the inner query GROUPs
  * BY the series key (`series_hash`) plus the requested bucket width and the
  * groupBy attribute (or a constant for the ungrouped case) — never FINAL,
- * never a bare SELECT. `avg`/`gauge_last`/histogram `hist_counts` are
- * re-emitted as `-MergeState` rather than finalized here, because
- * avg-of-avgs (and argMax-of-argMaxes) across the OUTER regroup would be
- * mathematically wrong; only the outer query finalizes them, with a single
- * `-Merge` each. `sum`/`min`/`max`/`anyLast` are associative and safe to
+ * never a bare SELECT. `avg`/histogram `hist_counts` are re-emitted as
+ * `-MergeState` rather than finalized here, because avg-of-avgs across the
+ * OUTER regroup would be mathematically wrong; only the outer query finalizes
+ * them, with a single `-Merge` each. `last` is the average of what each series
+ * read last, so its inner query does finalize.
+ * `sum`/`min`/`max`/`anyLast` are associative and safe to
  * re-apply directly at both levels (measured against the pinned engine:
  * combining across sub-buckets and combining across series in one group are
  * the same operation to these combinators, regardless of which physical rows
@@ -276,10 +294,8 @@ function pgColumns(type: MetricType, agg: MetricAgg): Columns {
       return both("min(gauge_min) AS gauge_min");
     case "max":
       return both("max(gauge_max) AS gauge_max");
-    case "last": {
-      const last = "(array_agg(gauge_last ORDER BY gauge_last_at DESC))[1] AS gauge_last";
-      return { ofSeries: `${last}, max(gauge_last_at) AS gauge_last_at`, ofGroup: last };
-    }
+    case "last":
+      return { ofSeries: "(array_agg(gauge_last ORDER BY bucket DESC))[1] AS series_last", ofGroup: `${AVERAGE_OF_LAST}, count(*) AS series_count` };
     default:
       return {
         ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
@@ -362,6 +378,7 @@ interface RollupRow {
   gauge_max: number;
   gauge_avg: number;
   gauge_last: number;
+  series_count: number;
   bounds: number[];
   hist_counts: number[];
   h_sum: number;
@@ -374,8 +391,8 @@ function rowQuantile(row: RollupRow, q: number): number | null {
   return bounds && histogramQuantile(bounds, row.hist_counts, q);
 }
 
-/** `sum_delta / bucket-seconds` per the packet's own rate definition (D363 §3's `metric_points_1m` comment). */
-function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeconds: number): number | null {
+/** A rate is `sum_delta` by the second (D363 §3's `metric_points_1m` comment): `seconds` is how much of the bucket was read. */
+function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, seconds: number): number | null {
   switch (type) {
     case "gauge":
       switch (agg) {
@@ -395,7 +412,7 @@ function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeco
         case "sum":
           return row.sum_delta;
         case "rate":
-          return row.sum_delta / bucketSeconds;
+          return row.sum_delta / seconds;
         default:
           throw new Error(`unreachable: "${agg}" already validated against type "sum"`);
       }
@@ -445,6 +462,11 @@ function hhmmUtc(epochSeconds: number): string {
  * (`floor(epochSeconds / bucketSeconds) * bucketSeconds`), so a grid slot
  * and the SQL row for the same real bucket always carry an identical key to
  * join on.
+ *
+ * What is added up is read to the end of the last minute that has arrived, and the
+ * bucket that runs has a part of its time. A rate is divided by that part. A sum cannot
+ * be made whole, so the result says how much of it is there (`unfinished`). A gauge and
+ * a histogram need neither, and are read up to now.
  */
 export async function queryMetricSeries(
   ch: ScopedClickHouse,
@@ -457,13 +479,13 @@ export async function queryMetricSeries(
     throw new Error(`invalid aggregation "${q.agg}" for metric "${q.metric}" (type "${q.type}")`);
   }
 
-  const nowFlooredS = Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds;
-  const grid = Array.from(
-    { length: numPoints },
-    (_, i) => nowFlooredS - (numPoints - 1 - i) * bucketSeconds,
-  );
+  const nowMs = Date.now();
+  const bucketStart = (epochS: number) => Math.floor(epochS / bucketSeconds) * bucketSeconds;
+  const untilS = q.type === "sum" ? arrivedUntil(nowMs) : bucketStart(nowMs / 1000) + bucketSeconds; // exclusive
+  const lastS = bucketStart(untilS - 1);
+  const grid = Array.from({ length: numPoints }, (_, i) => lastS - (numPoints - 1 - i) * bucketSeconds);
   const sinceS = grid[0];
-  const untilS = nowFlooredS + bucketSeconds; // exclusive upper bound; captures the current, possibly-partial bucket
+  const valueOf = (row: RollupRow) => pointValue(q.type, q.agg, row, Math.min(bucketSeconds, untilS - row.bucket_epoch_s));
 
   const filterEntries = Object.entries(q.filters);
   const params: Record<string, unknown> = {
@@ -503,7 +525,7 @@ export async function queryMetricSeries(
   const highest = new Map(
     [...byGroup].map(([grp, groupRows]) => [
       grp,
-      groupRows.reduce((top, row) => Math.max(top, pointValue(q.type, q.agg, row, bucketSeconds) ?? -Infinity), -Infinity),
+      groupRows.reduce((top, row) => Math.max(top, valueOf(row) ?? -Infinity), -Infinity),
     ]),
   );
   const byHighest = (a: Group, b: Group) => (highest.get(b[0]) ?? 0) - (highest.get(a[0]) ?? 0);
@@ -522,7 +544,7 @@ export async function queryMetricSeries(
     const byBucket = new Map(groupRows.map((row) => [row.bucket_epoch_s, row]));
     const seriesPoints: MetricSeriesPoint[] = grid.map((epochS) => {
       const row = byBucket.get(epochS);
-      return { t: hhmmUtc(epochS), v: row ? pointValue(q.type, q.agg, row, bucketSeconds) : null };
+      return { t: hhmmUtc(epochS), v: row ? valueOf(row) : null };
     });
     return { group: q.groupBy === null ? null : grp, points: seriesPoints };
   });
@@ -532,5 +554,12 @@ export async function queryMetricSeries(
   // `series.length` there instead — always exactly 1, since the fallback
   // above guarantees the one "metric as a whole" series exists.
   const totalGroups = q.groupBy === null ? series.length : byGroup.size;
-  return { series, totalGroups };
+  const minutes = (untilS - lastS) / 60;
+  const unfinished = q.agg === "sum" && minutes < bucketMinutes && series.some((s) => s.points.at(-1)?.v !== null);
+  return {
+    series,
+    totalGroups,
+    ...(unfinished && { unfinished: { minutes, of: bucketMinutes } }),
+    ...(q.agg === "last" && rows.some((row) => row.series_count > 1) && { averaged: true }),
+  };
 }

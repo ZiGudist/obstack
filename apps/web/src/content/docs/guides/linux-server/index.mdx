@@ -117,6 +117,10 @@ minutes of a message come together in the next one, so ten full disks are not te
 messages. The second one fires after about 6 minutes without data, and also when the
 server has just restarted.
 
+**Keep max in the first rule.** `last` is the average of what each disk read last, so an
+empty disk would hide a full one. For an alert on each disk of one server, filter by its
+`host.name` and watch each value of `mountpoint`.
+
 **Make the second rule once for each server.** A rule that watches each server cannot
 alert when the data of one stops, and without the filter the data has stopped only when no
 server reports.

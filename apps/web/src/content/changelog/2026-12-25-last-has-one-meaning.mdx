@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "“last” has one meaning, in charts and in alert rules",
+};
+
+The aggregation `last` now has one meaning, in charts and in alert rules: what each series read last, and the average of those where there are several. Before, it was one of them, and among servers that sent at the same moment any of them, so a chart could change between two loads and a rule could fire and recover on the same data. **If you have a rule on `last` over several servers or disks, it can fire at another time than before.** To catch one full disk or one slow server, take `max` or `min` in it, or watch each one on its own. A rule or a chart on one series stays as it was. Nothing has to be migrated.

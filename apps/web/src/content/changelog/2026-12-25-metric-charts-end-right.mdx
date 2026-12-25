@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "A metric chart no longer seems to fall at its right end",
+};
+
+The newest point of a chart is still filling up, so every chart of requests or traffic ended with a drop that wasn't there. A rate is now divided by the time that has passed, and it ends with the last minute that has fully arrived. A sum can't be made whole before its time is over: its last step is drawn in dashes, or as a paler bar, and a line under the chart says how many of its minutes it has. This goes for Explore, dashboards, the front page of the app, the agent and the answers of the MCP server. A chart that adds up disk traffic over all devices now says that a partition's traffic is counted on its disk too, and Explore opens disk traffic with a line for each device. In a very large workspace, Explore and dashboards no longer wait for the list of metrics for more than five seconds: they open without it and say so. Nothing has to be migrated.

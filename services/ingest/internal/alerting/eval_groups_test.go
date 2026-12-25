@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -138,6 +139,70 @@ func TestAGroupIsWhatARuleOnItAloneSees(t *testing.T) {
 	for _, label := range []string{"no.such.label", `a'"\b`} {
 		if got := read(groupedCondition(t, "gauge", "max", ">", 40, prod, label)); len(got.groups) != 0 {
 			t.Errorf("by %s = %q", label, names(got))
+		}
+	}
+}
+
+// `last` over several series: what a rule observes, what a rule on each server observes,
+// and what the chart shows are one number. apps/web's last-reading.integration.test.ts
+// reads the same file.
+func TestLastIsTheAverageOfTheLastReadings(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	raw, err := os.ReadFile("testdata/last-fixtures.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name   string
+		Series []struct {
+			Host, Disk string
+			Readings   [][2]float64 // the second, and the value
+		}
+		Last  float64
+		Hosts map[string]float64
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+
+	store := telemetrytest.Open(t)
+	f := newFixture(ctx, t)
+	store.Forget(t, f.workspace)
+	ev := newEvaluatorAgainstStore(ctx, t, f.pool)
+	start := time.Now().UTC().Truncate(time.Minute).Add(-6 * time.Minute)
+	for i, tc := range cases {
+		metric := fmt.Sprintf("it.last.%d", i)
+		for j, s := range tc.Series {
+			for _, reading := range s.Readings {
+				seedMetricPoint(t, store, f.workspace, metricPoint{
+					name: metric, metricType: "gauge", unit: "1", seriesHash: uint64(100*i + j), value: reading[1],
+					at:         start.Add(time.Duration(reading[0]) * time.Second),
+					attributes: map[string]string{"host.name": s.Host, "disk": s.Disk},
+				})
+			}
+		}
+		condition := func(groupBy string) Condition {
+			return mustCondition(t, fmt.Sprintf(`{"source":"metric","metric":%q,"type":"gauge","agg":"last","window":"15m","op":">","threshold":-1,"filters":{}%s}`, metric, groupBy))
+		}
+		obs, err := ev.eval(ctx, f.workspace, condition(""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !obs.hasData || math.Abs(obs.value-tc.Last) > 1e-9 {
+			t.Errorf("%s: %v (data %v), want %v", tc.Name, obs.value, obs.hasData, tc.Last)
+		}
+		groups, err := ev.evalGroups(ctx, f.workspace, condition(`,"groupBy":["host.name"]`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(groups.groups) != len(tc.Hosts) {
+			t.Errorf("%s: %d servers, want %d", tc.Name, len(groups.groups), len(tc.Hosts))
+		}
+		for _, g := range groups.groups {
+			if want := tc.Hosts[g.labels[0]]; math.Abs(g.value-want) > 1e-9 {
+				t.Errorf("%s: %s = %v, want %v", tc.Name, g.labels[0], g.value, want)
+			}
 		}
 	}
 }

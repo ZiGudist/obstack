@@ -35,7 +35,7 @@ const clock = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UT
 export function ChangesLive({ events }: { events: ChangeEventRow[] }) {
   return (
     <div className="mx-auto max-w-3xl px-5 py-4">
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
         <h1 className="font-display text-[19px] font-semibold text-ink">Changes</h1>
         <span className="font-mono text-[11px] text-faint">
           deploys · config · scaling · secrets · flags — one answer to “what changed?”

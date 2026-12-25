@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { appHost } from "@/lib/app-href";
+import { legalPagesLive } from "@/lib/legal";
 import { dataMode } from "@/server/data";
 import { signUp } from "./actions";
 import { signupErrorMessage } from "./errors";
@@ -154,6 +155,21 @@ export default async function SignupPage({
             Create workspace
           </button>
         </form>
+
+        {/* A new tab, because the browser would drop what is typed above. */}
+        {legalPagesLive() && (
+          <p className="mt-4 text-[13.5px] leading-relaxed text-mid">
+            By creating a workspace you agree to the{" "}
+            <Link href="/terms" target="_blank" className="text-ink underline underline-offset-2">
+              Terms
+            </Link>
+            . The{" "}
+            <Link href="/privacy" target="_blank" className="text-ink underline underline-offset-2">
+              Privacy page
+            </Link>{" "}
+            says what we store.
+          </p>
+        )}
 
         <p className="mt-6 text-[13.5px] text-mid">
           Already have an account?{" "}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
+import { legalPagesLive } from "@/lib/legal";
 import { HOSTED_PLANS, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
@@ -219,6 +220,16 @@ export default function PricingPage() {
             depending on your country. The checkout shows it before you pay. obstack stores which plan you are on, never a
             card.
           </p>
+          {legalPagesLive() && (
+            <p>
+              If you ask within 14 days of your first payment, you get all of it back. Later months are not refunded,
+              unless the law requires it or the service ends. The{" "}
+              <Link href="/terms#refunds" className={LINK}>
+                Terms
+              </Link>{" "}
+              say how to ask.
+            </p>
+          )}
         </Part>
 
         <Part id="questions" title="Common questions">

@@ -18,8 +18,7 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 npm install obstack-js
 ```
 
-It needs Node 20 or newer. The first real release is 0.1.0; if npm gives you
-0.0.1, an empty package that held the name, that release is not out yet: install it
+It needs Node 20 or newer. A version that is not released yet can be installed
 [from the repository](#from-a-copy-of-the-repository).
 
 ## The two lines

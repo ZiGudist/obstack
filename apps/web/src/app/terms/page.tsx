@@ -153,7 +153,7 @@ export default function TermsPage() {
             deletes data older than {free.retentionDays} days.
           </li>
           <li>
-            <strong>If a renewal payment fails,</strong> Polar tries again for about three weeks. Pro stays on during that
+            <strong>If a renewal payment fails,</strong> Polar tries again for up to three weeks. Pro stays on during that
             time. If no payment works, your workspace goes to Free.
           </li>
         </ul>

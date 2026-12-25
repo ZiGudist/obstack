@@ -7,6 +7,7 @@ const PROSE =
   "mt-6 max-w-[70ch] text-[14.5px] leading-relaxed text-mid [&_p]:mt-3 " +
   "[&_ul]:mt-3 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5 [&_li]:pl-1 " +
   "[&_strong]:font-semibold [&_strong]:text-ink " +
+  "[&_code]:font-mono [&_code]:text-[12px] [&_code]:text-ink " +
   "[&_a]:text-ink [&_a]:underline [&_a]:decoration-line-strong [&_a]:underline-offset-2 [&_a:hover]:decoration-current";
 
 export function LegalPage({ title, lastChanged, children }: { title: string; lastChanged: string; children: ReactNode }) {

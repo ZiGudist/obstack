@@ -67,7 +67,7 @@ const (
 	// terminal error rather than dying on a poison payload (D26).
 	ReasonPanic = "panic"
 	// ReasonCardinality — a metric point would have created a NEW series past
-	// the per-workspace 25k-active-series cap (packet §2). Established series
+	// the workspace's active-series cap (packet §2). Established series
 	// never drop under this reason; only a point that would grow the set does,
 	// which is what keeps the drop deterministic instead of flapping.
 	ReasonCardinality = "cardinality"

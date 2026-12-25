@@ -37,7 +37,7 @@ func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
 	p := &Postgres{
 		pool:   pool,
 		prices: pricesFor(cfg),
-		metrics: newMetricTurns(cfg.SeriesCap,
+		metrics: newMetricTurns(cfg,
 			func(ctx context.Context, workspaceID string) ([]uint64, error) {
 				return pgtelemetry.ActiveSeries(ctx, pool, workspaceID)
 			}),

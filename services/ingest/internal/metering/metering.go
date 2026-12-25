@@ -174,7 +174,7 @@ const (
 	// its plan's quota (D165).
 	DropQuota
 	// DropCardinality — a metric point that would have created a NEW series
-	// past the per-workspace 25k-active-series cap (packet §2). Established
+	// past the workspace's active-series cap (packet §2). Established
 	// series never drop under this reason.
 	DropCardinality
 )

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
@@ -365,6 +366,9 @@ func TestWorkspaceStateReadsTheLedgerAndTheCatalog(t *testing.T) {
 		t.Fatalf("insert workspace: %v", err)
 	}
 	issueKey(ctx, t, dsn, "key_alice", "ws_alice", issuedToken)
+	if err := exec(ctx, t, dsn, "UPDATE plans SET series_limit = 3000 WHERE id = 'free'"); err != nil {
+		t.Fatalf("lower the free plan's series limit: %v", err)
+	}
 
 	s, clock := openStore(ctx, t, dsn)
 
@@ -372,6 +376,9 @@ func TestWorkspaceStateReadsTheLedgerAndTheCatalog(t *testing.T) {
 	mustResolve(t, s, issuedToken, "ws_alice")
 	if state := s.State("ws_alice"); !isBaseState(state) {
 		t.Fatalf("state of a fresh workspace = %+v, want the base state", state)
+	}
+	if limit := s.SeriesLimit("ws_alice"); limit != 3_000 {
+		t.Errorf("a workspace on free may have %d active series, want 3,000", limit)
 	}
 
 	// A month's worth of events past the free quota of 50 000, split across two
@@ -411,6 +418,9 @@ func TestWorkspaceStateReadsTheLedgerAndTheCatalog(t *testing.T) {
 	if s.State("ws_alice").OverQuota {
 		t.Error("the same usage read as over quota on pro; the plan catalog is not being joined")
 	}
+	if limit := s.SeriesLimit("ws_alice"); limit != mapping.DefaultSeriesCap {
+		t.Errorf("the same workspace on Pro may have %d active series, want %d", limit, mapping.DefaultSeriesCap)
+	}
 
 	// Overrides come back on the D9 row shape, layered into the table on that one
 	// refresh — not read per span, and not layered per export (D174).
@@ -444,7 +454,7 @@ func TestWorkspaceStateReadsTheLedgerAndTheCatalog(t *testing.T) {
 // the month an hour early and swallows exactly that bucket. Under the ruled SQL
 // the workspace is under quota; under the naive boundary it would be sampled for
 // usage that was already billed. Red by dropping either `AT TIME ZONE 'UTC'`
-// from overQuotaSQL.
+// from planSQL.
 func TestTheMonthBoundaryIsUTCAndNotTheSessionsTimezone(t *testing.T) {
 	ctx := requirePostgres(t)
 	dsn := migratedSchema(ctx, t)

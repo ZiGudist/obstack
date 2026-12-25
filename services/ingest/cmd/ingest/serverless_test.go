@@ -27,7 +27,6 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
-	"github.com/ZiGudist/obstack/services/ingest/internal/write"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
@@ -430,12 +429,53 @@ func (e *slsEnv) dropped(t *testing.T) (cardinality, unsupported int64) {
 }
 
 // At the series cap a new series is rejected, and the answer says so. The series
-// that are already there go on as before.
+// that are already there go on as before. The cap is the plan's, and the largest one
+// where no plan applies: a self-hosted workspace has no plan row, which reads as free.
 func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
-	e := startServerless(t)
+	const (
+		pro      = " The Pro plan takes 25,000."
+		asHosted = "UPDATE plans SET series_limit = 3000 WHERE id = 'free'"
+	)
+	t.Run("free", func(t *testing.T) {
+		e := startServerless(t)
+		e.exec(t, asHosted)
+		saysWhatTheSeriesCapRejects(t, e, 3_000, "its limit of 3,000 active series.", pro)
+	})
+	t.Run("free on an install of your own", func(t *testing.T) {
+		if message := saysWhatTheSeriesCapRejects(t, startServerless(t), 25_000, "its limit of 25,000 active series."); strings.Contains(message, pro) {
+			t.Errorf("%q offers Pro, which takes no more", message)
+		}
+	})
+	t.Run("pro", func(t *testing.T) {
+		e := startServerless(t)
+		e.exec(t, asHosted)
+		e.exec(t, "INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ($1, 'pro')", e.workspace)
+		if message := saysWhatTheSeriesCapRejects(t, e, 25_000, "its limit of 25,000 active series."); strings.Contains(message, pro) {
+			t.Errorf("%q offers Pro to who has it", message)
+		}
+	})
+	t.Run("a plan that cannot be read", func(t *testing.T) {
+		e := startServerless(t)
+		e.exec(t, asHosted)
+		e.exec(t, "ALTER TABLE plans RENAME TO plans_away")
+		saysWhatTheSeriesCapRejects(t, e, 25_000, "its limit of 25,000 active series.")
+	})
+	t.Run("no plans", func(t *testing.T) {
+		e := startWith(t, func(cfg *config.Config) {
+			cfg.RetentionDays = 30
+			cfg.Serverless = !cfg.PostgresTelemetry
+		})
+		e.exec(t, asHosted)
+		if message := saysWhatTheSeriesCapRejects(t, e, 25_000, "its limit of 25,000 active series."); strings.Contains(message, pro) {
+			t.Errorf("%q offers a plan where there is none", message)
+		}
+	})
+}
 
+func saysWhatTheSeriesCapRejects(t *testing.T, e *slsEnv, limit int, says ...string) (message string) {
+	t.Helper()
 	// All but one of the series the cap allows.
-	const others = write.DefaultSeriesCap - 1
+	others := limit - 1
 	var err error
 	if e.store.PG != nil {
 		_, err = e.store.PG.Exec(context.Background(), `
@@ -465,7 +505,7 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	if rejected != 2 {
 		t.Errorf("rejected = %d, want the new series' 2 points", rejected)
 	}
-	for _, want := range []string{"25000 active series", `"sls.new"`} {
+	for _, want := range append(says, `"sls.new"`) {
 		if !strings.Contains(message, want) {
 			t.Errorf("message = %q, want it to name %s", message, want)
 		}
@@ -479,6 +519,7 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	if got, _ := e.dropped(t); got != 2 {
 		t.Errorf("dropped_cardinality = %d, want 2", got)
 	}
+	return message
 }
 
 // A summary is one point to its sender, who hears of no rejection, and to usage. It

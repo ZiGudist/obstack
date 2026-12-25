@@ -43,14 +43,11 @@ type workspaceSeries struct {
 }
 
 func newMetricTurns(
-	seriesCap int,
+	cfg Config,
 	activeSeries func(ctx context.Context, workspaceID string) ([]uint64, error),
 ) *metricTurns {
-	if seriesCap <= 0 {
-		seriesCap = DefaultSeriesCap
-	}
 	return &metricTurns{
-		cache:        mapping.NewSeriesCache(seriesCap),
+		cache:        newSeriesCache(cfg),
 		activeSeries: activeSeries,
 		series:       map[string]*workspaceSeries{},
 	}

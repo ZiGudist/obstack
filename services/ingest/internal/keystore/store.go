@@ -8,8 +8,8 @@
 // It holds two maps behind one mutex, on one TTL, with one staleness story
 // (D164): a token map from token hash to the auth.Identity it names, and a
 // workspace map from workspace to the state the write path needs — whether the
-// workspace is over its plan's quota, and the price table its D108 overrides
-// were already layered into. The state entry carries its own expiry, so every
+// workspace is over its plan's quota, how many active series the plan takes, and
+// the price table its D108 overrides were already layered into. The state entry carries its own expiry, so every
 // Workspace() call checks it and, when it is due, refreshes it synchronously
 // under one per-workspace singleflight (D196): exactly one caller re-reads
 // Postgres while any concurrent caller for that workspace serves the entry
@@ -39,6 +39,10 @@
 // paying customer's traces, so quota degrades open; auth degrading open would be
 // a security hole, so it degrades static. Fail-open quota is our commercial risk
 // and nobody else's.
+//
+// The series limit is what was last read, however long ago (SeriesLimit): a free
+// workspace does not get Pro's for the length of our outage, and one that pays keeps
+// its own. A workspace that was never read has none, and the caller takes the largest.
 //
 // # Memory (D155, restated at D164f)
 //
@@ -120,13 +124,15 @@ const lookupSQL = `SELECT id, workspace_id FROM api_keys WHERE token_hash = $1 A
 // as whatever TimeZone the session happens to carry. Without it the boundary is
 // the server's local month, which is right on a UTC host and silently wrong
 // everywhere else — and a wrong month boundary is a wrong bill.
-const overQuotaSQL = `
+//
+// The same row says how many active series the plan takes.
+const planSQL = `
 SELECT COALESCE((
            SELECT sum(u.spans + u.logs)
            FROM usage_ledger u
            WHERE u.workspace_id = w.id
              AND u.period_start >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-       ), 0) >= p.event_quota
+       ), 0) >= p.event_quota, p.series_limit
 FROM workspaces w
 LEFT JOIN workspace_plans wp ON wp.workspace_id = w.id
 JOIN plans p ON p.id = COALESCE(wp.plan_id, 'free')
@@ -185,6 +191,9 @@ type State struct {
 	// OverQuota is the D163 verdict as of the last refresh. True switches
 	// ingestion to sampled (D165).
 	OverQuota bool
+	// SeriesLimit is how many active series the plan takes, and 0 for a workspace
+	// without a row. Ask Store.SeriesLimit, which outlives a failed refresh.
+	SeriesLimit int
 	// Prices is the table the workspace's spans are costed with: the embedded
 	// list with the workspace's D108 override rows already layered over it,
 	// built on the refresh that read them (D174). It is never nil on the way out
@@ -327,6 +336,15 @@ func (s *Store) State(workspaceID string) State {
 	return e.state
 }
 
+// SeriesLimit is how many active series the workspace's plan takes, as last read, or 0
+// if it never was. Unlike State it does not forget: between two reads, and for as long
+// as they fail, the limit is the one that was there. A map hit too.
+func (s *Store) SeriesLimit(workspaceID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state[workspaceID].state.SeriesLimit
+}
+
 // baseState is the fail-open answer spelled out in one place: not over quota, on
 // the embedded list.
 func baseState() State { return State{Prices: pricing.Default} }
@@ -450,10 +468,10 @@ func (s *Store) queryIdentity(ctx context.Context, tokenHash string) (auth.Ident
 func (s *Store) queryState(ctx context.Context, workspaceID string) (State, error) {
 	state := baseState()
 
-	err := s.pool.QueryRow(ctx, overQuotaSQL, workspaceID).Scan(&state.OverQuota)
+	err := s.pool.QueryRow(ctx, planSQL, workspaceID).Scan(&state.OverQuota, &state.SeriesLimit)
 	// No row means no such workspace — nothing to be over the quota of.
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return State{}, fmt.Errorf("workspace quota lookup: %w", err)
+		return State{}, fmt.Errorf("workspace plan lookup: %w", err)
 	}
 
 	rows, err := s.pool.Query(ctx, overridesSQL, workspaceID)

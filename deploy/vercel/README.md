@@ -66,6 +66,20 @@ docker run --rm --env-file ~/.config/obstack/migrate.env obstack-ingest pg-migra
 It logs two sets, `postgres` and `postgres telemetry`. If the second is missing,
 `OBSTACK_TELEMETRY_STORE` did not reach it.
 
+Then lower the series limit of the free plan, once. On a site that is live already,
+do it after ingest and the web app of the same release are out:
+
+```bash
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+  'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE plans SET series_limit = 3000 WHERE id = '"'free'"' RETURNING id, series_limit"'
+```
+
+It must print `free | 3000`, and is in force within a minute, without a restart.
+Metrics have no monthly quota, so this number is all that bounds what a free workspace
+stores: 25,000 series with a point a minute are about 68 GB in its 7 days. No
+migration sets it, because an install of your own can have a `free` plan as well and
+keeps 25,000. The website says 3,000, and a test reads the number from here.
+
 **3. Revoke the public key.** The migrations create an API key, `ok_dev_local`,
 that is printed in this repo.
 

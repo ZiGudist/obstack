@@ -392,7 +392,7 @@ func TestCounterRetryAfterARollback(t *testing.T) {
 	}
 	store := openCounters(t)
 	workspaceID := newWorkspace(t, store.Store)
-	cache := mapping.NewSeriesCache(DefaultSeriesCap)
+	cache := mapping.NewSeriesCache(mapping.DefaultSeriesCap)
 	now := time.Now().UTC()
 	send := func(second int, value float64, with ...func(*pgx.Batch)) error {
 		rows, _ := mapping.MetricRows(workspaceID, total{sum: value}.export(now, now.Add(time.Duration(second)*time.Second)), cache)
@@ -427,7 +427,7 @@ func TestCountersPastTheSeriesCap(t *testing.T) {
 	workspaceID := newWorkspace(t, store.Store)
 	now := time.Now().UTC()
 	for second := 1; second <= 2; second++ {
-		w := store.instance(t, Config{SeriesCap: 1})
+		w := store.instance(t, Config{SeriesCap: func(string) int { return 1 }})
 		rejected, err := w.StoreMetrics(context.Background(), workspaceID,
 			total{sum: 5, buckets: [3]uint64{1, 0, 0}}.export(now, now.Add(time.Duration(second)*time.Second)), metering.Usage{})
 		if err != nil {

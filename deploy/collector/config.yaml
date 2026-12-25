@@ -90,11 +90,12 @@ receivers:
   # unknown authority` and scrapes nothing at all. The connection never
   # leaves the node it was made on.
   #
-  # `metrics:` names exactly the seven series the product stores. That list
-  # is what makes `validate` REJECT a typo here instead of letting a cluster
-  # ship nothing under a misspelled name and look merely idle. It does not
-  # narrow the receiver — every other default-enabled metric still leaves it,
-  # and `filter/k8s` below is what actually holds the wire to these seven.
+  # `metrics:` names the seven series the product stores as they come, and
+  # `container.memory.available`, which only `metricsgeneration/limit` below
+  # reads. That list is what makes `validate` REJECT a typo here instead of
+  # letting a cluster ship nothing under a misspelled name and look merely
+  # idle. It does not narrow the receiver — every other default-enabled metric
+  # still leaves it, and `filter/k8s` below is what actually holds the wire.
   kubelet_stats:
     collection_interval: 30s
     auth_type: serviceAccount
@@ -116,11 +117,39 @@ receivers:
         enabled: true
       container.memory.working_set:
         enabled: true
+      container.memory.available:
+        enabled: true
 
 processors:
   batch: {}
 
-  # The wire contract for the metrics leg (D450): exactly these seven names
+  # How much of its memory limit each container uses, so that one alert can
+  # cover them all. The kubelet gives what is left up to the limit, and nothing
+  # for a container without one. The working set and what is left make the limit.
+  # A rule cannot read what another rule of the same processor made, so there
+  # are two of them. connectors/kubernetes.yaml has the same three steps.
+  metricsgeneration/limit:
+    rules:
+      - name: container.memory.limit
+        type: calculate
+        metric1: container.memory.working_set
+        metric2: container.memory.available
+        operation: add
+  metricsgeneration/limit_percent:
+    rules:
+      - name: obstack.container.memory_limit_percent
+        unit: "%"
+        type: calculate
+        metric1: container.memory.working_set
+        metric2: container.memory.limit
+        operation: percent
+  # Some kubelets say 0 is left where there is no limit. That is not 100 percent.
+  filter/no_limit:
+    metrics:
+      datapoint:
+        - 'metric.name == "container.memory.available" and value_int == 0'
+
+  # The wire contract for the metrics leg (D450): exactly these eight names
   # leave this collector and nothing else does. `metric_groups` already
   # bounds what the receiver collects, but a receiver's default-enabled set
   # grows with upstream releases — this list is what stops an otelcol bump
@@ -139,6 +168,7 @@ processors:
           - k8s.pod.memory.working_set
           - container.cpu.usage
           - container.memory.working_set
+          - obstack.container.memory_limit_percent
 
   # Stamp, then scrub (D453).
   #
@@ -266,5 +296,6 @@ service:
     # node just handed over.
     metrics:
       receivers: [kubelet_stats]
-      processors: [filter/k8s, resource/k8s, batch]
+      processors:
+        [filter/no_limit, metricsgeneration/limit, metricsgeneration/limit_percent, filter/k8s, resource/k8s, batch]
       exporters: [otlp_http]

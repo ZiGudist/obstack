@@ -17,7 +17,7 @@ Since chart 0.6.0 the collector also reports the cluster it runs on: the
 DaemonSet scrapes its own node's kubelet, and a single-replica cluster
 collector (behind `collector.cluster.enabled`, default on — the same workload
 that ships Kubernetes events) watches the API server, so `/app/infra` renders
-the release's own nodes and pods with no extra configuration. The seventeen
+the release's own nodes and pods with no extra configuration. The eighteen
 metric names it is fenced to, the RBAC both receivers need and the per-node
 series budget are in `deploy/collector/README.md` under "Kubernetes metrics".
 0.6.0 is a **non-additive** bump: the old `k8sEvents` values block became
@@ -350,8 +350,9 @@ contacted from inside.
 
 ### 10. Upgrades, and the first numbers
 
-Read the chart README's "Upgrading to" part for the new version first. 0.10.0 can need
-much more disk. A workspace that you had not moved to `pro` kept 7 days and now keeps 30:
+Read the chart README's "Upgrading to" part for the new version first. 0.11.0 takes a
+right away from the collector that let it run commands in your pods, so don't stay on an
+older one. 0.10.0 can need much more disk. A workspace that you had not moved to `pro` kept 7 days and now keeps 30:
 four times as much. And past the plan's monthly limit one trace in ten was stored, where
 now all are: up to ten times as much a day. `retentionDays: 7` keeps the 7 days, and
 `plans.enabled: true` keeps both as they were.

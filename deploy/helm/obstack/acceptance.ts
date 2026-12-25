@@ -156,9 +156,17 @@ interface RenderedPodContainer {
   livenessProbe?: { timeoutSeconds?: number };
   readinessProbe?: { timeoutSeconds?: number };
 }
+interface RenderedRule {
+  apiGroups?: string[];
+  resources?: string[];
+  verbs?: string[];
+  nonResourceURLs?: string[];
+}
 interface RenderedDoc {
   kind?: string;
   metadata?: { name?: string };
+  rules?: RenderedRule[];
+  roleRef?: { kind?: string; name?: string };
   data?: Record<string, string>;
   stringData?: Record<string, string>;
   spec?: {
@@ -194,6 +202,22 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
 }
 
 /**
+ * What a rule gives beyond reading objects. A subresource is refused unless it
+ * is named here, because the verb does not tell what it does: `get` on
+ * `nodes/proxy` or `pods/exec` runs commands.
+ */
+function moreThanARead(rule: RenderedRule): string[] {
+  const READS = ["get", "list", "watch"];
+  const SUBRESOURCES = ["nodes/stats"];
+  return [
+    ...(rule.verbs ?? []).filter((v) => !READS.includes(v)).map((v) => `the verb ${v}`),
+    ...(rule.resources ?? []).filter((r) => r === "*" || r === "secrets" || (r.includes("/") && !SUBRESOURCES.includes(r))),
+    ...(rule.apiGroups ?? []).filter((g) => g === "*").map(() => "every API group"),
+    ...(rule.nonResourceURLs ?? []).map((u) => `the address ${u}`),
+  ];
+}
+
+/**
  * Chart 0.7.0: the bump's render-time contract,
  * asserted against `helm template` in about a second and touching no cluster
  * — the second thing `acceptance.sh` runs, right after `budget`. Five arms,
@@ -221,6 +245,10 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
  *   8. (0.10.0) an install has no plans and keeps 30 days: ingest and web get
  *      the same two lines, `plans.enabled=true` turns them into the billing
  *      mode alone, and a value that either process would misread is refused.
+ *   9. (0.11.0) no role in the chart can run or change anything: only reads,
+ *      and `nodes/stats` as the one subresource. `nodes/proxy` looks like a
+ *      read with the verb `get`, and lets its holder run commands in every pod.
+ *      A binding names a role of the chart, never one that the cluster has.
  *
  * `OBSTACK_CHART_DIR` points every arm at another chart directory: that is
  * how each was proven RED against a deliberately broken copy before it was
@@ -458,6 +486,23 @@ function chartRenderChecks(): void {
       said = err instanceof Error ? err.message : String(err);
     }
     arm(`0.10.0 ${args.join(" ")} is refused`, said.includes(sentence), said.includes(sentence) ? sentence : said || "helm template ACCEPTED it");
+  }
+
+  // 9. 0.11.0: a role of this chart reads, and nothing else.
+  for (const cluster of ["true", "false"]) {
+    const docs = renderedDocs(renderChart(["--set", `collector.cluster.enabled=${cluster}`]));
+    const roles = docs.filter((d) => d.kind === "ClusterRole" || d.kind === "Role");
+    const more = [
+      ...roles.flatMap((role) => (role.rules ?? []).flatMap((rule) => moreThanARead(rule).map((what) => `${docKey(role)}: ${what}`))),
+      ...docs
+        .filter((d) => d.roleRef && !findDoc(roles, d.roleRef.kind ?? "", d.roleRef.name ?? ""))
+        .map((d) => `${docKey(d)}: a role that is not the chart's, ${d.roleRef?.name}`),
+    ];
+    arm(
+      `0.11.0 the roles only read, with collector.cluster.enabled=${cluster}`,
+      roles.length > 0 && more.length === 0,
+      roles.length === 0 ? "no role is rendered" : more.join(", ") || roles.map(docKey).join(", "),
+    );
   }
 
   if (problems.length > 0) {
@@ -1021,15 +1066,18 @@ async function k8sMetrics(demoPod: string): Promise<void> {
   }
 
   // D450's RESULT, verbatim: the store's k8s name set is a non-empty subset of
-  // the seventeen and nothing else. The list is READ from `lib/infra-types.ts`
+  // the eighteen and nothing else. The list is READ from `lib/infra-types.ts`
   // — the one home every metric-name literal has (run-goal condition 13) — so
   // a whitelist edit and this assertion cannot drift apart.
-  const WHITELIST = new Set<string>([...KUBELET_METRICS, ...CLUSTER_METRICS]);
+  // The share of the memory limit is made in the collector: only alerts and
+  // Explore read it, so it is in neither list.
+  const LIMIT_PERCENT = "obstack.container.memory_limit_percent";
+  const WHITELIST = new Set<string>([...KUBELET_METRICS, ...CLUSTER_METRICS, LIMIT_PERCENT]);
   const K8S_NAMES_SQL = `
 SELECT DISTINCT name
 FROM obstack.metric_points_1m
 WHERE workspace_id = {workspace_id:String}
-  AND (name LIKE 'k8s.%' OR name LIKE 'container.%')`;
+  AND (name LIKE 'k8s.%' OR name LIKE 'container.%' OR name LIKE 'obstack.container.%')`;
   const stored = (await ch.queryRows<{ name: string }>(K8S_NAMES_SQL)).map((r) => r.name);
   const strays = stored.filter((n) => !WHITELIST.has(n));
   if (stored.length === 0) fail("zero k8s metric names in the store after the snapshot went fresh");
@@ -1040,6 +1088,7 @@ WHERE workspace_id = {workspace_id:String}
   }
 
   const problems: string[] = [];
+  if (!stored.includes(LIMIT_PERCENT)) problems.push(`${LIMIT_PERCENT} is not in the store, and the demo pod has limits`);
 
   // A node the API server also names, with the cluster leg's allocatable and
   // condition decoded — 1 → true, never "anything fresh → ready" (D13).
@@ -1097,7 +1146,7 @@ WHERE workspace_id = {workspace_id:String}
   const live = pod as NonNullable<typeof pod>;
   const liveNode = node as NonNullable<typeof node>;
   console.log(
-    `acceptance:   D450 name set: ${stored.length} distinct k8s name(s) in the store, all inside the 17-name whitelist`,
+    `acceptance:   D450 name set: ${stored.length} distinct k8s name(s) in the store, all inside the 18-name whitelist`,
   );
   console.log(
     `acceptance:   D466 node ${liveNode.name}: ready=${liveNode.ready} allocatable=${liveNode.cpuAllocatableCores} cores (${snapshot.totalNodes} node(s), ${snapshot.totalPods} pod(s))`,

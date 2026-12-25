@@ -184,7 +184,7 @@ test("every key slot is the exported placeholder", () => {
   // Every available card targets this deployment's ingest.
   assert.deepEqual(
     naming.map((c) => c.slug),
-    ["otlp", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
+    ["otlp", "linux-server", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
   for (const c of naming) {
     const snippets = (c.connectSteps ?? []).map((s) => s.snippet ?? "").filter((s) => /API_KEY|apiKey|Bearer/.test(s));
@@ -210,7 +210,7 @@ test("every key slot is the exported placeholder", () => {
 test("the available cards are the proven ones, and a coming-soon card has no connect flow", () => {
   assert.deepEqual(
     connectors.filter((c) => c.status === "available").map((c) => c.slug),
-    ["otlp", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
+    ["otlp", "linux-server", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
   assert.deepEqual(
     connectors.filter((c) => c.status === "coming-soon").map((c) => c.slug),
@@ -222,9 +222,16 @@ test("the available cards are the proven ones, and a coming-soon card has no con
   }
 });
 
+// Every card leads somewhere that works today, so none of them may say "soon".
+test("a card with a guide is not called soon, on Connections or on the landing page", () => {
+  assert.deepEqual(connectors.filter((c) => c.status === "coming-soon" && !c.guide).map((c) => c.slug), []);
+  assert.ok(readFileSync(path.join(repoRoot, "apps/web/src/components/connections/ConnectionsHub.tsx"), "utf8").includes('{c.guide ? "GUIDE" : "SOON"}'));
+  assert.doesNotMatch(readFileSync(path.join(repoRoot, "apps/web/src/app/page.tsx"), "utf8"), /<span> soon<|coming soon/);
+});
+
 test("every card's guide is a page in the docs manifest", () => {
   const guides = connectors.flatMap((c) => (c.guide ? [{ slug: c.slug, guide: c.guide }] : []));
-  assert.equal(guides.length, 21, "every card but OpenTelemetry and Docker has a guide");
+  assert.equal(guides.length, 22, "every card but OpenTelemetry and Docker has a guide");
   for (const { slug, guide } of guides) {
     assert.ok(guide.startsWith("/docs/"), `${slug}: ${guide} is not written the way the docs write their links`);
     assert.ok(findDocsEntry(guide.slice("/docs/".length).split("/")), `${slug}: ${guide} is not in content/docs/manifest.ts`);

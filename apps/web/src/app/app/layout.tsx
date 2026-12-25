@@ -22,7 +22,9 @@ import { agentMode } from "@/server/agent/provider";
 import { dataMode } from "@/server/data";
 import { getAuth } from "@/server/auth";
 import { listAvatarEtags } from "@/server/avatars";
+import { forWorkspace } from "@/server/clickhouse";
 import { queryRows } from "@/server/postgres";
+import { sentTraces } from "@/server/queries/overview";
 import { getSessionContext } from "@/server/session";
 import { getUsage, resetsOn } from "@/server/usage";
 import { listWorkspaceChoices } from "@/server/workspaces";
@@ -96,16 +98,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A signed-in user whose session disappears between the two reads above is
   // the same verdict from this guard's side: signed out, so /login.
   if (live && !(session && user)) redirect("/login");
-  // Three reads on the one session, together: the banner's numbers, the
+  // Four reads on the one session, together: the banner's numbers, the
   // workspaces this person may switch to (D717 — the active one's row names
-  // the role the menu shows), and whether they have a picture (D718).
-  const [banner, choices, avatars] = session
+  // the role the menu shows), whether they have a picture (D718), and whether an
+  // app sent traces. The tour is about those: before the first one, nearly
+  // everything it points at is missing from its page.
+  const [banner, choices, avatars, tour] = session
     ? await Promise.all([
         liveBanner(session.workspaceId),
         listWorkspaceChoices(session.userId, queryRows),
         listAvatarEtags([session.userId], queryRows),
+        sentTraces(forWorkspace(session.workspaceId)).catch(() => false),
       ])
-    : [MOCK_BANNER, [], new Map<string, string>()];
+    : [MOCK_BANNER, [], new Map<string, string>(), true];
   const active = choices.find((choice) => choice.workspaceId === session?.workspaceId);
   const avatarEtag = session ? avatars.get(session.userId) : undefined;
   const account =
@@ -141,7 +146,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* The page runs the full height and scrolls under the glass controls. */}
           <div className="relative min-h-0 flex-1">
             <main className="app-main h-full min-w-0 overflow-x-hidden overflow-y-auto pt-12">{children}</main>
-            <TopBar live={live} account={account} />
+            <TopBar live={live} account={account} tour={tour} />
             <AgentBar workspaceId={session?.workspaceId ?? null} choices={places} />
           </div>
           {!live && <DemoFooter />}

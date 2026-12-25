@@ -5,7 +5,8 @@ import type { ScopedClickHouse } from "./clickhouse";
 import { forWorkspace } from "./clickhouse";
 import { dataForSession, dataForSessionContext, dataForWorkspace, NoSessionError } from "./data";
 import { queryLogLine, queryLogSearch, queryOlderLogs } from "./queries/logs";
-import { queryOverview } from "./queries/overview";
+import { readInfraBrief, whoReports } from "./queries/infra";
+import { queryOverview, sentTraces } from "./queries/overview";
 import { withRoots } from "./queries/trace-roots";
 import { queryTrace, queryTraceSearch } from "./queries/traces";
 import { bindForPostgres, postgresTelemetry } from "./telemetry-store";
@@ -203,6 +204,10 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     ["queryOlderLogs", 1, (ch) => queryOlderLogs(ch, { q: "needle" }, `1-t1-${"0".repeat(32)}-0`, 1)],
     ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
     ["queryOverview", 3, (ch) => queryOverview(ch, "6h")],
+    // whether the Overview has an app's half and an infrastructure's, and the latter's numbers
+    ["sentTraces", 1, sentTraces],
+    ["whoReports", 1, whoReports],
+    ["readInfraBrief", 4, readInfraBrief],
   ];
 
   for (const [label, expectedCalls, run] of cases) {

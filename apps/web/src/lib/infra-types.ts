@@ -232,3 +232,19 @@ export interface InfraSnapshot extends Rightsizing {
   /** ISO time of the newest fresh bucket across every series here; null when nothing is fresh. */
   asOf: string | null;
 }
+
+/** What the Overview shows of it. The restarts come later, as in `InfraLate`. */
+export interface InfraBrief {
+  snapshot: InfraSnapshot;
+  restarts: Promise<RestartCounts | null>;
+}
+
+/** Who sent something in INFRA_SERVER_KEEP_DAYS. */
+export interface InfraReporting {
+  /** Also when a server has no name, or the cluster is quiet by now. */
+  any: boolean;
+  servers: number;
+  quietServers: number;
+  /** Only the ones that report now. */
+  nodes: number;
+}

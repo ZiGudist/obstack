@@ -25,27 +25,27 @@
   },
   {
     "file": "connections-light.png",
-    "sha256": "d5c7bbce24a3eaa839a96299e64083788dc58cf61bb6ba2492b381560352b859",
+    "sha256": "b17abd01b2d6760d710913a19bdfa5fc700733080b0d2afa49b1d9de46620262",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T16:24:56.470Z",
-    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+    "capturedAt": "2026-12-25T08:35:09.000Z",
+    "commit": "9bdaae7f629c06123b249cfd58e3d25ddb8eeb7a"
   },
   {
     "file": "connections-ocean.png",
-    "sha256": "f0ce9d83558f7b8285fca26b57f46a49e1d31ab487212871afae95ec1ffed2b7",
+    "sha256": "81ff6d257af73de2f4a3e81f91eedf60f1b14dc74f225e6f87dee005eff5ff71",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T16:24:56.470Z",
-    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+    "capturedAt": "2026-12-25T08:35:09.000Z",
+    "commit": "9bdaae7f629c06123b249cfd58e3d25ddb8eeb7a"
   },
   {
     "file": "connections.png",
-    "sha256": "4c08b0fadc360da3376d0cb4da62093a13461d9d0dcbbe362590024e76f53d6d",
+    "sha256": "1102c015f00c8ec79fea26368acc345f9a10c6de0895395cc9ad71e1e0aa1b07",
     "width": 1440,
     "height": 900,
-    "capturedAt": "2026-12-24T16:24:56.470Z",
-    "commit": "4153b5351a5806dddd77c8188ef784d414e2f326"
+    "capturedAt": "2026-12-25T08:35:09.000Z",
+    "commit": "9bdaae7f629c06123b249cfd58e3d25ddb8eeb7a"
   },
   {
     "file": "container-logs-light.png",

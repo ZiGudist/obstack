@@ -24,6 +24,7 @@ import {
   UnknownSession,
   listMemberships,
   listOwnSessions,
+  noAccountYet,
   parseDisplayName,
   parseSessionId,
   revokeOtherOwnSessions,
@@ -455,4 +456,42 @@ test("describeUserAgent reads the family names an agent spells, in nesting order
   for (const [ua, label] of cases) {
     assert.equal(describeUserAgent(ua), label, String(ua));
   }
+});
+
+test("only an install of one's own without any account sends its visitor to sign up", async () => {
+  const before = process.env.OBSTACK_BILLING_MODE;
+  const asked: string[] = [];
+  const answers = (rows: object[]) =>
+    (async (sql: string) => {
+      asked.push(sql);
+      return rows;
+    }) as unknown as QueryRows;
+  try {
+    process.env.OBSTACK_BILLING_MODE = "off";
+    assert.equal(await noAccountYet(answers([])), true);
+    assert.equal(await noAccountYet(answers([{ "?column?": 1 }])), false);
+    assert.equal(await noAccountYet((() => Promise.reject(new Error("no database"))) as unknown as QueryRows), false);
+    // It asks whether there is one, and nothing about whom.
+    assert.deepEqual([...new Set(asked)], ['SELECT 1 FROM "user" LIMIT 1']);
+    // The hosted service does not ask at all, whatever it would hear.
+    asked.length = 0;
+    for (const mode of [undefined, "polar"]) {
+      if (mode === undefined) delete process.env.OBSTACK_BILLING_MODE;
+      else process.env.OBSTACK_BILLING_MODE = mode;
+      assert.equal(await noAccountYet(answers([])), false);
+    }
+    assert.deepEqual(asked, []);
+  } finally {
+    if (before === undefined) delete process.env.OBSTACK_BILLING_MODE;
+    else process.env.OBSTACK_BILLING_MODE = before;
+  }
+});
+
+test("/login has two states, and the one with the form is the one after the question", () => {
+  const page = readFileSync(path.join(HERE, "../app/login/page.tsx"), "utf8");
+  const [before, after] = page.split("if (await noAccountYet(queryRows)) {");
+  assert.ok(after, "the page no longer asks");
+  assert.ok(before.includes('if (dataMode === "mock") {'), "the demo has no database to ask");
+  const [first, form] = after.split("<form action={logIn}");
+  assert.ok(first.includes('<Link href="/signup"') && form.includes('name="password"'));
 });

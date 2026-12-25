@@ -34,6 +34,20 @@ test("quiet is only said when nothing failed in the last hour", () => {
   assert.equal(homeLead(facts({ requests: 0 })).state, "empty");
 });
 
+test("servers without an app are not nothing, and are not called quiet when one is", () => {
+  const said = (infra: HomeFacts["infra"], requests = 0) => {
+    const { state, headline, link } = homeLead(facts({ requests, infra }));
+    return [state, headline, link?.href];
+  };
+  const some = { any: true, servers: 0, quietServers: 0, nodes: 0 };
+  assert.deepEqual(said({ ...some, servers: 48 }), ["quiet", "48 servers report.", "/app/infra"]);
+  assert.deepEqual(said({ ...some, servers: 1, nodes: 3 }), ["quiet", "1 server and 3 nodes report.", "/app/infra"]);
+  assert.deepEqual(said({ ...some, servers: 48, quietServers: 2 }), ["quiet", "2 of 48 servers are quiet.", "/app/infra"]);
+  assert.deepEqual(said(some), ["quiet", "No requests in the last 6 hours.", "/app/infra"]);
+  assert.deepEqual(said({ ...some, any: false }), ["empty", "Nothing has arrived.", "/app/onboarding"]);
+  assert.deepEqual(said({ ...some, servers: 48 }, 12), ["quiet", "All quiet.", undefined]);
+});
+
 test("a list that was cut short never becomes an exact count or an all-clear", () => {
   assert.equal(homeLead(facts({ issuesCut: true, issues: [issue({ inLastHour: 7 })] })).headline, "At least 7 errors in the last hour.");
   const calm = homeLead(facts({ issuesCut: true }));

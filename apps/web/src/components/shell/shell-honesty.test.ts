@@ -302,13 +302,13 @@ test("the tour promises nothing the repo does not have", () => {
   const available = [...connectors.matchAll(/slug:\s*"([^"]+)"[\s\S]{0,200}?status:\s*"available"/g)].map((m) => m[1]);
   assert.deepEqual(
     available.sort(),
-    ["claude-code", "codex", "docker", "github-actions", "kafka", "kubernetes", "mongodb", "otlp", "postgres", "redis", "syslog"],
+    ["claude-code", "codex", "docker", "github-actions", "kafka", "kubernetes", "linux-server", "mongodb", "otlp", "postgres", "redis", "syslog"],
     "the available connector set changed",
   );
   const step = TOUR.slice(TOUR.indexOf('path: "/app/connections"'));
   const body = step.slice(0, step.indexOf("},"));
   for (const name of [
-    "OTLP", "Kubernetes", "Docker", "Syslog", "Redis", "PostgreSQL", "MongoDB", "Kafka", "GitHub Actions", "Claude Code", "OpenAI Codex",
+    "OTLP", "Linux server", "Kubernetes", "Docker", "Syslog", "Redis", "PostgreSQL", "MongoDB", "Kafka", "GitHub Actions", "Claude Code", "OpenAI Codex",
   ]) {
     assert.ok(body.includes(name), `the connections step stopped naming ${name}, which connects today`);
   }

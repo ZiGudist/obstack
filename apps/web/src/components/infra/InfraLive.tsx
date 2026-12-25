@@ -44,6 +44,9 @@ import { Servers } from "./Servers";
  * rather than invented.
  */
 
+/** The Overview links to one node or pod: it stops below the bar at the top, and is marked. */
+const LED_TO = "scroll-mt-16 target:bg-raised";
+
 /** D459(a): no server and neither leg has ever reported. */
 const NO_METRICS_SENTENCE =
   "No server and no cluster metrics yet. Start one collector on each server, or add one file to your cluster, and a minute later they are here. If obstack itself runs in the cluster from its Helm chart, the collector it brings sends them from chart 0.6.0.";
@@ -233,7 +236,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
       )}
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
         {nodes.map((n) => (
-          <div key={n.name} className="rounded-lg border border-line bg-surface p-3.5">
+          <div key={n.name} id={n.name} className={`rounded-lg border border-line bg-surface p-3.5 ${LED_TO}`}>
             <div className="flex items-center justify-between">
               <p className={`truncate font-mono text-[12px] text-ink ${STACK.whole}`}>{n.name}</p>
               <span
@@ -293,7 +296,8 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
               {pods.map((p) => (
                 <tr
                   key={`${p.namespace}/${p.name}`}
-                  className={`border-b border-line/50 last:border-0 max-md:px-3.5 max-md:py-3 ${STACK.row}`}
+                  id={`${p.namespace}/${p.name}`}
+                  className={`${LED_TO} border-b border-line/50 last:border-0 max-md:px-3.5 max-md:py-3 ${STACK.row}`}
                 >
                   <td className={`max-w-0 py-2.5 pr-4 pl-3.5 ${STACK.name}`}>
                     <span

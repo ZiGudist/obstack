@@ -10,7 +10,7 @@ import {
 } from "@/lib/infra-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { ReadTimeout } from "@/server/telemetry-store";
-import { queryInfraSnapshot, readInfra } from "./infra";
+import { queryInfraSnapshot, readInfra, readInfraBrief, whoReports } from "./infra";
 
 // run with: npm test --workspace apps/web -- infra-servers
 //
@@ -445,6 +445,47 @@ test("what took too long is named, and takes nothing else with it", async (t) =>
   assert.deepEqual((await queryInfraSnapshot(withBoth())).notRead, []);
   // The list itself is not one of them: a page without it is no page.
   await assert.rejects(readInfra(failing("min_minutes", late)), ReadTimeout);
+});
+
+test("who reports is known from one read, before any number is", async () => {
+  const { ch, calls } = store({
+    fresh: sent("web-1"),
+    reported: [reported("web-1"), reported("web-2", minutesAgo(90)), reported("node-a"), reported("", LATEST, "node-a"), reported("", minutesAgo(900), "node-b")],
+  });
+  assert.deepEqual(await whoReports(ch), { any: true, servers: 2, quietServers: 1, nodes: 1 });
+  assert.equal(calls.length, 1);
+  const { totalServers, quietServers } = await queryInfraSnapshot(ch);
+  assert.deepEqual([totalServers, quietServers], [2, 1], "the same two as on the Infrastructure page");
+  // A server without a name and a cluster that went quiet are infrastructure too.
+  for (const only of [reported(""), reported("", minutesAgo(900), "node-b")]) {
+    assert.deepEqual(await whoReports(store({ reported: [only] }).ch), { any: true, servers: 0, quietServers: 0, nodes: 0 });
+  }
+  assert.equal((await whoReports(store({}).ch))?.any, false);
+});
+
+test("the Overview's part looks through every server, and reads no logs and no peaks", { timeout: 5_000 }, async () => {
+  const hosts = Array.from({ length: INFRA_SERVER_CAP + 5 }, (_, i) => `web-${i}`);
+  const db = docker(box("web-1", "db"));
+  const { ch, calls } = store({
+    reported: hosts.map((h) => reported(h)),
+    ...db,
+    fresh: [...db.fresh, ...hosts.flatMap((h) => sent(h))],
+    restarts: [{ host: "web-1", container: "db", restarts: 4 }],
+  });
+  const brief = await readInfraBrief(ch);
+  assert.equal(brief?.snapshot.servers.length, hosts.length);
+  assert.equal((await brief?.restarts)?.get("web-1")?.get("db"), 4);
+  assert.equal(calls.length, 5, "the four of now, and the restarts");
+  assert.equal(calls.some(({ sql }) => sql.includes("obstack.logs") || sql.includes("first_bucket_s")), false);
+});
+
+test("a read that fails takes nothing of the Overview with it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  for (const error of [new ReadTimeout(null), new Error("the connection is gone")]) {
+    const ch: ScopedClickHouse = { queryRows: () => Promise.reject(error) };
+    assert.equal(await whoReports(ch), null);
+    assert.equal(await readInfraBrief(ch), null);
+  }
 });
 
 test("every statement is scoped, bound and bounded, on both stores", async () => {

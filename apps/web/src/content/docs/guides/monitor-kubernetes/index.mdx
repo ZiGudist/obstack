@@ -139,7 +139,7 @@ The collector works out the number, in percent of the limit:
 - For one namespace only, add the filter `k8s.namespace.name` to the rule.
 
 If you added the collector before 26 December 2026, apply the file again to get this
-number.
+number. If you chose whose logs to send, set `OBSTACK_LOG_NAMESPACES` again after that.
 
 A rule can also count log lines. Choose **log lines** as the source:
 

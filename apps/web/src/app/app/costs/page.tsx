@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { CostsLive } from "@/components/costs/CostsLive";
 import { CostsMock } from "@/components/costs/CostsMock";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
 import { parseCostsRange, queryCosts } from "@/server/queries/costs";
 import { getSessionContext } from "@/server/session";
 
@@ -37,5 +40,9 @@ export default async function CostsPage({
   const params = await searchParams;
   const range = parseCostsRange(Array.isArray(params.range) ? params.range[0] : params.range);
 
-  return <CostsLive report={await queryCosts(forWorkspace(session.workspaceId), range)} />;
+  const report = await queryCosts(forWorkspace(session.workspaceId), range);
+  if (report.totals.calls === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) {
+    return <NothingYetPage title="Costs" />;
+  }
+  return <CostsLive report={report} />;
 }

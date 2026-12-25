@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -121,6 +122,33 @@ test("a tab that can send metrics asks for delta, in every corner", () => {
 test("both tabs say what happens to message text", () => {
   assert.ok(python.includes("hide_inputs=True, hide_outputs=True") && python.includes("To see prompts and answers"));
   assert.ok(typescript.includes("telemetry: { recordInputs: false, recordOutputs: false }"));
+});
+
+// It is pasted into a shell, so it is read by one here: `curl` is a function that prints
+// what it was given.
+test("the curl tab sends one valid trace with the key", () => {
+  const code = tabCode("curl", DEFAULT_ENDPOINTS);
+  const sent = execFileSync("sh", ["-c", `curl() { printf '%s\\0' "$@"; }\n${code}`], { encoding: "utf8" }).split("\0");
+  assert.equal(sent[0], `${OTLP_HTTP_ENDPOINT}/v1/traces`);
+  assert.ok(sent.includes(`Authorization: Bearer ${API_KEY_PLACEHOLDER}`));
+  const body = JSON.parse(sent[sent.indexOf("-d") + 1]) as {
+    resourceSpans: { scopeSpans: { spans: Record<string, string>[] }[] }[];
+  };
+  const [span] = body.resourceSpans[0].scopeSpans[0].spans;
+  assert.match(span.traceId, /^[0-9a-f]{32}$/);
+  assert.match(span.spanId, /^[0-9a-f]{16}$/);
+  assert.ok(BigInt(span.endTimeUnixNano) > BigInt(span.startTimeUnixNano));
+});
+
+test("the key comes before the snippets that carry it, and can be copied by itself", () => {
+  assert.ok(source.indexOf('"Issue a key"') < source.indexOf("<AgentPrompt"));
+  assert.ok(source.indexOf('"Issue a key"') < source.indexOf("{active.code}"));
+  assert.ok(source.includes('<ValueRow name="Key" value={token} />'));
+});
+
+test("the page and the docs agree on where to look when nothing arrives", () => {
+  assert.ok(source.includes('href="/app/docs/quickstart#if-nothing-arrives"'));
+  assert.match(readFileSync(path.join(CONTENT_ROOT, "docs/quickstart/index.mdx"), "utf8"), /^## If nothing arrives$/m);
 });
 
 // The two SDK pages send their readers to the docs quickstart for these lines.

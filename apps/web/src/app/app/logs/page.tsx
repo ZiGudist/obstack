@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { parseLogsUrl, toLogFilter } from "@/lib/logs-filter";
 import { dataForSession } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { LogsExplorer } from "@/components/logs/LogsExplorer";
 
 export const metadata: Metadata = { title: "Logs — obstack" };
@@ -30,6 +33,11 @@ export default async function LogsPage({
   // the names its filters offer.
   const data = await dataForSession();
   const result = await data.searchLogs(toLogFilter(filters));
+
+  // The demo has no workspace, and is never empty.
+  if (data.workspaceId !== null && result.logs.length === 0 && (await nothingHasArrived(data.workspaceId, queryRows))) {
+    return <NothingYetPage title="Logs" />;
+  }
 
   return (
     <LogsExplorer

@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import type { QueryResultRow } from "pg";
 import type { TraceSearchResult } from "@/server/queries/traces";
-import { getOnboardingStatus } from "./onboarding";
+import { getOnboardingStatus, nothingHasArrived } from "./onboarding";
 import type { QueryRows } from "./postgres";
 
 // run with: npm test --workspace apps/web
@@ -120,6 +120,19 @@ test("arrived but not yet queryable keeps the panel waiting on the LINK (D203)",
   assert.equal(status.asOf, "2026-08-20 10:00 UTC");
 });
 
+test("an empty page is told apart from a workspace that never received anything", async () => {
+  const silent = healthRow({ key_id: "key_1", last_event_at: null });
+  for (const [rows, expected] of [
+    [[], true],
+    [[silent], true],
+    [[silent, healthRow()], false],
+  ] as const) {
+    const { query, seen } = recordingQuery([...rows]);
+    assert.equal(await nothingHasArrived("ws_a", query), expected);
+    assert.deepEqual(seen.map((statement) => statement.params?.[0]), ["ws_a"]);
+  }
+});
+
 test("this module holds no endpoint and reads no endpoint variable (D215)", async () => {
   // The default lives in `lib/ingest-endpoint.ts` (client-safe constants,
   // pinned against compose there); an operator's override is resolved in
@@ -132,7 +145,7 @@ test("this module holds no endpoint and reads no endpoint variable (D215)", asyn
   const source = readFileSync(path.join(import.meta.dirname, "onboarding.ts"), "utf8");
   assert.equal(source.includes("process.env"), false);
   const mod = await import("./onboarding");
-  assert.deepEqual(Object.keys(mod).sort(), ["getOnboardingStatus"]);
+  assert.deepEqual(Object.keys(mod).sort(), ["getOnboardingStatus", "nothingHasArrived"]);
 });
 
 test("the status poll is a 404 with a tripwire in mock mode (D203/D193)", async () => {

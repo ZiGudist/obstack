@@ -14,6 +14,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { agentMode } from "@/server/agent/provider";
 import { readHomeHealth } from "@/server/home";
 import { queryRows } from "@/server/postgres";
+import { listIssues } from "@/server/queries/issues";
 import { getSessionContext } from "@/server/session";
 import { loadWidgetResults } from "@/server/widget-results";
 import { LatencyChart, RequestsChart, TokensChart } from "@/components/dash/Charts";
@@ -24,35 +25,26 @@ import {
   type ChecklistFlags,
 } from "@/components/dash/OnboardingChecklist";
 import { AgentHome } from "@/components/home/AgentHome";
+import { NothingYet } from "@/components/onboarding/NothingYet";
 import { LayerChip } from "@/components/ui/LayerChip";
-import { SampleMark } from "@/components/ui/SampleMark";
 import type { HomeHealth } from "@/lib/home-health";
 import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
 import { demoHomeHealth } from "@/mock/home";
+import { WINDOW_HOURS, type Issue } from "@/lib/issues-types";
 import type { Layer } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Overview — obstack" };
-
-/**
- * Per-widget honesty marker (D21 extended by F6): in live mode this page mixes
- * facade-backed charts with widgets that still render mock content, so each
- * unwired widget says so. Delete the marker at the call site as M2/M3 wires
- * that widget to real data.
- */
-const SAMPLE_TITLE = "this widget still renders sample content — not from your ingested telemetry";
 
 function Card({
   title,
   href,
   hrefLabel,
-  sample,
   children,
 }: {
   title: string;
   href?: string;
   hrefLabel?: string;
-  sample?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -60,12 +52,6 @@ function Card({
       <div className="mb-2.5 flex items-center justify-between">
         <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
           {title}
-          {sample && (
-            <>
-              {" "}
-              <SampleMark title={SAMPLE_TITLE} />
-            </>
-          )}
         </h2>
         {href && (
           <Link
@@ -157,6 +143,40 @@ async function liveWatchWidgets(): Promise<WatchData> {
   return { pinned, loads };
 }
 
+/** The errors that came most often, as the Issues page counts them. */
+const TOP_ISSUES = 5;
+async function liveTopIssues(): Promise<Issue[]> {
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+  return (await listIssues(forWorkspace(session.workspaceId))).issues.slice(0, TOP_ISSUES);
+}
+
+/** The demo's table is of operations with their error rates, which no read here counts. */
+function TopIssues({ issues }: { issues: Issue[] }) {
+  if (issues.length === 0) {
+    return (
+      <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">
+        no errors in the last {WINDOW_HOURS}h
+      </div>
+    );
+  }
+  return (
+    <ul>
+      {issues.map((issue) => (
+        <li key={issue.fingerprint} className="border-b border-line/50 last:border-0">
+          <Link href={`/app/traces/${issue.exampleTraceId}`} className="group flex items-center gap-3 py-[7px]">
+            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-mid group-hover:text-ink" title={issue.title}>
+              {issue.title}
+            </span>
+            <LayerChip layer={issue.layer} />
+            <span className="w-14 text-right font-mono text-[12px] text-ink">{issue.count.toLocaleString("en-US")}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What the agent leads with, read only for someone who has the agent leading. */
 async function liveHealth(data: WorkspaceData): Promise<HomeHealth | null> {
   const view = viewOf((await cookies()).get(VIEW_COOKIE)?.value, defaultView(agentMode()));
@@ -175,12 +195,15 @@ export default async function OverviewPage() {
   // the label below is the workspace these numbers were queried under, not a
   // second resolution that could disagree with them (D13/D21).
   const data = await dataForSession();
-  const [{ points, stats, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health] = await Promise.all([
+  const [{ points, stats, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health, topIssues] = await Promise.all([
     data.getOverview(),
     live ? liveChecklistFlags(data) : null,
     live ? liveWatchWidgets() : EMPTY_WATCH,
     live ? liveHealth(data) : demoHomeHealth(),
+    live ? liveTopIssues() : [],
   ]);
+  // Zeros and empty charts would say that all is quiet, where nothing was ever sent.
+  const nothingYet = checklist !== null && !checklist.sourceConnected;
   return (
     <>
     <AgentHome health={health} />
@@ -197,10 +220,13 @@ export default async function OverviewPage() {
             page already holds; `app/app/page.tsx` joins the honesty test's
             reach so the word cannot come back. */}
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-[11px] text-faint">
-          <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-ok)" }} />
+          <span
+            className="pulse-dot inline-block h-1.5 w-1.5 rounded-full"
+            style={{ background: nothingYet ? "var(--color-warn)" : "var(--color-ok)" }}
+          />
           {live ? (
             <>
-              ingesting <SampleMark title={SAMPLE_TITLE} /> <span className="max-sm:hidden">·</span> {data.workspaceId} · last 6h
+              {nothingYet ? "waiting for data" : "last 6h"} · {data.workspaceId}
             </>
           ) : (
             <>sample data · loopwork-prod · last 6h</>
@@ -209,8 +235,11 @@ export default async function OverviewPage() {
       </div>
 
       {/* No SampleMark: its rows are this workspace's own answers now (D211). */}
-      {checklist ? <OnboardingChecklist flags={checklist} /> : <DemoIntro />}
+      {nothingYet ? null : checklist ? <OnboardingChecklist flags={checklist} /> : <DemoIntro />}
 
+      {nothingYet && <NothingYet />}
+      {!nothingYet && (
+      <>
       {/* stat row */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) => (
@@ -245,12 +274,12 @@ export default async function OverviewPage() {
             </p>
           )}
         </Card>
-        <Card
-          title="top failing operations"
-          href="/app/traces?status=error"
-          hrefLabel="view errors"
-          sample={live}
-        >
+        {live ? (
+          <Card title={`top errors · ${WINDOW_HOURS}h`} href="/app/issues" hrefLabel="view issues">
+            <TopIssues issues={topIssues} />
+          </Card>
+        ) : (
+        <Card title="top failing operations" href="/app/traces?status=error" hrefLabel="view errors">
           <table className="w-full border-collapse">
             <thead>
               <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
@@ -288,9 +317,12 @@ export default async function OverviewPage() {
             </tbody>
           </table>
         </Card>
+        )}
       </div>
 
       {live ? <WatchWidgetsLive pinned={pinned} loads={loads} /> : <WatchWidgets />}
+      </>
+      )}
     </div>
     </>
   );

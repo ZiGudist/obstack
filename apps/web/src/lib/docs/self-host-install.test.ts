@@ -51,7 +51,7 @@ function machine(t: TestContext): Machine {
       new Promise((resolve) => {
         writeFileSync(log, "");
         const child = spawn("sh", [path.join(dir, "install.sh")], {
-          env: { PATH: `${path.join(root, "bin")}:${process.env.PATH}`, DOCKER_LOG: log, ...env } as NodeJS.ProcessEnv,
+          env: { PATH: `${path.join(root, "bin")}:${process.env.PATH}`, DOCKER_LOG: log, NODE_ENV: "test", ...env },
         });
         let out = "";
         child.stdout.on("data", (chunk) => (out += chunk));

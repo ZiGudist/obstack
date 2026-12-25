@@ -67,8 +67,10 @@ lands. It polls a status route every 5 seconds and stops when the trace is
 linkable; nothing on any obstack surface tails or streams, so a page that looks
 stale gets refreshed by a button, not by waiting.
 
-If nothing arrives:
+## If nothing arrives
 
+- **Send one by hand.** The curl command above needs no app. If its trace arrives, the
+  key and the address are right, and the rest is about your app.
 - **Check the key.** A wrong or revoked key is refused at ingest, and the
   refusal can lag a rotation by up to 30 seconds because of the lookup cache.
 - **Check the header encoding.** The bearer header is URL-encoded on purpose —

@@ -1,11 +1,11 @@
 /**
  * THE quickstart snippets, in one module (D322).
  *
- * These three tabs are rendered in two places now — the in-app quickstart
+ * These tabs are rendered in two places now — the in-app quickstart
  * (`Quickstart.tsx`, the client component that fills the token slot with a key
  * the operator just issued) and the docs page
  * (`@/components/docs/QuickstartSnippets`, a server component rendering all
- * three stacked for MDX at the compose defaults). A second copy of the strings
+ * of them stacked for MDX at the compose defaults). A second copy of the strings
  * in the docs corpus would be a second definition of the install a stranger
  * pastes into a terminal, going stale silently the first time an SDK moves;
  * `Quickstart.test.ts` therefore checks what this module returns, and asserts
@@ -228,5 +228,16 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${key}${metricsLines}`,
       absence: null as string | null,
     },
+    // Needs no app at all, so it is also how to tell a wrong key or address from an
+    // app that is set up wrongly.
+    sdkTab(
+      "curl",
+      "Test with curl",
+      `# sends one trace by hand, to see that the key and the address work
+hex() { od -An -N$1 -tx1 /dev/urandom | tr -d ' \\n'; }
+curl ${http}/v1/traces \\
+  -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' \\
+  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeSpans":[{"spans":[{"traceId":"'$(hex 16)'","spanId":"'$(hex 8)'","name":"my first trace","kind":2,"startTimeUnixNano":"'$(date +%s)'000000000","endTimeUnixNano":"'$(date +%s)'500000000"}]}]}]}'`,
+    ),
   ];
 }

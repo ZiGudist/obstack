@@ -147,7 +147,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {!live && <DemoFooter />}
         </div>
         <CommandPalette live={live} />
-        <TourGuide />
+        <TourGuide live={live} />
         <FloatingAgent mode={mode} suggestions={suggestions} />
       </LeadProvider>
       </ViewShell>

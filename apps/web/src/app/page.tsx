@@ -214,8 +214,9 @@ export default function Landing() {
               <div>
                 <h3>Ask why it failed</h3>
                 <p>
-                  One click on a failed trace and Explain reads the evidence, spans and logs together, then
-                  tells you what broke. Every citation links to the span or log line it came from.
+                  Run obstack yourself with an AI model connected, and Explain reads the spans and logs of a
+                  failed trace together and says what broke. On the hosted version it only restates the trace
+                  for now. Every citation links to the span or log line it came from.
                 </p>
               </div>
               <div>

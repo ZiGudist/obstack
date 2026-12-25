@@ -65,7 +65,7 @@ below its imports.
 7 emits none and has a registry for integrations instead, which
 `src/vercel-ai-v7.ts` uses. 19 of the 80 releases in 7.0.x were each run with a
 real `generateText`, 7.0.0 included, and all of them give that integration what it
-needs. `ai` 7 needs Node 22; obstack-js stays at 20, where `ai` 5 and 6 run.
+needs. `ai` 7 needs Node 22; the TypeScript SDK stays at 20, where `ai` 5 and 6 run.
 
 ## Development dependencies
 

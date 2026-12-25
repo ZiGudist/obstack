@@ -1,4 +1,4 @@
-# obstack-js
+# obstack
 
 The [obstack](https://obstack.dev) SDK for Node.js. Two lines of setup, and an
 agent service produces a four-layer trace: an **api** span, an **agent** step, a
@@ -15,17 +15,21 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 ## Install
 
 ```bash
-npm install obstack-js
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
 ```
 
-It needs Node 20 or newer. A version that is not released yet can be installed
+It imports as `obstack`, and needs Node 20 or newer. Install it from this address,
+not by its name. A version that is not released yet can be installed
 [from the repository](#from-a-copy-of-the-repository).
+
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
 
 ## The two lines
 
 ```ts
 // telemetry.ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 ```
 
@@ -38,7 +42,7 @@ Then wrap the steps worth seeing:
 ```ts
 import "./telemetry.js"; // first
 import OpenAI from "openai";
-import { traceAgent, traceTool } from "obstack-js";
+import { traceAgent, traceTool } from "obstack";
 
 const openai = new OpenAI();
 
@@ -104,7 +108,7 @@ Pass the client to `wrap()`, before `init()` or after it. You get the same clien
 back, and each call is recorded once, also when `init()` had found it.
 
 ```ts
-import { wrap } from "obstack-js";
+import { wrap } from "obstack";
 
 const openai = wrap(new OpenAI());
 ```
@@ -114,8 +118,8 @@ print a warning.
 
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is
   inside the bundle, as in [Next.js](#nextjs). Or keep the packages outside: with
-  esbuild that is `--packages=external`. An ES module bundle that has obstack-js
-  inside stops with `Dynamic require of "util" is not supported`, so keep obstack-js
+  esbuild that is `--packages=external`. An ES module bundle that has the TypeScript SDK
+  inside stops with `Dynamic require of "util" is not supported`, so keep the TypeScript SDK
   outside there.
 - **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on
   Node 20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack
@@ -123,7 +127,7 @@ print a warning.
 - **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
   first moment after `init()`.
 - **A second copy of a client in ES modules**, nested in another package. `init()`
-  finds the one that your entry point, the working directory or obstack-js itself
+  finds the one that your entry point, the working directory or the TypeScript SDK itself
   would import.
 
 `wrap()` is for these two clients only. In ES modules, a request you make with
@@ -346,8 +350,8 @@ To run a version that is not released:
 ```bash
 # pack from the obstack repo root; install from your app's directory
 npm ci --workspace packages/obstack-js   # what it needs to build, once
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-js-0.1.0.tgz
-npm install ./obstack-js-0.1.0.tgz
+npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-0.1.0.tgz
+npm install ./obstack-0.1.0.tgz
 ```
 
 Both paths need the leading `./`. `CONTRIBUTING.md` there says how to run the

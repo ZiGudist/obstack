@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
@@ -10,7 +10,7 @@ import {
   FASTAPI_INSTRUMENT,
   NODE_INSTRUMENTATION,
   PYTHON_TELEMETRY,
-  SDK_FROM_SOURCE,
+  SDK_INSTALL,
   snippetsFor,
   type ResolvedEndpoints,
 } from "./snippets";
@@ -18,9 +18,8 @@ import {
 // run with: npm test --workspace apps/web
 //
 // The quickstart's snippets are commands a stranger runs, and D101 recorded four
-// ways the old ones lied. The two language tabs are plain OpenTelemetry, from
-// packages anybody can install, and share their code with `/integrate.md`, where
-// each recipe was run against a real ingest.
+// ways the old ones lied. The two language tabs are obstack's own SDKs, from their release
+// on GitHub, and say what each package's README says.
 //
 // `Quickstart.tsx` is read as text: it is a `"use client"` component and the runner
 // is pinned to `--conditions react-server`, which cannot load one (D54(ii)).
@@ -38,7 +37,17 @@ const source = readFileSync(path.join(HERE, "Quickstart.tsx"), "utf8");
 const snippets = readFileSync(path.join(HERE, "snippets.ts"), "utf8");
 const jsPackage = JSON.parse(
   readFileSync(path.join(REPO_ROOT, "packages/obstack-js/package.json"), "utf8"),
-) as { version: string };
+) as { name: string; version: string; private?: boolean; peerDependencies: Record<string, string> };
+const pyProject = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/pyproject.toml"), "utf8");
+const pyReadme = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/README.md"), "utf8");
+const jsReadme = readFileSync(path.join(REPO_ROOT, "packages/obstack-js/README.md"), "utf8");
+
+/** The first code block under a heading of a README. */
+function firstBlock(readme: string, heading: string): string {
+  const section = readme.split(`\n## ${heading}\n`)[1];
+  assert.ok(section, `the README has no section "${heading}" any more`);
+  return section.split(/```\w*\n/)[1].trim();
+}
 
 /** What one tab shows before a key is issued. */
 function tabCode(id: string, endpoints: ResolvedEndpoints): string {
@@ -62,45 +71,55 @@ const typescript = tabCode("typescript", DEFAULT_ENDPOINTS);
 const otel = tabCode("otel", DEFAULT_ENDPOINTS);
 const allCode = [python, typescript, otel].join("\n");
 
-// D101 defect 1, in its new form: an outside customer has no checkout of this
-// repository, so nothing in the tabs may need one.
-test("every package in the tabs is on a public registry", () => {
-  const install = (code: string) => code.slice(0, code.indexOf("\n\n")).replace(/\\\n/g, " ").split(/\s+/);
-  assert.deepEqual(install(python), [
-    "pip", "install",
-    "opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http",
-    "opentelemetry-instrumentation-fastapi", "openinference-instrumentation-openai",
-  ]);
-  assert.deepEqual(install(typescript), [
-    "npm", "install",
-    "@opentelemetry/sdk-node", "@opentelemetry/exporter-trace-otlp-proto",
-    "@opentelemetry/instrumentation-http", "@ai-sdk/otel",
-  ]);
-  for (const own of ["obstack-py", "obstack-js", "import obstack", "init()", "packages/"]) {
-    assert.equal(allCode.includes(own), false, `${own} is in a tab, and it cannot be installed yet`);
+// D101 defect 1: an outside customer has no checkout of this repository, so nothing in
+// the tabs may need one.
+test("each tab starts with the README's install line, for a package of that name", () => {
+  for (const [code, line, readme, name] of [
+    [python, SDK_INSTALL.python, pyReadme, /^name = "([^"]+)"$/m.exec(pyProject)?.[1]],
+    [typescript, SDK_INSTALL.typescript, jsReadme, jsPackage.name],
+  ] as const) {
+    assert.equal(code.split("\n")[0], line);
+    assert.equal(line, firstBlock(readme, "Install"));
+    assert.ok(name && line.includes(name), `${line} installs another package than ${name}`);
+  }
+  // A download is named after its version, and both come from one release.
+  const release = "https://github.com/ZiGudist/obstack/releases/download/sdk-v";
+  const pySource = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/src/obstack/__init__.py"), "utf8");
+  const pyVersion = /^__version__ = "([^"]+)"$/m.exec(pySource)?.[1];
+  assert.ok(SDK_INSTALL.python.includes(`${release}${pyVersion}/obstack_py-${pyVersion}-py3-none-any.whl`));
+  assert.ok(SDK_INSTALL.typescript.includes(`${release}${jsPackage.version}/obstack-${jsPackage.version}.tgz`));
+  assert.match(pyProject, /^fastapi = \[/m, "the package has no [fastapi] extra any more");
+  assert.notEqual(jsPackage.private, true, "npm does not publish a private package");
+  for (const checkout of ["packages/", "git+", "git clone", "npm pack"]) {
+    assert.equal(allCode.includes(checkout), false, `${checkout} is in a tab, and needs the repository`);
   }
 });
 
-test("the recipes are the ones the coding agent's guide gives, which were run for real", () => {
+test("each tab has the README's two lines, and puts them before the app's own imports", () => {
+  assert.ok(python.includes(`above every other import\n${firstBlock(pyReadme, "Use")}\n`));
+  assert.ok(typescript.includes(`\n${firstBlock(jsReadme, "The two lines")}\n`));
+  assert.ok(typescript.includes('above every other import\nimport "./telemetry.js";\n'));
+  assert.ok(jsReadme.includes('import "./telemetry.js"; // first'));
+  // Next.js has no entry point to put that line in.
+  assert.ok(typescript.includes("In Next.js, call init() in the register function of instrumentation.ts"));
+});
+
+// An SDK and an instrumentation of the same library record one call twice, and it is
+// counted and priced twice.
+test("the SDK tabs carry no recipe of the coding agent's guide, which has its own", () => {
   const guide = integrateGuide({ http: OTLP_HTTP_ENDPOINT, grpc: null, app: null });
-  for (const [code, recipe] of [
-    [python, PYTHON_TELEMETRY],
-    [python, FASTAPI_INSTRUMENT],
-    [typescript, NODE_INSTRUMENTATION],
-  ]) {
+  for (const recipe of [PYTHON_TELEMETRY, FASTAPI_INSTRUMENT, NODE_INSTRUMENTATION]) {
     assert.ok(guide.includes(recipe), "the guide has another recipe");
-    assert.ok(code.includes(recipe), "the tab has another recipe");
+    assert.equal(allCode.includes(recipe), false, "a tab has a recipe beside the SDK");
   }
-  // And every setting in the two tabs is one the guide names.
+  for (const other of ["openinference", "@ai-sdk/otel", "@opentelemetry/"]) {
+    assert.equal(allCode.includes(other), false, `${other} is in a tab beside the SDK`);
+  }
+  // Every setting in the two tabs is one the guide names.
   for (const [, name, value] of `${python}\n${typescript}`.matchAll(/^export ([A-Z_]+)=(.*)$/gm)) {
     if (name === "OTEL_SERVICE_NAME" || name === "OTEL_EXPORTER_OTLP_HEADERS") continue;
     assert.ok(guide.includes(`${name}=${value}`), `the guide does not set ${name}=${value}`);
   }
-});
-
-test("both tabs load the setup before the app", () => {
-  assert.match(python, /goes FIRST, above every other import\nimport telemetry\n/);
-  assert.match(typescript, /tsx --import \.\/instrumentation\.ts /);
 });
 
 test("each tab URL-encodes the header and says so", () => {
@@ -112,7 +131,7 @@ test("each tab URL-encodes the header and says so", () => {
 
 test("a tab that can send metrics asks for delta, in every corner", () => {
   // obstack counts cumulative metrics wrongly when it runs on several machines.
-  // Python has no such line: its recipe sends traces only.
+  // Python has no such line: obstack-py sends traces and logs, and no metrics.
   const line = "\nexport OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta";
   assert.ok(typescript.includes(line));
   assert.ok(otel.includes(line));
@@ -120,8 +139,12 @@ test("a tab that can send metrics asks for delta, in every corner", () => {
 });
 
 test("both tabs say what happens to message text", () => {
-  assert.ok(python.includes("hide_inputs=True, hide_outputs=True") && python.includes("To see prompts and answers"));
-  assert.ok(typescript.includes("telemetry: { recordInputs: false, recordOutputs: false }"));
+  for (const [code, readme] of [[python, pyReadme], [typescript, jsReadme]]) {
+    assert.match(readme, /\*\*The whole prompt and the whole completion are sent\b/);
+    assert.ok(code.includes("# Prompts and answers are sent in full"));
+    assert.ok(code.includes("# To keep them out of obstack, set up plain OpenTelemetry instead."));
+  }
+  assert.ok(typescript.includes("recordInputs: false and recordOutputs: false"));
 });
 
 // It is pasted into a shell, so it is read by one here: `curl` is a function that prints
@@ -151,18 +174,14 @@ test("the page and the docs agree on where to look when nothing arrives", () => 
   assert.match(readFileSync(path.join(CONTENT_ROOT, "docs/quickstart/index.mdx"), "utf8"), /^## If nothing arrives$/m);
 });
 
-// The two SDK pages send their readers to the docs quickstart for these lines.
-test("the lines that install our own packages name files that exist", () => {
-  assert.ok(existsSync(path.join(REPO_ROOT, "packages/obstack-py/pyproject.toml")));
-  assert.ok(SDK_FROM_SOURCE.includes("#subdirectory=packages/obstack-py'\n"));
-  // `--pack-destination` is needed: without it the file lands in the repository and
-  // the next line, run in the app's directory, does not find it (D331).
-  assert.ok(SDK_FROM_SOURCE.includes("npm pack ./packages/obstack-js --pack-destination /path/to/your-app\n"));
-  assert.ok(
-    SDK_FROM_SOURCE.includes(`npm install ./obstack-js-${jsPackage.version}.tgz`),
-    "the file name is not the version in packages/obstack-js/package.json",
-  );
-  assert.equal(source.includes("SDK_FROM_SOURCE"), false, "the in-app quickstart's reader has no checkout");
+// The page of an SDK shows its install line, and takes it from the one definition.
+test("each SDK's page in the docs has its install line", () => {
+  const component = readFileSync(path.join(HERE, "../docs/QuickstartSnippets.tsx"), "utf8");
+  assert.ok(component.includes("{SDK_INSTALL[language]}"));
+  for (const language of Object.keys(SDK_INSTALL)) {
+    const page = readFileSync(path.join(CONTENT_ROOT, `docs/sdks/${language}/index.mdx`), "utf8");
+    assert.match(page, new RegExp(`\\n## Install\\n\\n<SdkInstall language="${language}" />\\n`), language);
+  }
 });
 
 // D101 defect 4: the wire contract is `Authorization: Bearer` (D4/D6), and
@@ -257,10 +276,15 @@ test("the copy button does not cover the snippet on a narrow screen", () => {
   assert.match(source, /<pre className="overflow-x-auto p-4 pt-12 [^"]*md:pt-4/);
 });
 
-test("the page says which libraries the two tabs are for", () => {
+test("the page says which libraries the two SDKs record, in the packages' own versions", () => {
   const text = source.replace(/\s+/g, " ");
-  assert.ok(text.includes("The Python tab is for FastAPI and the OpenAI client"));
-  assert.ok(text.includes("the TypeScript tab for a Node server and the AI SDK 7"));
+  for (const [name, range] of Object.entries(jsPackage.peerDependencies)) {
+    assert.ok(text.includes(`${name} ${range}`), `the page does not say ${name} ${range}`);
+  }
+  for (const [library, floor] of [["openai", "1.0"], ["anthropic", "0.30"]]) {
+    assert.ok(pyReadme.includes(`\`${library}\` ${floor} and newer`), `obstack-py records ${library} from another version`);
+    assert.ok(text.includes(`${library} ${floor} or newer`), `the page does not say ${library} ${floor}`);
+  }
   assert.ok(text.includes('href="/app/docs/sdks/bring-your-own-otel"'), "and where the others are");
 });
 
@@ -406,7 +430,7 @@ test("D322: the docs render the snippets, and no page carries a copy of one", ()
   );
   // Every install command and every OTLP exporter variable in the corpus comes
   // from the component. A line matching one of these is a hand-copy.
-  const install = /pip install|npm install (?:\.\/obstack-js-|@opentelemetry\/)/;
+  const install = /pip install|npm install (?:(?:\.\/)?obstack|https:|--allow-remote|@opentelemetry\/)/;
   const exporter = /OTEL_EXPORTER_OTLP_/;
   // One page has to print the exporter variables itself: they are how Claude
   // Code is configured, with values of its own (a plain space after `Bearer`,

@@ -100,17 +100,16 @@ The SDKs set up OpenTelemetry for you and record your LLM calls: the model,
 prompt, answer and token counts. obstack works out the cost when the data
 arrives.
 
-> **The SDKs aren't on PyPI or npm yet.** The `0.0.1` packages there only hold
-> the names. Install from this repository, as shown below.
-
 Both SDKs read the standard `OTEL_*` settings. Set `OTEL_SERVICE_NAME` to your
 app's name, next to the settings above.
 
 ### Python
 
 ```bash
-pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
+pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack_py-0.1.0-py3-none-any.whl'
 ```
+
+It needs Python 3.10 or newer, and imports as `obstack`.
 
 ```python
 import obstack
@@ -142,23 +141,25 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-# in a clone of this repository
-npm ci --workspace packages/obstack-js
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app
-# then, in your app's folder
-npm install ./obstack-js-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
 ```
+
+It needs Node 20 or newer, and imports as `obstack`. Install both SDKs from these
+addresses, not by their names.
+
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
 
 ```ts
 // telemetry.ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 ```
 
 ```ts
 import "./telemetry.js"; // first
 import OpenAI from "openai";
-import { traceAgent, traceTool } from "obstack-js";
+import { traceAgent, traceTool } from "obstack";
 
 const openai = new OpenAI();
 

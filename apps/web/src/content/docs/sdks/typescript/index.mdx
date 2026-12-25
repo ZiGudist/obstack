@@ -1,10 +1,12 @@
 export const frontmatter = {
   title: "TypeScript",
   searchTitle: "TypeScript SDK to trace LLM calls and agents",
-  description: "obstack-js: two lines that trace your API, agent steps, tool calls and LLM calls in Node.js, and what they actually cover.",
+  description: "Two lines that trace your API, agent steps, tool calls and LLM calls in Node.js, and what they actually cover.",
 };
 
-# obstack-js
+import { SdkInstall } from "@/components/docs/QuickstartSnippets";
+
+# TypeScript SDK
 
 The obstack SDK for Node.js. Two lines of setup, and an agent service produces
 the four-layer trace obstack renders: an **api** span, an **agent** step, a
@@ -18,20 +20,20 @@ anything else that speaks OTLP, with no obstack-specific setting anywhere.
 
 ## Install
 
-npm holds `obstack-js 0.0.1` — a name-hold placeholder marked do-not-use, not
-this code. The real release publishes at launch; until then it installs from
-this repository, and the exact two lines are in the
-[quickstart](/docs/quickstart#send-your-first-trace).
+<SdkInstall language="typescript" />
 
-Both paths need the leading `./`. Without it npm reads a bare `a/b` as a GitHub
-shorthand and tries to clone a repository that does not exist, failing with an
-unhelpful git error 128.
+It imports as `obstack`, and needs Node 20 or newer. Install it from this address, not by
+its name. The [quickstart](/docs/quickstart#send-your-first-trace) has
+the settings to go with it.
+
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
 
 ## The two lines
 
 ```ts
 // telemetry.ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 ```
 
@@ -44,7 +46,7 @@ Then wrap the steps worth seeing:
 ```ts
 import "./telemetry.js"; // first
 import OpenAI from "openai";
-import { traceAgent, traceTool } from "obstack-js";
+import { traceAgent, traceTool } from "obstack";
 
 const openai = new OpenAI();
 
@@ -90,12 +92,12 @@ claimed.
 | `ai >=5 <8`, on 7 | `generateText`, `streamText` and the agent classes, on by default — no per-call option | `generateObject`, `streamObject`, and `ai` 7 on node below 22 |
 | `node:http` / `node:https` | server and client spans, always | — |
 
-The optional peer ranges obstack-js declares are `@anthropic-ai/sdk >=0.50 <2`,
+The optional peer ranges the TypeScript SDK declares are `@anthropic-ai/sdk >=0.50 <2`,
 `ai >=5 <8` and `openai >=4.85 <8`. The table splits some of them: `ai` gets a
 row per mechanism, because one range is covered two different ways, and the
 Responses API gets its own floor inside `openai`'s range.
 
-Below `openai` 4.85 the module obstack-js patches does not exist — measured on
+Below `openai` 4.85 the module the TypeScript SDK patches does not exist — measured on
 4.84.1, the call goes out normally and produces no span and no error. That is
 why the range starts at 4.85 rather than at 4.
 
@@ -147,16 +149,16 @@ published 7.0.x releases, spread across the line, were each driven with a real
 depends on. All four hold on all nineteen, so the supported range is one
 unbroken interval.
 
-`ai` 7 requires **node 22 or newer** (its own `engines` field). obstack-js stays
+`ai` 7 requires **node 22 or newer** (its own `engines` field). The TypeScript SDK stays
 at node 20, because the 5/6 line runs there and raising the floor would drop apps
 this SDK still covers — an app on node 20 simply cannot install `ai` 7 in the
 first place.
 
 **Do not register `@ai-sdk/otel` as well.** It is Vercel's own OpenTelemetry
 integration for `ai` 7 and it emits its own llm span for the same model call;
-registered alongside obstack-js it gives you **two llm spans per call**, which
+registered alongside the TypeScript SDK it gives you **two llm spans per call**, which
 doubles the llm layer of every trace and the cost column with it. Pick one.
-obstack-js has no way to detect the other and stand down, so this is a
+The TypeScript SDK has no way to detect the other and stand down, so this is a
 documented bound, not a guard.
 
 ## The OpenAI Responses API
@@ -304,7 +306,7 @@ that folder. Next.js calls `register` once, when the server starts:
 // instrumentation.ts
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { init } = await import("obstack-js");
+    const { init } = await import("obstack");
     init();
   }
 }
@@ -376,7 +378,7 @@ Pass the client to `wrap()`, before `init()` or after it. You get the same clien
 and each call is recorded once, also when `init()` had found it.
 
 ```ts
-import { wrap } from "obstack-js";
+import { wrap } from "obstack";
 
 const openai = wrap(new OpenAI());
 ```
@@ -387,15 +389,15 @@ print a warning.
 - **Bundles**, in either module system, when `openai` or `@anthropic-ai/sdk` is inside
   the bundle, as in [Next.js](#nextjs). Or keep the packages outside: with esbuild that is
   `--packages=external`.
-  An ES module bundle that has obstack-js inside stops with
-  `Dynamic require of "util" is not supported`, so keep obstack-js outside there.
+  An ES module bundle that has the TypeScript SDK inside stops with
+  `Dynamic require of "util" is not supported`, so keep the TypeScript SDK outside there.
 - **`openai` 4 in ES modules**, unless the file that calls `init()` imports it, on Node
   20.19 or 22.12 and newer. It chooses its `fetch` while it loads, so obstack doesn't
   load it for you.
 - **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
   first moment after `init()`.
 - **A second copy of a client in ES modules**, nested in another package. `init()` finds
-  the one that your entry point, the working directory or obstack-js itself would import.
+  the one that your entry point, the working directory or the TypeScript SDK itself would import.
 
 `wrap()` is for these two clients only. In ES modules, a request you make with
 `import { get } from "node:http"` has no client span. With `import http from "node:http"`

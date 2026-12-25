@@ -1,10 +1,10 @@
-# obstack-js sample (TypeScript)
+# TypeScript SDK sample
 
 A small Node service whose entire telemetry setup is the two lines the
-`obstack-js` README documents:
+TypeScript SDK README documents:
 
 ```ts
-import { init } from "obstack-js";
+import { init } from "obstack";
 init();
 ```
 
@@ -23,12 +23,12 @@ An obstack ingest has to be reachable at `:4318` — from `deploy/compose`,
 `docker compose up -d clickhouse ingest`.
 
 ```bash
-# from the repository root: build the SDK tarball a customer would install
+# from the repository root: build the SDK tarball of this checkout
 npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination ./demo/sdk-sample-ts
 
 cd demo/sdk-sample-ts
-npm install ./obstack-js-0.1.0.tgz   # already recorded in package.json; plain `npm install` does the same
+npm install ./obstack-0.1.0.tgz   # already recorded in package.json; plain `npm install` does the same
 npm install
 npm run build
 
@@ -69,15 +69,15 @@ out.
 
 ## Installing the SDK
 
-**Pre-release.** npm's `obstack-js` is a `0.0.1` name-hold placeholder marked
-do-not-use, not this SDK, so this sample installs from source — which is what the
-commands above do.
+In your own app you install it with the line in
+[its README](../../packages/obstack-js/README.md#install). This sample runs the SDK of the
+checkout it is in, so the commands above build that one.
 
 It comes in as the tarball `npm pack` produces, not as a
 workspace link: the tarball is the artifact a customer gets, so this run
 exercises its `files`, `exports` and type declarations rather than reaching
 around them into `src/`. `package.json` records it as
-`"obstack-js": "file:obstack-js-0.1.0.tgz"`; the tarball itself is a build
+`"obstack": "file:obstack-0.1.0.tgz"`; the tarball itself is a build
 product and is gitignored, along with the lockfile it would pin by integrity
 hash. Everything else is exact-pinned — this is an app, and an app that resolves
 a different `ai` tomorrow stops being evidence.
@@ -94,12 +94,12 @@ POST /chat                     api    node:http server span (http.request.method
    └─ chat gpt-4o-mini         llm    the same client's Responses API, patched
 ```
 
-Three llm spans, because obstack-js covers three Node paths by three different
+Three llm spans, because the TypeScript SDK covers three Node paths by three different
 mechanisms and each is worth proving end to end:
 
 | Leg | Library | How the span happens |
 | --- | --- | --- |
-| draft | `ai` 6 `generateText`, `experimental_telemetry: { isEnabled: true }` | `ai` emits its own span; obstack-js's span processor rewrites it into the attributes ingest reads |
+| draft | `ai` 6 `generateText`, `experimental_telemetry: { isEnabled: true }` | `ai` emits its own span; the TypeScript SDK's span processor rewrites it into the attributes ingest reads |
 | condense | `openai` 7 `chat.completions.create` | `openai/resources/chat/completions/completions.js` is patched when it is required |
 | actionable | `openai` 7 `responses.create` | `openai/resources/responses/responses.js` is patched the same way; its finish reason is the response `status`, because the Responses API has no `finish_reason` |
 
@@ -111,7 +111,7 @@ removes them from the attributes map, so read them from the columns.
 one model call must not count as two llm spans.
 
 `init()` must run before anything it patches is loaded, which is why `main.ts`
-imports `obstack-js` and nothing else, and `require`s the server only after
+imports the TypeScript SDK and nothing else, and `require`s the server only after
 `init()` has returned. A `import { createServer } from "node:http"` next to it
 would be hoisted above `init()` by the compiler and the api layer would quietly
 vanish.
@@ -145,7 +145,7 @@ the app itself reads none of it:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | ingest's OTLP/HTTP base URL |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer%20<key>` — **URL-encoded**, the exporter drops a header with a raw space |
 
-Do not copy `demo/agent-app`'s block across: `obstack-js` builds its exporters
+Do not copy `demo/agent-app`'s block across: the TypeScript SDK builds its exporters
 itself, so `OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER` and
 `OTEL_EXPORTER_OTLP_PROTOCOL` (the wire form is always OTLP protobuf over HTTP)
 are not read, and `OTEL_SEMCONV_STABILITY_OPT_IN` is not consulted by the

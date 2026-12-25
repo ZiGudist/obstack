@@ -4,7 +4,7 @@ export const frontmatter = {
   description: "obstack-py: two lines that trace your API, agent steps, tool calls and LLM calls in Python, and what they actually cover.",
 };
 
-import { OtelEnvTable } from "@/components/docs/QuickstartSnippets";
+import { OtelEnvTable, SdkInstall } from "@/components/docs/QuickstartSnippets";
 
 # obstack-py
 
@@ -20,14 +20,12 @@ or against any other OTLP endpoint you point it at.
 
 ## Install
 
-PyPI holds `obstack-py 0.0.1` — a name-hold placeholder marked do-not-use, not
-this code. The real release publishes at launch; until then it installs from
-this repository, and the exact line is in the
-[quickstart](/docs/quickstart#send-your-first-trace).
+<SdkInstall language="python" />
 
-The distribution is named `obstack-py` and imports as `obstack`. Quote the
-install path in zsh, which treats the `[fastapi]` extra as a glob and otherwise
-fails with `no matches found`; bash takes the line either way.
+It imports as `obstack`. Install it from this address, not by its name: `obstack-py` on
+PyPI is an empty placeholder for now, and `obstack` there is somebody else's. The quotes are for zsh, which reads `[fastapi]` as a pattern; bash
+takes the line either way. The [quickstart](/docs/quickstart#send-your-first-trace) has
+the settings to go with it.
 
 The `[fastapi]` extra adds the stock FastAPI instrumentation, which is what
 produces the api layer for a FastAPI application. Leave it off and everything

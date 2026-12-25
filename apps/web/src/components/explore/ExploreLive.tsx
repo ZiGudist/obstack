@@ -19,6 +19,8 @@ import {
 } from "recharts";
 import { EXPLORE_FILTERS, exploreHref, withoutFilter } from "@/lib/explore-query";
 import {
+  HOST_ATTR,
+  tooMuchData,
   VALID_AGGS,
   type MetricCatalogEntry,
   type MetricRange,
@@ -140,7 +142,8 @@ export function ExploreLive({
   catalog: MetricCatalogEntry[];
   /** Resolved and deep-link-safe by `explore/page.tsx`; `null` only when the workspace has no metrics yet. */
   query: MetricSeriesQuery | null;
-  result: MetricSeriesResult;
+  /** `null` when the store stopped the read for taking too long. */
+  result: MetricSeriesResult | null;
   /** This workspace's own limit (`WorkspaceUsage.seriesLimit`) — the banner states the number the check below uses, so the two cannot drift apart. */
   seriesCap: number;
   /** Packet §2: this workspace's active-series count has reached the cap — computed from `metric_series`, never estimated. */
@@ -174,7 +177,7 @@ export function ExploreLive({
 
   const data = useMemo(
     () =>
-      result.series[0]?.points.map((p, i) => ({
+      result?.series[0]?.points.map((p, i) => ({
         t: p.t,
         ...Object.fromEntries(
           result.series.map((s) => [s.group ?? (selected?.name ?? "value"), s.points[i]?.v ?? null]),
@@ -184,7 +187,7 @@ export function ExploreLive({
   );
 
   const palette = Object.values(layerColor);
-  const seriesNames = result.series.map((s) => s.group ?? (selected?.name ?? "value"));
+  const seriesNames = (result?.series ?? []).map((s) => s.group ?? (selected?.name ?? "value"));
 
   const ChartComp = chartType === "area" ? AreaChart : chartType === "bar" ? BarChart : LineChart;
 
@@ -304,94 +307,109 @@ export function ExploreLive({
           <ChipGroup label="chart" options={CHART_OPTIONS} value={chartType} onChange={setChartType} />
         </div>
 
-        <div className="rounded-lg border border-line bg-surface p-3.5">
-          {/* D381: the truncation statement and the truncated data are one answer —
-              rendered only when the result actually was truncated. */}
-          {result.totalGroups > 10 && (
-            <p className="mb-2.5 font-mono text-[10.5px] text-faint">
-              showing top 10 of {result.totalGroups}
-            </p>
-          )}
-          <ResponsiveContainer width="100%" height={320}>
-            <ChartComp data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-              {/* As many times as there is room for, evenly spaced: a phone has room for four. */}
-              <XAxis
-                dataKey="t"
-                tick={TICK_STYLE}
-                tickLine={false}
-                axisLine={false}
-                interval="equidistantPreserveStart"
-                minTickGap={50}
-              />
-              <YAxis
-                tick={TICK_STYLE}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v: number) => fmtTick(v, selected.unit)}
-                width={66}
-                label={{
-                  value: seriesUnit(selected.unit, query.agg),
-                  angle: -90,
-                  position: "insideLeft",
-                  fill: "var(--color-faint)",
-                  fontSize: 10,
-                  fontFamily: "var(--font-mono)",
-                }}
-              />
-              <Tooltip
-                content={<MiniTooltip />}
-                cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
-              />
-              {seriesNames.map((name, i) => {
-                const color = palette[i % palette.length];
-                // dataKey as a function (not the raw name string) avoids recharts/lodash
-                // treating dots in series names as nested-path separators.
-                const dataKey = (d: Record<string, number | null>) => d[name];
-                if (chartType === "area") {
+        {result === null ? (
+          <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
+            <p className="text-[13px] text-ink">{tooMuchData(query.range)}</p>
+            {selected.attrKeys.includes(HOST_ATTR) && !query.filters[HOST_ATTR] && (
+              <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+                One server has less data. Its numbers under{" "}
+                <Link href="/app/infra" className="text-ink underline underline-offset-2">
+                  Infrastructure
+                </Link>{" "}
+                open this page for that server alone.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-line bg-surface p-3.5">
+            {/* D381: the truncation statement and the truncated data are one answer —
+                rendered only when the result actually was truncated. */}
+            {result.totalGroups > 10 && (
+              <p className="mb-2.5 font-mono text-[10.5px] text-faint">
+                showing top 10 of {result.totalGroups}
+              </p>
+            )}
+            <ResponsiveContainer width="100%" height={320}>
+              <ChartComp data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke={GRID_COLOR} vertical={false} />
+                {/* As many times as there is room for, evenly spaced: a phone has room for four. */}
+                <XAxis
+                  dataKey="t"
+                  tick={TICK_STYLE}
+                  tickLine={false}
+                  axisLine={false}
+                  interval="equidistantPreserveStart"
+                  minTickGap={50}
+                />
+                <YAxis
+                  tick={TICK_STYLE}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v: number) => fmtTick(v, selected.unit)}
+                  width={66}
+                  label={{
+                    value: seriesUnit(selected.unit, query.agg),
+                    angle: -90,
+                    position: "insideLeft",
+                    fill: "var(--color-faint)",
+                    fontSize: 10,
+                    fontFamily: "var(--font-mono)",
+                  }}
+                />
+                <Tooltip
+                  content={<MiniTooltip />}
+                  cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
+                />
+                {seriesNames.map((name, i) => {
+                  const color = palette[i % palette.length];
+                  // dataKey as a function (not the raw name string) avoids recharts/lodash
+                  // treating dots in series names as nested-path separators.
+                  const dataKey = (d: Record<string, number | null>) => d[name];
+                  if (chartType === "area") {
+                    return (
+                      <Area
+                        key={name}
+                        type="monotone"
+                        name={name}
+                        dataKey={dataKey}
+                        stroke={color}
+                        fill={color}
+                        fillOpacity={0.14}
+                        strokeWidth={1.5}
+                        dot={false}
+                        connectNulls={false}
+                      />
+                    );
+                  }
+                  if (chartType === "bar") {
+                    return <Bar key={name} name={name} dataKey={dataKey} fill={color} radius={[3, 3, 0, 0]} />;
+                  }
                   return (
-                    <Area
+                    <Line
                       key={name}
                       type="monotone"
                       name={name}
                       dataKey={dataKey}
                       stroke={color}
-                      fill={color}
-                      fillOpacity={0.14}
-                      strokeWidth={1.5}
                       dot={false}
+                      strokeWidth={1.5}
                       connectNulls={false}
                     />
                   );
-                }
-                if (chartType === "bar") {
-                  return <Bar key={name} name={name} dataKey={dataKey} fill={color} radius={[3, 3, 0, 0]} />;
-                }
-                return (
-                  <Line
-                    key={name}
-                    type="monotone"
-                    name={name}
-                    dataKey={dataKey}
-                    stroke={color}
-                    dot={false}
-                    strokeWidth={1.5}
-                    connectNulls={false}
-                  />
-                );
-              })}
-            </ChartComp>
-          </ResponsiveContainer>
+                })}
+              </ChartComp>
+            </ResponsiveContainer>
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-line pt-2.5">
-            {seriesNames.map((name, i) => (
-              <span key={name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid">
-                <span className="h-2 w-2 rounded-[2px]" style={{ background: palette[i % palette.length] }} />
-                {name}
-              </span>
-            ))}
+            <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-line pt-2.5">
+              {seriesNames.map((name, i) => (
+                <span key={name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid">
+                  <span className="h-2 w-2 rounded-[2px]" style={{ background: palette[i % palette.length] }} />
+                  {name}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
       {dashboards && showSave && (

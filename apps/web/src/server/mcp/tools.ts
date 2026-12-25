@@ -32,6 +32,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
+import { ReadTimeout } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
 import { readSloSilence } from "@/server/slo-silence";
@@ -196,6 +197,9 @@ const listMetrics: ToolDefinition<Record<string, never>> = {
 
 const METRIC_AGGS = ["avg", "min", "max", "last", "sum", "rate", "p50", "p90", "p95", "p99"] as const satisfies readonly MetricAgg[];
 
+const TOO_MUCH_DATA =
+  "this chart is too much data for one read; ask for a shorter range, or filter by one of the metric's attributes (list_metrics has their names)";
+
 const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
   name: "get_metric_series",
   inputSchema: z.object({
@@ -212,7 +216,15 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     if (!VALID_AGGS[q.type].includes(q.agg)) {
       return Promise.resolve(refusal(`invalid aggregation "${q.agg}" for metric "${q.metric}" (type "${q.type}")`));
     }
-    return guard("get_metric_series", "the metrics store", async () => ok(asObject(await queryMetricSeries(ctx.ch, q))));
+    return guard("get_metric_series", "the metrics store", () =>
+      queryMetricSeries(ctx.ch, q).then(
+        (result) => ok(asObject(result)),
+        (error: unknown) => {
+          if (error instanceof ReadTimeout) return refusal(TOO_MUCH_DATA);
+          throw error;
+        },
+      ),
+    );
   },
 };
 

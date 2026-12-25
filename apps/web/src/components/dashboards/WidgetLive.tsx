@@ -6,7 +6,7 @@ import { fmtTick } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView } from "@/lib/widget-view";
 import type { DashboardWidget, WidgetLoad } from "@/lib/dashboard-types";
-import type { MetricSeriesResult } from "@/lib/metrics-types";
+import { tooMuchData, type MetricSeriesResult } from "@/lib/metrics-types";
 
 /**
  * The live widget card (S6.3, D428): props-fed, zero fetching — `widget` is
@@ -206,7 +206,9 @@ export function WidgetLive({
         )}
       </div>
       {!load.ok ? (
-        <p className="text-[12px] text-faint">couldn&apos;t load this widget</p>
+        <p className="text-[12px] text-faint">
+          {load.tooMuch ? tooMuchData(widget.range) : "couldn't load this widget"}
+        </p>
       ) : isEmptyResult(load.result) ? (
         <p className="text-[12px] text-faint">no points in the last {widget.range}</p>
       ) : widget.kind === "timeseries" ? (

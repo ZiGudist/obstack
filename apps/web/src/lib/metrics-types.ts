@@ -89,7 +89,11 @@ export interface MetricSeriesResult {
   totalGroups: number;
 }
 
-/** The values one attribute had on a metric in the last day: the ten with the most data, and whether there were `more`. */
+/** What stands in the place of a chart whose read the store stopped for taking too long. */
+export const tooMuchData = (range: MetricRange): string =>
+  `This chart is too much data for one read.${range === "1h" ? "" : " Try a shorter range."}`;
+
+/** The values one attribute had on a metric in the last day, and whether there were `more` than these. */
 export interface AttributeValues {
   values: string[];
   more: boolean;

@@ -15,7 +15,7 @@ const DATABASE = "obstack";
  * workspace to forget.
  */
 export interface ScopedClickHouse {
-  /** `timeoutSeconds` is for a read that is worth less than the 30 seconds the store allows; past it, `ReadTimeout`. */
+  /** A read past its time fails with `ReadTimeout`. `timeoutSeconds` is for one worth less than the 30 seconds the store allows. */
   queryRows<Row>(sql: string, params?: Record<string, unknown>, timeoutSeconds?: number): Promise<Row[]>;
 }
 
@@ -185,7 +185,7 @@ async function runScoped<Row>(
     });
     return await result.json<Row>();
   } catch (error) {
-    throw timeoutSeconds && isTimeout(error) ? new ReadTimeout(error) : error;
+    throw isTimeout(error) ? new ReadTimeout(error) : error;
   }
 }
 

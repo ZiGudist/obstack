@@ -77,6 +77,9 @@ test("a read that takes longer than it was given is told from one that failed", 
     "SELECT pg_sleep(3) WHERE {workspace_id:String} != ''",
   );
   await assert.rejects(ch.queryRows(slow, {}, 1), ReadTimeout);
+  // The store's own limit says so too, in the same code.
+  const limited = forStore(`${slow}, max_execution_time = 1`, "SELECT pg_cancel_backend(pg_backend_pid()), pg_sleep(3) WHERE {workspace_id:String} != ''");
+  await assert.rejects(ch.queryRows(limited), ReadTimeout);
   await assert.rejects(
     ch.queryRows("SELECT no_such_column WHERE {workspace_id:String} != ''", {}, 1),
     (error) => !(error instanceof ReadTimeout),

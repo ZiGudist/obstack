@@ -48,6 +48,11 @@ test("the mock branch renders ExploreMock, verbatim and with zero props, before 
   );
 });
 
+test("a chart that is too much for one read is said in its place, and any other failure is still one", () => {
+  assert.match(PAGE, /if \(error instanceof ReadTimeout\) return null;\s*throw error;/);
+  assert.match(LIVE, /result === null \? \([\s\S]*?\{tooMuchData\(query\.range\)\}/);
+});
+
 test("ExploreMock is the untouched client body — it takes no props and owns its own state", () => {
   assert.ok(MOCK.startsWith('"use client";'), "ExploreMock must stay a client component");
   assert.match(MOCK, /export function ExploreMock\(\)\s*\{/, "ExploreMock must take no props");

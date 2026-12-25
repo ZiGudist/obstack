@@ -6,6 +6,7 @@ import { z } from "zod";
 import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
 import { KEY_NAME_MAX } from "@/server/api-keys";
 import type { McpContext } from "@/server/mcp/context";
+import { ReadTimeout } from "@/server/telemetry-store";
 import { NOT_YET_SERVED, TOOL_DEFINITIONS, noSuch } from "./tools";
 
 const HERE = import.meta.dirname;
@@ -51,6 +52,25 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
   assert.equal(face("issue_ingest_key").safeParse({ name: "x".repeat(KEY_NAME_MAX - 3) }).success, false, "the mcp: prefix must fit inside the name bound");
   assert.equal(face("get_setup_recipe").safeParse({ target: MCP_SETUP_TARGETS[0] }).success, true);
   assert.equal(face("check_arrival").safeParse({}).success, true);
+});
+
+test("get_metric_series says that a chart was too much for one read, and what makes it less", async () => {
+  const query = { metric: "m", type: "gauge", range: "24h", agg: "avg", groupBy: null, filters: {} };
+  const read = async (error: Error) => {
+    const ctx = { ch: { queryRows: () => Promise.reject(error) } } as unknown as McpContext;
+    const result = await TOOL_DEFINITIONS.get_metric_series.handler(query as never, ctx);
+    assert.equal(result.isError, true);
+    return (result.content as { text: string }[])[0].text;
+  };
+  assert.match(await read(new ReadTimeout("stopped")), /too much data for one read; ask for a shorter range, or filter by/);
+
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await read(new Error("down")), "obstack could not read the metrics store for this request");
+  } finally {
+    console.error = log;
+  }
 });
 
 test("check_arrival says what was refused last on a key, when and why, in the words of Connections", async () => {

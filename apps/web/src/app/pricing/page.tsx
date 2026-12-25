@@ -1,0 +1,278 @@
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { Check } from "lucide-react";
+import { WebsitePage } from "@/components/marketing/WebsitePage";
+import { appHref } from "@/lib/app-href";
+import { HOSTED_PLANS, type PlanNumbers } from "@/lib/plans";
+import { pageMetadata } from "@/lib/site";
+import { SERIES_CAP } from "@/server/plan-limits";
+
+/**
+ * What the hosted obstack costs. Every number of a plan comes from `lib/plans.ts`, and
+ * `landing-fence.test.ts` (a) holds that file to the plan table. The words follow
+ * `/docs/billing-and-plans`, which says the same at more length.
+ *
+ * No date, discount, trial, customer, uptime or promise of support stands here, because
+ * the product has none of them to point at.
+ */
+
+const { free, pro } = HOSTED_PLANS;
+const n = (value: number) => value.toLocaleString("en-US");
+
+export const metadata = pageMetadata({
+  title: "Pricing — obstack",
+  description:
+    `Hosted obstack is $${free.priceUsd} on Free and $${pro.priceUsd} a month on Pro. Running it yourself is free. ` +
+    "What an event is, what happens at a limit, and how long data is kept.",
+  path: "/pricing",
+});
+
+const included = (plan: PlanNumbers) => [
+  `${n(plan.events)} events a month`,
+  `${n(plan.series)} active metric series`,
+  `${plan.retentionDays} days of data`,
+];
+
+/** The plans line by line: Free, Pro and an install of your own. */
+const rows: [string, string, string, string][] = [
+  ["Price a month", `$${free.priceUsd}`, `$${pro.priceUsd}`, "$0"],
+  ["Events a month", n(free.events), n(pro.events), "no limit"],
+  ["Active metric series", n(free.series), n(pro.series), n(SERIES_CAP)],
+  ["Days of data", n(free.retentionDays), n(pro.retentionDays), "1 to 90"],
+  ["Explain runs a month", n(free.explainRuns), n(pro.explainRuns), "no limit"],
+];
+
+const LINK = "text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current";
+const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium";
+/** Three lines high beside each other, so that the three buttons stand in one row. */
+const NOTE = "mt-2.5 text-[13px] leading-relaxed text-mid md:min-h-16";
+const HEADING = "font-display text-[19px] font-semibold text-ink";
+
+function Plan(props: { name: string; price: string; per: string; items: string[]; main?: boolean; children: ReactNode }) {
+  return (
+    <section className={`flex flex-col rounded-lg border bg-surface p-5 ${props.main ? "border-mid" : "border-line"}`}>
+      <h2 className="text-[16px] font-semibold text-ink">{props.name}</h2>
+      <p className="mt-1 text-[13.5px] text-mid">
+        <span className="font-display text-[34px] leading-tight font-bold text-ink">{props.price}</span> {props.per}
+      </p>
+      <ul className="mt-4 mb-6 flex flex-col gap-2 text-[14px] leading-snug text-mid">
+        {props.items.map((item) => (
+          <li key={item} className="flex gap-2">
+            <Check aria-hidden className="mt-px h-4 w-4 shrink-0 text-ok" />
+            {item}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto">{props.children}</div>
+    </section>
+  );
+}
+
+function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} className="mt-12 max-w-[70ch] scroll-mt-24 text-[14.5px] leading-relaxed text-mid [&>p]:mt-3">
+      <h2 className={HEADING}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Question({ q, children }: { q: string; children: ReactNode }) {
+  return (
+    <>
+      <h3 className="mt-6 text-[15px] font-semibold text-ink">{q}</h3>
+      <p className="mt-1!">{children}</p>
+    </>
+  );
+}
+
+export default function PricingPage() {
+  return (
+    <WebsitePage>
+      {/* `lib/website-watch.ts` finds the sign-up links on this page by the id. */}
+      <main id="pricing" className="mx-auto w-full max-w-4xl flex-1 px-5 py-12">
+        <h1 className="font-display text-[28px] font-bold text-ink">Pricing</h1>
+        <p className="mt-2 max-w-[65ch] text-[14.5px] leading-relaxed text-mid">
+          We host obstack for you on Free or on Pro. Or you run it yourself for nothing. A plan is for one workspace, and
+          there is no price per person.
+        </p>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <Plan name="Free" price={`$${free.priceUsd}`} per="a month" items={included(free)} main>
+            <Link
+              href={appHref("/signup")}
+              className={`${BUTTON} border-transparent text-bg`}
+              style={{ background: "var(--color-ink)" }}
+            >
+              Create your workspace
+            </Link>
+            <p className={NOTE}>
+              It asks for a name, an email address and a password. No card.
+            </p>
+          </Plan>
+          <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" items={included(pro)}>
+            <Link href={appHref("/signup")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
+              Start on Free
+            </Link>
+            {/* It goes when the hosted app has its Polar keys and a first checkout went through. */}
+            <p className={NOTE}>
+              Pro isn&apos;t open for payment yet. Once it is, you upgrade in{" "}
+              <Link href={appHref("/app/settings")} className={LINK}>
+                Settings
+              </Link>
+              , under Billing &amp; usage.
+            </p>
+          </Plan>
+          <Plan
+            name="Run it yourself"
+            price="$0"
+            per="for the software"
+            items={[
+              "No limit on events",
+              `${n(SERIES_CAP)} active metric series`,
+              "30 days of data, or as many as you set, up to 90",
+            ]}
+          >
+            <Link href="/docs/self-hosting/install" className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
+              Install it
+            </Link>
+            <p className={NOTE}>
+              Open source, under the AGPL-3.0. With Docker on one machine, or in Kubernetes.
+            </p>
+          </Plan>
+        </div>
+
+        <section id="compare" className="mt-12 scroll-mt-24 text-mid">
+          <h2 className={HEADING}>Side by side</h2>
+          <table className="mt-3 w-full border-collapse text-[13px] sm:text-[14px]">
+            <thead>
+              <tr className="border-b border-line-strong text-right text-ink">
+                <td />
+                {["Free", "Pro", "Your own"].map((name) => (
+                  <th key={name} scope="col" className="py-2 pl-2 text-right font-semibold">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, ...cells]) => (
+                <tr key={label} className="border-b border-line text-right">
+                  <th scope="row" className="py-2.5 text-left font-normal">
+                    {label}
+                  </th>
+                  {cells.map((cell, i) => (
+                    <td key={i} className="py-2.5 pl-2 text-ink tabular-nums">
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {/* As `/docs/explain` and `/docs/agent` say. It goes when the hosted version has a model. */}
+          <p className="mt-3 max-w-[70ch] text-[13px] leading-relaxed">
+            On the hosted version, Explain restates the trace. It isn&apos;t connected to an AI model yet. When you run
+            obstack yourself, you can connect your own.
+          </p>
+        </section>
+
+        <Part id="events" title="What an event is">
+          <p>
+            An event is one span or one log line. A span is one step of a request: an API call, a tool call, a call to a
+            model. A request with ten steps and five log lines is 15 events. Metrics are not events and use nothing of the
+            monthly number.
+          </p>
+          <p>
+            Metrics have a limit of their own, the active series. A series is one metric with one combination of
+            attributes, such as the memory of one server. It is active if it sent something since 00:00 UTC.
+          </p>
+        </Part>
+
+        <Part id="limits" title="What happens at a limit">
+          <p>
+            <strong className="font-semibold text-ink">Events.</strong> obstack goes on, and it costs you nothing more. Until
+            the month is over or you upgrade, it keeps about one trace in ten, always a whole one, and about one in ten of
+            the log lines that belong to no trace. The rest is not stored. The month is the calendar month in UTC.
+          </p>
+          <p>
+            <strong className="font-semibold text-ink">Active metric series.</strong> The series that are active go on. A new
+            one is refused until 00:00 UTC, and Connections says so.
+          </p>
+        </Part>
+
+        <Part id="retention" title="How long data is kept">
+          <p>
+            Traces, logs and metrics stay for {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. What is
+            older is deleted once a day. The plan you have today decides: an upgrade also keeps what is already there for
+            longer, and back on Free, what is older than {free.retentionDays} days goes.
+          </p>
+        </Part>
+
+        <Part id="payment" title="Payment">
+          <p>
+            Pro renews every month. You can cancel at any time, and you then keep Pro until the end of the month you paid
+            for.
+          </p>
+          <p>
+            Polar (polar.sh) takes the payment as the seller, and handles the invoices. Tax may be added to the price,
+            depending on your country. The checkout shows it before you pay. obstack stores which plan you are on, never a
+            card.
+          </p>
+        </Part>
+
+        <Part id="questions" title="Common questions">
+          <Question q="How do I cancel Pro?">
+            In Settings, under Billing &amp; usage, with Manage subscription. Only the organization&apos;s owner has that
+            button. It opens your page at Polar, and you cancel there. When the month you paid for is over, the workspace
+            is on Free.
+          </Question>
+          <Question q="Where is my data stored?">
+            In Frankfurt, Germany, in a Postgres database that Neon runs on AWS. If you run obstack yourself, your data is
+            where you put it.
+          </Question>
+          <Question q="What is missing?">
+            There is no single sign-on and there are no evaluations of your agents&apos; answers. There is also no password
+            reset by email, and nobody can reset a password for you, so keep yours in a password manager. On the hosted
+            version, obstack&apos;s own agent answers no questions yet, because no AI model is connected. Read{" "}
+            <Link href="/docs/what-obstack-does-not-do" className={LINK}>
+              everything obstack does not do
+            </Link>{" "}
+            before you decide.
+          </Question>
+          <Question q="Is there an uptime guarantee or a support contract?">
+            No. obstack has one maintainer.{" "}
+            <Link href="/contact" className={LINK}>
+              Contact
+            </Link>{" "}
+            says how to reach us, and{" "}
+            <Link href="/status" className={LINK}>
+              Status
+            </Link>{" "}
+            lists the incidents we have published.
+          </Question>
+          <Question q="What if Pro is too small?">
+            There is no larger plan today. Your own install has no limit on events. You can also{" "}
+            <Link href="/contact" className={LINK}>
+              tell us what you need
+            </Link>
+            .
+          </Question>
+        </Part>
+
+        <div className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-8">
+          <Link
+            href={appHref("/signup")}
+            className={`${BUTTON} border-transparent text-bg`}
+            style={{ background: "var(--color-ink)" }}
+          >
+            Create your workspace
+          </Link>
+          <Link href="/docs/billing-and-plans" className={`text-[14px] ${LINK}`}>
+            The plans in detail
+          </Link>
+        </div>
+      </main>
+    </WebsitePage>
+  );
+}

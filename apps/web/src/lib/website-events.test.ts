@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import test, { beforeEach } from "node:test";
 import { DISCORD_URL, GITHUB_URL } from "./community";
 import { LOOKS } from "./look";
-import { sendEvent, WEBSITE_EVENTS } from "./website-events";
-import { beforeSend, countChoice, PLACE_OF, SECTIONS, watchPage, watchSections } from "./website-watch";
+import { COUNT, sendEvent, WEBSITE_EVENTS } from "./website-events";
+import { beforeSend, countArrival, countChoice, PLACE_OF, SECTIONS, watchPage, watchSections } from "./website-watch";
 
 const read = (file: string) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", file), "utf8");
 
@@ -73,8 +73,10 @@ const copyFrom = (around: string[], isCollapsed = false) => {
   page.dispatchEvent(new Event("copy"));
 };
 
+const cameFrom = ["x", "x-reply", "hn", "reddit", "linkedin", "facebook", "whatsapp", "telegram", "discord", "slack", "dev", "newsletter", "message"];
+
 test("the events and their values are exactly these", () => {
-  const places = ["top bar", "headline", "page end", "demo"];
+  const places = ["top bar", "headline", "page end", "demo", "pricing", "contact"];
   assert.deepEqual(WEBSITE_EVENTS, {
     "Sign-up clicked": { place: places },
     "Setup copied": { what: ["agent prompt", "docs code"] },
@@ -82,7 +84,22 @@ test("the events and their values are exactly these", () => {
     "Question asked in the demo": {},
     "Community link clicked": { which: ["GitHub", "Discord"], place: places },
     "Look chosen": { look: LOOKS },
+    ...Object.fromEntries(cameFrom.map((place) => [`Came from ${place}`, {}])),
   });
+});
+
+test("a link we posted says where it was, and any other ?ref= counts nothing", () => {
+  open("/docs/quickstart?ref=reddit#install");
+  countArrival();
+  for (const address of ["/", "/?ref=", "/?ref=typed", "/?q=reddit"]) {
+    open(address);
+    countArrival();
+  }
+  assert.deepEqual(sent.map(({ name }) => name), ["Came from reddit"]);
+  open("/?ref=x");
+  kept = { [COUNT]: "off" };
+  countArrival();
+  assert.equal(sent.length, 1, "a browser that is left out was counted");
 });
 
 test("text that is not on the list does not compile", () => {
@@ -107,15 +124,18 @@ test("a sign-up link says where it was, once for each click", () => {
   click(["[data-ascent]"], "/signup");
   open("/app/logs");
   click(["header"], "/signup");
+  open("/pricing");
+  click(["#pricing"], "https://app.example.com/signup");
   assert.deepEqual(sent.map(({ name, data }) => [name, data]), [
     ["Sign-up clicked", { place: "top bar" }],
     ["Sign-up clicked", { place: "headline" }],
     ["Sign-up clicked", { place: "page end" }],
     ["Sign-up clicked", { place: "demo" }],
+    ["Sign-up clicked", { place: "pricing" }],
   ]);
   stop();
   click(["header"], "/signup");
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 5);
 });
 
 test("GitHub and Discord count, other links and the right button do not", () => {
@@ -125,9 +145,11 @@ test("GitHub and Discord count, other links and the right button do not", () => 
   click(["header"], "/docs");
   click(["header"], `${GITHUB_URL}/issues`);
   click(["header"], GITHUB_URL, 2);
+  click(["#contact"], DISCORD_URL);
   assert.deepEqual(sent.map(({ name, data }) => [name, data]), [
     ["Community link clicked", { which: "GitHub", place: "top bar" }],
     ["Community link clicked", { which: "Discord", place: "page end" }],
+    ["Community link clicked", { which: "Discord", place: "contact" }],
   ]);
   stop();
 });
@@ -177,10 +199,11 @@ test("the pages have the parts that the events are named after", () => {
   const has = (selector: string) =>
     selector.startsWith("#") ? `id="${selector.slice(1)}"` : selector.startsWith(".") ? `className="${selector.slice(1)}"` : selector.replace(/^\[(.*)\]$/, "$1");
   for (const [selector] of SECTIONS) assert.ok(landing.includes(has(selector)), `the landing page has no ${selector}`);
-  for (const [parts] of PLACE_OF) {
-    for (const part of parts.split(", ")) assert.ok(landing.includes(has(part)), `the landing page has no ${part}`);
+  for (const [parts, place] of PLACE_OF) {
+    const page = place === "pricing" || place === "contact" ? read(`app/${place}/page.tsx`) : landing;
+    for (const part of parts.split(", ")) assert.ok(page.includes(has(part)), `the page of "${place}" has no ${part}`);
   }
-  for (const page of ["app/changelog/page.tsx", "app/status/page.tsx", "app/docs/[[...slug]]/page.tsx"]) {
+  for (const page of ["app/changelog/page.tsx", "app/status/page.tsx", "app/docs/[[...slug]]/page.tsx", "components/marketing/WebsitePage.tsx"]) {
     assert.match(read(page), /<header[\s\S]*<footer/, `${page} has no header or no footer`);
   }
 });

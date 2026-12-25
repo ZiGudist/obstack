@@ -33,7 +33,11 @@ export function marketingRedirects(): Redirect[] {
   // it for themselves opens its address to use it, not to read what the hosted
   // version costs. The Dockerfile sets this; the hosted app is not built from it.
   if (process.env.OBSTACK_DATA_MODE === "live" && process.env.OBSTACK_APP_ONLY === "1") {
-    return [{ source: "/", destination: "/app", permanent: false }];
+    return [
+      { source: "/", destination: "/app", permanent: false },
+      // The same for its price. That page begins with an install of your own, which costs nothing.
+      { source: "/pricing", destination: "/docs/billing-and-plans", permanent: false },
+    ];
   }
   if (process.env.OBSTACK_DATA_MODE !== "mock") return [];
   const origin = process.env.OBSTACK_APP_ORIGIN?.trim() ?? "";

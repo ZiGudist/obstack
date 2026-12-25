@@ -1,9 +1,9 @@
 import { LOOKS } from "./look";
 
-const PLACES = ["top bar", "headline", "page end", "demo"] as const;
+const PLACES = ["top bar", "headline", "page end", "demo", "pricing", "contact"] as const;
 
 /**
- * What the public website counts besides page views: six events, and every value
+ * What the public website counts besides page views: these events, and every value
  * each of them may carry. This list is the whole of it, and the names stay as they
  * are, because the counts so far are filed under them.
  *
@@ -18,6 +18,21 @@ export const WEBSITE_EVENTS = {
   "Question asked in the demo": {},
   "Community link clicked": { which: ["GitHub", "Discord"], place: PLACES },
   "Look chosen": { look: LOOKS },
+  // A visit that began at a link we posted, `?ref=x` for one on X. The place is in the
+  // name, because Vercel's command line counts events by name and not by value.
+  "Came from x": {},
+  "Came from x-reply": {},
+  "Came from hn": {},
+  "Came from reddit": {},
+  "Came from linkedin": {},
+  "Came from facebook": {},
+  "Came from whatsapp": {},
+  "Came from telegram": {},
+  "Came from discord": {},
+  "Came from slack": {},
+  "Came from dev": {},
+  "Came from newsletter": {},
+  "Came from message": {},
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 
 type Values = typeof WEBSITE_EVENTS;

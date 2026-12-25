@@ -7,10 +7,8 @@ import { LINK_PREVIEW, siteOrigin } from "./site";
  *
  * Every field is a fact that can be looked up: the licence file, the repository,
  * the page itself. There is no rating, no review, no customer and no download
- * count, because there is none to report. There is no plan price either: the
- * pricing block on `/` is the one that is checked against the plans, and a second
- * copy here would not be. The one offer is the self-hosted copy, which costs
- * nothing.
+ * count, because there is none to report. There is no plan price either: `/pricing`
+ * says what the plans cost. The one offer is the self-hosted copy, which costs nothing.
  *
  * `null` on a build with no address of its own (`lib/site.ts`): a hosted app or
  * somebody's own copy is not the website and describes nothing.

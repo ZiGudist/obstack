@@ -177,8 +177,11 @@ severity and a text, and alerts when there are more than you allow. It cannot al
 too few lines or on none, and it does not know "if no data arrives". The text is words
 that all have to be in the line, in any order, also as part of a longer word: no exact
 phrase and no regular expression. A line that arrives after its window has passed is not counted. When
-counting takes longer than 5 seconds, the rule is not checked in that minute, and
-nobody is told; the form says so when you write such a rule. The message never holds
+counting takes longer than 5 seconds, the rule is not checked in that minute; the form
+says so when you write such a rule. A rule whose check fails, for this or another
+reason, keeps its state and sends no message: only the Alerts page says since when, and
+why. If the part of obstack that checks the rules is not running at all, the page does
+not say so. The message never holds
 the text of a line. An SLO keeps its status when its traces stop, because nothing fails
 without traffic: the page says how long ago the last one arrived, but only an
 alert rule tells anyone.

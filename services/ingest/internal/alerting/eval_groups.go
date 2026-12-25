@@ -256,13 +256,17 @@ SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
 	return s
 }
 
-func (s postgresStore) groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) ([]groupRow, error) {
+func (s postgresStore) groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) (groups []groupRow, err error) {
 	read := pgGroups(workspaceID, c, window, told)
-	rows, err := s.pool.Query(ctx, read.String(), read.args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (g groupRow, err error) {
-		return g, row.Scan(&g.Labels, &g.Value, &g.Unit, &g.AllOver)
+	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, read.String(), read.args...)
+		if err != nil {
+			return err
+		}
+		groups, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (g groupRow, err error) {
+			return g, row.Scan(&g.Labels, &g.Value, &g.Unit, &g.AllOver)
+		})
+		return err
 	})
+	return groups, err
 }

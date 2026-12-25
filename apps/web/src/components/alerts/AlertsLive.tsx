@@ -178,6 +178,11 @@ export function AlertsLive({
                         </span>
                       )}
                     </p>
+                    {r.unchecked && (
+                      <p className="mt-0.5 font-mono text-[10px]" style={{ color: "var(--color-warn)" }}>
+                        not checked since {r.unchecked.since.slice(0, 16).replace("T", " ")} UTC: {r.unchecked.why}
+                      </p>
+                    )}
                     {r.runbook && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span className="flex items-center gap-1 rounded-[4px] border border-line bg-raised px-1.5 py-0.5 font-mono text-[9.5px] text-mid">

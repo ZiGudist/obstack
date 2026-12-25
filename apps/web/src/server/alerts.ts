@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import {
+  uncheckedText,
   validateAlertCondition,
   type AlertCondition,
   type AlertDelivery,
@@ -112,6 +113,8 @@ type RuleRow = {
   runbook: string | null;
   state: "ok" | "firing";
   last_triggered_at: Date | null;
+  unchecked_since: Date | null;
+  unchecked_because: string | null;
 };
 
 const toRule = (row: RuleRow): AlertRuleRow => ({
@@ -125,6 +128,7 @@ const toRule = (row: RuleRow): AlertRuleRow => ({
   runbook: row.runbook,
   state: row.state,
   lastTriggeredAt: row.last_triggered_at ? row.last_triggered_at.toISOString() : null,
+  ...(row.unchecked_since && { unchecked: { since: row.unchecked_since.toISOString(), why: uncheckedText(row.unchecked_because) } }),
 });
 
 type ChannelRow = {
@@ -175,7 +179,7 @@ const toEvent = (row: EventRow): AlertEventRow => ({
 
 const LIST_RULES_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1
@@ -183,7 +187,7 @@ const LIST_RULES_SQL = `
 
 const GET_RULE_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1 AND r.id = $2`;
@@ -192,9 +196,12 @@ const INSERT_RULE_SQL = `
   INSERT INTO alert_rules (workspace_id, id, name, condition, severity, channel_id, runbook)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`;
 
+/** Here and when a rule is switched on or off, what kept it from being checked is over
+ *  or a new question. The next evaluation answers it. */
 const UPDATE_RULE_SQL = `
   UPDATE alert_rules
-     SET name = $3, condition = $4::jsonb, severity = $5, channel_id = $6, runbook = $7, updated_at = now()
+     SET name = $3, condition = $4::jsonb, severity = $5, channel_id = $6, runbook = $7, updated_at = now(),
+         unchecked_since = NULL, unchecked_because = NULL
    WHERE workspace_id = $1 AND id = $2`;
 
 /** After an edit that changes WHAT a rule watches: whom it had told of says nothing about
@@ -222,7 +229,7 @@ const LIST_FIRING_GROUPS_SQL = `
 
 const SET_RULE_ENABLED_SQL = `
   UPDATE alert_rules
-     SET enabled = $3, updated_at = now()
+     SET enabled = $3, updated_at = now(), unchecked_since = NULL, unchecked_because = NULL
    WHERE workspace_id = $1 AND id = $2`;
 
 const DELETE_RULE_SQL = `

@@ -289,24 +289,33 @@ const insertEventSQL = `
 	INSERT INTO alert_events (id, workspace_id, rule_id, channel_id, severity, title, detail, link)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 
-// The three rule writes. Every one of them advances next_eval_at — a claimed
+// The rule writes. Every one of them advances next_eval_at — a claimed
 // rule is always rescheduled, whatever the evaluation said — and none of them
 // touches updated_at, which means "when the author last changed this rule" and
-// would stop meaning anything if the loop bumped it sixty times an hour.
+// would stop meaning anything if the loop bumped it sixty times an hour. The first three
+// follow a check that worked, and say that too (unchecked.go).
 const (
 	fireSQL = `
 		UPDATE alert_rules
-		   SET state = 'firing', last_triggered_at = now(),
+		   SET state = 'firing', last_triggered_at = now(), unchecked_since = NULL, unchecked_because = NULL,
 		       next_eval_at = now() + make_interval(secs => $2::double precision)
 		 WHERE id = $1`
 
 	resolveSQL = `
 		UPDATE alert_rules
-		   SET state = 'ok',
+		   SET state = 'ok', unchecked_since = NULL, unchecked_because = NULL,
 		       next_eval_at = now() + make_interval(secs => $2::double precision)
 		 WHERE id = $1`
 
 	rescheduleSQL = `
+		UPDATE alert_rules
+		   SET unchecked_since = NULL, unchecked_because = NULL,
+		       next_eval_at = now() + make_interval(secs => $2::double precision)
+		 WHERE id = $1`
+
+	// postponeSQL is for an evaluation that puts its answer off. A rule that was not
+	// checked before it is not checked yet.
+	postponeSQL = `
 		UPDATE alert_rules
 		   SET next_eval_at = now() + make_interval(secs => $2::double precision)
 		 WHERE id = $1`
@@ -422,7 +431,7 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		evalsFailed.Inc()
 		slog.Warn("alert rule condition is not evaluable",
 			"workspace", r.workspaceID, "rule", r.id, "error", err)
-		return true, e.reschedule(ctx, tx, r.id)
+		return true, unchecked(ctx, tx, r.id, becauseCondition)
 	}
 	if cond.GroupBy != nil {
 		return e.evaluateEach(ctx, tx, r, cond)
@@ -434,7 +443,7 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		slog.Warn("alert rule evaluation failed",
 			"workspace", r.workspaceID, "rule", r.id, "source", cond.Source, "error", err)
 		// A store that stopped a heavy count has answered: it is up.
-		return errors.Is(err, errLogsTooMany), e.reschedule(ctx, tx, r.id)
+		return errors.Is(err, errLogsTooMany), unchecked(ctx, tx, r.id, whyUnread(err))
 	}
 	link := logsLink(cond, obs.at)
 
@@ -489,7 +498,7 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 			// Right after an outage of our own the lines are late, not gone. This
 			// count would resolve the rule and the next one fire it again. The wait
 			// goes to the row, because the next tick may be another process.
-			return true, exec(ctx, tx, rescheduleSQL, r.id, silenceSettle)
+			return true, exec(ctx, tx, postponeSQL, r.id, silenceSettle)
 		}
 		title, detail := resolutionText(r.name, cond, obs)
 		if dataIsBack {

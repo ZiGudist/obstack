@@ -196,16 +196,16 @@ func toldGroups(ctx context.Context, tx pgx.Tx, ruleID string, c Condition) ([]t
 
 // evaluateEach is evaluateRule for a rule with groups. Its answers mean the same.
 func (e *Evaluator) evaluateEach(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition) (read bool, err error) {
-	failed := func(what string, err error) error {
+	failed := func(what, because string, err error) error {
 		evalsFailed.Inc()
 		slog.Warn(what, "workspace", r.workspaceID, "rule", r.id, "source", c.Source, "error", err)
 		// Where it was this database that failed, this write says so.
-		return e.reschedule(ctx, tx, r.id)
+		return unchecked(ctx, tx, r.id, because)
 	}
 
 	told, err := toldGroups(ctx, tx, r.id, c)
 	if err != nil {
-		return true, failed("alert rule's firing groups could not be read", err)
+		return true, failed("alert rule's firing groups could not be read", becauseUnread, err)
 	}
 	hashes := make([]string, len(told))
 	for i, t := range told {
@@ -213,7 +213,7 @@ func (e *Evaluator) evaluateEach(ctx context.Context, tx pgx.Tx, r claimedRule, 
 	}
 	obs, err := e.evalGroups(ctx, r.workspaceID, c, hashes)
 	if err != nil {
-		return false, failed("alert rule evaluation failed", err)
+		return false, failed("alert rule evaluation failed", whyUnread(err), err)
 	}
 	mayLetGo := time.Now().UnixNano() >= e.settlesAt.Load()
 	d := compare(c, told, obs, mayLetGo)
@@ -224,7 +224,7 @@ func (e *Evaluator) evaluateEach(ctx context.Context, tx pgx.Tx, r claimedRule, 
 		return tell(ctx, savepoint, r, c, d, obs.unit)
 	})
 	if err != nil {
-		return true, failed("alert rule's groups could not be written", err)
+		return true, failed("alert rule's groups could not be written", becauseUnwritten, err)
 	}
 	return true, nil
 }

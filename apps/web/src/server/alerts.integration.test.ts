@@ -466,6 +466,24 @@ test("the rules on each server say who is firing, and an edit that changes whom 
   });
 });
 
+test("a rule that is not checked says since when and why, until it is changed or switched", { skip }, async () => {
+  await withWorkspacePair(async (a) => {
+    const channel = await withTransaction((q) => createNotificationChannel(a, channelInput("https://hooks.example.test/x"), q));
+    const input = ruleInput(channel.id);
+    const rule = await withTransaction((q) => createAlertRule(a, input, q));
+    assert.equal("unchecked" in rule, false);
+
+    const failing = () =>
+      queryRows(`UPDATE alert_rules SET unchecked_since = '2026-12-25T14:20:00Z', unchecked_because = 'slow' WHERE id = $1`, [rule.id]);
+    await failing();
+    const [listed] = await listAlertRules(a, queryRows);
+    assert.deepEqual(listed.unchecked, { since: "2026-12-25T14:20:00.000Z", why: "reading its data takes too long" });
+    assert.equal((await withTransaction((q) => updateAlertRule(a, rule.id, input, q))).unchecked, undefined);
+    await failing();
+    assert.equal((await withTransaction((q) => setAlertRuleEnabled(a, rule.id, false, q))).unchecked, undefined);
+  });
+});
+
 test("the alerts leg reads FORWARD, breaks ties on id, and its limit keeps the OLDEST rows", { skip }, async () => {
   await withWorkspacePair(async (a) => {
     const tag = randomBytes(4).toString("hex");

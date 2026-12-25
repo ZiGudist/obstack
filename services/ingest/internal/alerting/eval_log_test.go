@@ -15,6 +15,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
+	"github.com/jackc/pgx/v5"
 )
 
 // logFixtures is testdata/log-fixtures.json, which the web tests read too: what is
@@ -377,8 +378,14 @@ func TestFiringLogRuleDoesNotResolveRightAfterAnOutage(t *testing.T) {
 	}
 	tick("firing", 1)
 	ev.settle()
+	if err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error { return unchecked(ctx, tx, rule, becauseUnread) }); err != nil {
+		t.Fatal(err)
+	}
 	lines = 0
 	tick("firing", 1)
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != becauseUnread {
+		t.Errorf("a rule that waits is unchecked because %q, want still %q", because, becauseUnread)
+	}
 	if next := time.Until(f.rule(ctx, t, rule).nextEvalAt); next < 2*time.Minute {
 		t.Errorf("the rule is due again in %s, want the wait on its row for a tick of another process", next)
 	}

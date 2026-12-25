@@ -19,10 +19,16 @@
 -- alert_events.groups is whom a message named and what happened to them: for the page of
 -- a server, and for a webhook. NULL on every other event.
 --
--- Both tables are in use every minute, and what comes after a migration that waits for
+-- alert_rules.unchecked_since is since when a rule's evaluations have failed, and
+-- unchecked_because is why, in one word (internal/alerting/unchecked.go). Both are NULL
+-- on a rule that is checked. They tell the Alerts page that a rule says nothing because
+-- nobody looks, and not because all is well.
+--
+-- These tables are in use every minute, and what comes after a migration that waits for
 -- them would wait behind it. It gives up instead: run it again. An evaluation takes
--- alert_rules first and then writes to both, so the LOCK is what keeps the two from
--- waiting for each other.
+-- alert_rules first and then writes to alert_events, so the LOCK is what keeps the two
+-- from waiting for each other. A page reads alert_events first and then alert_rules,
+-- which is why alert_rules is changed last.
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE alert_rules IN EXCLUSIVE MODE;
 
@@ -42,3 +48,7 @@ CREATE TABLE alert_rule_groups
 
 -- Without a CHECK on its shape: that would read the whole table under the lock.
 ALTER TABLE alert_events ADD COLUMN groups JSONB NULL;
+
+ALTER TABLE alert_rules
+    ADD COLUMN unchecked_since   TIMESTAMPTZ NULL,
+    ADD COLUMN unchecked_because TEXT NULL;

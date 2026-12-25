@@ -402,6 +402,25 @@ export interface AlertRuleRow {
   state: AlertRuleState;
   /** ISO UTC, or null when the rule has never fired. */
   lastTriggeredAt: string | null;
+  /** Set while the rule's evaluations fail: since when, in ISO UTC, and why. It keeps its
+   *  state and sends nothing meanwhile (services/ingest/internal/alerting/unchecked.go). */
+  unchecked?: { since: string; why: string };
+}
+
+/** Why a rule is not checked, from the word that the evaluation left. */
+export function uncheckedText(because: string | null): string {
+  switch (because) {
+    case "slow":
+      return "reading its data takes too long";
+    case "unread":
+      return "its data could not be read";
+    case "condition":
+      return "this version of obstack cannot read the rule";
+    case "unwritten":
+      return "a name in its data could not be stored";
+    default:
+      return "the check failed";
+  }
 }
 
 /**

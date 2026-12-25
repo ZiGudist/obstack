@@ -17,6 +17,7 @@ import {
   formatAlertCondition,
   validateAlertCondition,
   type AlertCondition,
+  uncheckedText,
 } from "./alert-types";
 
 // run with: npm test --workspace apps/web
@@ -225,4 +226,15 @@ test("every accepted fixture renders — the rules list can never fail to draw a
       `${fixture.name}: the rendered string hides the window or the threshold — "${rendered}"`,
     );
   }
+});
+
+test("each reason for not checking a rule has a sentence of its own", () => {
+  const source = readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../services/ingest/internal/alerting/unchecked.go"),
+    "utf8",
+  );
+  const words = [...source.matchAll(/^\tbecause\w+\s+= "(\w+)"/gm)].map(([, word]) => word);
+  assert.equal(words.length, 4, "unchecked.go's reasons moved or were renamed");
+  const sentences = [null, ...words].map(uncheckedText);
+  assert.equal(new Set(sentences).size, 5, sentences.join(" | "));
 });

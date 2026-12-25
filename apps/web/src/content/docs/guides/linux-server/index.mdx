@@ -62,6 +62,22 @@ processor, memory, the fullest disk, load against cores, and traffic. A server t
 quiet says since when. One that did so in the last day is first, then comes the one
 closest to a limit. Each number leads to its chart in **Explore**, for that server only.
 
+The name leads to **the page of that server**, for the question what happened there and
+since when. It has a chart of the processor, memory, load against cores, each disk, disk
+traffic and network traffic, over an hour, 6 hours, a day or a week. Point at a moment in
+one of them, and all of them show it. Beside each line are its last and its highest value,
+with the time. Below them are:
+
+- its Docker containers, if [their collector](/docs/guides/docker-containers) runs there,
+  with the ones that stopped or restarted
+- its newest error lines, if its logs carry the same `host.name`, as those from
+  [the Docker logs guide](/docs/guides/docker-logs) do
+- the alerts of the rules that have its `host.name` in their filter
+
+Above most charts is a link to a new alert on that number, for this server. The range is
+in the address, so you can send somebody the page as you see it. A server that went quiet
+keeps its page, and the charts end with its last minute.
+
 In **Explore**, group by `host.name` to compare servers. You can save any chart to a
 dashboard.
 
@@ -72,7 +88,7 @@ dashboard.
 | Is there a queue for it? | `system.cpu.load_average.5m` | against `system.cpu.logical.count` |
 | Is memory short? | `system.memory.utilization` | `state` used |
 | Is it swapping? | `system.paging.utilization` | `state` used |
-| How much does it read and write? | `system.disk.io` | `direction` |
+| How much does it read and write? | `system.disk.io` | `direction`, for one `device`. A partition's bytes are counted on its disk too |
 | How much goes over the network? | `system.network.io` | `direction` |
 | Did it restart? | `system.uptime` | it falls to zero |
 
@@ -83,7 +99,8 @@ install take 25,000. Metrics do not count as events on the hosted plans.
 ## 3. Make the two alerts
 
 In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
-Then choose **New rule** and pick the metric from the list:
+Then choose **New rule** and pick the metric from the list. For the second one, the link
+**alert when it stops or restarts** on the server's page fills in the form for you.
 
 | | A disk is filling up | A server went quiet |
 |---|---|---|
@@ -111,8 +128,10 @@ servers together, and the data has stopped only when none of them reports.
 
 - **A server you took away stays in the list for 7 days**, as quiet. You cannot remove it
   sooner.
-- **A dashboard chart is not for one server.** It can have a line for each, but only
-  Explore can show one alone.
+- **A dashboard chart is not for one server.** It can have a line for each. One server
+  alone is on its own page and in Explore.
+- **No deploys on a server's page.** A deploy in **Changes** names a service and not the
+  servers it runs on.
 - **The logs link appears only for lines that carry the same `host.name`.** This collector
   sends no logs.
 - **No processes, and no Docker containers by itself.** It says that memory is short, not

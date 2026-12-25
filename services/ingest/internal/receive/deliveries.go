@@ -30,12 +30,15 @@ import (
 type unreadEntries struct {
 	count int
 	field string // of the first one, a name from our own struct; empty when it is no object
+	why   string // instead of field, for lines of a Loki push: what is wrong with the first
 }
 
 func (u unreadEntries) message() string {
 	switch {
 	case u.count == 0:
 		return ""
+	case u.why != "":
+		return fmt.Sprintf("Log lines rejected. %d: %s.", u.count, u.why)
 	case u.field == "":
 		return fmt.Sprintf("Entries rejected. %d: the first is not a JSON object.", u.count)
 	}

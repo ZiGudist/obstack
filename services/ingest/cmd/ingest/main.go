@@ -285,8 +285,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// Remote write has the writer that stores before the answer (receive.RemoteWrite).
-	// To the first one it is what another receiver would be.
+	// Remote write and the pushes of Loki's agents have the writer that stores before the
+	// answer (receive.RemoteWrite). To the first one it is what another receiver would be.
 	direct, err := write.NewDirect(writeCfg)
 	if err != nil {
 		return err
@@ -409,6 +409,7 @@ func run() error {
 		// through the process's one pool; a 2xx is the committed row.
 		Changes:     changes.NewPGStore(pool),
 		RemoteWrite: remoteWrite(cfg, pool, direct),
+		LokiPush:    lokiPush(cfg, direct),
 		// D287: empty leaves the bearer key as the drain route's only
 		// credential. Which posture we booted in is logged below rather than
 		// left for an operator to infer from a request that did or did not get
@@ -517,6 +518,14 @@ func remoteWrite(cfg config.Config, pool *pgxpool.Pool, store receive.MetricStor
 		return nil
 	}
 	return &receive.RemoteWrite{Types: remotewrite.NewTypes(pool, mapping.DefaultSeriesCap), Store: store}
+}
+
+// lokiPush is the store of the route for Loki's agents, or nil to leave it off.
+func lokiPush(cfg config.Config, store receive.LogStore) receive.LogStore {
+	if !cfg.LokiPush {
+		return nil
+	}
+	return store
 }
 
 // revokeDevKey turns off the key that pgmigrations/0004 seeds. The row stays, so

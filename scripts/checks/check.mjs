@@ -37,7 +37,7 @@ const NEEDS = {
   images: { store: "2", memory: 3 },
   web: { store: "1", memory: 4 },
   kind: { store: "3", memory: 2 },
-  go: { store: "1", memory: 2 },
+  go: { store: "1", memory: 4 },
   "sdk-py-quick": { memory: 1 },
   "web-quick": { memory: 3 },
   "go-quick": { memory: 2 },

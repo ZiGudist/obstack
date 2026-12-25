@@ -357,7 +357,7 @@ The best guide is the file next to the one you are changing. What to know first:
 
 **The web app**
 
-- This is Next.js 16.3, which differs from older versions. Its own guides are in
+- This is Next.js 16.5, which differs from older versions. Its own guides are in
   `node_modules/next/dist/docs/` after `npm install`; read the one you need.
 - Server-only code is in `src/server`, helpers for both sides in `src/lib`, and
   components in `src/components`.

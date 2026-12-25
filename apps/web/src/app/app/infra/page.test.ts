@@ -225,6 +225,7 @@ test("the servers' table: its columns, what it says about names and order, and w
 test("the containers under a server: their columns, what is said of a stopped or a silent one, and where a click goes", async () => {
   const headers = [...CONTAINERS.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
   assert.deepEqual(headers, ["container", "memory", "cpu", "restarts 24h", "uptime", "logs"]);
+  assert.match(SERVERS, /containers !== null\) \? \([\s\S]*?\) : \([\s\S]*?href="\/app\/docs\/guides\/docker-containers"/, "who has none is not told that it exists");
   assert.ok(SERVERS.includes("{server.containers !== null && ("), "a row without Docker has an empty line under it");
   assert.ok(SERVERS.includes("<td colSpan={10}"), "the part is as wide as the servers' ten columns");
   assert.ok(CONTAINERS.includes("`stopped since ${minuteUtc(c.stoppedSince)}`"));

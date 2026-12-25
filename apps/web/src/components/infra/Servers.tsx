@@ -186,7 +186,16 @@ export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
           </div>
           <div className="mt-2 max-w-[880px] space-y-1 font-mono text-[10px] leading-relaxed text-faint">
             <p>{ORDER_NOTE}</p>
-            {servers.some((s) => s.containers?.list.length) && <p>{CONTAINERS_NOTE}</p>}
+            {servers.some((s) => s.containers !== null) ? (
+              <p>{CONTAINERS_NOTE}</p>
+            ) : (
+              <p>
+                Docker on a server?{" "}
+                <Link href="/app/docs/guides/docker-containers" prefetch={false} className="underline underline-offset-2 hover:text-ink">
+                  See which container uses the memory
+                </Link>
+              </p>
+            )}
           </div>
         </>
       )}

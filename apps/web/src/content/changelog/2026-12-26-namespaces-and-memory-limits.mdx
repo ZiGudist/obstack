@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "new",
+  title: "Logs by namespace, and one alert for every container near its memory limit",
+};
+
+Logs has a filter for the Kubernetes namespace, next to service and pod. Staging and production often have pods of the same name, and until now their lines could not be told apart in the list. With lines of more than one namespace in it, the list writes the namespace before the pod. The agent and MCP clients can use the same filter in `search_logs`. The collector from the Kubernetes guide now also sends how much of its memory limit each container uses, in percent. So one alert rule, `obstack.container.memory_limit_percent` above 90, covers all containers that have a limit. The cache of files that the system can free is not counted. A container without a limit has no such number, and the alert does not name the container: Infrastructure shows which one it is. If you added the collector before, apply its file again. It adds one series for each container with a memory limit.

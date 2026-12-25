@@ -170,7 +170,7 @@ const toldGroupsSQL = `
 	       coalesce(quiet_since <= now() - make_interval(secs => $2::double precision), false)
 	  FROM alert_rule_groups
 	 WHERE rule_id = $1
-	 ORDER BY since, group_hash`
+	 ORDER BY since, labels::text`
 
 func toldGroups(ctx context.Context, tx pgx.Tx, ruleID string, c Condition) ([]toldGroup, error) {
 	rows, err := tx.Query(ctx, toldGroupsSQL, ruleID, goneAfter.Seconds())

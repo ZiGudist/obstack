@@ -91,6 +91,12 @@ type EventPayload struct {
 	Link string `json:"link"`
 	// At is when the event was emitted, RFC 3339 in UTC.
 	At time.Time `json:"at"`
+	// Groups is whom the event names, when its rule counts each server or
+	// container on its own: a list of
+	// {"labels": {"host.name": "web-3"}, "change": "firing", "value": 0.97},
+	// where change is firing, resolved or stopped, and only the first two have a
+	// value. The key is there for no other rule, whose document stays as it was.
+	Groups json.RawMessage `json:"groups,omitempty"`
 }
 
 // slackBody is Slack's incoming-webhook shape, and all of it we use.

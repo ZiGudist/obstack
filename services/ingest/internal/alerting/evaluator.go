@@ -139,6 +139,10 @@ type Evaluator struct {
 	// implementation is in eval_metric.go / eval_trace.go / eval_log.go.
 	eval func(ctx context.Context, workspaceID string, c Condition) (observation, error)
 
+	// evalGroups is eval for a rule that counts each group on its own (each.go): who is
+	// over the threshold, and how those stand that people were told about.
+	evalGroups func(ctx context.Context, workspaceID string, c Condition, told [][]string) (groupsObservation, error)
+
 	// arrivals is the second read of a rule that alerts when no data arrives
 	// (silence.go), a seam of its own so that a rule which does not ask for it
 	// is evaluated by exactly the read above. readArrivals is the real one.
@@ -416,6 +420,9 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 		slog.Warn("alert rule condition is not evaluable",
 			"workspace", r.workspaceID, "rule", r.id, "error", err)
 		return true, e.reschedule(ctx, tx, r.id)
+	}
+	if cond.GroupBy != nil {
+		return e.evaluateEach(ctx, tx, r, cond)
 	}
 
 	obs, err := e.eval(ctx, r.workspaceID, cond)

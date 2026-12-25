@@ -783,7 +783,7 @@ test("(b'') every prerendered page is accounted for", (t) => {
   assert.equal(new Set(perSurface).size, perSurface.length, "two surfaces claim the same prerendered page");
   assert.deepEqual(perSurface.filter(IN_APP_OUT_OF_SCOPE), [], "a surface claims an in-app page");
   // And the docs surface really is the whole corpus, not one page of it.
-  assert.equal(SURFACES.docs.pages().length, 53, "the docs surface no longer covers all 53 published pages (the index and fifty-two)");
+  assert.equal(SURFACES.docs.pages().length, 54, "the docs surface no longer covers all 54 published pages (the index and fifty-three)");
 });
 
 // ────────────────────────────────────────────── (c) the sample-label invariant
@@ -878,9 +878,9 @@ test("(d) the breadth sentence names exactly the connectors that are available",
   const available = rows.filter((r) => r.status === "available");
   const comingSoon = rows.filter((r) => r.status === "coming-soon");
 
-  // The catalog, as `connectors.test.ts` also pins it: ten of twenty-two.
-  assert.equal(rows.length, 22, "the connector catalog changed size");
-  assert.equal(available.length, 10, "the number of available connectors changed — the breadth sentence must follow");
+  // The catalog, as `connectors.test.ts` also pins it: eleven of twenty-three.
+  assert.equal(rows.length, 23, "the connector catalog changed size");
+  assert.equal(available.length, 11, "the number of available connectors changed — the breadth sentence must follow");
   assert.equal(comingSoon.length, 12);
 
   // The sentence, wherever it is written. It is one string used twice — the

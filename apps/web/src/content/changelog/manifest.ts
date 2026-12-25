@@ -80,4 +80,5 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-26-infrastructure-on-a-phone" },
   { slug: "2026-12-26-infrastructure-shows-its-list-first" },
   { slug: "2026-12-26-large-fleets" },
+  { slug: "2026-12-26-syslog" },
 ];

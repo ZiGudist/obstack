@@ -136,13 +136,55 @@ test("the kubernetes file works out the memory limit before the share of it", ()
   ]);
 });
 
+// Syslog has no password, so its ports may open on the address that the reader names and
+// nowhere else. Docker opens a port with an empty address on all of them.
+test("the syslog ports open on a named address, and the file listens on what is published", () => {
+  const syslog = connectors.find((c) => c.slug === "syslog");
+  const file = readFileSync(path.join(repoRoot, "deploy/collector/connectors/syslog.yaml"), "utf8");
+  const run = syslog?.connectSteps?.map((s) => s.snippet ?? "").find((s) => s.includes("docker run")) ?? "";
+  const ports = [...run.matchAll(/ -p "?([^\s"]+)"?/g)].map(([, port]) => port);
+  assert.ok(run.includes('test -n "$SYSLOG_ADDRESS" && docker run '), "without an address the ports would open on all of them");
+  assert.deepEqual(ports, [
+    "$SYSLOG_ADDRESS:514:5514/udp",
+    "$SYSLOG_ADDRESS:514:5514/tcp",
+    "$SYSLOG_ADDRESS:601:5601/tcp",
+  ]);
+  // Each new sender waits for a DNS answer. With the usual timeouts that takes 20 seconds, and lines are lost.
+  assert.ok(run.includes("--dns-opt timeout:1 --dns-opt attempts:1 "), "a DNS that does not answer costs lines");
+  const listens = [...file.matchAll(/^  (?:  )?  listen_address: "0\.0\.0\.0:(\d+)"/gm)].map(([, port]) => port);
+  assert.deepEqual(listens, ["5514", "5514", "5601"]);
+  for (const [, name] of run.matchAll(/ -e (SYSLOG_[A-Z_]+)/g)) {
+    assert.ok(file.includes(`\${env:${name}:-`), `the file does not read ${name}, or cannot start without it`);
+  }
+});
+
+// The guide gives a pattern for each usual firewall. One that does not match drops nothing,
+// and the reader learns it from the bill.
+test("the patterns in the syslog guide match the lines of the firewalls they name", () => {
+  const rows = [...guidePage("docs/guides/syslog").matchAll(/^\| ([^|]+) \| `([^`]+)` \|$/gm)].filter(([, , pattern]) => pattern !== "SYSLOG_DROP_LINES").map(([, from, pattern]) => [from, new RegExp(pattern)] as const);
+  const lines: [string, string, string][] = [
+    ["pfSense", "<134>Oct 11 22:14:15 filterlog[4711]: 5,,,1000000103,igb0,match,block,in,4", "<38>Oct 11 22:14:15 sshd[88]: Accepted publickey for admin"],
+    ["pfSense", "<134>1 2026-10-11T22:14:15.003Z fw01 filterlog 4711 - - 5,,,1000000103,igb0,match,block,in,4", "<38>1 2026-10-11T22:14:15.003Z fw01 sshd 88 - - Accepted publickey for admin"],
+    ["FortiGate", '<189>date=2026-10-11 time=22:14:15 devname="fw" logid="0000000013" type="traffic" subtype="forward"', '<189>date=2026-10-11 time=22:14:15 devname="fw" type="event" subtype="system"'],
+    ["Linux and `ufw`", "<4>Oct 11 22:14:15 web01 kernel: [ 12.3] [UFW BLOCK] IN=eth0 OUT= MAC=00:00 SRC=192.0.2.7 DST=198.51.100.9", "<4>Oct 11 22:14:15 web01 kernel: [ 12.3] Out of memory: Killed process 88"],
+    ["Cisco ASA", "<166>Oct 11 2026 22:14:15: %ASA-6-302013: Built inbound TCP connection 88", "<164>Oct 11 2026 22:14:15: %ASA-4-106023: Deny tcp src outside"],
+    ["Cisco ASA", "<166>Oct 11 2026 22:14:15: %ASA-6-305011: Built dynamic TCP translation from inside", "<165>Oct 11 2026 22:14:15: %ASA-5-305013: Asymmetric NAT rules matched for forward and reverse flows"],
+  ];
+  assert.equal(rows.length, 4);
+  for (const [name, dropped, kept] of lines) {
+    const pattern = rows.find(([from]) => from.startsWith(name))?.[1];
+    assert.ok(pattern?.test(dropped), `${name}: the pattern does not match a line about a connection`);
+    assert.ok(!pattern?.test(kept), `${name}: the pattern drops another line too`);
+  }
+});
+
 test("every key slot is the exported placeholder", () => {
   assert.equal(API_KEY_PLACEHOLDER, "<OBSTACK_API_KEY>");
   const naming = connectors.filter((c) => /API_KEY|apiKey|Bearer/.test(textOf(c).join("\n")));
   // Every available card targets this deployment's ingest.
   assert.deepEqual(
     naming.map((c) => c.slug),
-    ["otlp", "kubernetes", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
+    ["otlp", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
   for (const c of naming) {
     const snippets = (c.connectSteps ?? []).map((s) => s.snippet ?? "").filter((s) => /API_KEY|apiKey|Bearer/.test(s));
@@ -168,7 +210,7 @@ test("every key slot is the exported placeholder", () => {
 test("the available cards are the proven ones, and a coming-soon card has no connect flow", () => {
   assert.deepEqual(
     connectors.filter((c) => c.status === "available").map((c) => c.slug),
-    ["otlp", "kubernetes", "docker", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
+    ["otlp", "kubernetes", "docker", "syslog", "redis", "postgres", "mongodb", "kafka", "github-actions", "claude-code", "codex"],
   );
   assert.deepEqual(
     connectors.filter((c) => c.status === "coming-soon").map((c) => c.slug),
@@ -182,7 +224,7 @@ test("the available cards are the proven ones, and a coming-soon card has no con
 
 test("every card's guide is a page in the docs manifest", () => {
   const guides = connectors.flatMap((c) => (c.guide ? [{ slug: c.slug, guide: c.guide }] : []));
-  assert.equal(guides.length, 20, "every card but OpenTelemetry and Docker has a guide");
+  assert.equal(guides.length, 21, "every card but OpenTelemetry and Docker has a guide");
   for (const { slug, guide } of guides) {
     assert.ok(guide.startsWith("/docs/"), `${slug}: ${guide} is not written the way the docs write their links`);
     assert.ok(findDocsEntry(guide.slice("/docs/".length).split("/")), `${slug}: ${guide} is not in content/docs/manifest.ts`);

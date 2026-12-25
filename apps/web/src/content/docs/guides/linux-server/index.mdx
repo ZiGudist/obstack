@@ -100,26 +100,31 @@ install take 25,000. Metrics do not count as events on the hosted plans.
 ## 3. Make the two alerts
 
 In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
-Then choose **New rule** and pick the metric from the list. For the second one, the link
-**alert when it stops or restarts** on the server's page fills in the form for you.
+Then choose **New rule** and pick the metric from the list:
 
 | | A disk is filling up | A server went quiet |
 |---|---|---|
 | Metric | `system.filesystem.utilization` | `system.uptime` |
-| Watch | **each server** | everything together |
+| Watch | **each server** | **each server** |
 | Rule | max over 15 minutes above 0.85 | min over 5 minutes below 300 |
 | If no data arrives | do nothing | **alert me** |
-| Filter | none | `host.name` = the server's name |
+| Filter | none | none |
 
-The first one covers every disk of every server, also those you add later. Each server
-fires and recovers on its own, and the message names it. Servers that change within 5
-minutes of a message come together in the next one, so ten full disks are not ten
-messages. The second one fires after about 6 minutes without data, and also when the
-server has just restarted.
+Both cover every server, also those you add later. Each server fires and recovers on its
+own, and the message names it. Servers that change within 5 minutes of a message come
+together in the next one, so ten full disks are not ten messages. The second one fires
+after about 6 minutes without data, and also when a server has just restarted.
 
-**Make the second rule once for each server.** A rule that watches each server cannot
-alert when the data of one stops, and without the filter the data has stopped only when no
-server reports.
+**A server counts as gone only if it had sent regularly for a day.** So one that you
+started for some hours is no alert, and neither is one that is off every night. The other
+side of it:
+
+- One that dies on its first day is not named. For a server that you need to know about
+  from the start, use the link **alert when it stops or restarts** on its page. It makes a
+  rule for that server alone.
+- One that you switch off for good is named once. After 7 days the rule forgets it.
+- One is not named if a new server with a like name began to send in the hour before it
+  stopped, or later: `web-9` takes the place of `web-3`.
 
 ## Before you do this in production
 

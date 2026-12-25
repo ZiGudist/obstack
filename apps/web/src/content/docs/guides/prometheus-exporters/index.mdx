@@ -236,13 +236,13 @@ drop` in the job, as in Prometheus. With remote write, add the names to the `reg
 ## An alert when an exporter stops
 
 In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
-Then choose **New rule**, pick `up` from the list, and make one rule for each exporter
-that matters:
+Then choose **New rule** and pick `up` from the list. One rule covers all exporters, also
+those you add later, and the message says which one it is:
 
 | Field | Value |
 |---|---|
 | Metric | `up`, a gauge |
-| Filters | `service.name`, the exporter's |
+| Watch | **each value of service.name** |
 | Rule | max over 5 minutes below 1 |
 | If no data arrives | **alert me** |
 
@@ -254,8 +254,11 @@ that matters:
   minutes.
 - **Choose max and not min.** A single failed scrape is a 0 too, and there is often one
   while a pod is replaced.
-- **You need the filter.** Without it the rule watches all exporters together, and is
-  quiet as long as one of them answers.
+- **An exporter that sends nothing counts as gone only if it had sent regularly for a
+  day.** For one that you need to know about from the start, make a rule with
+  **everything together** and its `service.name` as the filter.
+- **Don't watch everything together without a filter.** That rule is quiet as long as one
+  exporter answers.
 - **With several copies under one name**, it fires when all of them are gone.
 
 ## Before you do this in production

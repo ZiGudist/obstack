@@ -116,18 +116,23 @@ Then choose **New rule** and pick the metric from the list:
 | Alert | Metric | Watch | Rule |
 |---|---|---|---|
 | A container keeps restarting | `k8s.container.restarts` | each Kubernetes container | max over 15 minutes above the number you accept |
-| A node is not ready | `k8s.node.condition_ready` | everything together | min over 5 minutes below 1 |
+| A node is not ready | `k8s.node.condition_ready` | each Kubernetes node | min over 5 minutes below 1 |
 | A pod failed | `k8s.pod.phase` | each Kubernetes pod | max over 15 minutes above 3 (4 is failed, 5 is unknown) |
 | A container is close to its memory limit | `obstack.container.memory_limit_percent` | each Kubernetes container | max over 5 minutes above 90 |
 
-On the second one, set **if no data arrives** to **alert me**. Then it also fires when
-the whole cluster, or the collector in it, goes quiet. A rule that watches each Kubernetes
-node names the node, but it cannot alert when the data stops.
+Each node, container or pod fires and recovers on its own, and the message names it, a
+container and a pod with their namespace. Those that change within 5 minutes of a message
+come together in the next one. The pods of one container count as one, because a pod gets a
+new name with every release.
 
-In the others, each container or pod fires and recovers on its own, and the message names
-it with its namespace. Those that change within 5 minutes of a message come together in the
-next one. The pods of one container count as one, because a pod gets a new name with every
-release.
+On the second one, set **if no data arrives** to **alert me**. Then it also fires when the
+whole cluster, or the collector in it, goes quiet, in one message for all nodes. This
+starts when the nodes have sent for a day. A node that dies is not ready first, and that is
+what the message says. A node that is taken away is told as no data, once, if it was there
+for more than a day and no new one took its place. If your cluster takes such nodes away
+often, leave the choice at **do nothing** here and set it on the last one instead: that one
+names a container of which no pod sends any more, and a release is no alert there. You
+can't set it on a rule for each pod.
 
 `k8s.container.restarts` counts from the pod's start and does not go back down, so
 the first alert stays on until the pod is replaced.

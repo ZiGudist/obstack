@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "new",
+  title: "One alert rule for all your servers now also says which one stopped sending",
+};
+
+Until now you needed a rule for each server to learn that it went quiet, and a new server had none. A rule that watches each server, Docker container, Kubernetes node or container, or each value of another attribute, can now have "if no data arrives" set to "alert me". It names the one that stopped and says for how long, and it says so when that one sends again. When 200 servers stop at once, that is one message. Servers and containers also go away without being missed, so the rule names one only if it had sent regularly for a day, was not also quiet at this hour yesterday, and was not replaced by a new one with a like name. A new release of a container is no alert. One that you switch off for good is named once, and the rule forgets it after 7 days. A rule on each pod can't do this, because every release gives a pod a new name: watch each Kubernetes container instead. In a webhook's `groups`, such a change has `"reason": "no_data"`. The agent can now suggest one rule for all your servers, containers or nodes, and you still approve it. Rules that you already have stay as they are.

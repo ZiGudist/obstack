@@ -31,8 +31,9 @@ pip install './packages/obstack-py[fastapi]'
 pip install -r demo/sdk-sample-py/requirements.txt
 ```
 
-The quotes are for zsh, which reads `[fastapi]` as a glob. The `[fastapi]` extra
-is what produces the api layer — see the table below.
+In your own app it is `pip install 'obstack-py[fastapi]'`. This sample runs the SDK of
+the checkout it is in. The quotes are for zsh, which reads `[fastapi]` as a glob. The
+`[fastapi]` extra is what produces the api layer — see the table below.
 
 Run it, from the repository root as well:
 

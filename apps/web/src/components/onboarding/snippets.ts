@@ -25,26 +25,17 @@
  * top of this component, for the arm that carries no resolved pair at all. */
 export type ResolvedEndpoints = { http: string | null; grpc: string | null };
 
-/*
- * WHEN obstack-py AND obstack-js ARE ON PyPI AND npm: the Python and TypeScript tabs
- * use plain OpenTelemetry only because an outside customer cannot install our
- * packages yet. Then:
- *
- *  1. in `snippetsFor`, start those two tabs with `pip install 'obstack-py[fastapi]'`
- *     and `npm install obstack-js` and each package's two `init()` lines, as this
- *     file had them before (its git history has the text);
- *  2. delete `SDK_FROM_SOURCE` and the section of the docs quickstart that shows it;
- *  3. in `Quickstart.tsx`, say again which library versions the SDKs cover;
- *  4. in the docs quickstart, "What you should see" and "If nothing arrives"
- *     describe the plain setup: say what the SDKs do instead.
- *
- * The three recipes below stay: `/integrate.md` uses them too.
- */
+/** The lines that install our own packages. The SDK pages of the docs show them too. */
+export const SDK_INSTALL = {
+  python: "pip install 'obstack-py[fastapi]'",
+  typescript: "npm install obstack-js",
+};
 
 /**
- * The recipes `/integrate.md` and the two language tabs share. Each was run against
- * a real ingest (`lib/integrate-guide.ts` lists the versions); run them again when
- * you change one.
+ * The recipes of `/integrate.md`, for an app that uses plain OpenTelemetry. The tabs do
+ * not show them: an app with one of these and our SDK records each model call twice.
+ * Each was run against a real ingest (`lib/integrate-guide.ts` lists the versions); run
+ * them again when you change one.
  */
 export const PYTHON_TELEMETRY = `# telemetry.py
 import os
@@ -109,25 +100,6 @@ if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
   }
 }`;
 
-/** What `npm pack` names the file: the version in `packages/obstack-js/package.json`. */
-const OBSTACK_JS_VERSION = "0.1.0";
-
-/**
- * Our own packages, from a checkout: the only way to install them today. The docs
- * quickstart shows this, because the two SDK pages send their readers there for it.
- * The in-app quickstart does not: its reader has no checkout.
- */
-export const SDK_FROM_SOURCE = `# Python: pip builds it from the repository
-pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
-
-# TypeScript: build it in a clone, then install it in your app
-git clone https://github.com/ZiGudist/obstack
-cd obstack
-npm ci --workspace packages/obstack-js
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app
-cd /path/to/your-app
-npm install ./obstack-js-${OBSTACK_JS_VERSION}.tgz`;
-
 /**
  * Every snippet on this page, with ONE token slot filled in one place. The key
  * travels in `OTEL_EXPORTER_OTLP_HEADERS`, URL-encoded, because some OTel exporters
@@ -138,7 +110,7 @@ npm install ./obstack-js-${OBSTACK_JS_VERSION}.tgz`;
  * renders an honest absence NAMING THE REMEDY — never an empty export,
  * because an empty `OTEL_EXPORTER_OTLP_ENDPOINT=` makes the OTel SDK silently
  * fall back to localhost (measured), which is a worse lie than an omission.
- * Both language tabs build HTTP exporters; the "I already have OTel" tab can speak
+ * Both SDKs send over HTTP only; the "I already have OTel" tab can speak
  * either, so a gRPC-only deployment still gets a real, complete snippet
  * there. No override → both loopback defaults, byte-identical to every
  * checkout; any override → only what was actually configured renders.
@@ -167,49 +139,47 @@ export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`;
     sdkTab(
       "python",
       "Python",
-      `pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http \\
-  opentelemetry-instrumentation-fastapi openinference-instrumentation-openai
+      `${SDK_INSTALL.python}
 
-${PYTHON_TELEMETRY}
+# your entry point: these two lines go FIRST, above every other import
+import obstack
 
-# app.py: this line goes FIRST, above every other import
-import telemetry
-
-# app.py: after app = FastAPI(...) and its routes
-${FASTAPI_INSTRUMENT}
+obstack.init()
 
 # the environment, before you start the app
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=${http}
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${key}
-export OTEL_SEMCONV_STABILITY_OPT_IN=http
 # %20 is a space: with a real one, the header can be dropped.
-# To see prompts and answers in obstack, delete the config=TraceConfig(...) line.`,
+
+# Prompts and answers are sent in full, and there is no switch to turn that off.
+# To keep them out of obstack, set up plain OpenTelemetry instead.`,
     ),
     sdkTab(
       "typescript",
       "TypeScript",
-      `npm install @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto \\
-  @opentelemetry/instrumentation-http @ai-sdk/otel
+      `${SDK_INSTALL.typescript}
 
-${NODE_INSTRUMENTATION}
+// telemetry.ts
+import { init } from "obstack-js";
+init();
 
-// The AI SDK 7 sends prompts and answers, unless you add this to a call:
-//   telemetry: { recordInputs: false, recordOutputs: false }
+// your entry point: this line goes FIRST, above every other import
+import "./telemetry.js";
+
+// In Next.js, call init() in the register function of instrumentation.ts instead,
+// if process.env.NEXT_RUNTIME is "nodejs".
 
 # the environment, before you start the app
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=${http}
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${key}
 export OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
-export OTEL_LOG_LEVEL=error
 # %20 is a space: with a real one, the header can be dropped.
-# Without OTEL_LOG_LEVEL, Node says nothing when a key is refused.
 
-# load instrumentation.ts before the app, in every start command
-npx tsx --import ./instrumentation.ts src/server.ts`,
+# Prompts and answers are sent in full. Only the AI SDK has a switch for that:
+# recordInputs: false and recordOutputs: false, in the telemetry options of a call.
+# To keep them out of obstack, set up plain OpenTelemetry instead.`,
     ),
     {
       id: "otel",

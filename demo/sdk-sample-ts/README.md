@@ -23,7 +23,7 @@ An obstack ingest has to be reachable at `:4318` — from `deploy/compose`,
 `docker compose up -d clickhouse ingest`.
 
 ```bash
-# from the repository root: build the SDK tarball a customer would install
+# from the repository root: build the SDK tarball of this checkout
 npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination ./demo/sdk-sample-ts
 
@@ -69,9 +69,8 @@ out.
 
 ## Installing the SDK
 
-**Pre-release.** npm's `obstack-js` is a `0.0.1` name-hold placeholder marked
-do-not-use, not this SDK, so this sample installs from source — which is what the
-commands above do.
+In your own app it is `npm install obstack-js`. This sample runs the SDK of the
+checkout it is in, so the commands above build that one.
 
 It comes in as the tarball `npm pack` produces, not as a
 workspace link: the tarball is the artifact a customer gets, so this run

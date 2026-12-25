@@ -80,8 +80,8 @@ const corpusText = corpus.map((p) => p.source).join("\n");
 // ---------------------------------------------------------------------------
 
 test("the TypeScript coverage table's peer ranges are package.json's", () => {
-  // The same mirror `Quickstart.test.ts:245-286` keeps over the in-app version
-  // fence (D311), applied to the docs page that reprints the coverage table.
+  // The same mirror `Quickstart.test.ts` keeps over the versions the in-app
+  // quickstart names (D311), applied to the docs page that reprints the coverage table.
   // A range widened in the package and not here would advertise coverage that
   // is not measured — which is exactly how the `ai` fence went stale once.
   const pkg = JSON.parse(repo("packages/obstack-js/package.json")) as {

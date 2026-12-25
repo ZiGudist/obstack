@@ -6,12 +6,11 @@
  * the "What was tested" section names the versions. When you change a recipe, run
  * it again and update that section; what was not run has to say so.
  *
- * It uses stock OpenTelemetry only. obstack's own packages are placeholders on the
- * public registries, and the name `obstack` on PyPI is somebody else's.
+ * It uses stock OpenTelemetry, because these recipes leave message text out and
+ * obstack's own SDKs send it. The name `obstack` on PyPI is somebody else's.
  *
  * Pure: the caller resolves the addresses and passes them in. The three longest
- * recipes live in `components/onboarding/snippets.ts`, because the quickstart shows
- * them too; a change there changes this page.
+ * recipes live in `components/onboarding/snippets.ts`; a change there changes this page.
  */
 
 import { FASTAPI_INSTRUMENT, NODE_INSTRUMENTATION, PYTHON_TELEMETRY } from "@/components/onboarding/snippets";
@@ -49,9 +48,12 @@ Two addresses, not to be mixed up:
    search or edit the file that holds it (\`.env\`, \`.env.local\` and so on). Do not run
    anything that prints it: \`env\`, \`printenv\`, \`curl -v\`, \`NODE_DEBUG=http\`,
    \`docker compose config\`.
-3. **Install standard OpenTelemetry packages only.** Do not install \`obstack\`,
-   \`obstack-py\` or \`obstack-js\` from PyPI or npm. \`obstack\` on PyPI belongs to someone
-   else, and the other two are empty placeholders.
+3. **Install standard OpenTelemetry packages.** The recipes below were tested with them.
+   obstack also has SDKs of its own, \`obstack-py\` on PyPI and \`obstack-js\` on npm. They
+   send prompts and answers in full, so add one only if the user asks for it, and then
+   instead of a recipe: ${site}/docs/sdks/python or ${site}/docs/sdks/typescript. If the
+   project has one already, add no recipe beside it. Do not install \`obstack\` from PyPI:
+   it belongs to someone else.
 4. **Keep what is there.** If the project already sends telemetry somewhere, add
    obstack beside it. Never replace that destination.
 5. **One instrumentation for each model library.** Two of them can count a call twice.
@@ -418,9 +420,10 @@ In December 2026, on macOS with Node 26 and Python 3.12, against a real obstack:
   and \`@anthropic-ai/sdk\` 0.121 and 1.25 itself, with \`next start\` and \`next dev\`, and
   \`openai\` 4.104 with \`next start\` and on Node.
 
-**Not tested:** serverless hosts, Windows, Bun, Deno, other web frameworks, LangChain and
-the other agent frameworks, \`ai\` 5, projects with \`@vercel/otel\` or Sentry, and every other
-language. Tell the user when their project is one of these, and check more carefully.
+**Not tested:** adding obstack's own SDKs with this guide, serverless hosts, Windows, Bun,
+Deno, other web frameworks, LangChain and the other agent frameworks, \`ai\` 5, projects
+with \`@vercel/otel\` or Sentry, and every other language. Tell the user when their project
+is one of these, and check more carefully.
 `;
 }
 

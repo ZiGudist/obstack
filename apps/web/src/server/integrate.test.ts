@@ -89,12 +89,19 @@ test("no address is left as null or undefined", async () => {
   }
 });
 
-test("obstack's own packages are named only to say: do not install them", async () => {
+test("obstack's own SDKs are named once: what they are, and that the user has to ask for one", async () => {
   const text = await guide(HOSTED);
   const rule = text.split("\n3. ")[1].split("\n4. ")[0];
-  assert.match(rule, /Do not install `obstack`,\s+`obstack-py` or `obstack-js`/);
+  const says = rule.replace(/\s+/g, " ");
+  assert.ok(says.startsWith("**Install standard OpenTelemetry packages.**"));
+  assert.ok(says.includes("SDKs of its own, `obstack-py` on PyPI and `obstack-js` on npm"));
+  // The guide's default is no message text, and theirs is all of it.
+  assert.ok(says.includes("send prompts and answers in full, so add one only if the user asks for it"));
+  // Together with a recipe, an SDK counts each call twice.
+  assert.ok(says.includes("instead of a recipe") && says.includes("add no recipe beside it"));
+  assert.ok(says.includes("Do not install `obstack` from PyPI: it belongs to someone else"));
   const rest = text.replace(rule, "");
-  assert.equal(/obstack-(py|js)/.test(rest), false, "a package name outside the rule that bans it");
+  assert.equal(/obstack-(py|js)/.test(rest), false, "a package name outside the rule about them");
   assert.equal(/(pip3?|uv|npm|pnpm|yarn|bun|poetry)\s+(install|add|i)\b[^\n]*obstack/.test(text), false);
   assert.equal(/(from|import)\s+["']?obstack\b/.test(text), false);
 });

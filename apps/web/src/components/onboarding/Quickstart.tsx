@@ -231,12 +231,25 @@ export function Quickstart(props: QuickstartProps) {
         )}
       </div>
 
-      {/* What the two language tabs cover. They use plain OpenTelemetry until our
-          own packages are published: `snippets.ts` says what to change back. */}
+      {/* What the two SDKs cover: `Quickstart.test.ts` holds the versions to the packages. */}
       <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
-        This is standard OpenTelemetry. The Python tab is for FastAPI and the OpenAI client, the
-        TypeScript tab for a Node server and the AI SDK 7. The curl tab needs no app at all. For other
-        libraries, use the prompt above or read{" "}
+        The{" "}
+        <Link
+          href="/app/docs/sdks/python"
+          className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+        >
+          Python SDK
+        </Link>{" "}
+        records FastAPI requests, and calls to openai 1.0 or newer and anthropic 0.30 or newer. The{" "}
+        <Link
+          href="/app/docs/sdks/typescript"
+          className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+        >
+          TypeScript SDK
+        </Link>{" "}
+        records Node&apos;s HTTP requests, and calls to {"openai >=4.85 <8"},{" "}
+        {"@anthropic-ai/sdk >=0.50 <2"} and the AI SDK, {"ai >=5 <8"}. The curl tab needs no app at all.
+        For other libraries, or to keep prompts and answers out, use the prompt above or read{" "}
         <Link
           href="/app/docs/sdks/bring-your-own-otel"
           className="text-mid underline decoration-line underline-offset-2 hover:text-ink"

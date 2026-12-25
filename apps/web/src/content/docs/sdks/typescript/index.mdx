@@ -4,6 +4,8 @@ export const frontmatter = {
   description: "obstack-js: two lines that trace your API, agent steps, tool calls and LLM calls in Node.js, and what they actually cover.",
 };
 
+import { SdkInstall } from "@/components/docs/QuickstartSnippets";
+
 # obstack-js
 
 The obstack SDK for Node.js. Two lines of setup, and an agent service produces
@@ -18,14 +20,10 @@ anything else that speaks OTLP, with no obstack-specific setting anywhere.
 
 ## Install
 
-npm holds `obstack-js 0.0.1` — a name-hold placeholder marked do-not-use, not
-this code. The real release publishes at launch; until then it installs from
-this repository, and the exact two lines are in the
-[quickstart](/docs/quickstart#send-your-first-trace).
+<SdkInstall language="typescript" />
 
-Both paths need the leading `./`. Without it npm reads a bare `a/b` as a GitHub
-shorthand and tries to clone a repository that does not exist, failing with an
-unhelpful git error 128.
+It needs Node 20 or newer. The [quickstart](/docs/quickstart#send-your-first-trace) has
+the settings to go with it.
 
 ## The two lines
 

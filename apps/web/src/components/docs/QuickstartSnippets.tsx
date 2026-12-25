@@ -1,16 +1,16 @@
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
-import { SDK_FROM_SOURCE, snippetsFor } from "@/components/onboarding/snippets";
+import { SDK_INSTALL, snippetsFor } from "@/components/onboarding/snippets";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 
 /**
- * The two things a docs page may NOT spell for itself (D322): the quickstart's
- * snippets, and the SDK environment table they come from.
+ * What a docs page may NOT spell for itself (D322): the quickstart's snippets, the
+ * lines that install our SDKs, and the SDK environment table.
  *
  * `src/content/docs/README.md` states the rule and `Quickstart.test.ts`
  * enforces it — no line of the corpus may carry an install command or an
  * `OTEL_EXPORTER_OTLP_*` assignment, because a copy in prose is a second
  * definition of the command a stranger pastes into a terminal, and it goes
- * stale silently. Both components below render from the ONE definition
+ * stale silently. The components below render from the ONE definition
  * instead: `@/components/onboarding/snippets` (shared with the in-app
  * quickstart) and, for the table, the obstack-py README, which
  * `src/lib/docs/mirror.test.ts` re-reads as text and compares row by row.
@@ -68,16 +68,9 @@ export function QuickstartSnippets() {
         deployment&apos;s own endpoint is on the in-app quickstart, which fills the key slot in as
         well.
       </p>
-      <h3 className={H3}>obstack&apos;s own SDKs</h3>
-      <p className={P}>
-        obstack-py and obstack-js are not on PyPI and npm yet. What is there under those names is an
-        empty placeholder. Until then, install them from the repository. You need Git, and Node.js 20
-        or Python 3.10 or newer:
-      </p>
-      <pre className={PRE}>{SDK_FROM_SOURCE}</pre>
       <h3 className={H3}>If your deployment publishes gRPC only</h3>
       <p className={P}>
-        The Python and TypeScript setups export OTLP over HTTP. Where an operator has published the gRPC port and not the
+        The two SDKs export OTLP over HTTP. Where an operator has published the gRPC port and not the
         HTTP one, those two snippets are not shown at all — on a gRPC-only
         deployment the in-app quickstart shows:
       </p>
@@ -97,6 +90,11 @@ export function QuickstartSnippets() {
       </p>
     </>
   );
+}
+
+/** The line that installs one of our SDKs, for that SDK's own page. */
+export function SdkInstall({ language }: { language: keyof typeof SDK_INSTALL }) {
+  return <pre className={PRE}>{SDK_INSTALL[language]}</pre>;
 }
 
 /**

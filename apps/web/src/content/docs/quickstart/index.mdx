@@ -54,13 +54,19 @@ POST /chat                  api    from your web framework's instrumentation
    └─ chat gpt-4o-mini      llm    gen_ai.* attributes
 ```
 
-The `api` and `llm` rows are automatic. An agent framework often reports the
-`agent` and `tool` rows itself; for an agent loop of your own, you
+With an SDK, the `api` and `llm` rows are automatic. In Node, the `api` row is named only
+after the method, such as `POST`. The `agent` and `tool` rows are the steps you mark:
+`@obstack.trace_agent` and `@obstack.trace_tool` in [Python](/docs/sdks/python#the-two-lines),
+`traceAgent` and `traceTool` in [TypeScript](/docs/sdks/typescript#the-two-lines). With
+plain OpenTelemetry, an agent framework often reports them itself, or you
 [start those spans yourself](/docs/sdks/bring-your-own-otel#what-the-four-layers-need).
+
 On the LLM span you should see the model, the token counts and a cost obstack
 computed at ingest from the tokens and the model — your app sends no price. The
-prompt and the answer are there if your setup sends them: the Python snippet above
-leaves them out until you change it.
+prompt and the answer are there too, because the SDKs send both in full. With plain
+OpenTelemetry [you choose](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are).
+A streamed OpenAI chat completion has no token counts, and so no cost, unless your app
+asks OpenAI for them.
 
 The quickstart page in the app waits for that first trace and links it when it
 lands. It polls a status route every 5 seconds and stops when the trace is
@@ -71,18 +77,23 @@ stale gets refreshed by a button, not by waiting.
 
 - **Send one by hand.** The curl command above needs no app. If its trace arrives, the
   key and the address are right, and the rest is about your app.
+- **Read your app's output.** When telemetry can't be delivered, the SDKs say why in one
+  line that starts with `obstack: telemetry is not arriving`.
 - **Check the key.** A wrong or revoked key is refused at ingest, and the
   refusal can lag a rotation by up to 30 seconds because of the lookup cache.
 - **Check the header encoding.** The bearer header is URL-encoded on purpose —
   an OpenTelemetry SDK drops a header value containing a raw space.
-- **Check the setup file runs first.** Libraries are patched as they are
-  imported, so an entry point that imports its framework or model library before
-  it gets an incomplete trace and no error.
+- **Check that `init()` runs first.** In Python, an app that imports FastAPI before it
+  has no `api` row, and no error. In Node it depends on
+  [the module system](/docs/sdks/typescript#module-systems).
 - **In Next.js, keep the model client out of the bundle.** If you call `openai` or
   `@anthropic-ai/sdk` yourself, add the ones you use to your Next.js config:
   `serverExternalPackages: ["openai", "@anthropic-ai/sdk"]`. Inside the bundle an
   instrumentation can't reach them. With obstack-js you can pass the client to
   [`wrap()`](/docs/sdks/typescript#nextjs) instead.
-- **Check what is actually instrumented.** The snippets cover FastAPI with the
-  OpenAI client, and Node with the AI SDK 7. See also
+- **Check what is actually instrumented.** The pages of the
+  [Python](/docs/sdks/python#what-is-instrumented) and the
+  [TypeScript](/docs/sdks/typescript#what-is-actually-covered) SDK list the libraries and
+  versions, and nothing else is recorded. The AI SDK 5 and 6 need
+  [an option on each call](/docs/sdks/typescript#the-vercel-ai-sdk-in-two-mechanisms). See also
   [what obstack does not do](/docs/what-obstack-does-not-do).

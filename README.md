@@ -100,17 +100,16 @@ The SDKs set up OpenTelemetry for you and record your LLM calls: the model,
 prompt, answer and token counts. obstack works out the cost when the data
 arrives.
 
-> **The SDKs aren't on PyPI or npm yet.** The `0.0.1` packages there only hold
-> the names. Install from this repository, as shown below.
-
 Both SDKs read the standard `OTEL_*` settings. Set `OTEL_SERVICE_NAME` to your
 app's name, next to the settings above.
 
 ### Python
 
 ```bash
-pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
+pip install 'obstack-py[fastapi]'
 ```
+
+It needs Python 3.10 or newer, and imports as `obstack`.
 
 ```python
 import obstack
@@ -142,12 +141,10 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-# in a clone of this repository
-npm ci --workspace packages/obstack-js
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app
-# then, in your app's folder
-npm install ./obstack-js-0.1.0.tgz
+npm install obstack-js
 ```
+
+It needs Node 20 or newer.
 
 ```ts
 // telemetry.ts

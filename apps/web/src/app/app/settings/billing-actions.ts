@@ -1,15 +1,24 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getBilling } from "@/server/billing";
+import {
+  BillingNotConfigured,
+  PLAN_PRO,
+  convergePlan,
+  getBilling,
+  openPortal,
+  paymentsOpen,
+} from "@/server/billing";
 import { dataMode } from "@/server/data";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+import type { SettingsErrorCode } from "./errors";
 
 /**
- * The one thing the Billing & usage tab WRITES: a plan change, which is a
- * checkout session and a redirect to it. Its own module rather than a fifth
+ * What the Billing & usage tab does: start a plan change, which is a checkout
+ * session and a redirect to it, and open the subscription's own page at Polar.
+ * Its own module rather than a fifth
  * export in `actions.ts` because a `"use server"` module may export nothing but
  * server actions — the session gate below is duplicated for exactly that reason
  * and for no other, since exporting `settingsSession` from there would publish
@@ -29,14 +38,22 @@ import { getSessionContext } from "@/server/session";
 
 const SETTINGS_PATH = "/app/settings";
 
-/**
- * The one failure exit, and a code already in `errors.ts`' vocabulary: a
- * checkout that could not be created has nothing the reader can do differently,
- * and a code for "Polar was unreachable" would put our outage in a customer's
- * face as though it were their input (D121 — the caller's text never reaches
- * the query string).
- */
+/** A plan id that names nothing we sell: a stale tab or a direct post. */
 const FAILED = `${SETTINGS_PATH}?error=settings-failed`;
+
+/** Payment isn't connected on this deployment yet. */
+const NOT_OPEN = `${SETTINGS_PATH}?error=checkout-not-open`;
+
+/**
+ * What went wrong between us and Polar, as a code of `errors.ts`' vocabulary
+ * (D121 — no error text reaches the query string). Two answers, because the
+ * reader does two different things with them: "you can't pay here yet" is not
+ * helped by pressing the button again, and an outage is. The cause is in the log.
+ */
+function billingFailure(where: string, error: unknown, otherwise: SettingsErrorCode): string {
+  console.error(`[settings] ${where}`, error);
+  return error instanceof BillingNotConfigured ? NOT_OPEN : `${SETTINGS_PATH}?error=${otherwise}`;
+}
 
 /**
  * The gate, mode check FIRST — mock mode is the fictional-data prototype with
@@ -73,6 +90,8 @@ export async function startCheckout(formData: FormData): Promise<void> {
   const session = await billingSession("start checkout");
   // No form offers a plan where billing is off, so this is a direct post.
   if (!plansApply()) redirect(SETTINGS_PATH);
+  // Nor where payment isn't connected yet; the settings page shows no button there.
+  if (!paymentsOpen()) redirect(NOT_OPEN);
 
   const planId = String(formData.get("planId") ?? "");
 
@@ -94,16 +113,51 @@ export async function startCheckout(formData: FormData): Promise<void> {
     redirect(FAILED);
   }
 
-  let created;
+  let to: string;
   try {
-    created = await getBilling().createCheckout({
-      workspaceId: session.workspaceId,
-      planId,
-      returnPath: SETTINGS_PATH,
-    });
+    const billing = getBilling();
+    // Never sold twice. A workspace that is already paid for shows an Upgrade
+    // button only when both the return and the webhook missed us, and then the
+    // button is where that heals.
+    const paid = await billing.getSubscriptionState(session.workspaceId);
+    if (paid.active && (await convergePlan(session.workspaceId, billing)) === PLAN_PRO) {
+      to = `${SETTINGS_PATH}?upgraded=1`;
+    } else {
+      const created = await billing.createCheckout({
+        workspaceId: session.workspaceId,
+        planId,
+        returnPath: SETTINGS_PATH,
+      });
+      to = created.url;
+    }
   } catch (error) {
-    console.error("[settings] start checkout", error);
-    redirect(FAILED);
+    to = billingFailure("start checkout", error, "checkout-failed");
   }
-  redirect(created.url);
+  redirect(to);
+}
+
+/**
+ * Open the subscription's page at Polar: cancel, change the card, read invoices.
+ *
+ * The organization's owner only (`openPortal` decides). The button is not shown
+ * to a member, and a direct post by one is refused.
+ *
+ * The form carries nothing: the workspace is the session's, and Polar is asked for
+ * the customer of that workspace, so there is no id to change.
+ */
+export async function manageSubscription(): Promise<void> {
+  const session = await billingSession("manage subscription");
+  if (!plansApply()) redirect(SETTINGS_PATH);
+
+  let to: string;
+  try {
+    const answer = await openPortal(session.workspaceId, session.userId, SETTINGS_PATH, queryRows);
+    if ("url" in answer) to = answer.url;
+    else if (answer.refused === "not-owner") to = `${SETTINGS_PATH}?error=portal-not-owner`;
+    // No live subscription: a tab left open since it ended. The page says which plan it is now.
+    else to = SETTINGS_PATH;
+  } catch (error) {
+    to = billingFailure("manage subscription", error, "portal-failed");
+  }
+  redirect(to);
 }

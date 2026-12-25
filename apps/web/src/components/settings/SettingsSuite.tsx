@@ -26,7 +26,8 @@ import {
   revokeKey,
   saveOverride,
 } from "@/app/app/settings/actions";
-import { startCheckout } from "@/app/app/settings/billing-actions";
+import { manageSubscription, startCheckout } from "@/app/app/settings/billing-actions";
+import { CONTACT_URL } from "@/lib/contact-url";
 import { forgetOpener } from "@/lib/opened-by";
 
 /**
@@ -150,6 +151,15 @@ export interface LiveBilling {
   explainQuota: number | null;
   plans: LivePlan[];
   upgraded: boolean;
+  /** False until payment is connected; then no Upgrade button is shown (`paymentsOpen`). */
+  paymentsOpen: boolean;
+  /** The subscription that pays for this plan, or null where nothing is paid. */
+  subscription: {
+    /** The organization's owner; the server refuses anybody else as well. */
+    canManage: boolean;
+    /** What the plan after it keeps, from the catalog. */
+    retentionAfterDays: number | null;
+  } | null;
 }
 
 export interface LiveSettings {
@@ -165,6 +175,8 @@ export interface LiveSettings {
   ingest: LiveIngest;
   /** `?error=` resolved to fixed copy by `settings/errors.ts` — never the code. */
   errorMessage: string | null;
+  /** That message is about paying, so it opens the billing tab and says how to reach us. */
+  billingError: boolean;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -756,6 +768,9 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
             billing period {billing.periodStart} · UTC calendar month
           </p>
         </div>
+        {billing.subscription && (
+          <Subscription planName={billing.planName} subscription={billing.subscription} />
+        )}
       </Section>
 
       <Section title="usage this period">
@@ -820,25 +835,73 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
               {/* The form names a PLAN and nothing else: the workspace comes from
                   the session on the server and the price comes from Polar's own
                   checkout, so neither is forgeable from here (D148/D110). */}
-              <form action={startCheckout}>
-                <input type="hidden" name="planId" value={plan.id} />
-                <button
-                  type="submit"
-                  className="rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
-                  style={{ background: "var(--color-ink)" }}
-                >
-                  Upgrade to {plan.name}
-                </button>
-              </form>
+              {billing.paymentsOpen && (
+                <form action={startCheckout}>
+                  <input type="hidden" name="planId" value={plan.id} />
+                  <button
+                    type="submit"
+                    className="rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
+                    style={{ background: "var(--color-ink)" }}
+                  >
+                    Upgrade to {plan.name}
+                  </button>
+                </form>
+              )}
             </div>
           ))}
-          <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
-            checkout, payment and invoices are handled by Polar — obstack stores which plan you are
-            on, never a card
-          </p>
+          {billing.paymentsOpen ? (
+            <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
+              checkout, payment and invoices are handled by Polar — obstack stores which plan you are
+              on, never a card
+            </p>
+          ) : (
+            <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+              Pro isn&apos;t open for payment yet. <ContactLink />
+            </p>
+          )}
         </Section>
       )}
     </>
+  );
+}
+
+function ContactLink() {
+  return (
+    <a href={CONTACT_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+      Contact us
+    </a>
+  );
+}
+
+/** The way to Polar's page for this subscription, and what cancelling there does here. */
+function Subscription({
+  planName,
+  subscription,
+}: {
+  planName: string;
+  subscription: NonNullable<LiveBilling["subscription"]>;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line/60 pt-3">
+      <p className="min-w-0 flex-1 basis-72 text-[12.5px] leading-relaxed text-mid">
+        {planName} renews every month until you cancel. After you cancel, it stays until the end of the
+        month you paid for.
+        {subscription.retentionAfterDays !== null &&
+          ` Then the daily clean-up deletes data older than ${subscription.retentionAfterDays} days.`}
+        {!subscription.canManage && " Only the organization's owner can change or cancel it."}
+      </p>
+      {subscription.canManage && (
+        <form action={manageSubscription}>
+          <button
+            type="submit"
+            className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-overlay"
+          >
+            Manage subscription
+          </button>
+          <p className="mt-1 font-mono text-[10.5px] text-faint">cancel, card, invoices · opens Polar</p>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -868,7 +931,7 @@ function BillingTab() {
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-ink">Pro</span>
             <span className="block font-mono text-[10.5px] text-faint">
-              1,000,000 events/mo · 30-day retention · 25,000 active metric series · 200 Explain runs/mo
+              1,000,000 events/mo · 30-day retention · 25,000 active metric series
             </span>
           </span>
           <span className="font-mono text-[12.5px] text-mid">$49/mo</span>
@@ -1334,7 +1397,10 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   // Billing & usage — opening on General would hide the outcome of a payment
   // behind a click.
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>(live?.billing.upgraded ? "Billing & usage" : "General");
+  // A payment that did not work out is answered on the same tab.
+  const [tab, setTab] = useState<Tab>(
+    live?.billing.upgraded || live?.billingError ? "Billing & usage" : "General",
+  );
   const show = (next: Tab) => {
     setTab(next);
     // It opened Billing & usage, and says so there for as long as the reader stays.
@@ -1355,6 +1421,12 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
           style={{ color: "var(--color-err)" }}
         >
           {live.errorMessage}
+          {live.billingError && (
+            <>
+              {" "}
+              <ContactLink />
+            </>
+          )}
         </p>
       )}
       <div className="mt-4 mb-5 flex flex-wrap gap-1 border-b border-line">

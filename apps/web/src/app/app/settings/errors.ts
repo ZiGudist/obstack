@@ -51,8 +51,13 @@ export const SETTINGS_ERRORS = {
   "override-price-invalid": `Each price is US dollars per million tokens: a number from 0 to ${PRICE_PER_MTOK_MAX.toLocaleString("en-US")}.`,
   "override-limit": `This workspace already has ${OVERRIDE_MAX} price overrides, which is the most it can hold. Remove one to add another.`,
   "override-not-found": "That override isn't one of this workspace's. The list below is the current one.",
+  "checkout-not-open": "Pro isn't open for payment yet. Nothing was charged.",
+  "checkout-failed": "We couldn't open the payment page. Nothing was charged. Please try again in a minute.",
   "checkout-unconfirmed":
-    "We couldn't confirm that checkout, so your plan is unchanged. If you complete the payment, it applies when Polar confirms it.",
+    "We couldn't confirm that checkout, so your plan is unchanged for now. If you paid, it changes as soon as Polar confirms it: reload this page in a minute.",
+  "portal-failed":
+    "We couldn't open your subscription page. Your plan hasn't changed. Try again in a minute, or use the link in the email Polar sent you.",
+  "portal-not-owner": "Only the organization's owner can manage the subscription.",
   "settings-failed": "That didn't work. Please try again.",
 } as const;
 
@@ -76,6 +81,25 @@ export function settingsErrorMessage(raw: string | string[] | undefined): string
   const code = Array.isArray(raw) ? raw[0] : raw;
   if (typeof code !== "string") return GENERIC;
   return Object.hasOwn(SETTINGS_ERRORS, code) ? SETTINGS_ERRORS[code as SettingsErrorCode] : GENERIC;
+}
+
+/** The refusals about money, which nobody should be left alone with. */
+const BILLING_ERRORS: ReadonlySet<string> = new Set<SettingsErrorCode>([
+  "checkout-not-open",
+  "checkout-failed",
+  "checkout-unconfirmed",
+  "portal-failed",
+  "portal-not-owner",
+]);
+
+/**
+ * Is this refusal about paying? The page then opens on Billing & usage and puts
+ * the way to reach us beside the sentence. A link typed by hand gets the same
+ * closed answer as everything else read off the URL.
+ */
+export function isBillingError(raw: string | string[] | undefined): boolean {
+  const code = Array.isArray(raw) ? raw[0] : raw;
+  return typeof code === "string" && BILLING_ERRORS.has(code);
 }
 
 /**

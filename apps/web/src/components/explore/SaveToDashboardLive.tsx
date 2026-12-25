@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { addWidget, createDashboard } from "@/components/dashboards/actions";
 import { MAX_WIDGETS_PER_DASHBOARD, type Dashboard } from "@/lib/dashboard-types";
-import { EXPLORE_FILTERS } from "@/lib/explore-query";
+import { filterLabels } from "@/lib/metric-filters";
 import type { MetricSeriesQuery } from "@/lib/metrics-types";
 
 /**
@@ -19,7 +19,7 @@ import type { MetricSeriesQuery } from "@/lib/metrics-types";
  * The widget this saves is always `kind: "timeseries"` (D433): explore's "bar"
  * chart type is bars over TIME (`ExploreLive.tsx`'s `ChartComp`/`XAxis
  * dataKey="t"`), never a top-n ranking, so there is no second kind to choose
- * from here. `{metric, type, agg, range, groupBy}` is exactly the query the
+ * from here. `{metric, type, agg, range, groupBy, filters}` is exactly the query the
  * page resolved; `pinned` starts false — pinning is an editor action on the
  * dashboard itself (D425), not a save-time choice.
  *
@@ -45,6 +45,7 @@ export function SaveToDashboardLive({
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
 
+  const filters = filterLabels(query.filters);
   const title = `${query.metric} · ${query.agg}` + (query.groupBy ? ` by ${query.groupBy}` : "");
 
   const save = async (dashboardId: string) => {
@@ -59,6 +60,7 @@ export function SaveToDashboardLive({
         agg: query.agg,
         range: query.range,
         groupBy: query.groupBy,
+        filters: query.filters,
         pinned: false,
       });
       if (result === null) {
@@ -138,15 +140,11 @@ export function SaveToDashboardLive({
           </div>
         )}
 
-        {/* A stored widget has no filters (`DashboardWidget`), and dropping one silently would save another chart. */}
-        {EXPLORE_FILTERS.filter(({ attr }) => query.filters[attr]).map(({ attr, thing }) => (
-          <div key={attr} className="border-b border-line px-4 py-2.5">
-            <p className="text-[12px] leading-relaxed text-mid">
-              {`A dashboard chart cannot be for one ${thing} yet. This one will show every ${thing}, not only ${query.filters[attr]}.`}
-              {query.groupBy !== attr && ` Group by ${attr} first to tell them apart.`}
-            </p>
+        {filters.length > 0 && (
+          <div className="border-b border-line px-4 py-2.5">
+            <p className="break-words text-[12px] leading-relaxed text-mid">Only data with {filters.join(" and ")}.</p>
           </div>
-        ))}
+        )}
 
         <div className="max-h-[360px] overflow-y-auto py-1.5">
           {dashboards.length === 0 && (

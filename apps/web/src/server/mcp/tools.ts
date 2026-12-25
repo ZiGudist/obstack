@@ -20,6 +20,7 @@ import {
 import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
+import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "@/lib/metric-filters";
 import { metricNotes } from "@/lib/metric-notes";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
@@ -222,7 +223,7 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     range: z.enum(["1h", "6h", "24h"]),
     agg: z.enum(METRIC_AGGS),
     groupBy: z.string().max(200).nullable().default(null).describe("an attribute to group by, or null"),
-    filters: z.record(z.string().max(200), z.string().max(500)).default({}).describe("attribute equals value"),
+    filters: z.record(z.string().max(MAX_FILTER_KEY_CHARS), z.string().max(MAX_FILTER_VALUE_CHARS)).default({}).describe("attribute equals value"),
   }),
   handler: (q, ctx) => {
     // The contract's own request error, stated before the store is asked

@@ -4,6 +4,7 @@ import {
   MAX_DASHBOARDS,
   MAX_NAME_CHARS,
   MAX_PINNED_WIDGETS,
+  MAX_WIDGET_FILTERS,
   MAX_WIDGETS_PER_DASHBOARD,
   METRIC_RANGES,
   WIDGET_KINDS,
@@ -12,6 +13,7 @@ import {
   type NewDashboardWidget,
   type WidgetKind,
 } from "@/lib/dashboard-types";
+import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "@/lib/metric-filters";
 import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry, type MetricRange } from "@/lib/metrics-types";
 import { lockWorkspace, type QueryRows, type TxQuery } from "@/server/postgres";
 
@@ -150,6 +152,27 @@ function checkedName(name: unknown): string {
   return trimmed;
 }
 
+/** The filters to store, or undefined for none. The limits are those of `get_metric_series`. */
+function checkedFilters(filters: unknown): Record<string, string> | undefined {
+  if (filters === undefined) return undefined;
+  const shape = "filters are attributes and their values";
+  if (typeof filters !== "object" || filters === null || Array.isArray(filters)) throw new DashboardRefusal(shape);
+  const pairs = Object.entries(filters);
+  if (pairs.length > MAX_WIDGET_FILTERS) throw new DashboardRefusal(`a widget has at most ${MAX_WIDGET_FILTERS} filters`);
+  for (const [key, value] of pairs) {
+    if (key === "" || typeof value !== "string") throw new DashboardRefusal(shape);
+    if (key.length > MAX_FILTER_KEY_CHARS) {
+      throw new DashboardRefusal(`an attribute in a filter is longer than ${MAX_FILTER_KEY_CHARS} characters`);
+    }
+    if (value.length > MAX_FILTER_VALUE_CHARS) {
+      throw new DashboardRefusal(`a value in a filter is longer than ${MAX_FILTER_VALUE_CHARS} characters`);
+    }
+    // Postgres keeps no NUL in JSONB, and would fail where this can still say why.
+    if (`${key}${value}`.includes("\0")) throw new DashboardRefusal("a filter must not contain a NUL character");
+  }
+  return pairs.length > 0 ? Object.fromEntries(pairs) : undefined;
+}
+
 /**
  * The stored widget, built key by key from an untrusted payload (D430). A server
  * action is reachable by a direct POST and not only through the add-widget form,
@@ -213,7 +236,9 @@ function storedWidget(widget: NewDashboardWidget): DashboardWidget {
 
   if (typeof w.pinned !== "boolean") throw new DashboardRefusal("pinned is true or false");
 
-  return { id: newWidgetId(), title, kind, metric, type, agg, range, groupBy, pinned: w.pinned };
+  const filters = checkedFilters(w.filters);
+
+  return { id: newWidgetId(), title, kind, metric, type, agg, range, groupBy, ...(filters && { filters }), pinned: w.pinned };
 }
 
 /**

@@ -15,9 +15,8 @@ import type {
 } from "./metrics-types";
 import type { Dashboard, DashboardWidget, PinnedWidget } from "./dashboard-types";
 
-/** Always `filters: {}` (fence 10) — a widget never stores filters. */
 export function widgetQuery(w: DashboardWidget): MetricSeriesQuery {
-  return { metric: w.metric, type: w.type, range: w.range, agg: w.agg, groupBy: w.groupBy, filters: {} };
+  return { metric: w.metric, type: w.type, range: w.range, agg: w.agg, groupBy: w.groupBy, filters: w.filters ?? {} };
 }
 
 /** The workspace's pinned widgets, dashboard list order then widget index (D425). */

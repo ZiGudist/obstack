@@ -611,3 +611,58 @@ func TestCountersWhenAStoreFails(t *testing.T) {
 		}
 	}
 }
+
+// slowTurn is a ClickHouse whose batch gets its first row when the export's time is up.
+type slowTurn struct {
+	driver.Conn
+	expire func()
+}
+
+func (s slowTurn) PrepareBatch(ctx context.Context, query string, opts ...driver.PrepareBatchOption) (driver.Batch, error) {
+	batch, err := s.Conn.PrepareBatch(ctx, query, opts...)
+	return expiring{batch, s.expire}, err
+}
+
+type expiring struct {
+	driver.Batch
+	expire func()
+}
+
+func (b expiring) Append(v ...any) error {
+	b.expire()
+	return b.Batch.Append(v...)
+}
+
+// An export can wait for its turn until its time is almost up. Its baselines have moved
+// by then, so no retry finds the growth again: its rows still have to be stored.
+func TestCountersOfAnExportThatWaited(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return // rows and baselines are one transaction there
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	d := store.instance(t, Config{}).(*Direct)
+	ctx, expire := context.WithCancel(context.Background())
+	var conn driver.Conn = slowTurn{*d.conn.Load(), expire}
+	d.conn.Store(&conn)
+
+	now := time.Now().UTC()
+	rows, _ := mapping.MetricRows(workspaceID, total{sum: 10}.export(now, now.Add(time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+	if err := d.storeTotals(ctx, rows); err != nil {
+		t.Errorf("store: %v", err)
+	}
+	if got := store.counted(t, workspaceID).sum; got != 10 {
+		t.Errorf("%v stored, want 10", got)
+	}
+	// One whose time is up before anything has changed is not stored, and its retry is.
+	rows, _ = mapping.MetricRows(workspaceID, total{sum: 15}.export(now, now.Add(2*time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+	if err := d.storeTotals(ctx, rows); !errors.Is(err, context.Canceled) {
+		t.Errorf("store with no time left: %v, want that it was cancelled", err)
+	}
+	if err := d.storeTotals(context.Background(), rows); err != nil {
+		t.Errorf("the retry: %v", err)
+	}
+	if got := store.counted(t, workspaceID).sum; got != 15 {
+		t.Errorf("%v stored after the retry, want 15", got)
+	}
+}

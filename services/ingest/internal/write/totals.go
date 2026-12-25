@@ -99,8 +99,21 @@ func (w *Writer) insertTotals(ctx context.Context, rows []mapping.MetricRow) err
 // storeTotals is insertTotals for one export, which is answered with what came of
 // it. The sender repeats an export that failed, and that finds the growth again
 // unless step 3 is what failed.
+//
+// ctx is what the export has left after its turn came, which can be next to nothing.
+// Steps 1 and 2 have to do with that, and step 3 has a writeTimeout of its own. Its
+// sender may have given up by then. Its retry stores nothing, and nothing is missing.
 func (d *Direct) storeTotals(ctx context.Context, rows []mapping.MetricRow) error {
-	batch, err := retryOpen{*d.conn.Load()}.PrepareBatch(ctx, insertMetrics)
+	sendCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	opening := context.AfterFunc(ctx, cancel)
+	batch, err := retryOpen{*d.conn.Load()}.PrepareBatch(sendCtx, insertMetrics)
+	if !opening() {
+		if err == nil {
+			batch.Abort() //nolint:errcheck // nothing was sent
+		}
+		err = ctx.Err()
+	}
 	if err != nil {
 		return fmt.Errorf("prepare metric_points batch: %w", err)
 	}
@@ -109,5 +122,7 @@ func (d *Direct) storeTotals(ctx context.Context, rows []mapping.MetricRow) erro
 		batch.Abort() //nolint:errcheck // nothing was sent
 		return err
 	}
+	limit := time.AfterFunc(writeTimeout, cancel)
+	defer limit.Stop()
 	return refusedBlock(sendMetricRows(batch, growth))
 }

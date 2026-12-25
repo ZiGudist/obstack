@@ -48,7 +48,7 @@ import (
 // is not started, and /metrics is not served because this listener is public.
 
 // settleTimeout bounds the usage flush that holds back each response. Together
-// with the writer's own bound it stays under the 10 seconds an OTel SDK exporter
+// with the writer's storeTimeout it stays under the 10 seconds an OTel SDK exporter
 // waits by default.
 const settleTimeout = 2 * time.Second
 

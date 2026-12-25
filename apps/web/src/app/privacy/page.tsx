@@ -157,10 +157,11 @@ export default function PrivacyPage() {
             ["Vercel (USA)", "runs the website, the app and the receiver, and counts visits"],
             ["Neon, part of Databricks (USA)", "runs the database, in Frankfurt"],
             ["Polar (USA)", "sells Pro and takes payments"],
+            ["Google (USA)", "runs the mailbox where your mail to us arrives"],
           ]}
         />
         <p>
-          All three are American companies, so some data can be handled in the USA, even though the database is in Frankfurt.
+          All four are American companies, so some data can be handled in the USA, even though the database is in Frankfurt.
         </p>
       </LegalPart>
 

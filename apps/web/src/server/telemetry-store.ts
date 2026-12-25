@@ -59,6 +59,21 @@ function storable(value: unknown): unknown {
   return typeof value === "string" ? value.replaceAll("\0", "\uFFFD") : value;
 }
 
+/**
+ * For a read of every minute of many series. Their rows lie next to other series'
+ * of the same minute, so looking them up series by series reads the same pages
+ * over and over: of 300 pods, twelve times as many as there are. In one pass
+ * Postgres first collects from the index where the rows are and then reads each
+ * page once, in order. It chooses that by itself only when it knows how many rows
+ * to expect, which it does not for a list of series.
+ *
+ * The other two ways are ruled out for such a statement. What is left always goes
+ * through an index, so it reads no page without a row it asked for, however many
+ * other workspaces are in the table. ClickHouse needs no telling.
+ */
+export type ReadPlan = "one pass";
+export const ONE_PASS = "SET LOCAL enable_indexscan = off; SET LOCAL enable_seqscan = off";
+
 /** The store stopped a read because it ran longer than it was given. */
 export class ReadTimeout extends Error {
   constructor(cause: unknown) {

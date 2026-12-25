@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
 import { Pool, types, type QueryResultRow } from "pg";
-import { bindForPostgres, isTimeout, postgresTelemetry, ReadTimeout } from "@/server/telemetry-store";
+import { bindForPostgres, isTimeout, ONE_PASS, postgresTelemetry, ReadTimeout, type ReadPlan } from "@/server/telemetry-store";
 
 /** Fixed by services/ingest/migrations — the schema owner, not a deployment knob. */
 const DATABASE = "obstack";
@@ -16,7 +16,7 @@ const DATABASE = "obstack";
  */
 export interface ScopedClickHouse {
   /** `timeoutSeconds` is for a read that is worth less than the 30 seconds the store allows; past it, `ReadTimeout`. */
-  queryRows<Row>(sql: string, params?: Record<string, unknown>, timeoutSeconds?: number): Promise<Row[]>;
+  queryRows<Row>(sql: string, params?: Record<string, unknown>, timeoutSeconds?: number, plan?: ReadPlan): Promise<Row[]>;
 }
 
 let client: ClickHouseClient | undefined;
@@ -109,6 +109,7 @@ async function queryPostgres(
   sql: string,
   params: Record<string, unknown>,
   timeoutSeconds?: number,
+  plan?: ReadPlan,
 ): Promise<QueryResultRow[]> {
   const { text, values } = bindForPostgres(sql, params);
   const client = await getTelemetryPool().connect();
@@ -116,6 +117,7 @@ async function queryPostgres(
   try {
     await client.query(BEGIN_READ);
     if (timeoutSeconds) await client.query("SELECT set_config('statement_timeout', $1, true)", [`${timeoutSeconds}s`]);
+    if (plan === "one pass") await client.query(ONE_PASS);
     const { rows } = await client.query(text, values);
     await client.query("COMMIT");
     done = true;
@@ -162,6 +164,7 @@ async function runScoped<Row>(
   sql: string,
   params: Record<string, unknown>,
   timeoutSeconds?: number,
+  plan?: ReadPlan,
 ): Promise<Row[]> {
   if (!sql.includes(WORKSPACE_PLACEHOLDER)) {
     throw new Error(
@@ -176,7 +179,7 @@ async function runScoped<Row>(
   }
   const bound = { ...params, workspace_id: workspaceId };
   try {
-    if (postgresTelemetry()) return (await queryPostgres(sql, bound, timeoutSeconds)) as Row[];
+    if (postgresTelemetry()) return (await queryPostgres(sql, bound, timeoutSeconds, plan)) as Row[];
     const result = await getClient().query({
       query: sql,
       query_params: bound,
@@ -206,8 +209,8 @@ export function forWorkspace(workspaceId: string): ScopedClickHouse {
     );
   }
   return {
-    queryRows<Row>(sql: string, params: Record<string, unknown> = {}, timeoutSeconds?: number): Promise<Row[]> {
-      return runScoped<Row>(workspaceId, sql, params, timeoutSeconds);
+    queryRows<Row>(sql: string, params: Record<string, unknown> = {}, timeoutSeconds?: number, plan?: ReadPlan): Promise<Row[]> {
+      return runScoped<Row>(workspaceId, sql, params, timeoutSeconds, plan);
     },
   };
 }

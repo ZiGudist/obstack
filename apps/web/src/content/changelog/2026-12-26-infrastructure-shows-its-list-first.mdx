@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "improved",
+  title: "Infrastructure shows its list first",
+};
+
+With a few hundred containers or pods in the Postgres store, Infrastructure could take several seconds to open, because all of it waited for two answers that look at every minute of the last day: how often each container restarted, and the right-sizing advice. Servers, containers, nodes and pods are now there at once, and those two come after them, each in its place. That day is also read in a shorter way, so they are not far behind. If reading one of them still takes longer than five seconds, its place says "not read", and the chart of a single container has its restarts all the same. The agent and `get_infrastructure` in MCP give up on them in the same way, and name what they had to leave out.

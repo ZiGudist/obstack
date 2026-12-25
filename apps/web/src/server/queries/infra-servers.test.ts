@@ -9,7 +9,8 @@ import {
   INFRA_STALE_MINUTES,
 } from "@/lib/infra-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { queryInfraSnapshot } from "./infra";
+import { ReadTimeout } from "@/server/telemetry-store";
+import { queryInfraSnapshot, readInfra } from "./infra";
 
 // run with: npm test --workspace apps/web -- infra-servers
 //
@@ -348,6 +349,104 @@ test("the containers are capped on each server and on the page, and only the lis
   assert.deepEqual(all.servers.map((s) => [s.containers!.total, s.containers!.list.length]), hosts.map(() => [30, INFRA_CONTAINER_PAGE_CAP / 40]));
 });
 
+const POD = { "k8s.namespace.name": "shop", "k8s.pod.name": "api", "k8s.container.name": "app" };
+const LIMITED = [point("container.memory.working_set", 1, POD), point("k8s.container.memory_limit", 100, POD)];
+/** A server with a container, and a pod with a limit: both reads of a whole day have something to read. */
+const withBoth = () => {
+  const boxes = docker(box("web-1", "db"));
+  return store({
+    ...boxes,
+    fresh: [...boxes.fresh, ...LIMITED],
+    reported: [reported("web-1")],
+    restarts: [{ host: "web-1", container: "db", restarts: 3 }],
+  }).ch;
+};
+const readsADay = (sql: string) => sql.includes("AS restarts") || sql.includes("first_bucket_s");
+
+test("the list is there before the two reads of a whole day are, and they start after it", { timeout: 5_000 }, async () => {
+  const ch = withBoth();
+  let answered = 0;
+  let goOn = () => {};
+  const held = new Promise<void>((resolve) => (goOn = resolve));
+  const asked: unknown[] = [];
+  const { snapshot, late } = await readInfra({
+    async queryRows<Row>(sql: string, params?: Record<string, unknown>, seconds?: number, plan?: string): Promise<Row[]> {
+      if (readsADay(sql)) {
+        asked.push([answered, seconds, plan]);
+        await held;
+      }
+      const rows = await ch.queryRows<Row>(sql, params);
+      answered++;
+      return rows;
+    },
+  });
+  assert.deepEqual(snapshot.servers[0].containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts]), [["db", GIB, null]]);
+  assert.deepEqual([snapshot.totalPods, snapshot.recs], [1, []]);
+  assert.deepEqual(asked, [[5, 5, "one pass"], [5, 5, "one pass"]], "after the five others, for five seconds at most");
+  goOn();
+  assert.equal((await late.restarts)?.get("web-1")?.get("db"), 3);
+  assert.deepEqual(await late.rightsizing, { recs: [], totalRecs: 0 });
+});
+
+test("four slow pages leave the fifth reader's list alone", { timeout: 5_000 }, async () => {
+  const ch = withBoth();
+  // As many connections as the Postgres pool has. A read without one waits for it.
+  let free = 4;
+  const queue: (() => void)[] = [];
+  let goOn = () => {};
+  const held = new Promise<void>((resolve) => (goOn = resolve));
+  let days = 0;
+  const pooled: ScopedClickHouse = {
+    async queryRows<Row>(sql: string, params?: Record<string, unknown>): Promise<Row[]> {
+      while (free === 0) await new Promise<void>((resolve) => queue.push(resolve));
+      free--;
+      try {
+        if (readsADay(sql)) {
+          days++;
+          await held;
+        }
+        return await ch.queryRows<Row>(sql, params);
+      } finally {
+        free++;
+        queue.shift()?.();
+      }
+    },
+  };
+  const slow = [];
+  for (let i = 0; i < 4; i++) slow.push(await readInfra(pooled));
+  assert.equal(days, 2, "two at a time, of the eight they need");
+  const fifth = await readInfra(pooled);
+  assert.equal(fifth.snapshot.servers[0].containers?.list.length, 1);
+  goOn();
+  for (const { late } of [...slow, fifth]) {
+    assert.equal((await late.restarts)?.get("web-1")?.get("db"), 3);
+    assert.notEqual(await late.rightsizing, null);
+  }
+  assert.equal(days, 10);
+});
+
+test("what took too long is named, and takes nothing else with it", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const failing = (part: string, error: Error): ScopedClickHouse => {
+    const ch = withBoth();
+    return { queryRows: (sql, params) => (sql.includes(part) ? Promise.reject(error) : ch.queryRows(sql, params)) };
+  };
+  const late = new ReadTimeout(null);
+  for (const [part, error, notRead, restarts] of [
+    ["AS restarts", late, ["restarts"], null],
+    ["first_bucket_s", late, ["rightsizing"], 3],
+    ["AS restarts", new Error("the connection is gone"), ["restarts"], null],
+  ] as const) {
+    const snap = await queryInfraSnapshot(failing(part, error));
+    assert.deepEqual(snap.notRead, notRead);
+    assert.deepEqual(snap.servers[0].containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts]), [["db", GIB, restarts]]);
+  }
+  assert.equal(logged.mock.callCount(), 1, "too long is an answer; anything else belongs in the log");
+  assert.deepEqual((await queryInfraSnapshot(withBoth())).notRead, []);
+  // The list itself is not one of them: a page without it is no page.
+  await assert.rejects(readInfra(failing("min_minutes", late)), ReadTimeout);
+});
+
 test("every statement is scoped, bound and bounded, on both stores", async () => {
   const before = process.env.OBSTACK_TELEMETRY_STORE;
   try {
@@ -357,11 +456,17 @@ test("every statement is scoped, bound and bounded, on both stores", async () =>
       await queryInfraSnapshot({
         async queryRows<Row>(sql: string, params: Record<string, unknown> = {}): Promise<Row[]> {
           calls.push({ sql, params });
-          const rows = sql.includes("k8s.node.name") ? [reported("web-1")] : sql.includes("min_minutes") ? [box("web-1", "db").seen] : [];
+          const rows = sql.includes("k8s.node.name")
+            ? [reported("web-1")]
+            : sql.includes("min_minutes")
+              ? [box("web-1", "db").seen]
+              : /argMaxMerge\(gauge_last\)|ORDER BY bucket DESC/.test(sql)
+                ? LIMITED
+                : [];
           return rows as Row[];
         },
       });
-      assert.equal(calls.length, 7, `${name}: five reads, the logs and the restarts`);
+      assert.equal(calls.length, 7, `${name}: four reads, the logs, the restarts and the day's peaks`);
       for (const { sql, params } of calls) {
         assert.ok(sql.includes("workspace_id = {workspace_id:String}"), `${name}: a read without a workspace`);
         assert.ok(!("workspace_id" in params), "only the scope binds it");

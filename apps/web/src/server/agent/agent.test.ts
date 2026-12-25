@@ -7,6 +7,7 @@ import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
 import type { McpContext } from "@/server/mcp/context";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
+import { ReadTimeout } from "@/server/telemetry-store";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
 import type { AgentModel, ModelBlock, ModelRequest } from "./model";
 import { getAgentModel } from "./provider";
@@ -194,6 +195,22 @@ test("the model and the page read the same servers and cluster, and what is not 
     [["web-1/app-209", "container, running", "150% of one core", "210 MiB (21% of its limit)", ""], false],
     [["shop/pod-0", "pod, failed", "no limit known", "no limit known", ""], true],
   ]);
+});
+
+test("restarts that took too long to count are named, not left to be read as none", async () => {
+  const now = `${new Date(Date.now() - 60_000).toISOString().slice(0, 16)}Z`;
+  const at = { "host.name": "web-1", "container.name": "db" };
+  const answer = async (sql: string) => {
+    if (sql.includes("AS restarts")) throw new ReadTimeout(null);
+    if (sql.includes("argMaxMerge(gauge_last)")) return [{ name: "container.memory.usage.total", value: 2 ** 20, attributes: at, last_seen_iso: now }];
+    if (sql.includes("k8s.node.name")) return [{ host: "web-1", node: "", last_seen_iso: now }];
+    return sql.includes("min_minutes") ? [{ host: "web-1", container: "db", last_seen_iso: now, minutes: 60 }] : [];
+  };
+  const { text, panel, refused } = await runTool("get_infrastructure", {}, { ...ctx, ch: { queryRows: answer } } as unknown as McpContext);
+  assert.equal(refused, false);
+  assert.match(text, /"notRead":\["restarts: counting them for all containers took too long, so every null there is unknown, not zero\./);
+  const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
+  assert.deepEqual(drawn.rows.map((row) => row.cells[1]), ["server, reporting", "container, running, restarts not read"]);
 });
 
 test("asked about one server, the agent reads its day and shows it with a way to its page", async () => {

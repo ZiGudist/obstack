@@ -220,7 +220,8 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     detail: (a) => words(a.server),
     panel: (result, a) => {
       if (a.server) return serverPanel(result as ServerNumbers);
-      const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[] };
+      const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[]; notRead: string[] };
+      const uncounted = s.notRead.some((part) => part.startsWith("restarts"));
       const share = (part: number | null, whole: number | null = 1) => (part === null || !whole ? "not measured" : `${Math.round((part / whole) * 100)}%`);
       return table(
         "infra",
@@ -236,7 +237,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
           ...s.containers.slice(0, 10).map((c) => ({
             cells: [
               `${c.server}/${c.name}`,
-              words(c.stoppedSince ? `container, stopped since ${minuteUtc(c.stoppedSince)}` : `container, running${c.restarts ? "," : ""}`, c.restarts ? count(c.restarts, "restart") : ""),
+              words(c.stoppedSince ? `container, stopped since ${minuteUtc(c.stoppedSince)}` : `container, running${c.restarts || uncounted ? "," : ""}`, c.restarts ? count(c.restarts, "restart") : uncounted ? "restarts not read" : ""),
               c.cpuPercent === null ? "not measured" : `${Math.round(c.cpuPercent)}% of one core`,
               c.memoryBytes === null ? "not measured" : words(fmtBytes(c.memoryBytes), c.memoryLimitBytes ? `(${share(c.memoryBytes, c.memoryLimitBytes)} of its limit)` : ""),
               "",

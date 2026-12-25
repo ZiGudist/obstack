@@ -16,7 +16,6 @@ import {
 } from "@/lib/alert-types";
 import { unitLabel } from "@/lib/format";
 import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
-import type { SloRow } from "@/lib/slo-types";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -30,7 +29,6 @@ import {
 import {
   chosenFilters,
   conditionFrom,
-  draftForSlo,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
@@ -43,6 +41,7 @@ import {
   type ConditionDraft,
   type FilterDraft,
   type LogLinesNow,
+  type RuleStart,
 } from "./condition-draft";
 
 /**
@@ -477,23 +476,23 @@ function LogCount({ draft }: { draft: ConditionDraft }) {
 
 function RuleForm({
   rule,
-  slo,
+  start,
   channels,
   onDone,
 }: {
   rule: AlertRuleRow | null;
-  /** The objective that a new rule starts from. */
-  slo?: SloRow;
+  /** What a new rule starts with. */
+  start?: RuleStart;
   channels: NotificationChannelRow[];
   onDone: () => void;
 }) {
   const { notice, pending, call } = useAlertMutation();
-  const [name, setName] = useState(rule?.name ?? slo?.name ?? "");
+  const [name, setName] = useState(rule?.name ?? start?.name ?? "");
   const [severity, setSeverity] = useState<AlertSeverity>(rule?.severity ?? "warning");
-  const [channelId, setChannelId] = useState(rule?.channelId ?? slo?.channelId ?? channels[0]?.id ?? "");
+  const [channelId, setChannelId] = useState(rule?.channelId ?? start?.channelId ?? channels[0]?.id ?? "");
   const [runbook, setRunbook] = useState(rule?.runbook ?? "");
   const [draft, setDraft] = useState<ConditionDraft>(
-    rule ? draftFrom(rule.condition) : slo ? draftForSlo(slo) : EMPTY_DRAFT,
+    rule ? draftFrom(rule.condition) : (start?.draft ?? EMPTY_DRAFT),
   );
   const { data: catalog, failed } = useRead<MetricCatalogEntry[]>(draft.source === "metric" ? ATTRIBUTES_PATH : null);
 
@@ -656,8 +655,8 @@ function RuleForm({
 }
 
 /** Two children for a row that wraps: the button beside the heading, and the open form in a line of its own. */
-export function NewRuleButton({ channels, slo }: { channels: NotificationChannelRow[]; slo?: SloRow }) {
-  const [open, setOpen] = useState(slo !== undefined);
+export function NewRuleButton({ channels, start }: { channels: NotificationChannelRow[]; start?: RuleStart }) {
+  const [open, setOpen] = useState(start !== undefined);
   return (
     <>
       <button type="button" className={BUTTON} onClick={() => setOpen((o) => !o)}>
@@ -666,7 +665,7 @@ export function NewRuleButton({ channels, slo }: { channels: NotificationChannel
       </button>
       {open && (
         <div className="basis-full">
-          <RuleForm rule={null} slo={slo} channels={channels} onDone={() => setOpen(false)} />
+          <RuleForm rule={null} start={start} channels={channels} onDone={() => setOpen(false)} />
         </div>
       )}
     </>

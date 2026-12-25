@@ -25,10 +25,12 @@
  * top of this component, for the arm that carries no resolved pair at all. */
 export type ResolvedEndpoints = { http: string | null; grpc: string | null };
 
-/** The lines that install our own packages. The SDK pages of the docs show them too. */
+/** The lines that install our own packages, from their release on GitHub. The SDK pages of
+ * the docs and `/llms.txt` show them too. */
+const SDK_RELEASE = "https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0";
 export const SDK_INSTALL = {
-  python: "pip install 'obstack-py[fastapi]'",
-  typescript: "npm install obstack",
+  python: `pip install 'obstack-py[fastapi] @ ${SDK_RELEASE}/obstack_py-0.1.0-py3-none-any.whl'`,
+  typescript: `npm install ${SDK_RELEASE}/obstack-0.1.0.tgz`,
 };
 
 /**

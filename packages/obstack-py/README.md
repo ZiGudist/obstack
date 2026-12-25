@@ -16,11 +16,12 @@ Collector, or against any other OTLP endpoint you point it at.
 ## Install
 
 ```bash
-pip install 'obstack-py[fastapi]'
+pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack_py-0.1.0-py3-none-any.whl'
 ```
 
-It installs as `obstack-py` and imports as `obstack`. It needs Python 3.10 or
-newer. A version that is not released yet can be installed
+It imports as `obstack`, and needs Python 3.10 or newer. Install it from this
+address, not by its name: `obstack-py` on PyPI is an empty placeholder for now,
+and `obstack` there is somebody else's. A version that is not released yet can be installed
 [from the repository](#from-the-repository).
 
 The quotes are for zsh, which reads `[fastapi]` as a pattern. The `[fastapi]`

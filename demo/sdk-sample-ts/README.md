@@ -69,7 +69,8 @@ out.
 
 ## Installing the SDK
 
-In your own app it is `npm install obstack`. This sample runs the SDK of the
+In your own app you install it with the line in
+[its README](../../packages/obstack-js/README.md#install). This sample runs the SDK of the
 checkout it is in, so the commands above build that one.
 
 It comes in as the tarball `npm pack` produces, not as a

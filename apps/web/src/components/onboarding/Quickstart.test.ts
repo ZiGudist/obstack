@@ -18,9 +18,8 @@ import {
 // run with: npm test --workspace apps/web
 //
 // The quickstart's snippets are commands a stranger runs, and D101 recorded four
-// ways the old ones lied. The two language tabs are obstack's own SDKs, from PyPI and
-// npm, and say what each package's README says: that file is also the package's page
-// on its registry.
+// ways the old ones lied. The two language tabs are obstack's own SDKs, from their release
+// on GitHub, and say what each package's README says.
 //
 // `Quickstart.tsx` is read as text: it is a `"use client"` component and the runner
 // is pinned to `--conditions react-server`, which cannot load one (D54(ii)).
@@ -38,7 +37,7 @@ const source = readFileSync(path.join(HERE, "Quickstart.tsx"), "utf8");
 const snippets = readFileSync(path.join(HERE, "snippets.ts"), "utf8");
 const jsPackage = JSON.parse(
   readFileSync(path.join(REPO_ROOT, "packages/obstack-js/package.json"), "utf8"),
-) as { name: string; private?: boolean; peerDependencies: Record<string, string> };
+) as { name: string; version: string; private?: boolean; peerDependencies: Record<string, string> };
 const pyProject = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/pyproject.toml"), "utf8");
 const pyReadme = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/README.md"), "utf8");
 const jsReadme = readFileSync(path.join(REPO_ROOT, "packages/obstack-js/README.md"), "utf8");
@@ -83,9 +82,15 @@ test("each tab starts with the README's install line, for a package of that name
     assert.equal(line, firstBlock(readme, "Install"));
     assert.ok(name && line.includes(name), `${line} installs another package than ${name}`);
   }
+  // A download is named after its version, and both come from one release.
+  const release = "https://github.com/ZiGudist/obstack/releases/download/sdk-v";
+  const pySource = readFileSync(path.join(REPO_ROOT, "packages/obstack-py/src/obstack/__init__.py"), "utf8");
+  const pyVersion = /^__version__ = "([^"]+)"$/m.exec(pySource)?.[1];
+  assert.ok(SDK_INSTALL.python.includes(`${release}${pyVersion}/obstack_py-${pyVersion}-py3-none-any.whl`));
+  assert.ok(SDK_INSTALL.typescript.includes(`${release}${jsPackage.version}/obstack-${jsPackage.version}.tgz`));
   assert.match(pyProject, /^fastapi = \[/m, "the package has no [fastapi] extra any more");
   assert.notEqual(jsPackage.private, true, "npm does not publish a private package");
-  for (const checkout of ["packages/", "git+", "git clone", "npm pack", ".tgz"]) {
+  for (const checkout of ["packages/", "git+", "git clone", "npm pack"]) {
     assert.equal(allCode.includes(checkout), false, `${checkout} is in a tab, and needs the repository`);
   }
 });
@@ -425,7 +430,7 @@ test("D322: the docs render the snippets, and no page carries a copy of one", ()
   );
   // Every install command and every OTLP exporter variable in the corpus comes
   // from the component. A line matching one of these is a hand-copy.
-  const install = /pip install|npm install (?:(?:\.\/)?obstack|@opentelemetry\/)/;
+  const install = /pip install|npm install (?:(?:\.\/)?obstack|https:|@opentelemetry\/)/;
   const exporter = /OTEL_EXPORTER_OTLP_/;
   // One page has to print the exporter variables itself: they are how Claude
   // Code is configured, with values of its own (a plain space after `Bearer`,

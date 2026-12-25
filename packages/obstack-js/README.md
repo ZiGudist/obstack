@@ -15,10 +15,11 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 ## Install
 
 ```bash
-npm install obstack
+npm install https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
 ```
 
-It needs Node 20 or newer. A version that is not released yet can be installed
+It imports as `obstack`, and needs Node 20 or newer. Install it from this address,
+not by its name. A version that is not released yet can be installed
 [from the repository](#from-a-copy-of-the-repository).
 
 ## The two lines

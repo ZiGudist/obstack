@@ -49,11 +49,11 @@ Two addresses, not to be mixed up:
    anything that prints it: \`env\`, \`printenv\`, \`curl -v\`, \`NODE_DEBUG=http\`,
    \`docker compose config\`.
 3. **Install standard OpenTelemetry packages.** The recipes below were tested with them.
-   obstack also has SDKs of its own, \`obstack-py\` on PyPI and \`obstack\` on npm. They
+   obstack also has SDKs of its own, for Python and for Node.js. They
    send prompts and answers in full, so add one only if the user asks for it, and then
    instead of a recipe: ${site}/docs/sdks/python or ${site}/docs/sdks/typescript. If the
-   project has one already, add no recipe beside it. Do not install \`obstack\` from PyPI:
-   it belongs to someone else. On npm, \`obstack\` is ours.
+   project has one already, add no recipe beside it. Copy the install line
+   from that page. Do not install \`obstack\` or \`obstack-py\` by name from PyPI or npm.
 4. **Keep what is there.** If the project already sends telemetry somewhere, add
    obstack beside it. Never replace that destination.
 5. **One instrumentation for each model library.** Two of them can count a call twice.

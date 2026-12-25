@@ -91,8 +91,10 @@ One line for each container, the biggest by memory first:
   same server name.
 
 Each number leads to its chart in **Explore**, for that container only. The link under the
-list draws the memory of all of them over the last day, which is the one to open when the
-server ran out of memory last night.
+list draws their memory over the last day, which is the one to open when the server ran out
+of memory last night. A chart has ten lines at most: the containers that were there the
+longest, and of those the biggest. For one that ran only for an hour, choose a shorter
+range.
 
 | Question | Metric | Look at |
 |---|---|---|
@@ -115,7 +117,8 @@ In **Alerts**, choose **New rule** and pick the metric from the list:
 
 - Memory is in bytes: 1500000000 is about 1.4 GiB.
 - The last one fires about 6 minutes after the container stopped, and also when it has
-  just restarted.
+  just restarted. If the container already went away twice in the last day, it waits
+  longer: that is then taken as usual for it.
 - If two servers have a container of the same name, add `host.name` to the filter.
 
 ## Keep a container out
@@ -152,7 +155,8 @@ To take it away: `docker compose -p obstack-containers down -v`.
   collect them.
 - **A container that was already stopped when you started this is not there.** Docker is
   asked about running ones.
-- **The 50 biggest of each server** are listed, and the page says how many there are.
+- **The 50 biggest of each server** are listed, fewer if more than 20 servers have
+  containers. The page says how many there are.
 - **No network or disk traffic of each container.** The server's own row has the traffic of
   the machine.
 - **One alert for "near its limit" does not exist yet.** You write the number of bytes for

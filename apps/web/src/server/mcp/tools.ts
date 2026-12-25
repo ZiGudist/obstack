@@ -119,6 +119,7 @@ const getTrace: ToolDefinition<{ id: string }> = {
 const searchLogs: ToolDefinition<{
   q?: string;
   minSeverity?: (typeof SEVERITY_ORDER)[number];
+  namespace?: string;
   pod?: string;
   host?: string;
   onTraceOnly?: boolean;
@@ -128,7 +129,8 @@ const searchLogs: ToolDefinition<{
   inputSchema: z.object({
     q: z.string().max(200).optional().describe("free text over the log body"),
     minSeverity: z.enum(SEVERITY_ORDER as unknown as [string, ...string[]]).optional().describe("severity floor"),
-    pod: z.string().max(253).optional().describe("exact pod name"),
+    namespace: z.string().max(253).optional().describe("exact Kubernetes namespace"),
+    pod: z.string().max(253).optional().describe("exact pod name; two namespaces can have a pod of the same name"),
     host: z.string().max(253).optional().describe("exact server name, the host.name its lines carry"),
     onTraceOnly: z.boolean().optional().describe("only lines carrying a trace id"),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional(),

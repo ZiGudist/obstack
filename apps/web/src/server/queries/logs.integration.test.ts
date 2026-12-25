@@ -55,6 +55,7 @@ function logRow(overrides: {
   k8s_pod: string;
   workspace_id?: string;
   service?: string;
+  k8s_namespace?: string;
   k8s_container?: string;
   attributes?: Record<string, string>;
   resource_attributes?: Record<string, string>;
@@ -388,7 +389,7 @@ test("logs search (D48/D51) against a seeded ClickHouse", async (t) => {
   // D13: one rule, two implementations. Free text on this surface is the body
   // and only the body, so an equivalent mock fixture is just the same string.
   await t.test("live and mock return the same free-text verdicts over an equivalent fixture", async () => {
-    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, service: SERVICE, pod: POD });
+    const line = (body: string) => ({ id: body, ts: nowMs, severity: "info" as const, body, service: SERVICE, namespace: "it-ns", pod: POD });
     const cases: [string, boolean, boolean][] = [
       [ONLYBODY, true, false],
       [ACCENT_QUERY, false, true],
@@ -458,6 +459,53 @@ test("cross-tenant disjointness (D96) against a seeded ClickHouse", async (t) =>
     assert.ok(podsB.includes(bPod), "workspace B is not offered its own pod — the fixture is missing");
     assert.ok(!podsA.includes(bPod), "workspace A was offered a pod that only exists in workspace B");
     assert.ok(!podsB.includes(aPod), "workspace B was offered a pod that only exists in workspace A");
+  });
+});
+
+// Staging and production in one cluster have services and pods of the same names, so
+// the namespace is the only thing that tells their lines apart.
+test("two namespaces that share a service and a pod name are told apart", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { countLogLines, queryLogSearch } = await import("./logs");
+  const WORKSPACE = `ws_itns_${randomBytes(4).toString("hex")}`;
+  const ch = forWorkspace(WORKSPACE);
+  const now = Date.now();
+  const line = (secondsAgo: number, k8s_namespace: string, service: string, k8s_pod: string, body: string) =>
+    logRow({ timestamp: chTimestamp(BigInt(now - secondsAgo * 1000) * NS_PER_MS), workspace_id: WORKSPACE, k8s_namespace, service, k8s_pod, body });
+  await seed.insert({
+    table: "logs",
+    format: "JSONEachRow",
+    values: [
+      line(1, "shop", "db", "db-0", "ready"),
+      line(2, "staging", "db", "db-0", "ready"),
+      line(3, "staging", "web", "web-1", "slow"),
+      line(4, "shop", "cart", "cart-1", "slow"),
+      line(5, "", "cron", "", "ready"),
+      line(8 * 3_600, "old", "db", "db-0", "ready"),
+    ],
+  });
+  const seen = async (filter: Parameters<typeof queryLogSearch>[1]) => {
+    const { logs, namespaces, services, pods } = await queryLogSearch(ch, filter);
+    return { logs: logs.map((l) => `${l.namespace}/${l.pod} ${l.body}`), namespaces, services, pods };
+  };
+
+  await t.test("each line names its namespace, and the filter keeps one of them", async () => {
+    assert.deepEqual((await seen({})).logs, ["shop/db-0 ready", "staging/db-0 ready", "staging/web-1 slow", "shop/cart-1 slow", "/ ready"]);
+    assert.deepEqual((await seen({ pod: "db-0" })).logs, ["shop/db-0 ready", "staging/db-0 ready"]);
+    assert.deepEqual((await seen({ pod: "db-0", namespace: "staging" })).logs, ["staging/db-0 ready"]);
+    assert.deepEqual((await seen({ service: "db", namespace: "shop" })).logs, ["shop/db-0 ready"]);
+    assert.deepEqual((await seen({ namespace: "sho" })).logs, [], "the namespace filter is not exact");
+    assert.equal(await countLogLines(ch, { namespace: "staging" }), 2);
+  });
+
+  await t.test("the namespaces are those of the window, and one of them has its own services and pods", async () => {
+    const all = await seen({});
+    assert.deepEqual([all.namespaces, all.services, all.pods], [["shop", "staging"], ["cart", "cron", "db", "web"], ["cart-1", "db-0", "web-1"]]);
+    const staging = await seen({ namespace: "staging", pod: "db-0" });
+    assert.deepEqual([staging.namespaces, staging.services, staging.pods], [["shop", "staging"], ["db", "web"], ["db-0", "web-1"]]);
+    assert.deepEqual((await seen({ rangeMs: 9 * 3_600_000 })).namespaces, ["old", "shop", "staging"]);
   });
 });
 

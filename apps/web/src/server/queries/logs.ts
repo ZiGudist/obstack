@@ -55,6 +55,8 @@ export interface LogFilter {
   minSeverity?: Severity;
   /** exact `service` match; absent or empty = every service */
   service?: string;
+  /** exact `k8s_namespace` match; absent or empty = every namespace */
+  namespace?: string;
   /** exact `k8s_pod` match; absent or empty = every pod */
   pod?: string;
   /** exact match on the sender's `host.name`; absent or empty = every host */
@@ -80,6 +82,8 @@ export interface LogLine {
   body: string;
   /** `service.name` as sent, empty when the sender named none */
   service: string;
+  /** `k8s_namespace`, empty like the pod: two namespaces can have a pod of one name */
+  namespace: string;
   /** `k8s_pod`, empty for senders that carry no k8s resource attributes */
   pod: string;
   traceId?: string;
@@ -89,7 +93,8 @@ export interface LogSearchResult {
   logs: LogLine[];
   /** true only when the cap+1 fetch PROVED more rows match (D13/D21) */
   truncated: boolean;
-  /** every service and every pod with a renderable row in the window — the filters' option lists */
+  /** what the filters offer, each with a renderable row in the window: every namespace, and the services and pods of the chosen one */
+  namespaces: string[];
   services: string[];
   pods: string[];
   /**
@@ -189,7 +194,7 @@ const LINE_PRINT_PG = `md5(concat(severity_number, '|', severity_text, '|', serv
  * slice below would keep a different row each time with no new data (the same
  * hazard LOGS_SQL's tiebreak chain closes in `traces.ts`).
  */
-const ROW_ORDER = "timestamp DESC, trace_id, k8s_pod, body, service, severity_number, severity_text";
+const ROW_ORDER = "timestamp DESC, trace_id, k8s_pod, body, service, severity_number, severity_text, k8s_namespace";
 
 /** The end of a window that has one (`LogFilter.span`), as one more clause. */
 const UNTIL = `
@@ -215,10 +220,11 @@ SELECT
     severity_rank,
     body,
     service,
+    k8s_namespace,
     k8s_pod,
     ${LINE_PRINT} AS print
 FROM (
-    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
         ${SEVERITY_RANK} AS severity_rank`,
 `
     FROM obstack.logs
@@ -227,6 +233,7 @@ FROM (
       AND ${NOT_CONTENT_CARRIER}
       AND severity_rank >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
+      AND ({namespace:String} = '' OR k8s_namespace = {namespace:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
       AND ({host:String} = '' OR resource_attributes['host.name'] = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}`,
@@ -243,10 +250,11 @@ SELECT
     severity_rank,
     body,
     service,
+    k8s_namespace,
     k8s_pod,
     ${LINE_PRINT_PG} AS print
 FROM (
-    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_pod,
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
         ${SEVERITY_RANK_PG} AS severity_rank`,
 `
     FROM telemetry.logs
@@ -255,6 +263,7 @@ FROM (
       AND ${NOT_CONTENT_CARRIER}
       AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
+      AND ({namespace:String} = '' OR k8s_namespace = {namespace:String})
       AND ({pod:String} = '' OR k8s_pod = {pod:String})
       AND ({host:String} = '' OR resource_attributes ->> 'host.name' = {host:String})
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${Array.from(
@@ -268,24 +277,25 @@ FROM (
 ORDER BY ${ROW_ORDER}`];
 
 /**
- * The service and pod filters' options, drawn from the data (D13 — the mock
- * `podOptions` list was the surface's option source until this task, so in live
+ * The namespace, service and pod filters' options, drawn from the data (D13 — the
+ * mock `podOptions` list was the surface's option source until this task, so in live
  * mode it offered pods that do not exist). Deliberately narrowed by the WINDOW
  * and the carrier rule only, not by the other filters: an option list that shrank
  * to the pod already selected would be a control that eats itself. A name with no
- * renderable row in the window is not offered.
+ * renderable row in the window is not offered. `logOptions` takes out the services
+ * and pods of other namespaces, which eats nothing: the namespaces all stay.
  *
- * One read for both lists, because each would go over the same window.
+ * One read for the three lists, because each would go over the same window.
  */
 const OPTIONS_SQL = `
-SELECT DISTINCT service, k8s_pod
+SELECT DISTINCT k8s_namespace, service, k8s_pod
 FROM obstack.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})
   AND ${NOT_CONTENT_CARRIER}`;
 
 const OPTIONS_SQL_PG = `
-SELECT DISTINCT service, k8s_pod
+SELECT DISTINCT k8s_namespace, service, k8s_pod
 FROM telemetry.logs
 WHERE workspace_id = {workspace_id:String}
   AND timestamp >= {since_ms:Int64} * 1000000
@@ -297,6 +307,7 @@ interface LogSearchRow {
   severity_rank: number;
   body: string;
   service: string;
+  k8s_namespace: string;
   k8s_pod: string;
   print: string;
 }
@@ -319,6 +330,7 @@ function toLogLines(rows: LogSearchRow[]): LogLine[] {
       severity: SEVERITY_ORDER[row.severity_rank],
       body: row.body,
       service: row.service,
+      namespace: row.k8s_namespace,
       pod: row.k8s_pod,
       traceId: row.trace_id || undefined,
     };
@@ -343,6 +355,19 @@ export function optionNames(names: string[]): string[] {
   return [...new Set(names)].filter((name) => name !== "").sort();
 }
 
+/** The filters' option lists, out of where the lines of a window come from. */
+export function logOptions(
+  from: Pick<LogLine, "namespace" | "service" | "pod">[],
+  namespace?: string,
+): Pick<LogSearchResult, "namespaces" | "services" | "pods"> {
+  const chosen = namespace ? from.filter((line) => line.namespace === namespace) : from;
+  return {
+    namespaces: optionNames(from.map((line) => line.namespace)),
+    services: optionNames(chosen.map((line) => line.service)),
+    pods: optionNames(chosen.map((line) => line.pod)),
+  };
+}
+
 /** What `logRowsSql` binds for a filter, and the clock its window is measured from. */
 function searchParams(filter: LogFilter) {
   const terms = splitSearchTerms(filter.q ?? "");
@@ -353,6 +378,7 @@ function searchParams(filter: LogFilter) {
     until_ms: filter.span?.toMs ?? 0,
     min_rank: SEVERITY_ORDER.indexOf(filter.minSeverity ?? DEFAULT_LOG_SEVERITY),
     service: filter.service ?? "",
+    namespace: filter.namespace ?? "",
     pod: filter.pod ?? "",
     host: filter.host ?? "",
     on_trace_only: filter.onTraceOnly ? 1 : 0,
@@ -379,15 +405,14 @@ export async function queryLogSearch(
   const { params, nowMs, terms, span } = searchParams(filter);
   const [rows, options] = await Promise.all([
     ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms, span).join(""), logRowsSqlPg(terms, span).join("")), params),
-    ch.queryRows<{ service: string; k8s_pod: string }>(
+    ch.queryRows<{ k8s_namespace: string; service: string; k8s_pod: string }>(
       forStore(OPTIONS_SQL + (span ? UNTIL : ""), OPTIONS_SQL_PG + (span ? UNTIL_PG : "")),
       { since_ms: params.since_ms, until_ms: params.until_ms },
     ),
   ]);
   return {
     ...capLogRows(toLogLines(rows)),
-    services: optionNames(options.map((row) => row.service)),
-    pods: optionNames(options.map((row) => row.k8s_pod)),
+    ...logOptions(options.map((row) => ({ namespace: row.k8s_namespace, service: row.service, pod: row.k8s_pod })), filter.namespace),
     nowMs,
   };
 }

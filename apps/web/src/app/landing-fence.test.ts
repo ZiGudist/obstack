@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
+import { servers } from "@/mock/servers";
 
 // run with: npm test --workspace apps/web
 //
@@ -962,6 +963,9 @@ const docsSlugs = () => docsStaticParams().map((p) => (p.slug ?? []).join("/"));
 const CATCH_ALL_SLUGS: Record<string, () => readonly string[]> = {
   "/docs": docsSlugs,
   "/app/docs": docsSlugs,
+  // One page for whatever name an address holds. The names that a link on a page
+  // rendered at build time can lead to are the demo's.
+  "/app/infra/servers": () => servers.map((s) => encodeURIComponent(s.name)),
 };
 
 function collectRoutes(dir: string, prefix: string, out: Route[]): void {
@@ -1030,7 +1034,7 @@ test("(e) every link on the three public pages leads somewhere that exists", () 
   assert.ok(routes.length > 20, `route discovery found only ${routes.length} routes`);
   const resolves = makeResolver(routes);
 
-  // Both catch-alls in this app are the docs mounts, and both were discovered:
+  // The catch-alls in this app are the two docs mounts and a server's page, and all were discovered:
   // an entry in CATCH_ALL_SLUGS for a route that no longer exists is a list
   // pointed at nothing, and `collectRoutes` already fails the other way round.
   const catchAlls = routes.filter((r) => r.kind !== "fixed").map((r) => r.pattern).sort();

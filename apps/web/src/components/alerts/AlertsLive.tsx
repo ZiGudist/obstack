@@ -6,7 +6,7 @@ import {
   type AlertRuleRow,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
-import type { SloRow } from "@/lib/slo-types";
+import type { RuleStart } from "./condition-draft";
 import { ChannelManager, NewRuleButton, RuleControls } from "./AlertsEditor";
 
 /**
@@ -45,15 +45,15 @@ export function AlertsLive({
   rules,
   events,
   channels,
-  newRuleFor,
+  newRule,
   readOnlyAction,
   intro,
 }: {
   rules: AlertRuleRow[];
   events: AlertEventRow[];
   channels: NotificationChannelRow[];
-  /** The objective whose traces a new rule is to watch. */
-  newRuleFor?: SloRow;
+  /** What a new rule is to watch, when the address says so. */
+  newRule?: RuleStart;
   readOnlyAction?: React.ReactNode;
   intro?: React.ReactNode;
 }) {
@@ -63,7 +63,7 @@ export function AlertsLive({
     <div className="px-5 py-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Alerts</h1>
-        {readOnlyAction ?? <NewRuleButton channels={channels} slo={newRuleFor} />}
+        {readOnlyAction ?? <NewRuleButton channels={channels} start={newRule} />}
       </div>
       {intro && <p className="-mt-2 mb-4 max-w-3xl text-[12.5px] leading-relaxed text-mid">{intro}</p>}
 

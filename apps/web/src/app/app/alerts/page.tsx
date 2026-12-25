@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AlertsLive } from "@/components/alerts/AlertsLive";
 import { AlertsMock } from "@/components/alerts/AlertsMock";
+import { startForServer, startForSlo } from "@/components/alerts/condition-draft";
 import { listAlertEvents, listAlertRules, listNotificationChannels } from "@/server/alerts";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
@@ -20,7 +21,8 @@ export const metadata: Metadata = { title: "Alerts — obstack" };
  * page's; `components/alerts/actions.ts` is mutations only) and hands
  * `AlertsLive` nothing but resolved rows. With `?slo=<id>`, which the page of the
  * objectives links to when the traces of one stopped, the form for a new rule is
- * open and filled in for it.
+ * open and filled in for it, and with `?host=<name>&metric=<metric>` for a server,
+ * from that server's own page.
  *
  * The workspace comes from the session and from nowhere else (D113): rules,
  * events and channels are visible to every member of their workspace and to
@@ -39,7 +41,7 @@ export default async function AlertsPage({
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  const { slo } = await searchParams;
+  const { slo, host, metric } = await searchParams;
   const [rules, events, channels, slos] = await Promise.all([
     listAlertRules(session.workspaceId, queryRows),
     listAlertEvents(session.workspaceId, EVENT_FEED_LIMIT, queryRows),
@@ -47,5 +49,8 @@ export default async function AlertsPage({
     slo ? listSlos(session.workspaceId, queryRows) : [],
   ]);
 
-  return <AlertsLive rules={rules} events={events} channels={channels} newRuleFor={slos.find((s) => s.id === slo)} />;
+  const objective = slos.find((s) => s.id === slo);
+  const newRule = objective ? startForSlo(objective) : startForServer(String(host ?? ""), String(metric ?? ""));
+
+  return <AlertsLive rules={rules} events={events} channels={channels} newRule={newRule ?? undefined} />;
 }

@@ -130,10 +130,10 @@ prompt tells your agent what to write, and the agent writes it.
 reads the signed-in workspace; dashboards persist since S6.3, and the services
 page's recent-deploys panel reads the workspace's own deploy events since S7.2.
 
-**A server is a row on Infrastructure, not a page of its own.** The row has its last
-contact, uptime, processor, memory, fullest disk, load and traffic, and leads to its
-charts. obstack does not measure the processes on it. The Docker containers are under
-the row if you add [a second collector](/docs/guides/docker-containers): their memory,
+**A server's page does not say which program is busy, or what was deployed on it.** It
+has the server's charts for up to a week, its error lines and its alerts. obstack does
+not measure the processes on a server, and a deploy in **Changes** names a service, not
+the servers it runs on. The Docker containers are there if you add [a second collector](/docs/guides/docker-containers): their memory,
 processor, restarts and uptime, not their network or disk traffic, and not why one
 stopped. A server needs a
 `host.name`: metrics without one cannot be told apart, so the page says that they

@@ -63,6 +63,7 @@ const BODY_PINS: Record<string, string> = {
 const RENDER_ORDER = [
   "2026-12-26-namespaces-and-memory-limits",
   "2026-12-26-events-that-will-not-last",
+  "2026-12-26-a-page-for-each-server",
   "2026-12-25-vercel-ai-streams",
   "2026-12-25-tables-with-room",
   "2026-12-25-service-map-callers-left",

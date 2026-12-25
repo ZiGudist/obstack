@@ -162,6 +162,10 @@ test("/app/dashboards and one dashboard under it are live-wired", () => {
 test("/app/infra and /app/costs are live-wired, exactly", () => {
   assert.equal(isLiveWiredRoute("/app/infra"), true);
   assert.equal(isLiveWiredRoute("/app/infra/anything"), false);
+  // A server's own page, whatever its name holds.
+  assert.equal(isLiveWiredRoute("/app/infra/servers/web-1"), true);
+  assert.equal(isLiveWiredRoute("/app/infra/servers/rack%2F2.example"), true);
+  assert.equal(isLiveWiredRoute("/app/infra/servers"), false);
   assert.equal(isLiveWiredRoute("/app/costs"), true);
   assert.equal(isLiveWiredRoute("/app/costs/anything"), false);
 });

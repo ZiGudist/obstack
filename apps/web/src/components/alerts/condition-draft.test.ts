@@ -9,6 +9,8 @@ import {
   chosenFilters,
   conditionFrom,
   draftForSlo,
+  serverAlertHref,
+  startForServer,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
@@ -76,6 +78,30 @@ test("a rule for an objective watches its service, and asks for a threshold", ()
   const all = conditionFrom({ ...draftForSlo(everything), threshold: "5" });
   assert.equal((all as { service: string | null }).service, null);
   assert.ok(validateAlertCondition(all).ok);
+});
+
+test("a rule from a server's page watches that server and no other, and asks for the limit", () => {
+  const metrics = ["system.cpu.utilization", "system.memory.utilization", "system.cpu.load_average.5m", "system.filesystem.utilization", "system.network.io", "system.uptime"];
+  const [cpu, memory, , , network, uptime] = metrics.map((name) => {
+    const { draft } = startForServer("rack/2.example", name)!;
+    const condition = conditionFrom({ ...draft, threshold: draft.threshold || "1" }) as typeof metric;
+    assert.ok(validateAlertCondition(condition).ok, name);
+    assert.deepEqual([condition.metric, condition.filters["host.name"]], [name, "rack/2.example"]);
+    return condition;
+  });
+  // Without the state, the average over all of them is always the same.
+  assert.deepEqual([cpu.filters.state, cpu.agg, cpu.op, memory.filters.state, memory.op], ["idle", "avg", "<", "used", ">"]);
+  assert.deepEqual([network.type, network.agg], ["sum", "rate"]);
+  // The Linux guide's rule for a server that stopped.
+  assert.deepEqual([uptime.agg, uptime.op, uptime.threshold, uptime.window, uptime.onNoData], ["min", "<", 300, "5m", "alert"]);
+  assert.equal(startForServer("web-1", "system.cpu.utilization")!.draft.threshold, "", "the limit is the author's");
+});
+
+test("an address that names no server or no metric of its page starts nothing", () => {
+  assert.equal(startForServer("", "system.uptime"), null);
+  for (const name of ["", "constructor", "worker.queue.depth"]) assert.equal(startForServer("web-1", name), null, name);
+  const url = new URL(serverAlertHref("rack/2?x=1&y", "system.uptime"), "http://x");
+  assert.deepEqual([url.pathname, url.searchParams.get("host"), url.searchParams.get("metric")], ["/app/alerts", "rack/2?x=1&y", "system.uptime"]);
 });
 
 test("choosing a metric sets its type, and an aggregation that this type has", () => {

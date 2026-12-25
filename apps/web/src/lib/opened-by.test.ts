@@ -9,13 +9,13 @@ import { forgetOpener } from "./opened-by";
 const component = (name: string) =>
   readFileSync(path.join(import.meta.dirname, "../components", name), "utf8");
 
-/** Where `forgetOpener(name)` sends the router from this address: nowhere, or to one other. */
-function sentTo(name: string, href: string): string[] {
+/** Where `forgetOpener(...names)` sends the router from this address: nowhere, or to one other. */
+function sentTo(names: string | string[], href: string): string[] {
   const before = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { href } } });
   const sent: string[] = [];
   try {
-    forgetOpener({ replace: (to) => sent.push(to) }, name);
+    forgetOpener({ replace: (to) => sent.push(to) }, ...[names].flat());
   } finally {
     if (before) Object.defineProperty(globalThis, "window", before);
     else Reflect.deleteProperty(globalThis, "window");
@@ -27,6 +27,8 @@ test("what opened something leaves the address, and the rest of the address stay
   const alerts = "http://localhost:3000/app/alerts";
   assert.deepEqual(sentTo("slo", `${alerts}?slo=slo_1`), ["/app/alerts"]);
   assert.deepEqual(sentTo("slo", `${alerts}?slo=slo_1&range=24h#rules`), ["/app/alerts?range=24h#rules"]);
+  // A server's alert is opened by two of them, which leave in one step.
+  assert.deepEqual(sentTo(["slo", "host", "metric"], `${alerts}?host=db-1&metric=system.cpu.utilization&range=24h`), ["/app/alerts?range=24h"]);
   // Opened with the button: there is nothing to take out.
   assert.deepEqual(sentTo("slo", `${alerts}?range=24h`), []);
 });
@@ -35,7 +37,7 @@ test("each surface that an address can open forgets it once it is closed", () =>
   const alerts = component("alerts/AlertsEditor.tsx");
   const button = alerts.slice(alerts.indexOf("export function NewRuleButton"), alerts.indexOf("export function RuleControls"));
   // One way to close, for "close", "cancel" and a rule that was made.
-  assert.match(button, /const close = \(\) => \{[^}]*forgetOpener\(router, "slo"\)/);
+  assert.match(button, /const close = \(\) => \{[^}]*forgetOpener\(router, "slo", "host", "metric"\)/);
   assert.match(button, /onClick=\{form \? close : /);
   assert.match(button, /onDone=\{close\}/);
 

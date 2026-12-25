@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
-import type { MetricAlertCondition } from "@/lib/alert-types";
+import type { AlertCondition, MetricAlertCondition } from "@/lib/alert-types";
 import {
   AlertRefusal,
   createAlertRule,
@@ -10,6 +10,7 @@ import {
   deleteNotificationChannel,
   listAlertEvents,
   listAlertEventsInWindow,
+  listServerAlertEvents,
   listAlertRules,
   listNotificationChannels,
   sendTestNotification,
@@ -386,6 +387,39 @@ test("the alerts leg includes the event AT the window's start and excludes the o
       ["the other tenant's"],
       "the window read leaked across workspaces",
     );
+  });
+});
+
+test("a server's page has the events of the rules that name it, and of no other", { skip }, async () => {
+  await withWorkspacePair(async (a, b) => {
+    const tag = randomBytes(4).toString("hex");
+    const metric = (filters: Record<string, string>): AlertCondition => ({
+      source: "metric",
+      metric: "system.uptime",
+      type: "gauge",
+      agg: "min",
+      window: "5m",
+      op: "<",
+      threshold: 300,
+      filters,
+    });
+    const fired = async (workspaceId: string, name: string, condition: AlertCondition) => {
+      const channel = await withTransaction((q) => createNotificationChannel(workspaceId, channelInput("https://hooks.example.test/x", { name }), q));
+      const rule = await withTransaction((q) => createAlertRule(workspaceId, { ...ruleInput(channel.id), name, condition }, q));
+      await seedEvent(workspaceId, `evt_${tag}_${name}`, name, iso(WINDOW_START, 1000));
+      await queryRows(`UPDATE alert_events SET rule_id = $1 WHERE id = $2`, [rule.id, `evt_${tag}_${name}`]);
+    };
+    await fired(a, "rack/2", metric({ "host.name": "rack/2", state: "idle" }));
+    await fired(a, "another server", metric({ "host.name": "rack" }));
+    await fired(a, "all servers together", metric({}));
+    await fired(a, "log lines", { source: "log", service: null, minSeverity: "error", text: "rack/2", window: "5m", op: ">", threshold: 1 });
+    await fired(b, "the other tenant's", metric({ "host.name": "rack/2" }));
+
+    const read = async (workspaceId: string, from = WINDOW_START) =>
+      (await listServerAlertEvents(workspaceId, "rack/2", from, 11, queryRows)).map((e) => [e.title, e.ruleName]);
+    assert.deepEqual(await read(a), [["rack/2", "rack/2"]]);
+    assert.deepEqual(await read(b), [["the other tenant's", "the other tenant's"]]);
+    assert.deepEqual(await read(a, iso(WINDOW_START, 1001)), [], "it fired before the range");
   });
 });
 

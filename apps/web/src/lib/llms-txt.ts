@@ -2,6 +2,7 @@ import { appHref, appHost } from "./app-href";
 import { SDK_INSTALL } from "@/components/onboarding/snippets";
 import { INTEGRATE_PATH } from "./agent-prompt";
 import { DISCORD_URL, GITHUB_URL } from "./community";
+import { HOSTED_PLANS } from "./plans";
 import { siteOrigin } from "./site";
 
 /** A docs section, with what `llms.txt` says about each page. */
@@ -58,6 +59,12 @@ export function llmsTxt(sections: readonly LlmsSection[]): string {
     "",
     "## About obstack",
     "",
+    link({
+      title: "Pricing",
+      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free and $${HOSTED_PLANS.pro.priceUsd} a month on Pro. What each includes, and what happens at a limit.`,
+      path: "/pricing",
+    }),
+    link({ title: "Contact", description: "Questions, faults and security reports.", path: "/contact" }),
     link({ title: "Changelog", path: "/changelog" }),
     link({ title: "Status", path: "/status" }),
     "",

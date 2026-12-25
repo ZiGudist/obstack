@@ -1,6 +1,6 @@
 import { LOOKS } from "./look";
 
-const PLACES = ["top bar", "headline", "page end", "demo"] as const;
+const PLACES = ["top bar", "headline", "page end", "demo", "pricing", "contact"] as const;
 
 /**
  * What the public website counts besides page views: six events, and every value

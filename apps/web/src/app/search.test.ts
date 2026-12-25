@@ -62,7 +62,7 @@ test("the built pages each name themselves, or name nobody", (t) => {
     titles.set(title, route);
     descriptions.set(description, route);
     assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${route} does not have exactly one h1`);
-    if (route.startsWith("/docs")) assert.ok(llms.includes(`](${site ?? ""}${route})`), `llms.txt does not list ${route}`);
+    if (route !== "/") assert.ok(llms.includes(`](${site ?? ""}${route})`), `llms.txt does not list ${route}`);
 
     if (site === undefined) {
       // Somebody's own copy, or the hosted app: it claims no address, for itself or for us.

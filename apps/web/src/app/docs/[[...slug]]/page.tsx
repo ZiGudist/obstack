@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CommunityLinks } from "@/components/marketing/CommunityLinks";
+import { FooterLinks } from "@/components/marketing/FooterLinks";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { StructuredData } from "@/components/shell/StructuredData";
@@ -82,6 +83,9 @@ export default async function PublicDocsPage({
           </div>
           <div className="flex items-center gap-2 max-sm:gap-1">
             {/* A phone has no room for these here. They are in the footer. */}
+            <Link href="/pricing" className="px-2 text-[13px] font-medium text-mid hover:text-ink max-sm:hidden">
+              Pricing
+            </Link>
             <CommunityLinks className="text-mid max-sm:hidden" />
             <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 max-sm:p-1.5 [&>svg]:h-5 [&>svg]:w-5" />
             <Link
@@ -100,8 +104,9 @@ export default async function PublicDocsPage({
       </main>
 
       <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-8">
           <Wordmark />
+          <FooterLinks />
           <CommunityLinks className="text-mid" />
           <p className="font-mono text-[11px] text-faint">© 2026 obstack</p>
         </div>

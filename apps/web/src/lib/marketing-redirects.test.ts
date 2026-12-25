@@ -16,11 +16,14 @@ function reset(): void {
   delete process.env.OBSTACK_APP_ONLY;
 }
 
-test("the live container image opens on the product; a mock build with the same setting does not", () => {
+test("the live container image opens on the product and sells no hosted plan; a mock build with the same setting does not", () => {
   reset();
   process.env.OBSTACK_APP_ONLY = "1";
   process.env.OBSTACK_DATA_MODE = "live";
-  assert.deepEqual(marketingRedirects(), [{ source: "/", destination: "/app", permanent: false }]);
+  assert.deepEqual(marketingRedirects(), [
+    { source: "/", destination: "/app", permanent: false },
+    { source: "/pricing", destination: "/docs/billing-and-plans", permanent: false },
+  ]);
   process.env.OBSTACK_DATA_MODE = "mock";
   assert.deepEqual(marketingRedirects(), []);
   reset();

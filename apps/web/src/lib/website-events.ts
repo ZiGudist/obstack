@@ -30,6 +30,7 @@ export const WEBSITE_EVENTS = {
   "Came from telegram": {},
   "Came from discord": {},
   "Came from slack": {},
+  "Came from github": {},
   "Came from dev": {},
   "Came from newsletter": {},
   "Came from message": {},

@@ -1,5 +1,6 @@
 import type { AlertCondition, AlertSeverity } from "./alert-types";
 import type { IncidentSeverity } from "./incident-types";
+import type { Unfinished } from "./metrics-types";
 import type { TopReason } from "./span-tree";
 import type { Layer, SpanStatus } from "./types";
 
@@ -36,7 +37,7 @@ export interface PanelSpan {
 export type AgentPanel = { key: string; title: string; href: string | null } & (
   | { kind: "trace"; durationMs: number; status: SpanStatus; spanCount: number; spans: PanelSpan[] }
   | { kind: "logs"; total: number; rows: { ts: number; severity: string; body: string; pod: string; traceId?: string }[] }
-  | { kind: "metric"; series: { name: string; points: { t: string; v: number | null }[] }[] }
+  | { kind: "metric"; series: { name: string; points: { t: string; v: number | null }[] }[]; unfinished?: Unfinished }
   | { kind: "table"; total: number; columns: string[]; rows: { cells: string[]; href?: string; bad?: boolean }[] }
 );
 

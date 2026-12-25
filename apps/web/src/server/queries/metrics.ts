@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  arrivedUntil,
   VALID_AGGS,
   type MetricAgg,
   type MetricCatalogEntry,
@@ -374,8 +375,8 @@ function rowQuantile(row: RollupRow, q: number): number | null {
   return bounds && histogramQuantile(bounds, row.hist_counts, q);
 }
 
-/** `sum_delta / bucket-seconds` per the packet's own rate definition (D363 §3's `metric_points_1m` comment). */
-function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeconds: number): number | null {
+/** A rate is `sum_delta` by the second (D363 §3's `metric_points_1m` comment): `seconds` is how much of the bucket was read. */
+function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, seconds: number): number | null {
   switch (type) {
     case "gauge":
       switch (agg) {
@@ -395,7 +396,7 @@ function pointValue(type: MetricType, agg: MetricAgg, row: RollupRow, bucketSeco
         case "sum":
           return row.sum_delta;
         case "rate":
-          return row.sum_delta / bucketSeconds;
+          return row.sum_delta / seconds;
         default:
           throw new Error(`unreachable: "${agg}" already validated against type "sum"`);
       }
@@ -445,6 +446,11 @@ function hhmmUtc(epochSeconds: number): string {
  * (`floor(epochSeconds / bucketSeconds) * bucketSeconds`), so a grid slot
  * and the SQL row for the same real bucket always carry an identical key to
  * join on.
+ *
+ * What is added up is read to the end of the last minute that has arrived, and the
+ * bucket that runs has a part of its time. A rate is divided by that part. A sum cannot
+ * be made whole, so the result says how much of it is there (`unfinished`). A gauge and
+ * a histogram need neither, and are read up to now.
  */
 export async function queryMetricSeries(
   ch: ScopedClickHouse,
@@ -457,13 +463,13 @@ export async function queryMetricSeries(
     throw new Error(`invalid aggregation "${q.agg}" for metric "${q.metric}" (type "${q.type}")`);
   }
 
-  const nowFlooredS = Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds;
-  const grid = Array.from(
-    { length: numPoints },
-    (_, i) => nowFlooredS - (numPoints - 1 - i) * bucketSeconds,
-  );
+  const nowMs = Date.now();
+  const bucketStart = (epochS: number) => Math.floor(epochS / bucketSeconds) * bucketSeconds;
+  const untilS = q.type === "sum" ? arrivedUntil(nowMs) : bucketStart(nowMs / 1000) + bucketSeconds; // exclusive
+  const lastS = bucketStart(untilS - 1);
+  const grid = Array.from({ length: numPoints }, (_, i) => lastS - (numPoints - 1 - i) * bucketSeconds);
   const sinceS = grid[0];
-  const untilS = nowFlooredS + bucketSeconds; // exclusive upper bound; captures the current, possibly-partial bucket
+  const valueOf = (row: RollupRow) => pointValue(q.type, q.agg, row, Math.min(bucketSeconds, untilS - row.bucket_epoch_s));
 
   const filterEntries = Object.entries(q.filters);
   const params: Record<string, unknown> = {
@@ -503,7 +509,7 @@ export async function queryMetricSeries(
   const highest = new Map(
     [...byGroup].map(([grp, groupRows]) => [
       grp,
-      groupRows.reduce((top, row) => Math.max(top, pointValue(q.type, q.agg, row, bucketSeconds) ?? -Infinity), -Infinity),
+      groupRows.reduce((top, row) => Math.max(top, valueOf(row) ?? -Infinity), -Infinity),
     ]),
   );
   const byHighest = (a: Group, b: Group) => (highest.get(b[0]) ?? 0) - (highest.get(a[0]) ?? 0);
@@ -522,7 +528,7 @@ export async function queryMetricSeries(
     const byBucket = new Map(groupRows.map((row) => [row.bucket_epoch_s, row]));
     const seriesPoints: MetricSeriesPoint[] = grid.map((epochS) => {
       const row = byBucket.get(epochS);
-      return { t: hhmmUtc(epochS), v: row ? pointValue(q.type, q.agg, row, bucketSeconds) : null };
+      return { t: hhmmUtc(epochS), v: row ? valueOf(row) : null };
     });
     return { group: q.groupBy === null ? null : grp, points: seriesPoints };
   });
@@ -532,5 +538,7 @@ export async function queryMetricSeries(
   // `series.length` there instead — always exactly 1, since the fallback
   // above guarantees the one "metric as a whole" series exists.
   const totalGroups = q.groupBy === null ? series.length : byGroup.size;
-  return { series, totalGroups };
+  const minutes = (untilS - lastS) / 60;
+  const unfinished = q.agg === "sum" && minutes < bucketMinutes && series.some((s) => s.points.at(-1)?.v !== null);
+  return { series, totalGroups, ...(unfinished && { unfinished: { minutes, of: bucketMinutes } }) };
 }

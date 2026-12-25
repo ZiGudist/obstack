@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
@@ -17,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { EXPLORE_FILTERS, exploreHref, withoutFilter } from "@/lib/explore-query";
 import {
   HOST_ATTR,
@@ -28,8 +29,10 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { Dashboard } from "@/lib/dashboard-types";
+import { metricNotes } from "@/lib/metric-notes";
 import { fmtTick, seriesUnit, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
+import { EndBar } from "@/components/dash/EndBar";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
 /**
@@ -175,16 +178,8 @@ export function ExploreLive({
 
   const navigate = (next: MetricSeriesQuery) => router.replace(exploreHref(next), { scroll: false });
 
-  const data = useMemo(
-    () =>
-      result?.series[0]?.points.map((p, i) => ({
-        t: p.t,
-        ...Object.fromEntries(
-          result.series.map((s) => [s.group ?? (selected?.name ?? "value"), s.points[i]?.v ?? null]),
-        ),
-      })) ?? [],
-    [result, selected],
-  );
+  const data = useMemo(() => chartRows(result?.series ?? [], result?.unfinished), [result]);
+  const notes = result ? metricNotes(result) : [];
 
   const palette = Object.values(layerColor);
   const seriesNames = (result?.series ?? []).map((s) => s.group ?? (selected?.name ?? "value"));
@@ -359,42 +354,30 @@ export function ExploreLive({
                 <Tooltip
                   content={<MiniTooltip />}
                   cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
+                  payloadUniqBy={onceByName}
                 />
                 {seriesNames.map((name, i) => {
                   const color = palette[i % palette.length];
-                  // dataKey as a function (not the raw name string) avoids recharts/lodash
-                  // treating dots in series names as nested-path separators.
-                  const dataKey = (d: Record<string, number | null>) => d[name];
-                  if (chartType === "area") {
+                  if (chartType === "bar") {
                     return (
-                      <Area
-                        key={name}
-                        type="monotone"
-                        name={name}
-                        dataKey={dataKey}
-                        stroke={color}
-                        fill={color}
-                        fillOpacity={0.14}
-                        strokeWidth={1.5}
-                        dot={false}
-                        connectNulls={false}
-                      />
+                      <Bar key={name} name={name} dataKey={(row: ChartRow) => row.values[i]} fill={color} radius={[3, 3, 0, 0]} shape={EndBar} />
                     );
                   }
-                  if (chartType === "bar") {
-                    return <Bar key={name} name={name} dataKey={dataKey} fill={color} radius={[3, 3, 0, 0]} />;
-                  }
+                  const line = { type: "monotone", name, stroke: color, strokeWidth: 1.5, dot: false, connectNulls: false } as const;
                   return (
-                    <Line
-                      key={name}
-                      type="monotone"
-                      name={name}
-                      dataKey={dataKey}
-                      stroke={color}
-                      dot={false}
-                      strokeWidth={1.5}
-                      connectNulls={false}
-                    />
+                    <Fragment key={name}>
+                      {chartType === "area" ? (
+                        <Area {...line} dataKey={wholePart(i)} fill={color} fillOpacity={0.14} />
+                      ) : (
+                        <Line {...line} dataKey={wholePart(i)} />
+                      )}
+                      {result.unfinished &&
+                        (chartType === "area" ? (
+                          <Area {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} fill={color} fillOpacity={0.06} isAnimationActive={false} />
+                        ) : (
+                          <Line {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} isAnimationActive={false} />
+                        ))}
+                    </Fragment>
                   );
                 })}
               </ChartComp>
@@ -408,6 +391,11 @@ export function ExploreLive({
                 </span>
               ))}
             </div>
+            {notes.map((note) => (
+              <p key={note} className="mt-2 text-[12px] leading-relaxed text-mid">
+                {note}
+              </p>
+            ))}
           </div>
         )}
       </main>

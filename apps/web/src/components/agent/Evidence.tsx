@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AgentPanel } from "@/lib/agent-types";
+import { chartRows, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { fmtClock, fmtMs, fmtVal } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
+import { unfinishedNote } from "@/lib/metric-notes";
 import { barIn, timeSpan } from "@/lib/span-tree";
 import { ParentMark, ParentNotes } from "@/components/trace/ParentNotes";
 
@@ -155,10 +157,7 @@ const LINES = [layerColor.api, layerColor.tool, layerColor.llm, layerColor.infra
 function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> }) {
   const known = panel.series.some((series) => series.points.some((point) => point.v !== null));
   if (!known) return <Nothing>No points in this window.</Nothing>;
-  const rows = panel.series[0].points.map((point, i) => ({
-    t: fmtClock(point.t).slice(0, 5),
-    ...Object.fromEntries(panel.series.map((series, n) => [`s${n}`, series.points[i]?.v ?? null])),
-  }));
+  const rows = chartRows(panel.series, panel.unfinished);
   return (
     <div className="px-2 pt-3 pb-2">
       <ResponsiveContainer width="100%" height={180}>
@@ -172,10 +171,17 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
             labelStyle={{ color: "var(--color-faint)" }}
             itemStyle={{ color: "var(--color-ink)" }}
             formatter={(value) => fmtVal(Number(value))}
+            payloadUniqBy={onceByName}
           />
-          {panel.series.map((series, i) => (
-            <Line key={series.name} dataKey={`s${i}`} name={series.name} stroke={LINES[i % LINES.length]} strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
-          ))}
+          {panel.series.map((series, i) => {
+            const line = { name: series.name, stroke: LINES[i % LINES.length], strokeWidth: 2, dot: false, activeDot: { r: 4 }, isAnimationActive: false };
+            return (
+              <Fragment key={series.name}>
+                <Line {...line} dataKey={wholePart(i)} />
+                {panel.unfinished && <Line {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} />}
+              </Fragment>
+            );
+          })}
         </LineChart>
       </ResponsiveContainer>
       {panel.series.length > 1 && (
@@ -188,6 +194,7 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
           ))}
         </ul>
       )}
+      {panel.unfinished && <p className="px-2 pt-2 text-[12px] text-mid">{unfinishedNote(panel.unfinished)}</p>}
     </div>
   );
 }

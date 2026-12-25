@@ -20,6 +20,7 @@ import {
 import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
+import { metricNotes } from "@/lib/metric-notes";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
 import { KEY_NAME_MAX, issueApiKey, parseKeyName } from "@/server/api-keys";
@@ -225,7 +226,10 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     }
     return guard("get_metric_series", "the metrics store", () =>
       queryMetricSeries(ctx.ch, q).then(
-        (result) => ok(asObject(result)),
+        (result) => {
+          const notes = metricNotes(result);
+          return ok(asObject(notes.length ? { ...result, notes } : result));
+        },
         (error: unknown) => {
           if (error instanceof ReadTimeout) return refusal(TOO_MUCH_DATA);
           throw error;

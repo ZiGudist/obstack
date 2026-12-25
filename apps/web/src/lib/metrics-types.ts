@@ -87,6 +87,19 @@ export interface MetricSeries {
 export interface MetricSeriesResult {
   series: MetricSeries[];
   totalGroups: number;
+  unfinished?: Unfinished;
+}
+
+/** How long a minute is given to arrive before a chart counts it as over. */
+const ARRIVAL_SECONDS = 60;
+
+/** The end of the last minute that is over and has arrived, in seconds since the epoch. What a chart adds up ends there. */
+export const arrivedUntil = (nowMs: number): number => Math.floor((nowMs / 1000 - ARRIVAL_SECONDS) / 60) * 60;
+
+/** The last point of a chart of sums, while its time runs: how many of its minutes are in it. */
+export interface Unfinished {
+  minutes: number;
+  of: number;
 }
 
 /** What stands in the place of a chart whose read the store stopped for taking too long. */

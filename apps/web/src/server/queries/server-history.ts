@@ -10,6 +10,7 @@ import {
   type ServerRange,
   type ServerSeriesRow,
 } from "@/lib/server-history";
+import { arrivedUntil } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
 
@@ -133,9 +134,6 @@ WHERE workspace_id = {workspace_id:String}
   AND last_seen >= {since_s:UInt32} * 1000000000
   AND at IS NOT NULL`;
 
-/** How long a minute is given to arrive before it counts as whole. */
-const ARRIVAL_SECONDS = 45;
-
 /** The server's page over a range, or null when nothing under this name ever reported. */
 export async function queryServerPage(ch: ScopedClickHouse, name: string, range: ServerRange): Promise<ServerPage | null> {
   const [seen] = await ch.queryRows<{ last_seen_s: number }>(forStore(LAST_SEEN_SQL, LAST_SEEN_SQL_PG), {
@@ -144,10 +142,10 @@ export async function queryServerPage(ch: ScopedClickHouse, name: string, range:
   });
   if (!seen) return null;
 
-  const nowS = Date.now() / 1000;
+  const nowMs = Date.now();
   const lastS = Math.floor(seen.last_seen_s / 60) * 60;
-  const quiet = lastS < nowS - INFRA_STALE_MINUTES * 60;
-  const window = serverWindow(range, quiet ? lastS + 60 : Math.floor((nowS - ARRIVAL_SECONDS) / 60) * 60);
+  const quiet = lastS < nowMs / 1000 - INFRA_STALE_MINUTES * 60;
+  const window = serverWindow(range, quiet ? lastS + 60 : arrivedUntil(nowMs));
   const rows = await Promise.all(
     [SERVER_GAUGES, SERVER_COUNTERS, SERVER_CONTAINER_SERIES].map((names) =>
       ch.queryRows<ServerSeriesRow>(forStore(SERIES_SQL, SERIES_SQL_PG), {

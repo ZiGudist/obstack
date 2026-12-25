@@ -140,9 +140,9 @@ test("listMetricCatalog: one scoped read against metric_series, mapped exactly",
 
 const FIXED_NOW_MS = Date.UTC(2030, 0, 1, 0, 0, 0); // already minute/hour-aligned
 
-async function withFixedNow<T>(run: () => Promise<T>): Promise<T> {
+async function withFixedNow<T>(run: () => Promise<T>, nowMs = FIXED_NOW_MS): Promise<T> {
   const real = Date.now;
-  Date.now = () => FIXED_NOW_MS;
+  Date.now = () => nowMs;
   try {
     return await run();
   } finally {
@@ -196,7 +196,8 @@ test("queryMetricSeries: the grid has exactly the contracted width, and an unmat
 test("queryMetricSeries: every contracted range width, and rate = sum_delta / bucket-seconds", async () => {
   // D363 §0 binds all three widths (1h -> 1m/60, 6h -> 5m/72, 24h -> 15m/96)
   // and defines rate as the bucket's delta over the bucket's OWN seconds, so
-  // the same 600 delta reads as a different rate at each width.
+  // the same 600 delta reads as a different rate at each width. It is read when
+  // the bucket is over and its last minute has arrived.
   for (const [range, points, bucketSeconds] of [
     ["1h", 60, 60],
     ["6h", 72, 300],
@@ -222,6 +223,7 @@ test("queryMetricSeries: every contracted range width, and rate = sum_delta / bu
       series: [series],
     } = await withFixedNow(() =>
       queryMetricSeries(ch, { metric: "http.requests", type: "sum", range, agg: "rate", groupBy: null, filters: {} }),
+      FIXED_NOW_MS + (bucketSeconds + 60) * 1000,
     );
     assert.equal(series.points.length, points, `${range} must serve exactly ${points} buckets (D363 §0)`);
     assert.equal(
@@ -230,6 +232,43 @@ test("queryMetricSeries: every contracted range width, and rate = sum_delta / bu
       `${range}: rate must divide the bucket delta by ${bucketSeconds}s, not by anything else`,
     );
   }
+});
+
+test("queryMetricSeries: a counter that adds one a second does not fall at the end of its chart", async () => {
+  // Seven minutes and twenty seconds into the hour. The minute that runs is not over, and
+  // the one before it is still arriving, so six of the last fifteen minutes count.
+  const nowMs = FIXED_NOW_MS + 440_000;
+  const start = FIXED_NOW_MS / 1000;
+  const read = async (range: "1h" | "24h", agg: "sum" | "rate", rows: [at: number, sum_delta: number][]) => {
+    const { ch, calls } = recorder(() => rows.map(([at, sum_delta]) => ({ grp: "", bucket_epoch_s: at, sum_delta })));
+    const result = await withFixedNow(
+      () => queryMetricSeries(ch, { metric: "http.requests", type: "sum", range, agg, groupBy: null, filters: {} }),
+      nowMs,
+    );
+    return { ...result, last: result.series[0].points.slice(-2), untilS: calls[0].params.until_s };
+  };
+
+  const rate = await read("24h", "rate", [[start - 900, 900], [start, 360]]);
+  assert.deepEqual(rate.last, [{ t: "23:45", v: 1 }, { t: "00:00", v: 1 }]);
+  assert.equal(rate.untilS, start + 360);
+  assert.equal(rate.unfinished, undefined, "a rate needs no excuse");
+
+  const sum = await read("24h", "sum", [[start - 900, 900], [start, 360]]);
+  assert.deepEqual(sum.last, [{ t: "23:45", v: 900 }, { t: "00:00", v: 360 }]);
+  assert.deepEqual(sum.unfinished, { minutes: 6, of: 15 });
+
+  const minutes = await read("1h", "sum", [[start + 240, 60], [start + 300, 60]]);
+  assert.deepEqual(minutes.last, [{ t: "00:04", v: 60 }, { t: "00:05", v: 60 }], "a point of one minute is whole or not there");
+  assert.equal(minutes.unfinished, undefined);
+});
+
+test("queryMetricSeries: a gauge is read up to now", async () => {
+  const { ch, calls } = recorder(() => []);
+  const { series, unfinished } = await withFixedNow(
+    () => queryMetricSeries(ch, { metric: "cpu.util", type: "gauge", range: "1h", agg: "avg", groupBy: null, filters: {} }),
+    FIXED_NOW_MS + 440_000,
+  );
+  assert.deepEqual([series[0].points.at(-1)!.t, calls[0].params.until_s, unfinished], ["00:07", FIXED_NOW_MS / 1000 + 480, undefined]);
 });
 
 test("queryMetricSeries: an unknown (name, type) pair is an honest empty result, from the SAME single read as any other query (D384)", async () => {

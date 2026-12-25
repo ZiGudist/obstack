@@ -1,6 +1,7 @@
 import "server-only";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { forStore } from "@/server/telemetry-store";
+import { METRIC_LIST_TIMEOUT_S } from "@/server/queries/metrics";
+import { forStore, unlessLate } from "@/server/telemetry-store";
 
 /**
  * How many series `metric_series` currently counts as active for this
@@ -33,7 +34,10 @@ FROM telemetry.metric_series
 WHERE workspace_id = {workspace_id:String}
   AND last_seen >= telemetry.utc_day_start(0)`;
 
-export async function activeSeriesCount(ch: ScopedClickHouse): Promise<number> {
-  const [row] = await ch.queryRows<{ active: string }>(forStore(ACTIVE_SERIES_SQL, ACTIVE_SERIES_SQL_PG));
+/** The count for a page that opens without it: null when it took too long. */
+export const activeSeriesInTime = (ch: ScopedClickHouse) => unlessLate(activeSeriesCount(ch, METRIC_LIST_TIMEOUT_S));
+
+export async function activeSeriesCount(ch: ScopedClickHouse, timeoutSeconds?: number): Promise<number> {
+  const [row] = await ch.queryRows<{ active: string }>(forStore(ACTIVE_SERIES_SQL, ACTIVE_SERIES_SQL_PG), {}, timeoutSeconds);
   return Number(row?.active ?? 0);
 }

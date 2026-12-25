@@ -106,6 +106,13 @@ test("get_metric_series says that disk traffic over every device has partitions 
   assert.equal("notes" in (await read("device")), false);
 });
 
+test("list_metrics says that the list took too long, and never that there is nothing", async () => {
+  const ctx = { ch: { queryRows: () => Promise.reject(new ReadTimeout("stopped")) } } as unknown as McpContext;
+  const result = await TOOL_DEFINITIONS.list_metrics.handler({} as never, ctx);
+  assert.equal(result.isError, true);
+  assert.match((result.content as { text: string }[])[0].text, /the list of metrics took too long to read/);
+});
+
 test("check_arrival says what was refused last on a key, when and why, in the words of Connections", async () => {
   const at = (minute: string) => new Date(`2026-12-25T${minute}:00.000Z`);
   const key = (id: string, over: Record<string, unknown>) => ({

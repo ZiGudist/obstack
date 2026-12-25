@@ -130,7 +130,8 @@ export function DashboardEditor({
   loads,
 }: {
   dashboard: Dashboard;
-  catalog: MetricCatalogEntry[];
+  /** `null` when the list took too long. */
+  catalog: MetricCatalogEntry[] | null;
   loads: WidgetLoad[];
 }) {
   const router = useRouter();

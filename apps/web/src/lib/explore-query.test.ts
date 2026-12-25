@@ -48,6 +48,17 @@ test("a press on a metric opens its first aggregation, and disk traffic by devic
   assert.equal(openMetric(from, entry("system.disk.io", ["direction"])).groupBy, null);
 });
 
+test("without the list, an address still has the chart that it names", () => {
+  const named = { metric: "http.requests", type: "sum", agg: "rate", range: "6h", group: "route", host: "web-1" };
+  const { offered, query } = readExploreUrl(named, null);
+  assert.deepEqual(query, { metric: "http.requests", type: "sum", range: "6h", agg: "rate", groupBy: "route", filters: { "host.name": "web-1" } });
+  assert.deepEqual(offered.map((m) => [m.name, m.type, m.attrKeys]), [["http.requests", "sum", ["host.name", "route"]]], "and what the page needs to draw it");
+  assert.equal(exploreHref(query!), exploreHref(readExploreUrl(Object.fromEntries(new URLSearchParams(exploreHref(query!).split("?")[1])), null).query!));
+  for (const less of [{}, { metric: "http.requests" }, { type: "sum" }, { metric: "a", type: "set" }, { metric: ["a"], type: "sum" }]) {
+    assert.deepEqual(readExploreUrl(less as never, null), { offered: [], query: null });
+  }
+});
+
 test("one filter comes off and the other stays", () => {
   const query = read("/app/explore?metric=container.restarts&range=24h&host=web-1&container=db").query!;
   assert.deepEqual(read(exploreHref(withoutFilter(query, "host.name"))).query, { ...query, filters: { "container.name": "db" } });

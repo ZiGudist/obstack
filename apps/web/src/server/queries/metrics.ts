@@ -11,7 +11,7 @@ import {
 } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { commonBounds, IS_EXPONENTIAL_PG, sumExponentialCountsPg } from "@/server/queries/exponential-histogram";
-import { forStore } from "@/server/telemetry-store";
+import { forStore, unlessLate } from "@/server/telemetry-store";
 
 type MetricType = "gauge" | "sum" | "histogram";
 
@@ -93,8 +93,17 @@ interface CatalogRow {
   attr_keys: string[];
 }
 
-export async function listMetricCatalog(ch: ScopedClickHouse): Promise<MetricCatalogEntry[]> {
-  const rows = await ch.queryRows<CatalogRow>(forStore(CATALOG_SQL, CATALOG_SQL_PG));
+/**
+ * How long a page waits for what it reads from the list of series. The list grows with
+ * them: 300,000 took one second on Postgres. A chart does not need it.
+ */
+export const METRIC_LIST_TIMEOUT_S = 5;
+
+/** The list for a page that opens without it: null when it took too long. */
+export const metricListInTime = (ch: ScopedClickHouse) => unlessLate(listMetricCatalog(ch, METRIC_LIST_TIMEOUT_S));
+
+export async function listMetricCatalog(ch: ScopedClickHouse, timeoutSeconds?: number): Promise<MetricCatalogEntry[]> {
+  const rows = await ch.queryRows<CatalogRow>(forStore(CATALOG_SQL, CATALOG_SQL_PG), {}, timeoutSeconds);
   return rows.map((row) => ({
     name: row.name,
     type: row.type,

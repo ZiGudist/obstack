@@ -37,16 +37,20 @@ const one = (value: UrlParam): string => (typeof value === "string" ? value.trim
  * With a server or a container in the address, the list has what those report. If
  * nothing here names one, the list stays whole and the chart is empty: the filter
  * is on the page to be taken off.
+ *
+ * `catalog` is null where the list took too long. An address with a metric and its type
+ * still has its chart then, and the list has that one metric.
  */
 export function readExploreUrl(
   params: Record<string, UrlParam>,
-  catalog: MetricCatalogEntry[],
+  catalog: MetricCatalogEntry[] | null,
 ): { offered: MetricCatalogEntry[]; query: MetricSeriesQuery | null } {
   const asked = EXPLORE_FILTERS.filter(({ param }) => one(params[param]) !== "");
-  const narrowed = catalog.filter((m) => asked.every(({ attr }) => m.attrKeys.includes(attr)));
-  const offered = narrowed.length > 0 ? narrowed : catalog;
-
   const [metric, type, agg, group] = [one(params.metric), one(params.type), one(params.agg), one(params.group)];
+  const known = catalog ?? named(metric, type, [...asked.map(({ attr }) => attr), ...(group ? [group] : [])]);
+  const narrowed = known.filter((m) => asked.every(({ attr }) => m.attrKeys.includes(attr)));
+  const offered = narrowed.length > 0 ? narrowed : known;
+
   const selected =
     offered.find((m) => m.name === metric && m.type === type) ?? offered.find((m) => m.name === metric) ?? offered[0];
   if (!selected) return { offered, query: null };
@@ -64,6 +68,10 @@ export function readExploreUrl(
     },
   };
 }
+
+/** What an address alone says about its metric. */
+const named = (name: string, type: string, attrKeys: string[]): MetricCatalogEntry[] =>
+  name && Object.hasOwn(VALID_AGGS, type) ? [{ name, type: type as MetricCatalogEntry["type"], unit: "", lastSeen: "", attrKeys }] : [];
 
 /** The chart a press on a metric in the list opens. Disk traffic is a line for each device, because their sum has partitions in it twice. */
 export const openMetric = (query: MetricSeriesQuery, { name, type, attrKeys }: MetricCatalogEntry): MetricSeriesQuery => ({

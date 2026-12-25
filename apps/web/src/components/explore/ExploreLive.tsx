@@ -21,6 +21,7 @@ import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } 
 import { EXPLORE_FILTERS, exploreHref, openMetric, withoutFilter } from "@/lib/explore-query";
 import {
   HOST_ATTR,
+  LIST_TOO_LATE,
   tooMuchData,
   VALID_AGGS,
   type MetricCatalogEntry,
@@ -136,6 +137,7 @@ function ChipGroup<T extends string>({
 
 export function ExploreLive({
   catalog,
+  listTooLate = false,
   query,
   result,
   seriesCap,
@@ -143,7 +145,9 @@ export function ExploreLive({
   dashboards,
 }: {
   catalog: MetricCatalogEntry[];
-  /** Resolved and deep-link-safe by `explore/page.tsx`; `null` only when the workspace has no metrics yet. */
+  /** The list took too long: `catalog` has the metric of the address, or nothing. */
+  listTooLate?: boolean;
+  /** Resolved and deep-link-safe by `explore/page.tsx`; `null` when the workspace has no metrics yet, or when the list is late and the address names none. */
   query: MetricSeriesQuery | null;
   /** `null` when the store stopped the read for taking too long. */
   result: MetricSeriesResult | null;
@@ -195,6 +199,27 @@ export function ExploreLive({
     </div>
   );
 
+  if (!query && listTooLate) {
+    return (
+      <main className="h-full overflow-y-auto px-5 py-4">
+        <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
+          <p className="text-[13px] text-ink">{LIST_TOO_LATE}</p>
+          <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+            Reload the page to try again. The charts under{" "}
+            <Link href="/app/infra" className="text-ink underline underline-offset-2">
+              Infrastructure
+            </Link>{" "}
+            and on your{" "}
+            <Link href="/app/dashboards" className="text-ink underline underline-offset-2">
+              dashboards
+            </Link>{" "}
+            do not need the list.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   if (catalog.length === 0 || !query) {
     return (
       <div className="flex h-full flex-col">
@@ -243,6 +268,9 @@ export function ExploreLive({
             </button>
           ))}
         </div>
+        {listTooLate && (
+          <p className="mt-2 px-2 text-[12px] leading-relaxed text-mid">{LIST_TOO_LATE} Reload the page to try again.</p>
+        )}
       </aside>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
@@ -252,7 +280,8 @@ export function ExploreLive({
           <div>
             <h1 className="font-display text-[19px] font-semibold text-ink">{query.metric}</h1>
             <p className="mt-0.5 font-mono text-[11px] text-faint">
-              {unitLabel(selected.unit) || selected.type} · last seen {selected.lastSeen}
+              {unitLabel(selected.unit) || selected.type}
+              {selected.lastSeen && ` · last seen ${selected.lastSeen}`}
             </p>
           </div>
           {dashboards && (

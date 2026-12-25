@@ -112,6 +112,9 @@ export interface Unfinished {
   of: number;
 }
 
+/** What a page says where the list of metrics took too long. */
+export const LIST_TOO_LATE = "The list of metrics took too long to read.";
+
 /** What stands in the place of a chart whose read the store stopped for taking too long. */
 export const tooMuchData = (range: MetricRange): string =>
   `This chart is too much data for one read.${range === "1h" ? "" : " Try a shorter range."}`;

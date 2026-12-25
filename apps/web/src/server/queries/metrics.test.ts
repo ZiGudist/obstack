@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { histogramQuantile, listMetricCatalog, queryMetricSeries } from "./metrics";
+import { ReadTimeout } from "@/server/telemetry-store";
+import { histogramQuantile, listMetricCatalog, metricListInTime, queryMetricSeries } from "./metrics";
+import { activeSeriesInTime } from "./series-cap";
 
 // run with: npm test --workspace apps/web -- metrics
 //
@@ -129,6 +131,20 @@ test("listMetricCatalog: one scoped read against metric_series, mapped exactly",
       attrKeys: ["route", "service.name"],
     },
   ]);
+});
+
+test("a page waits five seconds for the list of metrics and for the count of series, and no longer", async () => {
+  const limits: (number | undefined)[] = [];
+  const slow: ScopedClickHouse = {
+    async queryRows(_sql, _params, timeoutSeconds) {
+      limits.push(timeoutSeconds);
+      throw new ReadTimeout("stopped");
+    },
+  };
+  assert.deepEqual([await metricListInTime(slow), await activeSeriesInTime(slow)], [null, null]);
+  assert.deepEqual(limits, [5, 5]);
+  const down: ScopedClickHouse = { queryRows: () => Promise.reject(new Error("down")) };
+  await assert.rejects(metricListInTime(down), /down/, "any other failure is still one");
 });
 
 // ---- queryMetricSeries: grid, honest gaps, agg validity, top-10 groupBy ----

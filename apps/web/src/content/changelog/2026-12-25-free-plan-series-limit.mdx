@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "The hosted free plan takes 3,000 active metric series",
+};
+
+On the hosted free plan, a workspace can now have 3,000 active metric series. It was 25,000. Hosted Pro stays at 25,000, and so does an obstack that you run yourself, however you installed it. A series is one metric with one combination of attributes, and it is active if it sent something since 00:00 UTC. Metrics do not count as events, so nothing else limited what a free workspace could store. Series that are active on the day of this update go on until that day ends, and nothing that is stored is deleted. After that, once 3,000 series are active in a day, data points that would start another one are refused until the next, and Connections says why. The Billing & usage tab in Settings now shows how many series you have today. If you run obstack yourself, the upgrade adds a column to a table in Postgres.

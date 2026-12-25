@@ -191,13 +191,13 @@ buckets.
 **No events.** Only spans and log lines count towards the 50,000 a month of the free
 plan. A node_exporter uses none of them.
 
-What metrics do use is **active series: 25,000 for a workspace**, on every plan. A
-series is one metric with one combination of attributes. A normal node_exporter 1.10
-served 1,085 on our test machine with 15 processors. About 23 of those were for each
-processor, so a server with 4 has about 830, and roughly 30 such servers fill a
-workspace. Many disks, mounts and network cards make it more. If you have no
-node_exporter yet, [the Linux server guide](/docs/guides/linux-server) answers the usual
-questions with about 70 to 120.
+What metrics do use is **active series: 3,000 on the hosted free plan, 25,000 on Pro**
+and on your own install. A series is one metric with one combination of attributes. A normal
+node_exporter 1.10 served 1,085 on our test machine with 15 processors. About 23 of those
+were for each processor, so a server with 4 has about 830. Three such servers fit in the
+hosted free plan, and about 30 in Pro. Many disks, mounts and network cards make it more. If you
+have no node_exporter yet, [the Linux server guide](/docs/guides/linux-server) answers the
+usual questions with about 70 to 120.
 
 - **How many does each exporter make?** Explore, `scrape_samples_scraped`, by
   `service.name`. Every bucket of a histogram counts there, while obstack counts the

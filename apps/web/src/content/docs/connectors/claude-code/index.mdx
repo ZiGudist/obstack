@@ -165,8 +165,9 @@ These settings add content. Leave them out unless you need them:
   reads made 32: 19 for the prompt, and 13 at the start of the session, most of
   them one per loaded plugin.
 - **Metric series.** Each session made 7 metric series of its own, and more models
-  or more kinds of work make more. obstack takes 25,000 active series per workspace,
-  and drops new ones above that. With thousands of sessions a day, set
+  or more kinds of work make more. The hosted [free plan](/docs/billing-and-plans) takes
+  3,000 active series a day, which is about 400 sessions. Pro and your own install take
+  25,000. New series above that are refused. With more sessions than that, set
   `OTEL_METRICS_INCLUDE_SESSION_ID=false`. Per Anthropic's guide, that takes
   `session.id` off metrics and events. We have not tried it.
 - **`deployment.environment.name`** and other labels go in

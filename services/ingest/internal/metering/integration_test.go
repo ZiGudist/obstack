@@ -274,7 +274,17 @@ func TestFlushWritesLedgerAndHealthRows(t *testing.T) {
 	}
 
 	// Past the retention, the same flush that writes the new bucket deletes the
-	// old one — the property that bounds this table with nothing scheduled.
+	// old one — the property that bounds this table with nothing scheduled. Not the
+	// one above: it has refusals, which TestTrimKeepsMinutesWithARefusal is about.
+	clock.advance(time.Minute)
+	minute = clock.t.Truncate(time.Minute)
+	m.RecordAccepted("ws_alice", "key_alice", 1, 0)
+	if err := m.Flush(ctx); err != nil {
+		t.Fatalf("clean-minute Flush: %v", err)
+	}
+	if got := windowAccepted(ctx, t, dsn, "key_alice", minute); got != 1 {
+		t.Errorf("window bucket at %s = %d accepted, want 1", minute, got)
+	}
 	clock.advance(windowRetention + time.Minute)
 	m.RecordAccepted("ws_alice", "key_alice", 2, 0)
 	if err := m.Flush(ctx); err != nil {
@@ -309,7 +319,7 @@ func TestUsageWritesTheRowsAFlushWould(t *testing.T) {
 			t.Fatalf("usage batch: %v", err)
 		}
 	}
-	u := Usage{WorkspaceID: "ws_alice", KeyID: "key_alice", Spans: 3, Logs: 2, Points: 4, DroppedUnsupported: 7, DroppedQuota: 5, DroppedCardinality: 6}
+	u := Usage{WorkspaceID: "ws_alice", KeyID: "key_alice", Spans: 3, Logs: 2, Points: 4, DroppedDecode: 1, DroppedUnsupported: 7, DroppedQuota: 5, DroppedCardinality: 6}
 	send(u)
 	send(u)
 	// A key that is not known is not a row that can be written; the bill still is.
@@ -319,8 +329,8 @@ func TestUsageWritesTheRowsAFlushWould(t *testing.T) {
 		t.Errorf("ledger = %d spans / %d logs, want 7/4: metric points are not billed", spans, logs)
 	}
 	h := healthRow(ctx, t, dsn, "key_alice")
-	if h.accepted != 18 || h.droppedQuota != 10 || h.droppedCardinality != 12 || h.droppedDecode != 0 || h.droppedUnsupported != 14 {
-		t.Errorf("health = %+v, want accepted 18, dropped_unsupported 14, dropped_quota 10, dropped_cardinality 12", h)
+	if h.accepted != 18 || h.droppedQuota != 10 || h.droppedCardinality != 12 || h.droppedDecode != 2 || h.droppedUnsupported != 14 {
+		t.Errorf("health = %+v, want accepted 18, dropped_decode 2, dropped_unsupported 14, dropped_quota 10, dropped_cardinality 12", h)
 	}
 	if h.lastEventAt == nil {
 		t.Error("last_event_at is NULL after accepted records")
@@ -332,6 +342,93 @@ func TestUsageWritesTheRowsAFlushWould(t *testing.T) {
 	}
 	if accepted != 18 || quota != 10 || cardinality != 12 {
 		t.Errorf("windows = %d accepted, %d quota, %d cardinality; want what the health row holds", accepted, quota, cardinality)
+	}
+}
+
+// The refusal that is kept is the later one, whichever receiver writes last, and stays
+// when a good export comes after it. The statement of a receiver from before migration
+// 0022 still works beside it.
+func TestTheLastRefusalSurvivesWhatComesAfter(t *testing.T) {
+	ctx := requirePostgres(t)
+	dsn := migratedSchema(ctx, t)
+	seed(ctx, t, dsn)
+	clock := testClock()
+	early, late := openMeter(ctx, t, dsn, clock), openMeter(ctx, t, dsn, clock)
+
+	early.RecordDropped("ws_alice", "key_alice", DropUnsupported, 1)
+	early.RecordRefusal("ws_alice", "key_alice", "early")
+	clock.advance(time.Minute)
+	refusedAt := clock.t
+	late.RecordDropped("ws_alice", "key_alice", DropUnsupported, 1)
+	late.RecordRefusal("ws_alice", "key_alice", "late")
+	mustFlush(t, late)
+	mustFlush(t, early)
+	clock.advance(time.Minute)
+	late.RecordAccepted("ws_alice", "key_alice", 1, 0)
+	mustFlush(t, late)
+	if err := exec(ctx, t, dsn, `INSERT INTO api_key_health (key_id, workspace_id, accepted, dropped_unsupported, last_event_at)
+		VALUES ('key_alice', 'ws_alice', 1, 1, now())
+		ON CONFLICT (key_id) DO UPDATE SET accepted = api_key_health.accepted + EXCLUDED.accepted,
+			dropped_unsupported = api_key_health.dropped_unsupported + EXCLUDED.dropped_unsupported`); err != nil {
+		t.Fatalf("an older receiver's statement: %v", err)
+	}
+
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var at time.Time
+	var why string
+	if err := conn.QueryRow(ctx, "SELECT last_refused_at, last_refusal FROM api_key_health WHERE key_id = 'key_alice'").Scan(&at, &why); err != nil {
+		t.Fatal(err)
+	}
+	if !at.Equal(refusedAt) || why != "late" {
+		t.Errorf("last refusal = %v %q, want %v %q", at, why, refusedAt, "late")
+	}
+	if h := healthRow(ctx, t, dsn, "key_alice"); h.droppedUnsupported != 3 || h.accepted != 2 {
+		t.Errorf("health = %+v, want 3 refused and 2 accepted", h)
+	}
+}
+
+// The minutes with a refusal outlive the others, up to a bound of their own.
+func TestTrimKeepsMinutesWithARefusal(t *testing.T) {
+	ctx := requirePostgres(t)
+	dsn := migratedSchema(ctx, t)
+	seed(ctx, t, dsn)
+	clock := testClock()
+	m := openMeter(ctx, t, dsn, clock)
+
+	for _, age := range []time.Duration{refusalRetention + time.Hour, 24 * time.Hour} {
+		at := clock.t.Add(-age).Truncate(time.Minute)
+		if err := exec(ctx, t, dsn, `INSERT INTO api_key_health_windows (key_id, workspace_id, bucket_start, accepted, dropped_quota, dropped_unsupported) VALUES
+			('key_alice', 'ws_alice', $1, 5, 5, 0), ('key_alice', 'ws_alice', $2, 5, 0, 1)`, at, at.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remaining := func() (minutes, refused int64) {
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(ctx)
+		if err := conn.QueryRow(ctx, "SELECT count(*), coalesce(sum(dropped_unsupported), 0)::bigint FROM api_key_health_windows").Scan(&minutes, &refused); err != nil {
+			t.Fatal(err)
+		}
+		return minutes, refused
+	}
+	if err := m.TrimWindows(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if minutes, refused := remaining(); minutes != 1 || refused != 1 {
+		t.Errorf("after TrimWindows: %d minutes with %d refused, want yesterday's refusal only", minutes, refused)
+	}
+	// A flush trims the same way.
+	clock.advance(refusalRetention)
+	m.RecordAccepted("ws_alice", "key_alice", 1, 0)
+	mustFlush(t, m)
+	if minutes, refused := remaining(); minutes != 1 || refused != 0 {
+		t.Errorf("a week later: %d minutes with %d refused, want only the one just written", minutes, refused)
 	}
 }
 

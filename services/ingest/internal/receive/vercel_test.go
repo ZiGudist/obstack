@@ -338,6 +338,62 @@ func TestVercelDrainRefusesMalformedPayload(t *testing.T) {
 	}
 }
 
+// answered reads the JSON that the integration routes answer a delivery with.
+func answered(t *testing.T, resp *http.Response) (refused int, message string) {
+	t.Helper()
+	var answer struct {
+		OK      bool   `json:"ok"`
+		Refused int    `json:"refused"`
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || !answer.OK {
+		t.Fatalf("answer = %d %+v, want 200 and ok", resp.StatusCode, answer)
+	}
+	return answer.Refused, answer.Message
+}
+
+// An entry of a wrong type is refused by itself, in both encodings. A delivery with no
+// other entries is still a 200: Vercel says that it tries a failed delivery again and
+// counts it against the drain, and these entries would be refused again every time.
+func TestVercelDrainRefusesOnlyTheEntryOfAWrongType(t *testing.T) {
+	const good = `{"id":"good","message":"m"}`
+	for _, tc := range []struct {
+		name, body string
+		kept       int
+		refused    int64
+		why        string
+	}{
+		{"a field", `[{"id":"1","statusCode":"200"},` + good + `]`, 1, 1, `1 (first field: "statusCode")`},
+		{"a field further in", `[` + good + `,{"id":"1","proxy":{"statusCode":"200"}}]`, 1, 1, `"proxy.statusCode"`},
+		{"NDJSON", good + "\n" + `{"id":7}` + "\n" + good, 2, 1, `"id"`},
+		{"no objects", `[null,"text",` + good + `]`, 1, 2, "2: the first is not a JSON object"},
+		{"nothing else", `[{"id":"1","timestamp":"yesterday"},{"id":"2","timestamp":"today"}]`, 0, 2, `2 (first field: "timestamp")`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, rec, meter := startMetered(t, false, nil)
+			refused, message := answered(t, post(t, srv, httpRequest{
+				path: vercelPath, contentType: contentTypeJSON, body: []byte(tc.body), bearer: "Bearer " + testKey,
+			}))
+			if got := len(drainRecords(t, rec)); got != tc.kept {
+				t.Errorf("consumed %d entries, want the %d good ones", got, tc.kept)
+			}
+			if got := meter.droppedRecords(t, metering.DropDecode); got != tc.refused || refused != int(tc.refused) {
+				t.Errorf("counted %d and answered %d refused, want %d", got, refused, tc.refused)
+			}
+			whys := meter.refusalSentences()
+			if len(whys) != 1 || whys[0] != message || !strings.Contains(message, tc.why) {
+				t.Errorf("the owner reads %q and the answer is %q, want both once, with %s", whys, message, tc.why)
+			}
+			if strings.Contains(message, "yesterday") {
+				t.Errorf("message = %q has a value of the entry in it", message)
+			}
+		})
+	}
+}
+
 // An entry with no usable timestamp is handed on without one, for the mapping to
 // store at the time it arrived.
 func TestVercelDrainKeepsTimestamplessEntries(t *testing.T) {

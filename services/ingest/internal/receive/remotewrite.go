@@ -95,13 +95,13 @@ func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	if message := remoteWriteUnsupported(r.Header); message != "" {
-		s.countDrop(identity, dropUnsupported, 1)
+		s.countDrop(identity, dropUnsupported.because("A request was refused: "+message), 1)
 		http.Error(w, message, http.StatusUnsupportedMediaType)
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
 		if message, ok := tooLarge(err); ok {
 			http.Error(w, message, http.StatusRequestEntityTooLarge)
 			return
@@ -110,12 +110,13 @@ func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, err := remotewrite.Decode(body, maxRequestBytes)
+	if errors.Is(err, remotewrite.ErrTooLarge) {
+		s.countDrop(identity, dropBody(errInflatedTooLarge), 1)
+		http.Error(w, errInflatedTooLarge.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		s.countDrop(identity, dropDecode, 1)
-		if errors.Is(err, remotewrite.ErrTooLarge) {
-			http.Error(w, errInflatedTooLarge.Error(), http.StatusRequestEntityTooLarge)
-			return
-		}
 		http.Error(w, "malformed remote write request: "+err.Error(), http.StatusBadRequest)
 		return
 	}

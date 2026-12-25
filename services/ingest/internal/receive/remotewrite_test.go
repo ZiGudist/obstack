@@ -171,6 +171,9 @@ func TestRemoteWriteRefusedSamples(t *testing.T) {
 	if n := meter.droppedRecords(t, metering.DropCardinality); n != 2 {
 		t.Errorf("%d dropped at the cap, want 2", n)
 	}
+	if whys := meter.refusalSentences(); len(whys) != 1 || !strings.Contains(whys[0], "limit of 25000 active series") {
+		t.Errorf("the key's owner is told %q, want the reason once", whys)
+	}
 }
 
 func TestRemoteWriteUnreadable(t *testing.T) {
@@ -199,6 +202,13 @@ func TestRemoteWriteUnreadable(t *testing.T) {
 		}
 		if len(store.stored) != 0 || len(meter.dropped) != 1 {
 			t.Errorf("%s: %d exports stored and drops %+v, want none and 1", tc.name, len(store.stored), meter.dropped)
+		}
+		says := tc.says
+		if says == "malformed" {
+			says = "could not be read" // the sender alone gets what the decoder said
+		}
+		if whys := meter.refusalSentences(); len(whys) != 1 || !strings.Contains(whys[0], says) {
+			t.Errorf("%s: the key's owner is told %q, want %q once", tc.name, whys, says)
 		}
 	}
 	// The long name of version 1.0.

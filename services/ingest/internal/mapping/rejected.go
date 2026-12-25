@@ -114,7 +114,8 @@ func (r Rejected) Message() string {
 		}
 	}
 	sayTimes := func(kind string, rejected RejectedTimes) {
-		const cause = "Its time reads as %s. Times are in nanoseconds since 1970: check the unit and the clock of the sender."
+		// Vercel and CloudWatch send milliseconds, and their owners read this too.
+		const cause = "Its time reads as %s. OpenTelemetry's times are in nanoseconds since 1970: check the unit and the clock of the sender."
 		say(kind, rejected.Old, fmt.Sprintf("older than %d days, which is as long as obstack keeps anything. "+cause,
 			config.MaxRetentionDays, rejected.OldAt.Format(time.RFC3339)))
 		say(kind, rejected.Ahead, fmt.Sprintf("more than %d days ahead. "+cause,

@@ -52,10 +52,11 @@ func (s *Server) storeTraces(ctx context.Context, identity auth.Identity, td ptr
 			s.meterAccepted(identity, int64(accepted), 0)
 		}
 	}
+	s.recordStoredRefusal(identity, rejected.Message())
 	return rejected, nil
 }
 
-func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.Logs) (rejected mapping.Rejected, err error) {
+func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.Logs, unread unreadEntries) (rejected mapping.Rejected, err error) {
 	shed := 0
 	if s.overQuota(identity.WorkspaceID) {
 		shed = s.sampleLogs(ld)
@@ -63,10 +64,13 @@ func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.
 	records := ld.LogRecordCount()
 	if records == 0 {
 		s.countDrop(identity, dropQuota, shed)
+		s.countDrop(identity, dropUnread, unread.count)
+		s.recordRefusal(identity, unread.message())
 		return rejected, nil
 	}
 	usage := usageOf(identity)
 	usage.Logs, usage.DroppedQuota = int64(records), int64(shed)
+	usage.DroppedDecode, usage.Refusal = int64(unread.count), unread.message()
 	rejected, err = s.cfg.Durable.StoreLogs(ctx, identity.WorkspaceID, ld, usage)
 	if err != nil {
 		return rejected, err
@@ -79,6 +83,8 @@ func (s *Server) storeLogs(ctx context.Context, identity auth.Identity, ld plog.
 			s.meterAccepted(identity, 0, int64(accepted))
 		}
 	}
+	s.countStoredDrop(s.cfg.Durable, identity, dropUnread, unread.count)
+	s.recordStoredRefusal(identity, refusalOf(unread, rejected))
 	return rejected, nil
 }
 
@@ -102,6 +108,7 @@ func (s *Server) storeMetrics(ctx context.Context, store MetricStore, identity a
 			s.meterAcceptedMetrics(identity, int64(accepted))
 		}
 	}
+	s.recordStoredRefusal(identity, rejected.Message())
 	return rejected, nil
 }
 
@@ -118,6 +125,15 @@ func (s *Server) countStoredDrop(store MetricStore, identity auth.Identity, reas
 	}
 }
 
+// recordStoredRefusal is recordRefusal for an export that was stored. A store that counts
+// usage has written the sentence with the rows, and the Meter would write it again. That
+// does no harm, so a caller with a store of its own beside a queue needs no case here.
+func (s *Server) recordStoredRefusal(identity auth.Identity, why string) {
+	if s.cfg.Durable == nil || !s.cfg.Durable.CountsUsage() {
+		s.recordRefusal(identity, why)
+	}
+}
+
 const storeRetryMessage = "storage is not available; retry"
 
 // refuseStore turns a failed write into an answer. A value ClickHouse can never
@@ -127,7 +143,7 @@ const storeRetryMessage = "storage is not available; retry"
 func (s *Server) refuseStore(w http.ResponseWriter, identity auth.Identity, err error) (httpStatus int, code codes.Code, message string) {
 	if errors.Is(err, mapping.ErrUnstorable) {
 		slog.Warn("export refused: unstorable record", "workspace", identity.WorkspaceID, "error", err)
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropDecode.because("A request was refused: a record in it holds a value that cannot be stored."), 1)
 		return http.StatusBadRequest, codes.InvalidArgument, mapping.ErrUnstorable.Error()
 	}
 	slog.Error("export not stored; asked the sender to retry", "workspace", identity.WorkspaceID, "error", err)

@@ -100,6 +100,9 @@ type Meter interface {
 	// the RecordAcceptedMetrics posture, never the ledger, never a quota input.
 	RecordAcceptedChange(workspaceID, keyID string)
 	RecordDropped(workspaceID, keyID string, reason metering.DropReason, records int64)
+	// RecordRefusal is the reason for the drops beside it, in a sentence for the owner of
+	// the key. An empty one records nothing.
+	RecordRefusal(workspaceID, keyID, why string)
 }
 
 // maxRequestBytes caps a single OTLP payload. Exporters batch well below this;
@@ -289,6 +292,7 @@ func (s *Server) consumeTraces(ctx context.Context, workspaceID string, req ptra
 	}
 	rejected = s.cfg.Consumer.ConsumeTraces(ctx, workspaceID, td)
 	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
+	s.recordRefusal(identity, rejected.Message())
 	if accepted := spans - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalTraces).Add(float64(accepted))
 		s.meterAccepted(identity, int64(accepted), 0)
@@ -308,23 +312,32 @@ func tracesResponse(rejected mapping.Rejected) ptraceotlp.ExportResponse {
 
 func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogotlp.ExportRequest) (rejected mapping.Rejected, err error) {
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
-	ld := req.Logs()
+	return s.consumeLogRecords(ctx, identity, req.Logs(), unreadEntries{})
+}
+
+// consumeLogRecords is consumeLogs for a delivery of which some entries could not be
+// read. They are counted here, with the rest, because a delivery that is not stored is
+// sent again and must not count twice.
+func (s *Server) consumeLogRecords(ctx context.Context, identity auth.Identity, ld plog.Logs, unread unreadEntries) (rejected mapping.Rejected, err error) {
 	if s.cfg.Durable != nil {
-		return s.storeLogs(ctx, identity, ld)
+		return s.storeLogs(ctx, identity, ld, unread)
 	}
 
-	if s.overQuota(workspaceID) {
+	if s.overQuota(identity.WorkspaceID) {
 		s.countDrop(identity, dropQuota, s.sampleLogs(ld))
 	}
 
+	s.countDrop(identity, dropUnread, unread.count)
 	records := ld.LogRecordCount()
 	if records == 0 {
+		s.recordRefusal(identity, unread.message())
 		return rejected, nil
 	}
-	rejected = s.cfg.Consumer.ConsumeLogs(ctx, workspaceID, ld)
+	rejected = s.cfg.Consumer.ConsumeLogs(ctx, identity.WorkspaceID, ld)
 	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
+	s.recordRefusal(identity, refusalOf(unread, rejected))
 	if accepted := records - rejected.Total(); accepted > 0 {
-		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalLogs).Add(float64(accepted))
+		metrics.Accepted.WithLabelValues(identity.WorkspaceID, metrics.SignalLogs).Add(float64(accepted))
 		s.meterAccepted(identity, 0, int64(accepted))
 	}
 	return rejected, nil
@@ -361,6 +374,7 @@ func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pme
 	rejected = s.cfg.Consumer.ConsumeMetrics(ctx, workspaceID, md)
 	s.countDrop(identity, dropCardinality, rejected.NewSeries.Count)
 	s.countDrop(identity, dropUnstorable, rejected.Unstorable())
+	s.recordRefusal(identity, rejected.Message())
 	if accepted := points - rejected.Total(); accepted > 0 {
 		metrics.Accepted.WithLabelValues(workspaceID, metrics.SignalMetrics).Add(float64(accepted))
 		s.meterAcceptedMetrics(identity, int64(accepted))
@@ -473,15 +487,33 @@ func (s *Server) overQuota(workspaceID string) bool {
 type dropReason struct {
 	metric string
 	column metering.DropReason
+	// why is for the owner of the key, where a whole request was refused. It must not
+	// hold anything that the sender wrote. It is empty where the records have a sentence
+	// of their own (recordRefusal), and for quota, which is the plan's sampling.
+	why string
 }
 
 var (
-	dropDecode      = dropReason{metrics.ReasonDecode, metering.DropDecode}
-	dropUnsupported = dropReason{metrics.ReasonUnsupported, metering.DropUnsupported}
-	dropQuota       = dropReason{metrics.ReasonQuota, metering.DropQuota}
-	dropUnstorable  = dropReason{metrics.ReasonMapping, metering.DropUnsupported}
-	dropCardinality = dropReason{metrics.ReasonCardinality, metering.DropCardinality}
+	dropDecode      = dropReason{metrics.ReasonDecode, metering.DropDecode, "A request was refused: its body could not be read."}
+	dropUnsupported = dropReason{metrics.ReasonUnsupported, metering.DropUnsupported, "A request was refused: its headers name a format that its address does not take."}
+	dropQuota       = dropReason{metrics.ReasonQuota, metering.DropQuota, ""}
+	dropUnread      = dropReason{metrics.ReasonDecode, metering.DropDecode, ""}
+	dropUnstorable  = dropReason{metrics.ReasonMapping, metering.DropUnsupported, ""}
+	dropCardinality = dropReason{metrics.ReasonCardinality, metering.DropCardinality, ""}
 )
+
+func (r dropReason) because(why string) dropReason {
+	r.why = why
+	return r
+}
+
+// dropBody is dropDecode for a body that err stopped, and names the limit it was over.
+func dropBody(err error) dropReason {
+	if message, ok := tooLarge(err); ok {
+		return dropDecode.because("A request was refused: its " + message + ".")
+	}
+	return dropDecode
+}
 
 // countDrop records records lost after auth, in both places a drop is visible:
 // obstack_ingest_dropped_total for operators and the workspace's health row for
@@ -499,6 +531,15 @@ func (s *Server) countDrop(identity auth.Identity, reason dropReason, records in
 	countDropMetric(identity, reason, records)
 	if s.cfg.Meter != nil {
 		s.cfg.Meter.RecordDropped(identity.WorkspaceID, identity.KeyID, reason.column, int64(records))
+	}
+	s.recordRefusal(identity, reason.why)
+}
+
+// recordRefusal tells the owner of the key why something was refused. OTLP's senders are
+// told in the answer too, but few of them show it to anybody.
+func (s *Server) recordRefusal(identity auth.Identity, why string) {
+	if s.cfg.Meter != nil {
+		s.cfg.Meter.RecordRefusal(identity.WorkspaceID, identity.KeyID, why)
 	}
 }
 

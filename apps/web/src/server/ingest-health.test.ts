@@ -10,13 +10,16 @@ import {
   OverrideLimit,
   PRICE_PER_MTOK_MAX,
   RATE_WINDOW_MINUTES,
+  REFUSAL_DAYS,
   UnknownOverride,
   deletePricingOverride,
   getAcceptedRates,
   getIngestHealth,
+  getRefusals,
   listPricingOverrides,
   parseOverrideMatch,
   parsePricePerMTok,
+  refusalState,
   upsertPricingOverride,
 } from "./ingest-health";
 import type { QueryRows } from "./postgres";
@@ -371,4 +374,56 @@ test("the rate is a separate read from the health rows", async () => {
 
   assert.equal(seen.length, 1, "getIngestHealth must stay one statement");
   assert.doesNotMatch(seen[0].sql, /api_key_health_windows/);
+});
+
+// ---- what was refused, and what came after ----
+
+test("a refusal is over only once records were accepted after it", () => {
+  const now = new Date("2026-08-20T12:00:00Z");
+  const before = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+  const DAY = 24 * 60;
+
+  assert.equal(refusalState(before(DAY), before(3), now), "past");
+  assert.equal(refusalState(before(DAY), before(DAY + 5), now), "refused");
+  assert.equal(refusalState(before(DAY), null, now), "refused");
+  assert.equal(refusalState(before(1), before(30), now), "refused");
+  // The sender's next record may be refused too, so the last minutes are "partly".
+  assert.equal(refusalState(before(5), before(1), now), "partly");
+  // One request with both, whichever of the two ingest stamped last.
+  const mixed = before(DAY);
+  for (const ms of [-1, 0, 1]) {
+    assert.equal(refusalState(mixed, new Date(mixed.getTime() + ms), now), "partly", `${ms} ms`);
+  }
+});
+
+test("the refusals are one read of this workspace, over the days that the page names", async () => {
+  const last = new Date("2026-08-19T09:00:30Z");
+  const { query, seen } = recordingQuery([
+    {
+      key_id: "key_a",
+      refused: "4",
+      first_minute: new Date("2026-08-18T09:00:00Z"),
+      last_refused_at: last,
+      why: "Log records rejected.",
+      last_event_at: new Date("2026-08-20T10:00:00Z"),
+      now: new Date("2026-08-20T10:00:05Z"),
+    },
+  ]);
+  assert.deepEqual(await getRefusals("ws_a", query), new Map([
+    ["key_a", {
+      state: "past",
+      count: 4,
+      first: new Date("2026-08-18T09:00:00Z"),
+      last,
+      why: "Log records rejected.",
+    }],
+  ]));
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0].params, ["ws_a", REFUSAL_DAYS]);
+  assert.match(seen[0].sql, /h\.workspace_id = \$1/);
+  // Sampling is the plan's, not a refusal.
+  assert.doesNotMatch(seen[0].sql, /dropped_quota/);
+  // Settings and the arrival poll do not need the columns that this read does.
+  await getIngestHealth("ws_a", query);
+  assert.doesNotMatch(seen[1].sql, /last_refus/);
 });

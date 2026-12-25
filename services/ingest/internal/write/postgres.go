@@ -58,6 +58,7 @@ func (p *Postgres) StoreTraces(ctx context.Context, workspaceID string, td ptrac
 	rows, rejected := mapping.SpanRows(workspaceID, td, p.prices(workspaceID))
 	usage.Spans -= int64(rejected.Total())
 	usage.DroppedUnsupported += int64(rejected.Unstorable())
+	usage.Refusal = rejected.Message()
 	return rejected, refused(pgtelemetry.StoreSpans(ctx, p.pool, rows, usage.Queue))
 }
 
@@ -68,6 +69,8 @@ func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Lo
 	rows, rejected := mapping.LogRows(workspaceID, ld)
 	usage.Logs -= int64(rejected.Total())
 	usage.DroppedUnsupported += int64(rejected.Unstorable())
+	// The receiver can have refused some already, with a reason of its own.
+	usage.Refusal = strings.TrimSpace(usage.Refusal + " " + rejected.Message())
 	return rejected, refused(pgtelemetry.StoreLogs(ctx, p.pool, rows, usage.Queue))
 }
 
@@ -80,6 +83,7 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 		usage.Points = max(usage.Points-int64(rejected.Total()), 0)
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
 		usage.DroppedUnsupported += int64(rejected.Unstorable())
+		usage.Refusal = rejected.Message()
 		if mapping.HasTotals(rows) {
 			return refused(pgtelemetry.StoreTotals(ctx, p.pool, workspaceID, rows, usage.Queue))
 		}

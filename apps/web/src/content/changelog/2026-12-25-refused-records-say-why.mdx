@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Connections says when and why records were refused",
+};
+
+The Connections page now says when a key last had records refused, how many in the last 7 days, why, and whether records were accepted after that. Before, one refused record left the key on "errors" for good, the same as a sender whose every record is refused. Now a key is healthy again once records are accepted and none was refused for 15 minutes, with a line about what happened. The reason is new for every way of sending, and it matters most for Vercel log drains and the CloudWatch forwarder, because they cannot be told that a part of a delivery was refused. In a delivery from those two, an entry of a wrong type now costs only itself, where it used to cost the whole delivery. JSON that is no CloudWatch delivery now gets a 400; before, it got a 200 and nothing was stored. The reason can name a service, a metric or a span and the time that was wrong, and never holds the text of a log line or an attribute. For what was refused before this update, obstack only has the number. If you run obstack yourself, the upgrade adds two columns to a table in Postgres.

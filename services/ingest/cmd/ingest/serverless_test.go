@@ -613,6 +613,82 @@ func TestServerlessRefusesOnlyTheLogWithAWrongTime(t *testing.T) {
 	}
 }
 
+// lastRefusal reads what the owner of the key is told about the last refusal.
+func (e *slsEnv) lastRefusal(t *testing.T) (at time.Time, why string, decode, unsupported int64) {
+	t.Helper()
+	if err := e.pg.QueryRow(context.Background(),
+		"SELECT coalesce(last_refused_at, 'epoch'), coalesce(last_refusal, ''), dropped_decode, dropped_unsupported FROM api_key_health WHERE key_id = $1",
+		e.keyID).Scan(&at, &why, &decode, &unsupported); err != nil {
+		t.Fatalf("read key health: %v", err)
+	}
+	return at, why, decode, unsupported
+}
+
+// A drain and a forwarder cannot be told that a part of a delivery was refused, so
+// their answer is a 200, or they would send the good entries again. The owner reads it
+// in the key's health: how many, and why.
+func TestServerlessTellsTheOwnerWhatADeliveryLost(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct{ name, path, body, field, onlyBad string }{
+		{"vercel", "/v1/integrations/vercel", fmt.Sprintf(`[{"id":"1","projectId":"shop","message":"secret-1","timestamp":%d},
+			{"id":"2","projectId":"shop","message":"secret-2","timestamp":%d,"statusCode":"secret-3"},
+			{"id":"3","projectId":"shop","message":"good","timestamp":%d}]`, now.UnixMicro(), now.UnixMilli(), now.UnixMilli()), "statusCode",
+			`[{"id":"4","statusCode":"200"}]`},
+		{"cloudwatch", "/v1/integrations/cloudwatch", fmt.Sprintf(`{"messageType":"DATA_MESSAGE","logGroup":"/aws/lambda/shop","logEvents":[
+			{"id":"1","timestamp":%d,"message":"secret-1"},
+			{"id":"2","timestamp":"secret-3","message":"secret-2"},
+			{"id":"3","timestamp":%d,"message":"good"}]}`, now.UnixMicro(), now.UnixMilli()), "timestamp",
+			`{"messageType":"DATA_MESSAGE","logGroup":"/aws/lambda/shop","logEvents":[{"id":4}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := startServerless(t)
+			if resp := e.post(t, tc.path, tc.body); resp.StatusCode != http.StatusOK {
+				t.Errorf("status = %d, want 200: any other has the sender send the good entry again", resp.StatusCode)
+			}
+			if got := e.rows(t, "logs"); got != 1 {
+				t.Errorf("%d rows, want the 1 good entry", got)
+			}
+			if _, logs, accepted := e.usage(t); logs != 1 || accepted != 1 {
+				t.Errorf("ledger = %d logs, accepted = %d; want 1 and 1", logs, accepted)
+			}
+			at, why, decode, unsupported := e.lastRefusal(t)
+			if decode != 1 || unsupported != 1 {
+				t.Errorf("dropped_decode = %d, dropped_unsupported = %d; want 1 and 1", decode, unsupported)
+			}
+			if since := time.Since(at); since < 0 || since > time.Minute {
+				t.Errorf("last_refused_at = %v, want now", at)
+			}
+			for _, want := range []string{fmt.Sprintf("%q", tc.field), `"shop"`, "days ahead"} {
+				if !strings.Contains(why, want) {
+					t.Errorf("last_refusal = %q, want it to say %s", why, want)
+				}
+			}
+			if strings.Contains(why, "secret") {
+				t.Errorf("last_refusal = %q has a value of an entry in it", why)
+			}
+
+			// A good delivery after it leaves the reason and the time as they are.
+			if resp := e.post(t, "/v1/logs", logJSON(time.Now())); resp.StatusCode != http.StatusOK {
+				t.Fatalf("log = %d, want 200", resp.StatusCode)
+			}
+			if atAfter, whyAfter, _, _ := e.lastRefusal(t); !atAfter.Equal(at) || whyAfter != why {
+				t.Errorf("after a good export: %v %q, want still %v %q", atAfter, whyAfter, at, why)
+			}
+
+			// Nothing in this one can be stored, now or on a second try, so it is a 200 too.
+			if resp := e.post(t, tc.path, tc.onlyBad); resp.StatusCode != http.StatusOK {
+				t.Errorf("a delivery of only bad entries = %d, want 200", resp.StatusCode)
+			}
+			if atAfter, whyAfter, decode, _ := e.lastRefusal(t); decode != 2 || !atAfter.After(at) || strings.Contains(whyAfter, "days ahead") {
+				t.Errorf("after only bad entries: dropped_decode = %d, %v %q; want 2 and the new reason", decode, atAfter, whyAfter)
+			}
+			if got := e.rows(t, "logs"); got != 2 {
+				t.Errorf("%d rows at the end, want the 2 good ones", got)
+			}
+		})
+	}
+}
+
 // Spans and data points are refused the same way: the answer has the count and the time
 // as it was read, and only what is stored is billed.
 func TestServerlessRefusesOnlyTheSpanAndThePointWithAWrongTime(t *testing.T) {
@@ -639,6 +715,10 @@ func TestServerlessRefusesOnlyTheSpanAndThePointWithAWrongTime(t *testing.T) {
 		}
 		if got := e.rows(t, want.table); got != 1 {
 			t.Errorf("%s: %d rows, want the 1 with a real time", path, got)
+		}
+		// The owner of the key reads what the sender was told.
+		if _, why, _, _ := e.lastRefusal(t); !strings.Contains(why, want.reads) {
+			t.Errorf("%s: last_refusal = %q, want it to say %q", path, why, want.reads)
 		}
 	}
 	if spans, _, accepted := e.usage(t); spans != 1 || accepted != 2 {

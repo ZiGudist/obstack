@@ -246,6 +246,7 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "components/marketing/CommunityLinks.tsx": "GitHub and Discord, on every public page's header and footer — `CommunityLinks.test.tsx` guards it",
   "components/marketing/FooterLinks.tsx": "the price and the contact page, in every public page's footer — `CommunityLinks.test.tsx` guards it",
   "lib/community.ts": "the addresses those links and the contact page open",
+  "lib/legal.ts": "whether that footer links to the terms and the privacy page — `app/legal.test.ts` guards it",
   "components/shell/LookSwitch.tsx": "the choice of look, in every public page's header and the app's top bar",
   "lib/look.ts": "the three looks and the cookie that keeps the choice — `lib/look.test.ts` guards it",
   "components/shell/Wordmark.tsx": "the wordmark, on the public mount's own header",

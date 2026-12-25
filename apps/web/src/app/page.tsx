@@ -15,6 +15,7 @@ import { StructuredData } from "@/components/shell/StructuredData";
 import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref, appHost } from "@/lib/app-href";
 import { DISCORD_URL, GITHUB_URL } from "@/lib/community";
+import { legalPagesLive } from "@/lib/legal";
 import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { pageMetadata } from "@/lib/site";
 import { homeStructuredData } from "@/lib/structured-data";
@@ -502,6 +503,12 @@ export default function Landing() {
                   Discord
                 </a>
                 <Link href="/contact">Contact</Link>
+                {legalPagesLive() && (
+                  <>
+                    <Link href="/terms">Terms</Link>
+                    <Link href="/privacy">Privacy</Link>
+                  </>
+                )}
               </nav>
               <p>© 2026 obstack</p>
             </footer>

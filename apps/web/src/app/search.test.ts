@@ -23,6 +23,9 @@ const head = (html: string, pattern: RegExp) => pattern.exec(html)?.[1];
 const canonicalOf = (html: string) => head(html, /<link rel="canonical" href="([^"]*)"/);
 const metaOf = (html: string, name: string) => head(html, new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`));
 
+/** Whether the build shows `/terms` and `/privacy` (`lib/legal.ts`): it wrote them, and not as a 404. */
+const legalBuilt = () => JSON.parse(readFileSync(path.join(BUILT, "terms.meta"), "utf8")).status !== 404;
+
 /** Every page a search engine can list, and nothing that is not one. */
 test("every public route is in the sitemap's list, and only those", () => {
   const routes: string[] = [];
@@ -35,7 +38,7 @@ test("every public route is in the sitemap's list, and only those", () => {
   walk(APP, "");
   // A sign-in, an invitation and the demo are nothing to find by searching.
   const notForSearch = (route: string) => /^\/(app|login|signup|invite)(\/|$)/.test(route);
-  const listed = new Set(publicPaths().map((p) => (p === "/docs" || p.startsWith("/docs/") ? "/docs/[[...slug]]" : p)));
+  const listed = new Set(publicPaths(true).map((p) => (p === "/docs" || p.startsWith("/docs/") ? "/docs/[[...slug]]" : p)));
   assert.deepEqual(routes.filter((r) => !notForSearch(r)).sort(), [...listed].sort(), "a public page is missing from lib/public-pages.ts");
 });
 
@@ -47,12 +50,13 @@ test("the built pages each name themselves, or name nobody", (t) => {
     return;
   }
   const site = canonicalOf(htmlOf("/"))?.replace(/\/$/, "");
+  const paths = publicPaths(legalBuilt());
   const sitemap = readFileSync(path.join(BUILT, "sitemap.xml.body"), "utf8");
   const llms = readFileSync(path.join(BUILT, "llms.txt.body"), "utf8");
   const titles = new Map<string, string>();
   const descriptions = new Map<string, string>();
 
-  for (const route of publicPaths()) {
+  for (const route of paths) {
     const html = htmlOf(route);
     const title = head(html, /<title>([^<]*)<\/title>/);
     const description = metaOf(html, "description");
@@ -83,7 +87,7 @@ test("the built pages each name themselves, or name nobody", (t) => {
     assert.ok(!sitemap.includes("<loc>"), "a build with no address lists pages in its sitemap");
     return;
   }
-  assert.equal(sitemap.match(/<loc>/g)?.length, publicPaths().length, "the sitemap lists something else too");
+  assert.equal(sitemap.match(/<loc>/g)?.length, paths.length, "the sitemap lists something else too");
   // The demo's copy of a docs page names the public one as the original.
   assert.equal(canonicalOf(htmlOf("/app/docs/quickstart")), `${site}/docs/quickstart`);
   assert.equal(canonicalOf(htmlOf("/app")), undefined, "the demo inherited a canonical address");

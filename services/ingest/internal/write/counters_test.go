@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -685,5 +686,37 @@ func TestCountersOfAnExportThatWaited(t *testing.T) {
 	}
 	if got := store.counted(t, workspaceID).sum; got != 15 {
 		t.Errorf("%v stored after the retry, want 15", got)
+	}
+}
+
+// The time of an export can also be up while Postgres commits the baselines. Leaving
+// would not stop that, and the growth would be in neither place.
+func TestCountersOfASlowCommit(t *testing.T) {
+	if telemetrytest.Postgres() {
+		return // rows and baselines are one transaction there
+	}
+	store := openCounters(t)
+	workspaceID := newWorkspace(t, store.Store)
+	d := store.instance(t, Config{}).(*Direct)
+	arrived, release := accountstest.HoldCommits(t, store.dsn, "counter_baselines")
+	now := time.Now().UTC()
+	rows, _ := mapping.MetricRows(workspaceID, total{sum: 10}.export(now, now.Add(time.Second)), mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+
+	ctx, expire := context.WithCancel(context.Background())
+	stored := make(chan error, 1)
+	go func() { stored <- d.storeTotals(ctx, slices.Clone(rows)) }()
+	arrived()
+	expire()
+	time.Sleep(20 * time.Millisecond) // for whoever leaves on that
+	release()
+	err := <-stored
+	if err != nil {
+		// Its sender comes back.
+		if err := d.storeTotals(context.Background(), rows); err != nil {
+			t.Fatalf("the retry: %v", err)
+		}
+	}
+	if got := store.counted(t, workspaceID).sum; got != 10 {
+		t.Errorf("%v stored, want 10; the export's error: %v", got, err)
 	}
 }

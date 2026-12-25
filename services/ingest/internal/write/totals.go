@@ -101,8 +101,9 @@ func (w *Writer) insertTotals(ctx context.Context, rows []mapping.MetricRow) err
 // unless step 3 is what failed.
 //
 // ctx is what the export has left after its turn came, which can be next to nothing.
-// Steps 1 and 2 have to do with that, and step 3 has a writeTimeout of its own. Its
-// sender may have given up by then. Its retry stores nothing, and nothing is missing.
+// Steps 1 and 2 have to do with that, except for the COMMIT, and step 3 has a
+// writeTimeout of its own. The sender may have given up by then. Its retry stores
+// nothing, and nothing is missing.
 func (d *Direct) storeTotals(ctx context.Context, rows []mapping.MetricRow) error {
 	sendCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()

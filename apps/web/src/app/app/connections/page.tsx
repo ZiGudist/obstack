@@ -10,6 +10,8 @@ import {
   RATE_WINDOW_MINUTES,
   REFUSAL_DAYS,
 } from "@/server/ingest-health";
+import { asMinute } from "@/lib/format";
+import { shownRefusals } from "@/lib/key-refusals";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { connectedSources } from "@/mock/connectors";
 import { plansApply } from "@/server/plan-limits";
@@ -17,9 +19,6 @@ import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 
 export const metadata: Metadata = { title: "Connections — obstack" };
-
-/** UTC on the server, like every other rendered instant (settings/page.tsx). */
-const asMinute = (at: Date): string => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**
  * The connections hub's reads.
@@ -60,9 +59,7 @@ export default async function ConnectionsPage() {
   ]);
   const refusalsOf = (keyId: string) => {
     const of = refusals.get(keyId);
-    return of
-      ? { ...of, first: of.first ? asMinute(of.first) : null, last: asMinute(of.last) }
-      : null;
+    return of ? shownRefusals(of) : null;
   };
 
   // A field copy and the date formats. The drop counts cross RAW — which of

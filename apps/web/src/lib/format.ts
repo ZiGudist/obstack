@@ -70,6 +70,11 @@ export function timeAgo(iso: string, nowMs: number): string {
   return `${h}h ${m % 60}m ago`;
 }
 
+/** An instant to the minute, "2026-12-25 09:58 UTC". For the server: a page in the browser gets the text. */
+export function asMinute(at: Date): string {
+  return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 export function fmtClock(iso: string): string {
   const d = new Date(iso);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`;

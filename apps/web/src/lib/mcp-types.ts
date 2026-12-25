@@ -208,7 +208,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "check_arrival",
     kind: "setup",
     description:
-      "Whether telemetry has arrived, per key: accepted and dropped counts, the last event time, and the first trace's id",
+      "Whether telemetry has arrived, per key: accepted and dropped counts, the last event time, what was refused last and why, and the first trace's id",
     example: 'check_arrival({ keyId: "key_0011223344556677" })',
   },
 ];
@@ -333,7 +333,7 @@ export const MCP_PROMPTS: readonly McpPromptSpec[] = [
       "Have the user put an ingest key in place. Ask them to issue one in Settings → API keys, with the scope `ingest`, and to write it into their env file or secret store themselves; name the file and the line. Never ask them to paste it to you, and do not open or print that file. If you are connected with a setup-scoped key you can call `issue_ingest_key` instead: tell the user that the new key then comes back into this conversation and stays in its history, and write it to the env file and nowhere else. Never commit the key: check that git ignores the env file.",
       "Apply the recipe: its set-up lines run first, after the env file is loaded and above every other import; the OTEL variables and the service name exactly as the recipe spells them; the placeholder stays in any example file.",
       "Run the app, exercise one request, then call `check_arrival` up to twelve times, five seconds apart. It lists the workspace's keys by name. When the new key's last event time moves, call `get_trace` on the first trace's id and show the layers that landed.",
-      "If nothing arrives, report the drop counters from `check_arrival` and check two things: the endpoint is reachable from where the app runs, and the app was started with the env file that holds the key.",
+      "If nothing arrives, look at the new key's last refusal in `check_arrival`. If there is one, records did arrive and obstack refused them: report its note and its reason, and correct what is sent. If there is none, check two things: the endpoint is reachable from where the app runs, and the app was started with the env file that holds the key.",
     ],
   },
 ];

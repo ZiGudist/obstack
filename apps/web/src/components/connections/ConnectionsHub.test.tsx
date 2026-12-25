@@ -4,6 +4,7 @@ import Module, { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { refusalNote, sourceErrors } from "@/lib/key-refusals";
 
 // run with: npm test --workspace apps/web
 //
@@ -27,11 +28,11 @@ const origLoad = (Module as unknown as { _load: (r: string, ...a: unknown[]) => 
   return origLoad.call(this, request, ...rest);
 };
 
-const { connectedSourcesOf, formatRate, liveSourceStatus, refusalNote, sourceErrors } = createRequire(
+const { connectedSourcesOf, formatRate, liveSourceStatus } = createRequire(
   fileURLToPath(import.meta.url),
 )("./ConnectionsHub.tsx") as typeof import("./ConnectionsHub");
 
-type LiveSource = Parameters<typeof sourceErrors>[0];
+type LiveSource = import("./ConnectionsHub").LiveSource;
 
 const source = (overrides: Partial<LiveSource> & { keyId: string }): LiveSource => ({
   name: "Quickstart",

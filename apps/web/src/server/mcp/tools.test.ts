@@ -5,6 +5,7 @@ import test from "node:test";
 import { z } from "zod";
 import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
 import { KEY_NAME_MAX } from "@/server/api-keys";
+import type { McpContext } from "@/server/mcp/context";
 import { NOT_YET_SERVED, TOOL_DEFINITIONS, noSuch } from "./tools";
 
 const HERE = import.meta.dirname;
@@ -50,6 +51,62 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
   assert.equal(face("issue_ingest_key").safeParse({ name: "x".repeat(KEY_NAME_MAX - 3) }).success, false, "the mcp: prefix must fit inside the name bound");
   assert.equal(face("get_setup_recipe").safeParse({ target: MCP_SETUP_TARGETS[0] }).success, true);
   assert.equal(face("check_arrival").safeParse({}).success, true);
+});
+
+test("check_arrival says what was refused last on a key, when and why, in the words of Connections", async () => {
+  const at = (minute: string) => new Date(`2026-12-25T${minute}:00.000Z`);
+  const key = (id: string, over: Record<string, unknown>) => ({
+    key_id: id,
+    name: id,
+    prefix: "ok_live_1234",
+    revoked_at: null,
+    accepted: "0",
+    dropped_decode: "0",
+    dropped_unsupported: "0",
+    dropped_quota: "0",
+    dropped_cardinality: "0",
+    last_event_at: null,
+    updated_at: at("10:00"),
+    ...over,
+  });
+  const keys = [
+    key("refused", { dropped_unsupported: "1200" }),
+    key("over", { accepted: "40", dropped_unsupported: "1", last_event_at: at("09:59") }),
+    key("sampled", { accepted: "40", dropped_quota: "900", last_event_at: at("09:59") }),
+    key("before-times-were-kept", { accepted: "40", dropped_decode: "3", last_event_at: at("09:59") }),
+  ];
+  const why = "log record 1: its time is in the future";
+  const refusals = [
+    { key_id: "refused", refused: "1200", first_minute: at("08:00"), last_refused_at: at("09:58"), why, last_event_at: null, now: at("10:00") },
+    { key_id: "over", refused: "1", first_minute: at("07:00"), last_refused_at: at("07:00"), why: null, last_event_at: at("09:59"), now: at("10:00") },
+  ];
+  const ctx = {
+    workspaceId: "ws_a",
+    data: { searchTraces: async () => ({ traces: [] }) },
+    query: async (sql: string) => (sql.includes("api_key_health_windows") ? refusals : keys),
+  } as unknown as McpContext;
+
+  const { structuredContent } = await TOOL_DEFINITIONS.check_arrival.handler({}, ctx);
+  const seen = structuredContent as { keys: { keyId: string; lastRefusal: unknown }[] };
+  assert.deepEqual(Object.fromEntries(seen.keys.map((k) => [k.keyId, k.lastRefusal])), {
+    refused: {
+      at: "2026-12-25T09:58:00.000Z",
+      note: "1,200 refused since 2026-12-25 08:00 UTC, the last at 2026-12-25 09:58 UTC. Nothing has been accepted since.",
+      reason: why,
+    },
+    over: {
+      at: "2026-12-25T07:00:00.000Z",
+      note: "1 refused at 2026-12-25 07:00 UTC. Since then records were accepted and none refused.",
+      reason: null,
+    },
+    // The plan's sampling is not a refusal.
+    sampled: null,
+    "before-times-were-kept": {
+      at: null,
+      note: "3 refused earlier. obstack did not keep when and why.",
+      reason: null,
+    },
+  });
 });
 
 test("D650: the miss sentence is the NO_SUCH_* shape", () => {

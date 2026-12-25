@@ -10,8 +10,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -19,6 +21,9 @@ type telemetryStore interface {
 	// metric reads one condition's window. filterKeys are the keys of c.Filters
 	// in a fixed order.
 	metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (metricRow, error)
+	// groups reads what each group of a condition has in its window: the worst that are
+	// over the threshold, and those of told, by their hash, that have anything.
+	groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) ([]groupRow, error)
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
 	// metricArrivals and traceArrivals name the minutes, counted back from now and
@@ -36,6 +41,29 @@ type clickhouseStore struct{ conn driver.Conn }
 // transaction: a read that fails would abort that, and with it the evaluations
 // already written there.
 type postgresStore struct{ pool *pgxpool.Pool }
+
+// pgReadSettings are those of the app's own reads (BEGIN_READ, apps/web/src/server/
+// clickhouse.ts, with the reasons), but for the time that a read may take.
+const pgReadSettings = `
+SET LOCAL statement_timeout = %d;
+SET LOCAL jit = off;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL random_page_cost = 1.1;
+SET LOCAL work_mem = '32MB'`
+
+// read runs one read with pgReadSettings. They need a transaction, because a pooler
+// hands the connection to someone else after it.
+func (s postgresStore) read(ctx context.Context, limit time.Duration, do func(tx pgx.Tx) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // it only read
+	if _, err := tx.Exec(ctx, fmt.Sprintf(pgReadSettings, limit.Milliseconds())); err != nil {
+		return err
+	}
+	return do(tx)
+}
 
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
 // enough: a gauge's average is its sum over its count, whatever the grouping.
@@ -89,9 +117,11 @@ func pgFilterSQL(filterCount int) string {
 }
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys), c.addsHistograms()), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
-		&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
-		&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
+	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, pgMetricSQL(len(filterKeys), c.addsHistograms()), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
+			&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
+			&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
+	})
 	return row, err
 }
 

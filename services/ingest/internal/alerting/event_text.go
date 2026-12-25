@@ -194,7 +194,11 @@ func conditionSummary(c Condition) string {
 	if c.Op == "<" {
 		direction = "below"
 	}
-	summary := fmt.Sprintf("%s, alerting when %s %s", conditionScope(c), direction, formatNumber(c.Threshold))
+	watched := conditionScope(c)
+	if c.GroupBy != nil {
+		watched += ", each " + strings.Join(c.GroupBy, " + ") + " on its own"
+	}
+	summary := fmt.Sprintf("%s, alerting when %s %s", watched, direction, formatNumber(c.Threshold))
 	if c.OnNoData == OnNoDataAlert {
 		summary += " or when no data arrives"
 	}

@@ -15,7 +15,7 @@ import {
   type NotificationChannelRow,
 } from "@/lib/alert-types";
 import { unitLabel } from "@/lib/format";
-import { VALID_AGGS, type AttributeValues, type MetricCatalogEntry } from "@/lib/metrics-types";
+import type { AttributeValues, MetricCatalogEntry } from "@/lib/metrics-types";
 import { forgetOpener } from "@/lib/opened-by";
 import {
   createAlertRule,
@@ -28,16 +28,20 @@ import {
   updateAlertRule,
 } from "./actions";
 import {
+  aggsOf,
   chosenFilters,
   conditionFrom,
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
+  groupChoices,
+  groupHint,
   LOG_SEVERITY_CHOICES,
   logLinesHint,
   logLinesQuery,
   NO_DATA_CHOICES,
   noDataHint,
+  withGroups,
   withMetric,
   type ConditionDraft,
   type FilterDraft,
@@ -248,6 +252,40 @@ function MetricField({
         <option value={TYPED}>another metric…</option>
       </select>
     </label>
+  );
+}
+
+/** What a metric rule watches: all the data together, or each server, container or other group on its own. */
+function GroupsField({
+  draft,
+  catalog,
+  onChange,
+}: {
+  draft: ConditionDraft;
+  catalog: MetricCatalogEntry[] | null;
+  onChange: (groupBy: string[]) => void;
+}) {
+  const [stored] = useState(draft.groupBy);
+  return (
+    <>
+      <label className={LABEL}>
+        watch
+        <select
+          className={`${FIELD} w-full`}
+          value={JSON.stringify(draft.groupBy)}
+          onChange={(e) => onChange(JSON.parse(e.target.value))}
+        >
+          {groupChoices(draft, catalog, stored).map(({ labels, text }) => (
+            <option key={text} value={JSON.stringify(labels)}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+        {groupHint(draft, catalog)}
+      </p>
+    </>
   );
 }
 
@@ -588,7 +626,12 @@ function RuleForm({
               failed={failed}
               onChange={(metric, type) => setDraft((d) => withMetric(d, metric, type))}
             />
-            {select(draft.agg, (v) => set("agg", v), VALID_AGGS[draft.metricType], "agg")}
+            <GroupsField
+              draft={draft}
+              catalog={catalog}
+              onChange={(groupBy) => setDraft((d) => withGroups(d, groupBy))}
+            />
+            {select(draft.agg, (v) => set("agg", v), aggsOf(draft), "agg")}
           </>
         ) : (
           <>
@@ -621,7 +664,12 @@ function RuleForm({
           <LogCount draft={draft} />
         ) : (
           <>
-            {select(draft.onNoData, (v) => set("onNoData", v as ConditionDraft["onNoData"]), NO_DATA_CHOICES, "if no data arrives")}
+            {select(
+              draft.onNoData,
+              (v) => set("onNoData", v as ConditionDraft["onNoData"]),
+              draft.source === "metric" && draft.groupBy.length > 0 ? NO_DATA_CHOICES.slice(0, 1) : NO_DATA_CHOICES,
+              "if no data arrives",
+            )}
             <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
               {noDataHint(draft)}
             </p>

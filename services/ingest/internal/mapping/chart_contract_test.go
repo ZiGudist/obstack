@@ -82,15 +82,12 @@ func TestChartFilesAreByteEqualToTheirSource(t *testing.T) {
 var (
 	roleVerbs        = []string{"get", "list", "watch"}
 	roleSubresources = []string{"nodes/stats"}
-	// The guide's file still has the upstream receiver's whole list. These four read
-	// what the object itself already shows, and run nothing.
-	guideSubresources = append([]string{"namespaces/status", "nodes/spec", "pods/status", "replicationcontrollers/status"}, roleSubresources...)
-	roleListKey       = regexp.MustCompile(`^(?:- )?(apiGroups|resources|verbs|resourceNames|nonResourceURLs):\s*(.*)$`)
+	roleListKey      = regexp.MustCompile(`^(?:- )?(apiGroups|resources|verbs|resourceNames|nonResourceURLs):\s*(.*)$`)
 )
 
 // roleProblems gives back what the rules of one manifest allow beyond reading,
 // and how many rules it saw.
-func roleProblems(manifest string, subresources []string) (problems []string, rules int) {
+func roleProblems(manifest string) (problems []string, rules int) {
 	for _, doc := range strings.Split(manifest, "\n---") {
 		if !regexp.MustCompile(`(?m)^kind: (?:Cluster)?Role$`).MatchString(doc) {
 			continue
@@ -120,7 +117,7 @@ func roleProblems(manifest string, subresources []string) (problems []string, ru
 				case "verbs":
 					ok = slices.Contains(roleVerbs, value)
 				case "resources":
-					ok = value != "*" && value != "secrets" && (!strings.Contains(value, "/") || slices.Contains(subresources, value))
+					ok = value != "*" && value != "secrets" && (!strings.Contains(value, "/") || slices.Contains(roleSubresources, value))
 				case "apiGroups":
 					ok = value != "*"
 				case "resourceNames":
@@ -139,10 +136,7 @@ func roleProblems(manifest string, subresources []string) (problems []string, ru
 func TestRolesOnlyRead(t *testing.T) {
 	root := repoRoot(t)
 	seen := map[string]bool{}
-	for dir, subresources := range map[string][]string{
-		filepath.Join("deploy", "helm", "obstack", "templates"): roleSubresources,
-		filepath.Join("deploy", "collector"):                    guideSubresources,
-	} {
+	for _, dir := range []string{filepath.Join("deploy", "helm", "obstack", "templates"), filepath.Join("deploy", "collector")} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || filepath.Ext(path) != ".yaml" {
 				return err
@@ -151,7 +145,7 @@ func TestRolesOnlyRead(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			problems, rules := roleProblems(string(manifest), subresources)
+			problems, rules := roleProblems(string(manifest))
 			if rules > 0 {
 				seen[filepath.Base(path)] = true
 			}
@@ -182,7 +176,7 @@ func TestRoleProblemsSeesWhatCanRunSomething(t *testing.T) {
 		`resources: ["secrets"]` + "\n    verbs: [\"list\"]",
 	} {
 		manifest := "kind: ClusterRole\nmetadata:\n  name: x\nrules:\n  - apiGroups: [\"\"]\n    " + rule + "\n"
-		if problems, _ := roleProblems(manifest, guideSubresources); len(problems) != 1 {
+		if problems, _ := roleProblems(manifest); len(problems) != 1 {
 			t.Errorf("found %v, not one problem, in:\n%s", problems, manifest)
 		}
 	}

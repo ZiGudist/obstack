@@ -72,7 +72,8 @@ with the time. Below them are:
   with the ones that stopped or restarted
 - its newest error lines, if its logs carry the same `host.name`, as those from
   [the Docker logs guide](/docs/guides/docker-logs) do
-- the alerts of the rules that have its `host.name` in their filter
+- its alerts: of the rules that have its `host.name` in their filter, and of the rules that
+  watch each server
 
 Above most charts is a link to a new alert on that number, for this server. The range is
 in the address, so you can send somebody the page as you see it. A server that went quiet
@@ -105,15 +106,20 @@ Then choose **New rule** and pick the metric from the list. For the second one, 
 | | A disk is filling up | A server went quiet |
 |---|---|---|
 | Metric | `system.filesystem.utilization` | `system.uptime` |
+| Watch | **each server** | everything together |
 | Rule | max over 15 minutes above 0.85 | min over 5 minutes below 300 |
 | If no data arrives | do nothing | **alert me** |
 | Filter | none | `host.name` = the server's name |
 
-The first one covers every disk of every server. The second one fires after about 6
-minutes without data, and also when the server has just restarted.
+The first one covers every disk of every server, also those you add later. Each server
+fires and recovers on its own, and the message names it. Servers that change within 5
+minutes of a message come together in the next one, so ten full disks are not ten
+messages. The second one fires after about 6 minutes without data, and also when the
+server has just restarted.
 
-**Make the second rule once for each server.** Without the filter, a rule watches all
-servers together, and the data has stopped only when none of them reports.
+**Make the second rule once for each server.** A rule that watches each server cannot
+alert when the data of one stops, and without the filter the data has stopped only when no
+server reports.
 
 ## Before you do this in production
 

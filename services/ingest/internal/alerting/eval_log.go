@@ -159,30 +159,15 @@ func (s clickhouseStore) logLines(ctx context.Context, workspaceID string, c Con
 	return row, err
 }
 
-// pgLogSettings are those of the app's own reads (BEGIN_READ, apps/web/src/server/
-// clickhouse.ts, with the reasons) and the limit of this one. They need a
-// transaction, because a pooler hands the connection to someone else after it.
-const pgLogSettings = `
-SET LOCAL statement_timeout = %d;
-SET LOCAL jit = off;
-SET LOCAL max_parallel_workers_per_gather = 0;
-SET LOCAL random_page_cost = 1.1`
-
 func (s postgresStore) logLines(ctx context.Context, workspaceID string, c Condition, window uint32) (row logRow, err error) {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return row, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck // it only read
-	if _, err := tx.Exec(ctx, fmt.Sprintf(pgLogSettings, logEvalTimeout.Milliseconds())); err != nil {
-		return row, err
-	}
 	rank, service, terms := logFilters(c)
 	args := []any{workspaceID, int64(window), rank, service}
 	for _, term := range terms {
 		args = append(args, term)
 	}
-	err = tx.QueryRow(ctx, pgLogLinesSQL(len(terms)), args...).Scan(&row.Lines, &row.Now)
+	err = s.read(ctx, logEvalTimeout, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, pgLogLinesSQL(len(terms)), args...).Scan(&row.Lines, &row.Now)
+	})
 	if refused := (*pgconn.PgError)(nil); errors.As(err, &refused) && refused.Code == "57014" { // query_canceled
 		return row, fmt.Errorf("%w: %w", errLogsTooMany, err)
 	}

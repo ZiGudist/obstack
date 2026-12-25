@@ -380,6 +380,9 @@ func TestAnUnreadableStoreIsAFailedEvaluationAndNotSilence(t *testing.T) {
 	if got := f.rule(ctx, t, rule); got.state != stateOK || !got.nextEvalAt.After(time.Now()) {
 		t.Errorf("rule = %+v, want ok and rescheduled", got)
 	}
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != becauseUnread {
+		t.Errorf("the rule is unchecked because %q, want %q", because, becauseUnread)
+	}
 
 	// The store is back and its window is empty, because nothing could be written
 	// to it either. That is not the sender's silence until senders had their chance.
@@ -388,8 +391,14 @@ func TestAnUnreadableStoreIsAFailedEvaluationAndNotSilence(t *testing.T) {
 	if next := time.Until(f.rule(ctx, t, rule).nextEvalAt); next < 2*time.Minute {
 		t.Errorf("the rule is due again in %s, want the wait on its row for a tick of another process", next)
 	}
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != becauseUnread {
+		t.Errorf("a rule that waits is unchecked because %q, want still %q", because, becauseUnread)
+	}
 	ev.settlesAt.Store(0)
 	wantTitles(t, "after the wait", f.tick(ctx, t, ev, rule), "Queue depth: no data")
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != "" {
+		t.Errorf("the rule was checked and is still unchecked because %q", because)
+	}
 }
 
 // One rule too heavy to answer in time is not the store being down, and must not

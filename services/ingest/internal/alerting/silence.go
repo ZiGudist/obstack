@@ -89,7 +89,7 @@ func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, s
 func (e *Evaluator) evaluateSilence(ctx context.Context, tx pgx.Tx, r claimedRule, cond Condition) (read bool, err error) {
 	if time.Now().UnixNano() < e.settlesAt.Load() {
 		// Written to the row as well, because the next tick may be another process.
-		return true, exec(ctx, tx, rescheduleSQL, r.id, silenceSettle)
+		return true, exec(ctx, tx, postponeSQL, r.id, silenceSettle)
 	}
 
 	window, err := windowSeconds(cond.Window)
@@ -101,7 +101,7 @@ func (e *Evaluator) evaluateSilence(ctx context.Context, tx pgx.Tx, r claimedRul
 		evalsFailed.Inc()
 		slog.Warn("alert rule's last arrivals could not be read",
 			"workspace", r.workspaceID, "rule", r.id, "source", cond.Source, "error", err)
-		return false, e.reschedule(ctx, tx, r.id)
+		return false, unchecked(ctx, tx, r.id, whyUnread(err))
 	}
 	quiet, silent := silentFor(minutesAgo, time.Duration(window)*time.Second)
 	if !silent {

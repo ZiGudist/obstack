@@ -11,6 +11,7 @@ import {
   guideHref,
   type Connector,
 } from "./connectors";
+import { GROUP_KINDS } from "@/lib/alert-groups";
 import { findDocsEntry } from "@/lib/docs/docs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
@@ -113,9 +114,11 @@ test("the kubernetes file sends every metric that its guide counts and names", (
   const sent = [...file.matchAll(/metric_names:\n((?: +- \S+\n)+)/g)].flatMap(([, list]) => list.trim().split(/\s*- /).filter(Boolean));
   const page = guidePage("docs/guides/monitor-kubernetes");
   assert.equal(Number(page.match(/\*\*Explore\*\*: (\d+) metrics/)?.[1]), new Set(sent).size);
-  const alerts = [...page.matchAll(/^\| [^|]+ \| `([a-z0-9_.]+)` \| (?:min|max|avg|last) over /gm)].map(([, metric]) => metric);
+  const alerts = [...page.matchAll(/^\| [^|]+ \| `([a-z0-9_.]+)` \| ([^|]+) \| (?:min|max|avg|last) over /gm)];
   assert.equal(alerts.length, 4);
-  assert.deepEqual(alerts.filter((metric) => !sent.includes(metric)), []);
+  assert.deepEqual(alerts.filter(([, metric]) => !sent.includes(metric)), []);
+  const offered = ["everything together", ...GROUP_KINDS.map((kind) => kind.each)];
+  assert.deepEqual(alerts.filter(([, , watch]) => !offered.includes(watch)), []);
 });
 
 // The share of the memory limit is made in two processors, because a rule cannot read what

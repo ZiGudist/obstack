@@ -32,24 +32,22 @@ metadata:
   name: obstack-cluster
   namespace: obstack-monitor
 ---
-# Read only. `nodes/stats` is the kubelet's usage numbers; the rest names the
-# pod, its Deployment and its node.
+# Read only. `nodes/stats` is the kubelet's usage numbers. `pods` names the pod, its
+# node and its Deployment, whose name is in the name of the pod's ReplicaSet.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: obstack-node
 rules:
   - apiGroups: [""]
-    resources: ["pods", "namespaces", "nodes"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["apps"]
-    resources: ["replicasets"]
+    resources: ["pods"]
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["nodes/stats"]
     verbs: ["get"]
 ---
-# Read only. No Secrets and no ConfigMaps.
+# Read only. No Secrets and no ConfigMaps. This is what the two receivers below watch.
+# If you switch on a metric of volumes, claims or endpoints, add a rule for them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -59,20 +57,11 @@ rules:
     resources:
       - events
       - namespaces
-      - namespaces/status
       - nodes
-      - nodes/spec
-      - persistentvolumeclaims
-      - persistentvolumes
       - pods
-      - pods/status
       - replicationcontrollers
-      - replicationcontrollers/status
       - resourcequotas
       - services
-    verbs: ["get", "list", "watch"]
-  - apiGroups: ["discovery.k8s.io"]
-    resources: ["endpointslices"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]

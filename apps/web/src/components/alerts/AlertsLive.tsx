@@ -4,6 +4,7 @@ import {
   formatAlertCondition,
   type AlertEventRow,
   type AlertRuleRow,
+  type FiringGroups,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
 import type { RuleStart } from "./condition-draft";
@@ -41,8 +42,16 @@ const deliveryStyle = {
   failed: { color: "var(--color-err)", label: "delivery failed" },
 } as const;
 
+/** ": web-3, db-1 and 4 more", or nothing for a rule on everything together. */
+function firingNames(groups: FiringGroups | undefined): string {
+  if (!groups) return "";
+  const rest = groups.all - groups.names.length;
+  return `: ${groups.names.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
 export function AlertsLive({
   rules,
+  firing,
   events,
   channels,
   newRule,
@@ -50,6 +59,8 @@ export function AlertsLive({
   intro,
 }: {
   rules: AlertRuleRow[];
+  /** By the id of a rule that watches each server or container on its own: which of them are firing. */
+  firing?: Map<string, FiringGroups>;
   events: AlertEventRow[];
   channels: NotificationChannelRow[];
   /** What a new rule is to watch, when the address says so. */
@@ -163,10 +174,15 @@ export function AlertsLive({
                         : "never triggered"}
                       {r.state === "firing" && (
                         <span className="ml-1.5" style={{ color: "var(--color-err)" }}>
-                          · firing
+                          · firing{firingNames(firing?.get(r.id))}
                         </span>
                       )}
                     </p>
+                    {r.unchecked && (
+                      <p className="mt-0.5 font-mono text-[10px]" style={{ color: "var(--color-warn)" }}>
+                        not checked since {r.unchecked.since.slice(0, 16).replace("T", " ")} UTC: {r.unchecked.why}
+                      </p>
+                    )}
                     {r.runbook && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <span className="flex items-center gap-1 rounded-[4px] border border-line bg-raised px-1.5 py-0.5 font-mono text-[9.5px] text-mid">

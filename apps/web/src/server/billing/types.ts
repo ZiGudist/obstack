@@ -63,13 +63,14 @@ export interface CreatedCheckout {
 
 /**
  * A checkout as we read it back — the TRIGGER and its binding proof, and no
- * more (D195). Polar's five states collapse to three because three is all the
- * reconciler does anything with: still going, paid, over. It carries no plan and
+ * more (D195). Polar's five states collapse to four: not started, being paid,
+ * paid, over. `confirming` is apart from `open` for the return path alone, which
+ * waits a moment for a payment that is on its way. It carries no plan and
  * no ids, because a finished checkout no longer writes a plan row from itself:
  * it is the doorbell that makes `reconcileCheckout` re-read the subscription's
  * present state through `getSubscriptionState` and converge to exactly that.
  *
- * `externalCustomerId` is the workspace the checkout was created for, and it is
+ * `workspaceId` is the workspace the checkout was created for, and it is
  * on this interface for one reason: the checkout id arrives on the return path
  * as a URL parameter, so it is caller-supplied. Without the workspace to compare
  * it against, pasting someone else's succeeded checkout id would drive a sync
@@ -77,8 +78,8 @@ export interface CreatedCheckout {
  * that before it reads any rail state (D148/D176).
  */
 export interface CheckoutState {
-  status: "open" | "succeeded" | "expired";
-  externalCustomerId?: string;
+  status: "open" | "confirming" | "succeeded" | "expired";
+  workspaceId?: string;
 }
 
 /**
@@ -111,6 +112,27 @@ export class UnknownCheckout extends Error {
     super(`no checkout ${JSON.stringify(checkoutId)}`, options);
     this.name = "UnknownCheckout";
   }
+}
+
+/**
+ * Billing was asked for something this deployment has no setting for yet: a
+ * token, a product, a webhook secret. Its own type so the settings page can say
+ * "you can't pay here yet" instead of "that didn't work", which would send a
+ * customer to press the same button again. The message names the variable and
+ * the mode, never a value.
+ */
+export class BillingNotConfigured extends Error {
+  constructor(variable: string, mode: BillingMode) {
+    super(`${variable} is required when OBSTACK_BILLING_MODE=${mode}`);
+    this.name = "BillingNotConfigured";
+  }
+}
+
+/** What opening the customer's own billing page asks for. The workspace is the caller's session, never a form field. */
+export interface PortalRequest {
+  workspaceId: string;
+  /** An app-relative path — where the portal's back button leads. */
+  returnPath: string;
 }
 
 /**
@@ -161,9 +183,9 @@ export type WebhookEvent =
   | { consumed: "none"; type: string };
 
 /**
- * The five calls, and the whole of what billing can do. `verifyWebhook` is
- * synchronous because both implementations verify in-process — the real one
- * through the SDK's `validateEvent`, the fake through an HMAC — and it THROWS on
+ * The six calls, and the whole of what billing can do. `verifyWebhook` verifies
+ * in-process on both implementations — the real one through the SDK's
+ * `validateEvent`, which is async, the fake through an HMAC — and it REJECTS on
  * a bad signature rather than returning a verdict, so a caller cannot forget to
  * check one.
  */
@@ -178,6 +200,13 @@ export interface BillingClient {
    * only makes this read happen.
    */
   getSubscriptionState(workspaceId: string): Promise<SubscriptionState>;
+  /**
+   * A link to the customer's own page at the billing rail: cancel, change the
+   * card, read invoices. It signs its holder in, so it is made on request, sent
+   * straight to the browser, and never logged or stored. It rejects rather than
+   * open a page that shows what another workspace bought.
+   */
+  createPortalSession(request: PortalRequest): Promise<{ url: string }>;
   ingestUsage(events: UsageEvent[]): Promise<UsageIngestResult>;
-  verifyWebhook(rawBody: string, headers: Record<string, string>): WebhookEvent;
+  verifyWebhook(rawBody: string, headers: Record<string, string>): Promise<WebhookEvent>;
 }

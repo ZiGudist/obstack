@@ -117,8 +117,8 @@ export async function syncPlanFromRail(
  *  - a checkout belonging to a DIFFERENT workspace is refused, and refused
  *    before the rail is read for a plan. Without that comparison, pasting a
  *    stranger's succeeded checkout id would drive a sync of your workspace off
- *    their session — the checkout's own external customer is the owner pin
- *    (D148), and only the rail can set it. That line is the security tripwire,
+ *    their session — the workspace the checkout was made for is the owner pin
+ *    (D148), and only our token can set it. That line is the security tripwire,
  *    and a tripwire nobody can read is not one, so a test asserts it.
  *
  * Every refusal logs its reason and exactly its reason (D168's refuse-loudly
@@ -165,7 +165,7 @@ export async function reconcileCheckout(
     throw error;
   }
 
-  if (state.status === "open") {
+  if (state.status === "open" || state.status === "confirming") {
     console.warn(`[billing] checkout ${id} is still pending — not reconciled`);
     return { applied: false };
   }
@@ -174,7 +174,7 @@ export async function reconcileCheckout(
     return { applied: false };
   }
 
-  if (state.externalCustomerId && state.externalCustomerId !== workspaceId) {
+  if (state.workspaceId && state.workspaceId !== workspaceId) {
     console.error(`[billing] checkout ${id} belongs to another workspace — not reconciled`);
     return { applied: false };
   }
@@ -200,15 +200,50 @@ export async function reconcileCheckout(
  * binding proofs and the `syncPlanFromRail` inside them share this one
  * connection and its lock, so no rail-read→plan-write on this path runs on a
  * pooled connection where the lock would be a no-op (the F6 return-path defect).
+ *
+ * The browser can be back before Polar has finished the payment, and "we
+ * couldn't confirm that" is the wrong thing to read a second after paying. So a
+ * payment on its way gets a few seconds first, BEFORE the transaction: the wait
+ * holds no connection and no lock.
  */
 export async function reconcileCheckoutReturn(
   checkoutId: string,
   workspaceId: string,
   billing: BillingClient = getBilling(),
+  waitMs = RETURN_WAIT_MS,
 ): Promise<ReconcileResult> {
+  await paymentSettled(checkoutId, billing, waitMs);
   return withTransaction((query) =>
     reconcileCheckout(checkoutId, workspaceId, query, billing),
   );
+}
+
+/** How often, and how far apart, the return path asks after a payment on its way. */
+const RETURN_TRIES = 5;
+const RETURN_WAIT_MS = 1000;
+
+async function paymentSettled(checkoutId: string, billing: BillingClient, waitMs: number): Promise<void> {
+  for (let attempt = 1; attempt < RETURN_TRIES; attempt += 1) {
+    try {
+      if ((await billing.getCheckout(checkoutId)).status !== "confirming") return;
+    } catch {
+      // `reconcileCheckout` reads the same checkout next, and answers for the failure.
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+/**
+ * Converge one workspace outside any checkout, in a transaction of its own. For
+ * the workspace whose row says free while the rail says paid: neither the return
+ * nor the webhook reached us, and the customer is about to be sold it again.
+ */
+export async function convergePlan(
+  workspaceId: string,
+  billing: BillingClient = getBilling(),
+): Promise<string> {
+  return withTransaction((query) => syncPlanFromRail(workspaceId, query, billing));
 }
 
 /**
@@ -234,7 +269,11 @@ function quoteId(checkoutId: string): string {
  * inline — one read and one statement do not need a queue (D169), and Polar's
  * 10s timeout is not close.
  */
-export async function applyWebhook(event: WebhookEvent, query: TxQuery): Promise<void> {
+export async function applyWebhook(
+  event: WebhookEvent,
+  query: TxQuery,
+  billing: BillingClient = getBilling(),
+): Promise<void> {
   // `query` is a `TxQuery`, so the convergence's `pg_advisory_xact_lock` is held
   // across its rail read and plan write (D198/D199). The webhook route is
   // applyWebhook's only caller and runs it INSIDE its own `withTransaction`
@@ -244,7 +283,7 @@ export async function applyWebhook(event: WebhookEvent, query: TxQuery): Promise
   // the lock would serialize nothing, does not typecheck here, so the webhook
   // path's serialization no longer rests on caller convention (D199).
   if (event.consumed === "checkout") {
-    if (event.succeeded) await reconcileCheckout(event.checkoutId, event.workspaceId, query);
+    if (event.succeeded) await reconcileCheckout(event.checkoutId, event.workspaceId, query, billing);
     return;
   }
   if (event.consumed === "plan") {
@@ -252,6 +291,6 @@ export async function applyWebhook(event: WebhookEvent, query: TxQuery): Promise
     // re-delivered or reordered `active` must not re-grant a subscription the
     // present has since revoked, so we read the present rather than apply the
     // event (B2-2).
-    await syncPlanFromRail(event.workspaceId, query);
+    await syncPlanFromRail(event.workspaceId, query, billing);
   }
 }

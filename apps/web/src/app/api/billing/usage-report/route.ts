@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { getBilling, metersUsage, runReporterOnce } from "@/server/billing";
+import { metersUsage, runReporterOnce } from "@/server/billing";
 import { queryRows } from "@/server/postgres";
 
 /**
@@ -22,7 +22,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!isCron(request.headers.get("authorization"))) return new Response(null, { status: 401 });
 
   try {
-    const run = await runReporterOnce({ query: queryRows, billing: getBilling() });
+    const run = await runReporterOnce({ query: queryRows });
     return Response.json({ reported: true, ...run });
   } catch (error) {
     // Logged for us, bare for the caller — the next call re-sends the same 24 hours.

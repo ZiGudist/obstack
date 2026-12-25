@@ -69,6 +69,30 @@ test("fake billing is a 200 no-op that says so", async () => {
   untouched();
 });
 
+test("before payment is set up the report is quiet, and it is loud once a customer depends on it", async () => {
+  const token = process.env.POLAR_ACCESS_TOKEN;
+  delete process.env.POLAR_ACCESS_TOKEN;
+  const logged = mock.method(console, "error", () => {});
+  try {
+    // Nobody has paid, so there is nothing to send and nothing is wrong.
+    const quiet = await get(`Bearer ${SECRET}`);
+    assert.equal(quiet.status, 200);
+    assert.deepEqual(await quiet.json(), { reported: true, events: 0, inserted: 0, duplicates: 0 });
+    assert.equal(logged.mock.callCount(), 0);
+
+    // Somebody has, and the token is gone.
+    const hour = new Date(Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 3 * HOUR_MS);
+    ledger.mock.mockImplementationOnce(async () => ({
+      rows: [{ workspace_id: "ws_paying", period_start: hour, spans: "7", logs: "3" }],
+    }));
+    assert.equal((await get(`Bearer ${SECRET}`)).status, 500);
+    assert.match(String(logged.mock.calls[0]?.arguments[0]), /usage report failed: POLAR_ACCESS_TOKEN is required/);
+  } finally {
+    logged.mock.restore();
+    process.env.POLAR_ACCESS_TOKEN = token;
+  }
+});
+
 test("the right secret runs the report once: one ledger read, one call to Polar", async () => {
   const hour = new Date(Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 3 * HOUR_MS);
   ledger.mock.mockImplementationOnce(async () => ({

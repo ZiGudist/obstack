@@ -39,7 +39,7 @@ function planWrites() {
 const delivery = (type: string) =>
   JSON.stringify({
     type,
-    data: { id: "sub_qa_a2", customerId: `cus_${WS}`, customer: { externalId: WS } },
+    data: { id: "sub_qa_a2", customer_id: `cus_${WS}`, customer: { external_id: WS } },
   });
 
 const post = async (body: string, headers: Record<string, string>): Promise<Response> => {

@@ -2763,7 +2763,7 @@ try {
     "both nodes and every fresh pod render, each pod drilling to its OWN logs filter (D61)",
     k8s.nodeNames.every((n) => infra.html.includes(n)) &&
       k8s.podNames.every((p) => infra.html.includes(`exit-ns/${p}`)) &&
-      k8s.podNames.every((p) => infra.html.includes(`href="/app/logs?pod=${p}"`)),
+      k8s.podNames.every((p) => infra.html.includes(`href="/app/logs?namespace=exit-ns&amp;pod=${p}"`)),
     `missing: ${[...k8s.nodeNames, ...k8s.podNames].filter((n) => !infra.html.includes(n)).join(", ") || "none"}`,
   );
   /** A pod's own row, from its name cell to the end of the row: "5" and
@@ -4860,6 +4860,9 @@ try {
     // live-wired and this list never named (D565).
     "/app/costs",
     "/app/infra",
+    // One server's own page. Which name it is makes no difference to a browser with no
+    // session: it is sent away before the name is looked up.
+    "/app/infra/servers/any-server",
     // S6.3 (D21/D367): the dashboards list and one dashboard's own page joined
     // that list this sprint, and the id below is the row alice actually holds —
     // an anonymous browser must not reach it either.

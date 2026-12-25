@@ -92,7 +92,7 @@ export function needsLook(s: InfraSnapshot, restarts: RestartCounts | null, nowM
     add("node", node.name, infraHref(node.name), [
       ...(node.ready === false ? [[DOWN, "not ready"] as const] : []),
       ...(node.memoryPressure || memory >= LOOK_MEMORY_FROM
-        ? [[MEMORY, memory > 0 ? `memory ${pct(memory)}` : "memory is short"] as const]
+        ? [[MEMORY, !node.memoryPressure ? `memory ${pct(memory)}` : memory > 0 ? `short of memory at ${pct(memory)}` : "short of memory"] as const]
         : []),
     ]);
   }

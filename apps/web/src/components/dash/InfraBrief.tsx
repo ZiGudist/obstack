@@ -115,7 +115,7 @@ function List({ items, restarts }: { items: InfraLook[]; restarts: string | null
               <span className="min-w-0 flex-1 basis-[170px] truncate text-mid group-hover:text-ink" title={item.name}>
                 {item.name}
               </span>
-              <span className="max-w-full wrap-anywhere max-sm:w-full max-sm:pl-[78px]" style={{ color: `var(--color-${item.down ? "err" : "warn"})` }}>
+              <span className="max-w-full wrap-anywhere max-sm:w-full max-sm:pl-[78px] sm:ml-auto sm:text-right" style={{ color: `var(--color-${item.down ? "err" : "warn"})` }}>
                 {item.words}
               </span>
             </Link>

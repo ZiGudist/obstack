@@ -103,3 +103,16 @@ test("every line leads to the thing it is about", () => {
     ["pod", "/app/infra#shop/p"],
   ]);
 });
+
+test("a node that Kubernetes calls short of memory says so, also below the list's own limit", () => {
+  const at = (share: number | null, memoryPressure: boolean) =>
+    needsLook(
+      snapshot({ nodes: [node("n1", { memoryPressure, memWorkingSetBytes: share === null ? null : share * 100, memAllocatableBytes: 100 })] }),
+      new Map(),
+      NOW,
+    ).map(({ words }) => words);
+  assert.deepEqual(at(0.86, true), ["short of memory at 86%"]);
+  assert.deepEqual(at(null, true), ["short of memory"]);
+  assert.deepEqual(at(0.93, false), ["memory 93%"]);
+  assert.deepEqual(at(0.86, false), []);
+});

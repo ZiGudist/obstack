@@ -214,7 +214,7 @@ test("the rendered body links stay on the mount the reader is on", (t) => {
       checkedBodyLinks++;
     }
   }
-  assert.equal(checkedBodyLinks, 244, /* S8.1 T5: /docs/mcp's three body links; chart 0.7.0: the helm page's four; D715: the accounts page's three and the index's one; the agent: its page's two, Explain's one, the absences page's one and the accounts page's one; the one-command install: its page's two and one each from quickstart, the development stack, billing, retention and Explain; /docs/coding-agents' three and one each from the index, quickstart and /docs/mcp; quickstart's one to BYO OTel; the connectors: 25, as counted in the first test; the guides and the comparisons: 71, the same way */ "the corpus's link count changed — update this deliberately");
+  assert.equal(checkedBodyLinks, 249, /* S8.1 T5: /docs/mcp's three body links; chart 0.7.0: the helm page's four; D715: the accounts page's three and the index's one; the agent: its page's two, Explain's one, the absences page's one and the accounts page's one; the one-command install: its page's two and one each from quickstart, the development stack, billing, retention and Explain; /docs/coding-agents' three and one each from the index, quickstart and /docs/mcp; quickstart's one to BYO OTel; the connectors: 25, as counted in the first test; the guides and the comparisons: 71, the same way */ "the corpus's link count changed — update this deliberately");
 });
 
 // ───────────────────────────────────────────────── the fragment half (R1 B)

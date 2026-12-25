@@ -24,18 +24,21 @@ import {
   SERVER_NETWORK_METRIC,
   type InfraContainer,
   type InfraContainers,
+  type InfraLate,
   type InfraNode,
   type InfraPod,
   type InfraServer,
   type InfraSnapshot,
   type PodPhase,
   type RecKind,
+  type RestartCounts,
+  type Rightsizing,
   type RightsizingRec,
 } from "@/lib/infra-types";
 import { CONTAINER_ATTR as DOCKER_CONTAINER_ATTR, HOST_ATTR } from "@/lib/metrics-types";
 import { ALWAYS_FULL } from "@/lib/server-history";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { forStore } from "@/server/telemetry-store";
+import { forStore, ReadTimeout } from "@/server/telemetry-store";
 import { queryHostsWithLogs } from "./logs";
 
 /**
@@ -45,16 +48,16 @@ import { queryHostsWithLogs } from "./logs";
  * in the rollup's MERGED `attributes` map (D375) rather than in columns of its
  * own.
  *
- * Five statements, all `GROUP BY` the series key with the matching combinators
+ * Four statements, all `GROUP BY` the series key with the matching combinators
  * (never FINAL, never a bare SELECT — the D7 house rule the 0005 DDL restates):
- * the FRESH state of every series, the 24h peaks the right-sizing
- * recommendations are made of, who reported in the last days, the servers'
+ * the FRESH state of every series, who reported in the last days, the servers'
  * network traffic, and the Docker containers of the last day. Everything after
  * that — which series belongs to which server, node, pod and container, the caps,
  * the totals and the recs — is TypeScript over at most a few thousand rows (the
  * ingest series cap is at most 25k per workspace per day, and this reads a slice of it by
- * name). Two more are asked about what is shown only: who has logs, and how often
- * a container restarted.
+ * name). Three more are asked about what is shown only: who has logs, how often a
+ * container restarted, and the 24h peaks the right-sizing recommendations are made
+ * of. The last two take longer than the rest, and nothing waits for them.
  *
  * There is NO `service` predicate anywhere below, deliberately: none of the
  * three receivers emits a `service.name`, so every series here has
@@ -64,6 +67,13 @@ import { queryHostsWithLogs } from "./logs";
  * Every `null` this module returns means "no fresh series for this key" (D13),
  * never 0: a node whose cluster leg is off has `ready: null`, not `false`.
  */
+
+/**
+ * How long a read of a whole day may take, in seconds. Longer than other reads that
+ * are given up on: nothing on the page waits for it, and a first read with nothing
+ * in memory gets every page from the disk.
+ */
+const INFRA_DAY_TIMEOUT_S = 10;
 
 /** The whole whitelist (D450), bound as one parameter — never spelled into the SQL (D11). */
 const CONTAINER_GAUGES = [CONTAINER_METRICS.memory, CONTAINER_METRICS.memoryLimit, CONTAINER_METRICS.cpu, CONTAINER_METRICS.uptime];
@@ -146,27 +156,31 @@ CROSS JOIN LATERAL (
 WHERE workspace_id = {workspace_id:String}
   AND name = ANY ({names:Array(String)})`;
 
+/**
+ * This one and the restarts read a whole day of many series, so they run in one
+ * pass (`ReadPlan`): all series are looked up at once, and still by their hash.
+ */
 const CONTAINER_WINDOW_SQL_PG = `
-SELECT
-    name,
-    attributes,
-    peak,
-    first_bucket_s,
-    last_bucket_s
-FROM telemetry.metric_series AS series
-CROSS JOIN LATERAL (
+WITH series AS (
+    SELECT series_hash, name, attributes
+    FROM telemetry.metric_series
+    WHERE workspace_id = {workspace_id:String}
+      AND name = ANY ({names:Array(String)})
+)
+SELECT name, attributes, peak, first_bucket_s, last_bucket_s
+FROM series
+JOIN (
     SELECT
+        series_hash,
         max(gauge_max)           AS peak,
         min(bucket) / 1000000000 AS first_bucket_s,
         max(bucket) / 1000000000 AS last_bucket_s
     FROM telemetry.metric_points_1m
-    WHERE workspace_id = series.workspace_id
-      AND series_hash = series.series_hash
+    WHERE workspace_id = {workspace_id:String}
+      AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))
       AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-) AS seen
-WHERE workspace_id = {workspace_id:String}
-  AND name = ANY ({names:Array(String)})
-  AND peak IS NOT NULL`;
+    GROUP BY series_hash
+) AS seen USING (series_hash)`;
 
 /**
  * One row per host and per node that sent anything in the last days, from the
@@ -342,24 +356,28 @@ WHERE host IN {hosts:Array(String)} AND container IN {containers:Array(String)}
 GROUP BY host, container`;
 
 const RESTARTS_SQL_PG = `
-SELECT
-    attributes ->> 'host.name'      AS host,
-    attributes ->> 'container.name' AS container,
-    sum(added)                      AS restarts
-FROM telemetry.metric_series AS series
-CROSS JOIN LATERAL (
-    SELECT sum(sum_delta) AS added
+WITH series AS (
+    SELECT
+        series_hash,
+        attributes ->> 'host.name'      AS host,
+        attributes ->> 'container.name' AS container
+    FROM telemetry.metric_series
+    WHERE workspace_id = {workspace_id:String}
+      AND name = {metric:String}
+      AND type = 'sum'
+      AND attributes ->> 'host.name' = ANY ({hosts:Array(String)})
+      AND attributes ->> 'container.name' = ANY ({containers:Array(String)})
+)
+SELECT host, container, sum(added) AS restarts
+FROM series
+JOIN (
+    SELECT series_hash, sum(sum_delta) AS added
     FROM telemetry.metric_points_1m
-    WHERE workspace_id = series.workspace_id
-      AND series_hash = series.series_hash
+    WHERE workspace_id = {workspace_id:String}
+      AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))
       AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-) AS day
-WHERE workspace_id = {workspace_id:String}
-  AND name = {metric:String}
-  AND type = 'sum'
-  AND attributes ->> 'host.name' = ANY ({hosts:Array(String)})
-  AND attributes ->> 'container.name' = ANY ({containers:Array(String)})
-  AND added IS NOT NULL
+    GROUP BY series_hash
+) AS day USING (series_hash)
 GROUP BY host, container`;
 
 interface ContainerRow {
@@ -703,17 +721,47 @@ function capContainers(servers: InfraServer[]): InfraServer[] {
   return servers.map((s) => (s.containers ? { ...s, containers: { ...s.containers, list: s.containers.list.slice(0, each) } } : s));
 }
 
-/** The restarts of the containers that are listed. A count that never arrived is unknown, not none. */
-async function restartsOf(ch: ScopedClickHouse, servers: InfraServer[]): Promise<Map<string, number>> {
+/** The restarts of the containers that are listed. */
+async function restartsOf(ch: ScopedClickHouse, servers: InfraServer[]): Promise<RestartCounts> {
   const listed = servers.filter((s) => s.containers?.list.length);
   if (listed.length === 0) return new Map();
-  const rows = await ch.queryRows<RestartsRow>(forStore(RESTARTS_SQL, RESTARTS_SQL_PG), {
-    metric: CONTAINER_METRICS.restarts,
-    hosts: listed.map((s) => s.name),
-    containers: [...new Set(listed.flatMap((s) => s.containers?.list.map((c) => c.name) ?? []))],
-    window_hours: INFRA_CONTAINER_KEEP_HOURS,
+  const rows = await ch.queryRows<RestartsRow>(
+    forStore(RESTARTS_SQL, RESTARTS_SQL_PG),
+    {
+      metric: CONTAINER_METRICS.restarts,
+      hosts: listed.map((s) => s.name),
+      containers: [...new Set(listed.flatMap((s) => s.containers?.list.map((c) => c.name) ?? []))],
+      window_hours: INFRA_CONTAINER_KEEP_HOURS,
+    },
+    INFRA_DAY_TIMEOUT_S,
+    "one pass",
+  );
+  return new Map([...byHost(rows, (row) => row.host)].map(([host, of]) => [host, new Map(of.map((row) => [row.container, row.restarts]))]));
+}
+
+/** What the peaks of the last day say about the current limits. Without a limit there is nothing to read them for. */
+async function rightsizingOf(ch: ScopedClickHouse, containers: Map<string, ContainerDraft>): Promise<Rightsizing> {
+  const limited = [...containers.values()].some((c) => (c.hasMemUsage && c.memLimit) || (c.hasCpuUsage && c.cpuLimit));
+  if (!limited) return { recs: [], totalRecs: 0 };
+  const rows = await ch.queryRows<WindowRow>(
+    forStore(CONTAINER_WINDOW_SQL, CONTAINER_WINDOW_SQL_PG),
+    { names: WINDOW_NAMES, window_hours: INFRA_RECS_WINDOW_HOURS },
+    INFRA_DAY_TIMEOUT_S,
+    "one pass",
+  );
+  const recs = buildRecs(rows, containers);
+  return { recs: recs.slice(0, INFRA_RECS_CAP), totalRecs: recs.length };
+}
+
+/**
+ * Null instead of an error: by now the rest of the page is there, and one part of
+ * it that could not be read is no reason to take it away again.
+ */
+function orNotRead<T>(what: string, read: Promise<T>): Promise<T | null> {
+  return read.catch((error: unknown) => {
+    if (!(error instanceof ReadTimeout)) console.error(`[infra] ${what} could not be read`, error);
+    return null;
   });
-  return new Map(rows.map((row) => [key(row.host, row.container), row.restarts]));
 }
 
 function byHost<Row>(rows: Row[], hostOf: (row: Row) => string): Map<string, Row[]> {
@@ -759,22 +807,21 @@ function buildServers(
 }
 
 /**
- * The whole page in five reads, and two when there are servers: which of them have
- * logs, and the restarts of their containers. Nodes, pods and containers are
- * assembled from the fresh set; the
- * recs join that set's LATEST limits against the window's peaks, so a limit that
- * stopped being reported takes its recommendations with it rather than leaving a
- * stale one on the page.
+ * The page: what is there at once, in four reads and a fifth when there are
+ * servers (which of them have logs), and what comes later, in the two reads of a
+ * whole day. Those start when the others are done, so they never slow them down,
+ * and the snapshot has no restarts and no recs in it.
+ *
+ * Nodes, pods and containers are assembled from the fresh set; the recs join that
+ * set's LATEST limits against the window's peaks, so a limit that stopped being
+ * reported takes its recommendations with it rather than leaving a stale one on
+ * the page.
  */
-export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSnapshot> {
-  const [fresh, windowRows, reported, network, containerRows] = await Promise.all([
+export async function readInfra(ch: ScopedClickHouse): Promise<{ snapshot: InfraSnapshot; late: InfraLate }> {
+  const [fresh, reported, network, containerRows] = await Promise.all([
     ch.queryRows<FreshRow>(forStore(FRESH_SERIES_SQL, FRESH_SERIES_SQL_PG), {
       names: FRESH_NAMES,
       stale_minutes: INFRA_STALE_MINUTES,
-    }),
-    ch.queryRows<WindowRow>(forStore(CONTAINER_WINDOW_SQL, CONTAINER_WINDOW_SQL_PG), {
-      names: WINDOW_NAMES,
-      window_hours: INFRA_RECS_WINDOW_HOURS,
     }),
     ch.queryRows<ReportedRow>(forStore(REPORTED_SQL, REPORTED_SQL_PG), {
       names: REPORTED_NAMES,
@@ -896,8 +943,6 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     }
   }
 
-  const recs = buildRecs(windowRows, containersByKey);
-
   const nodeRows = [...nodes.values()]
     .map((node) => ({ ...node, podCount: podsByNode.get(node.name)?.size ?? 0 }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -921,26 +966,24 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
 
   const servers = buildServers(reported, serverSeries, network, containerRows, containerSeries);
   const shown = capContainers(servers.slice(0, INFRA_SERVER_CAP));
-  const [logs, restarts] = await Promise.all([
+  const logs =
     shown.length === 0
       ? new Map<string, Set<string>>()
-      : queryHostsWithLogs(
+      : await queryHostsWithLogs(
           ch,
           shown.map((server) => server.name),
-        ),
-    restartsOf(ch, shown),
-  ]);
+        );
 
   const nodeTimes = reported.filter((row) => row.node !== "").map((row) => row.last_seen_iso);
   const clusterIsQuiet = !hasKubeletMetrics && !hasClusterMetrics && nodeTimes.length > 0;
 
-  return {
+  const snapshot: InfraSnapshot = {
     nodes: nodeRows.slice(0, INFRA_NODE_CAP),
     totalNodes: nodeRows.length,
     pods: podRows.slice(0, INFRA_POD_CAP),
     totalPods: podRows.length,
-    recs: recs.slice(0, INFRA_RECS_CAP),
-    totalRecs: recs.length,
+    recs: [],
+    totalRecs: 0,
     hasKubeletMetrics,
     hasClusterMetrics,
     clusterQuietSince: clusterIsQuiet ? nodeTimes.reduce(later) : null,
@@ -951,7 +994,6 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
         ...server.containers,
         list: server.containers.list.map((c) => ({
           ...c,
-          restarts: restarts.get(key(server.name, c.name)) ?? null,
           hasLogs: logs.get(server.name)?.has(c.name) ?? false,
         })),
       },
@@ -960,6 +1002,31 @@ export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSna
     quietServers: servers.filter((server) => server.quiet).length,
     hasUnnamedServers,
     asOf,
+  };
+  return {
+    snapshot,
+    late: {
+      restarts: orNotRead("the restarts of the containers", restartsOf(ch, shown)),
+      rightsizing: orNotRead("the peaks of the last day", rightsizingOf(ch, containersByKey)),
+    },
+  };
+}
+
+/** The same in one piece, for a reader who gets one answer: with what took too long named in `notRead`. */
+export async function queryInfraSnapshot(ch: ScopedClickHouse): Promise<InfraSnapshot & { notRead: (keyof InfraLate)[] }> {
+  const { snapshot, late } = await readInfra(ch);
+  const [restarts, rightsizing] = await Promise.all([late.restarts, late.rightsizing]);
+  return {
+    ...snapshot,
+    ...rightsizing,
+    servers: snapshot.servers.map((server) => ({
+      ...server,
+      containers: server.containers && {
+        ...server.containers,
+        list: server.containers.list.map((c) => ({ ...c, restarts: restarts?.get(server.name)?.get(c.name) ?? null })),
+      },
+    })),
+    notRead: [...(restarts ? [] : ["restarts" as const]), ...(rightsizing ? [] : ["rightsizing" as const])],
   };
 }
 

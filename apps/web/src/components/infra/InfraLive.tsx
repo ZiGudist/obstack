@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { fmtBytes, fmtCores } from "@/lib/format";
@@ -6,7 +7,9 @@ import {
   INFRA_POD_CAP,
   INFRA_RECS_CAP,
   INFRA_STALE_MINUTES,
+  type InfraLate,
   type InfraSnapshot,
+  type Rightsizing,
   type RightsizingRec,
 } from "@/lib/infra-types";
 import { count, countLine, minuteUtc } from "@/lib/infra-words";
@@ -20,6 +23,10 @@ import { Servers } from "./Servers";
  * price: obstack has no price input for compute, so a right-sizing "saving"
  * would be a number nobody here holds (D362 — the figure is ABSENT, not
  * marked as sample).
+ *
+ * Two answers take longer than the rest, because they look at every minute of a
+ * day: the containers' restarts and the right-sizing. Live, they arrive in `late`,
+ * and each has its place from the start. The demo has them in its snapshot.
  *
  * Servers first, and the cluster under them, each only when the workspace has
  * one: nobody who runs three servers reads about pods, and a page with a cluster
@@ -54,6 +61,8 @@ const CLUSTER_ONLY_NOTE =
 const RECS_BASIS =
   "Peak usage against each container's current limit over the last 24h; a limit is called oversized only after 12h of observation. No prices — obstack has no price input for compute.";
 const RECS_EMPTY = "Nothing to right-size in the last 24h.";
+const RECS_READING = "Reading the last 24h of usage…";
+const RECS_NOT_READ = "Not read: going through the last 24h of usage took too long. Load the page again to retry.";
 const RECS_NEEDS_LIMITS = "Right-sizing needs container limits from the cluster collector.";
 const RECS_NEEDS_USAGE = "Right-sizing needs usage from the node collector.";
 
@@ -128,7 +137,7 @@ function recSentence(r: RightsizingRec): string {
   return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;
 }
 
-export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
+export function InfraLive({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate }) {
   const { hasKubeletMetrics, hasClusterMetrics, clusterQuietSince } = snapshot;
   const hasServers = snapshot.totalServers > 0 || snapshot.hasUnnamedServers;
   const hasCluster = hasKubeletMetrics || hasClusterMetrics;
@@ -160,7 +169,7 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
         <span className="font-mono text-[11px] text-faint">{countLine(snapshot)}</span>
       </div>
 
-      {hasServers && <Servers snapshot={snapshot} />}
+      {hasServers && <Servers snapshot={snapshot} late={late?.restarts} />}
 
       {clusterQuietSince !== null && (
         <p className="mb-4 max-w-[880px] text-[12px] leading-relaxed text-mid">
@@ -171,13 +180,40 @@ export function InfraLive({ snapshot }: { snapshot: InfraSnapshot }) {
       {hasCluster && hasServers && (
         <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">kubernetes</h2>
       )}
-      {hasCluster && <Cluster snapshot={snapshot} />}
+      {hasCluster && <Cluster snapshot={snapshot} late={late?.rightsizing} />}
     </div>
   );
 }
 
-function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
-  const { nodes, totalNodes, pods, totalPods, recs, totalRecs, hasKubeletMetrics, hasClusterMetrics } = snapshot;
+function Recommendations({ recs, totalRecs }: Rightsizing) {
+  if (recs.length === 0) return <p className="text-[12px] leading-relaxed text-mid">{RECS_EMPTY}</p>;
+  return (
+    <>
+      {recs.map((r) => (
+        <div
+          key={`${r.namespace}/${r.pod}/${r.container}/${r.kind}`}
+          className="rounded-lg border border-line bg-surface p-3.5"
+        >
+          <p className="font-mono text-[11px] leading-relaxed text-mid">{recSentence(r)}</p>
+        </div>
+      ))}
+      {totalRecs > INFRA_RECS_CAP && (
+        <p className="font-mono text-[10.5px] text-faint">
+          {`showing ${INFRA_RECS_CAP} of ${totalRecs} recommendations`}
+        </p>
+      )}
+    </>
+  );
+}
+
+async function LateRecommendations({ late }: { late: InfraLate["rightsizing"] }) {
+  const read = await late;
+  if (read) return <Recommendations {...read} />;
+  return <p className="text-[12px] leading-relaxed text-mid">{RECS_NOT_READ}</p>;
+}
+
+function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate["rightsizing"] }) {
+  const { nodes, totalNodes, pods, totalPods, hasKubeletMetrics, hasClusterMetrics } = snapshot;
   const note = !hasClusterMetrics ? KUBELET_ONLY_NOTE : !hasKubeletMetrics ? CLUSTER_ONLY_NOTE : null;
 
   return (
@@ -320,24 +356,12 @@ function Cluster({ snapshot }: { snapshot: InfraSnapshot }) {
               <p className="text-[12px] leading-relaxed text-mid">{RECS_NEEDS_LIMITS}</p>
             ) : !hasKubeletMetrics ? (
               <p className="text-[12px] leading-relaxed text-mid">{RECS_NEEDS_USAGE}</p>
-            ) : recs.length === 0 ? (
-              <p className="text-[12px] leading-relaxed text-mid">{RECS_EMPTY}</p>
+            ) : late ? (
+              <Suspense fallback={<p className="text-[12px] leading-relaxed text-mid">{RECS_READING}</p>}>
+                <LateRecommendations late={late} />
+              </Suspense>
             ) : (
-              <>
-                {recs.map((r) => (
-                  <div
-                    key={`${r.namespace}/${r.pod}/${r.container}/${r.kind}`}
-                    className="rounded-lg border border-line bg-surface p-3.5"
-                  >
-                    <p className="font-mono text-[11px] leading-relaxed text-mid">{recSentence(r)}</p>
-                  </div>
-                ))}
-                {totalRecs > INFRA_RECS_CAP && (
-                  <p className="font-mono text-[10.5px] text-faint">
-                    {`showing ${INFRA_RECS_CAP} of ${totalRecs} recommendations`}
-                  </p>
-                )}
-              </>
+              <Recommendations {...snapshot} />
             )}
             <p className="pt-1 font-mono text-[10px] leading-relaxed text-faint">{RECS_BASIS}</p>
           </div>

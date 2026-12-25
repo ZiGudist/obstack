@@ -1,7 +1,8 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { fmtBytes, fmtUptime } from "@/lib/format";
-import type { InfraContainer, InfraContainers, InfraServer } from "@/lib/infra-types";
+import type { InfraContainer, InfraContainers, InfraLate, InfraServer } from "@/lib/infra-types";
 import { containerChartHref, containersLine, containersMemoryHref, minuteUtc } from "@/lib/infra-words";
 import { MISSING, UtilBar } from "./parts";
 
@@ -29,9 +30,45 @@ function Memory({ container: c, server }: { container: InfraContainer; server: s
   );
 }
 
-function ContainerRow({ container: c, server }: { container: InfraContainer; server: string }) {
-  const none = <span className="text-faint">{MISSING}</span>;
-  const text = "text-mid hover:text-ink";
+const none = <span className="text-faint">{MISSING}</span>;
+const text = "text-mid hover:text-ink";
+
+function Restarts({ container, server, restarts }: { container: InfraContainer; server: string; restarts: number | null }) {
+  if (restarts === null) return none;
+  return (
+    <Link
+      href={containerChartHref(server, container, "restarts")}
+      prefetch={false}
+      className={text}
+      style={restarts > 0 ? { color: `var(--color-${restarts >= 3 ? "err" : "warn"})` } : undefined}
+    >
+      {restarts}
+    </Link>
+  );
+}
+
+/** The same once all of them are counted. When that took too long, the chart still reads this one alone. */
+async function LateRestarts({ container, server, late }: { container: InfraContainer; server: string; late: InfraLate["restarts"] }) {
+  const counted = await late;
+  if (counted) return <Restarts container={container} server={server} restarts={counted.get(server)?.get(container.name) ?? null} />;
+  return (
+    <Link
+      href={containerChartHref(server, container, "restarts")}
+      prefetch={false}
+      title="Counting the restarts of all containers took too long. This container's chart reads only its own."
+      className="text-faint hover:text-ink"
+    >
+      not read
+    </Link>
+  );
+}
+
+/**
+ * The boundary is around the one cell: around more, a list that a reader has
+ * opened by then would close again. Its heading is wider than anything in it, so
+ * nothing moves when the number comes.
+ */
+function ContainerRow({ container: c, server, late }: { container: InfraContainer; server: string; late?: InfraLate["restarts"] }) {
   return (
     <tr className="border-t border-line/50">
       <td className="py-1.5 pr-4 sm:pr-6">
@@ -58,17 +95,12 @@ function ContainerRow({ container: c, server }: { container: InfraContainer; ser
         )}
       </td>
       <td className="py-1.5 pr-4 sm:pr-6 text-right">
-        {c.restarts === null ? (
-          none
+        {late ? (
+          <Suspense fallback={<span className="text-faint">…</span>}>
+            <LateRestarts container={c} server={server} late={late} />
+          </Suspense>
         ) : (
-          <Link
-            href={containerChartHref(server, c, "restarts")}
-            prefetch={false}
-            className={text}
-            style={c.restarts > 0 ? { color: `var(--color-${c.restarts >= 3 ? "err" : "warn"})` } : undefined}
-          >
-            {c.restarts}
-          </Link>
+          <Restarts container={c} server={server} restarts={c.restarts} />
         )}
       </td>
       <td className="py-1.5 pr-4 sm:pr-6">
@@ -98,7 +130,7 @@ function ContainerRow({ container: c, server }: { container: InfraContainer; ser
   );
 }
 
-export function Containers({ server, containers }: { server: InfraServer; containers: InfraContainers }) {
+export function Containers({ server, containers, late }: { server: InfraServer; containers: InfraContainers; late?: InfraLate["restarts"] }) {
   if (containers.quietSince !== null) {
     return (
       <p className="text-faint">
@@ -135,7 +167,7 @@ export function Containers({ server, containers }: { server: InfraServer; contai
         </thead>
         <tbody>
           {containers.list.map((c) => (
-            <ContainerRow key={c.name} container={c} server={server.name} />
+            <ContainerRow key={c.name} container={c} server={server.name} late={late} />
           ))}
         </tbody>
       </table>

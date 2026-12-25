@@ -183,8 +183,18 @@ test("five scoped reads of the metric store, all parameterised, none naming a se
   }
 });
 
+test("the day's peaks are read only for a container with a limit: nothing else can be said about them", async () => {
+  const container = { ns: "prod", pod: "api-1", container: "app" };
+  for (const [limit, reads] of [[536_870_912, 1], [0, 0], [null, 0]] as const) {
+    const rows = [fresh("container.memory.working_set", 1, container), ...(limit === null ? [] : [fresh("k8s.container.memory_limit", limit, container)])];
+    const { ch, calls } = recorder(respond(rows, WINDOW_ROWS));
+    await queryInfraSnapshot(ch);
+    assert.equal(calls.filter((call) => isWindowCall(call.sql)).length, reads, `with a limit of ${limit}`);
+  }
+});
+
 test("the metric names are BOUND, never spliced into the statement (D11)", async () => {
-  const { ch, calls } = recorder(respond([]));
+  const { ch, calls } = recorder(respond(FRESH_ROWS));
   await queryInfraSnapshot(ch);
 
   const freshCall = calls.find((call) => isFreshCall(call.sql))!;
@@ -273,6 +283,7 @@ test("nothing fresh is nothing claimed: empty lists, both flags false, asOf null
     quietServers: 0,
     hasUnnamedServers: false,
     asOf: null,
+    notRead: [],
   });
 });
 

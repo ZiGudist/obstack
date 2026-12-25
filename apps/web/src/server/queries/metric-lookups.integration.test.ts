@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { Client } from "pg";
-import type { ScopedClickHouse } from "@/server/clickhouse";
-import { bindForPostgres, postgresTelemetry } from "@/server/telemetry-store";
+import { forWorkspace, type ScopedClickHouse } from "@/server/clickhouse";
+import { bindForPostgres, ONE_PASS, postgresTelemetry, type ReadPlan } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
 // A series and its points are two tables on Postgres. Points have to be looked up
@@ -15,15 +15,26 @@ test("Postgres looks points up by their series, also in a workspace its statisti
   const { queryInfraSnapshot } = await import("./infra");
   const { queryMetricSeries } = await import("./metrics");
   const { queryServerPage } = await import("./server-history");
-  const sent: { sql: string; params: Record<string, unknown> }[] = [];
-  const recorder: ScopedClickHouse = {
-    async queryRows(sql, params = {}) {
-      sent.push({ sql, params });
-      // The page of a server reads its points only when it has been seen.
-      return (sql.includes("AS last_seen_s") ? [{ last_seen_s: Date.now() / 1000 }] : []) as never[];
+  const sent: { sql: string; params: Record<string, unknown>; plan?: ReadPlan }[] = [];
+  const last_seen_iso = `${new Date().toISOString().slice(0, 16)}Z`;
+  const container = { "k8s.pod.name": "a", "k8s.container.name": "a" };
+  const recording = (answer: (sql: string) => object[]): ScopedClickHouse => ({
+    async queryRows(sql, params = {}, _seconds, plan) {
+      sent.push({ sql, params, plan });
+      return answer(sql) as never[];
     },
-  };
-  await queryInfraSnapshot(recorder);
+  });
+  // The day of a container and of a pod is read only when there is one, and a
+  // server's points only when it has been seen.
+  await queryInfraSnapshot(
+    recording((sql) => {
+      if (sql.includes("min_minutes")) return [{ host: "a", container: "a", last_seen_iso, minutes: 60 }];
+      if (sql.includes("k8s.node.name")) return [{ host: "a", node: "", last_seen_iso }];
+      if (!sql.includes("ORDER BY bucket DESC")) return [];
+      return ["container.cpu.usage", "k8s.container.cpu_limit"].map((name) => ({ name, value: 1, attributes: container, last_seen_iso }));
+    }),
+  );
+  const recorder = recording((sql) => (sql.includes("AS last_seen_s") ? [{ last_seen_s: Date.now() / 1000 }] : []));
   await queryServerPage(recorder, "a", "24h");
   const chart = { metric: "cpu", type: "gauge", agg: "avg", range: "1h" } as const;
   await queryMetricSeries(recorder, { ...chart, groupBy: null, filters: {} });
@@ -50,22 +61,43 @@ test("Postgres looks points up by their series, also in a workspace its statisti
     await client.query("ANALYZE telemetry.metric_series, telemetry.metric_points_1m");
     await points(unknown);
 
-    let scans = 0;
-    for (const { sql, params } of sent) {
+    const scans = { lookups: 0, passes: 0 };
+    for (const { sql, params, plan: asked } of sent) {
       const { text, values } = bindForPostgres(sql, { ...params, workspace_id: unknown });
+      await client.query(asked ? `BEGIN; SET LOCAL enable_seqscan = on; ${ONE_PASS}` : "BEGIN");
       const plan = (await client.query(`EXPLAIN ${text}`, values)).rows.map((row) => row["QUERY PLAN"] as string);
+      await client.query("ROLLBACK");
       plan.forEach((line, i) => {
-        if (!line.includes(" on metric_points_1m")) return;
-        scans++;
-        assert.match(plan[i + 1], /Index Cond: .*series_hash = /, `${sql}\n${plan.join("\n")}`);
+        if (!line.includes(" on metric_points_1m ")) return;
+        const why = `${sql}\n${plan.join("\n")}`;
+        if (!asked) {
+          scans.lookups++;
+          assert.match(plan[i + 1], /Index Cond: .*series_hash = /, why);
+          return;
+        }
+        // All series at once, page by page, and none but this workspace's.
+        scans.passes++;
+        assert.match(line, /Bitmap Heap Scan/, why);
+        assert.match(plan[i + 1], /Recheck Cond: .*workspace_id = .*series_hash = ANY .*bucket >= /, why);
+        assert.match(plan[i + 3], /Index Cond: .*workspace_id = .*series_hash = ANY .*bucket >= /, why);
       });
     }
-    assert.equal(
+    assert.deepEqual(
       scans,
-      9,
-      "Infrastructure's fresh values, its last day, its network and its containers, one server's gauges, traffic and containers, and the two charts",
+      { lookups: 8, passes: 2 },
+      "Infrastructure's fresh values, its network and its containers, one server's gauges, traffic and containers, and the two charts; and the whole days of the containers' restarts and of the pods",
     );
   } finally {
     await client.end();
   }
+});
+
+test("a read in one pass sets that for itself alone", async () => {
+  if (!postgresTelemetry()) return;
+
+  const ch = forWorkspace("ws_it");
+  const sql = "SELECT current_setting('enable_indexscan') || ' ' || current_setting('enable_seqscan') AS ways WHERE {workspace_id:String} <> ''";
+  assert.deepEqual(await ch.queryRows(sql, {}, 5, "one pass"), [{ ways: "off off" }]);
+  // The pool hands out the same connection again.
+  assert.deepEqual(await ch.queryRows(sql), [{ ways: "on on" }]);
 });

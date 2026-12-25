@@ -7,6 +7,7 @@ import {
 } from "@/components/connections/connectors";
 import { snippetsFor } from "@/components/onboarding/snippets";
 import { GITHUB_ACTIONS_DEPLOY_STEP } from "@/lib/change-types";
+import type { InfraLate } from "@/lib/infra-types";
 import { SEVERITY_ORDER } from "@/lib/logs-filter";
 import {
   MCP_CANNOT_MINT_SENTENCE,
@@ -146,6 +147,12 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
   handler: (_args, ctx) => guard("get_service_map", "the trace store", async () => ok(asObject(await queryTopology(ctx.ch)))),
 };
 
+/** In words, because the null and the empty list in their place would be taken for none. */
+const NOT_READ: Record<keyof InfraLate, string> = {
+  restarts: "restarts: counting them for all containers took too long, so every null there is unknown, not zero. With a server's name this tool counts that server's",
+  rightsizing: "recs: going through a day of usage took too long, so the empty list does not mean that there is no advice",
+};
+
 const getInfrastructure: ToolDefinition<{ server?: string }> = {
   name: "get_infrastructure",
   inputSchema: z.object({
@@ -160,7 +167,7 @@ const getInfrastructure: ToolDefinition<{ server?: string }> = {
         return page ? ok(serverInNumbers(page)) : refusal("no server reports under this name in your workspace; get_infrastructure({}) lists them");
       }
       const snapshot = await queryInfraSnapshot(ctx.ch);
-      const { nodes, recs } = snapshot;
+      const { nodes, recs, notRead } = snapshot;
       const pods = snapshot.pods.slice(0, LIST_MAX);
       const servers = snapshot.servers.map(({ containers, ...row }) => ({
         ...row,
@@ -177,7 +184,7 @@ const getInfrastructure: ToolDefinition<{ server?: string }> = {
         pods: snapshot.totalPods - pods.length,
         recs: snapshot.totalRecs - recs.length,
       };
-      return ok({ ...snapshot, servers, containers, pods, notListed });
+      return ok({ ...snapshot, servers, containers, pods, notListed, notRead: notRead.map((part) => NOT_READ[part]) });
     }),
 };
 

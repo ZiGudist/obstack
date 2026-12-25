@@ -74,11 +74,11 @@ test("the page branches on dataMode and returns the demo's page first (D367)", (
     "the page must return its mock component before the first await, so the mock render stays static",
   );
   // The scope is the SESSION's workspace, injected here and never taken from a
-  // caller (run-goal condition 2) — and the snapshot is resolved on the server,
-  // so `InfraLive` receives data rather than a promise or a query function.
+  // caller (run-goal condition 2) — and the snapshot is resolved on the server.
+  // Only the two answers that read a whole day come into the page later.
   assert.match(
     PAGE,
-    /<InfraLive snapshot=\{await queryInfraSnapshot\(forWorkspace\(session\.workspaceId\)\)\} \/>/,
+    /const \{ snapshot, late \} = await readInfra\(forWorkspace\(session\.workspaceId\)\);\s*return <InfraLive snapshot=\{snapshot\} late=\{late\} \/>;/,
   );
   assert.match(PAGE, /if \(!session\) redirect\("\/login"\);/);
 });
@@ -194,7 +194,7 @@ test("each kind of workspace sees what it has: the line beside the title", async
 });
 
 test("servers come first, each part only for who has it, and a silent cluster is not dropped without a word", () => {
-  const order = ["{hasServers && <Servers snapshot={snapshot} />}", "{clusterQuietSince !== null && (", "{hasCluster && <Cluster snapshot={snapshot} />}"];
+  const order = ["{hasServers && <Servers snapshot={snapshot} late={late?.restarts} />}", "{clusterQuietSince !== null && (", "{hasCluster && <Cluster snapshot={snapshot} late={late?.rightsizing} />}"];
   const at = order.map((part) => LIVE.indexOf(part));
   assert.ok(at.every((i) => i > 0), `a part of the page is not behind its own test: ${order[at.indexOf(-1)]}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at);
@@ -341,6 +341,18 @@ test("D458: the recs panel states its basis, its three sentences and its per-sta
   assert.ok(LIVE.includes("const span = observedSpan(r.observedHours);"));
   // Under an hour it is minutes: a container seen for ten of them read "over the last 0h".
   assert.ok(LIVE.includes("if (hours >= 1) return `${Math.round(hours)}h`;"));
+});
+
+test("what comes later has its place from the start, and says so when it does not come", () => {
+  // Around the one cell: around a server's list, the list would close under the reader's hand.
+  assert.match(CONTAINERS, /<td className="[^"]*text-right">\s*\{late \? \(\s*<Suspense fallback=\{<span className="text-faint">…<\/span>\}>\s*<LateRestarts [^>]*\/>\s*<\/Suspense>/);
+  assert.equal(CONTAINERS.match(/<Suspense/g)?.length, 1);
+  assert.equal(SERVERS.includes("Suspense"), false);
+  assert.match(CONTAINERS, />\s*not read\s*<\/Link>/);
+  // Nothing in the cell is wider than its heading, so the columns do not move.
+  assert.ok("not read".length < "restarts 24h".length);
+  assert.match(LIVE, /<Suspense fallback=\{<p [^>]*>\{RECS_READING\}<\/p>\}>\s*<LateRecommendations late=\{late\} \/>/);
+  assert.ok(LIVE.includes("Not read: going through the last 24h of usage took too long. Load the page again to retry."));
 });
 
 test("D362: the live infra surface carries no price and no sample mark", () => {

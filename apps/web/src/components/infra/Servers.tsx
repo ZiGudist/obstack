@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { fmtByteRate, fmtUptime } from "@/lib/format";
-import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
+import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraLate, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
 import { serverHref } from "@/lib/server-history";
 import { Containers, CONTAINERS_NOTE } from "./Containers";
@@ -133,7 +133,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   );
 }
 
-export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
+export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate["restarts"] }) {
   const { servers, totalServers, hasUnnamedServers } = snapshot;
   return (
     <section className="mb-6">
@@ -177,7 +177,7 @@ export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
                     {server.containers !== null && (
                       <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
                         <td colSpan={10} className="pr-3.5 pb-2.5 pl-7">
-                          <Containers server={server} containers={server.containers} />
+                          <Containers server={server} containers={server.containers} late={late} />
                         </td>
                       </tr>
                     )}

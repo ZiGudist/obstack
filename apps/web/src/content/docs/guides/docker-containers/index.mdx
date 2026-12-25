@@ -139,7 +139,7 @@ Then `docker compose -p obstack-containers restart collector`.
 ## Before you do this in production
 
 - **It lists itself**: two of the containers are `obstack-containers-docker-read-1` and
-  `obstack-containers-collector-1`. On our test machines they took 50 to 95 MiB of memory
+  `obstack-containers-collector-1`. On our test machines they took 40 to 95 MiB of memory
   together.
 - **When Docker restarts**, `docker-read` notices within a minute and connects again.
 - **We did not try** rootless Docker, Docker Desktop, Podman, or a server with SELinux.

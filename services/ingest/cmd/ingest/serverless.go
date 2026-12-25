@@ -195,7 +195,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		defer stopLoops()
 	}
 
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: receive.JoinSlashes(handler), ReadHeaderTimeout: 5 * time.Second}
 	slog.Info("ingest listening", "serverless", cfg.Serverless, "addr", ln.Addr().String(),
 		"telemetry_in_postgres", cfg.PostgresTelemetry,
 		"allow_private_notifier_targets", notifyPolicy.AllowPrivate,

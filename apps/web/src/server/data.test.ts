@@ -5,9 +5,10 @@ import { NOW } from "@/mock/generate";
 import { podOptions, streamLogs } from "@/mock/logstream";
 import { allTraces } from "@/mock/traces";
 import { dataForSession, mockLogMatches, mockMatches, mockSearchLogs, mockSearchTraces } from "./data";
-import { SEVERITY_ORDER } from "@/lib/logs-filter";
+import { EMPTY_LOGS_FILTERS, SEVERITY_ORDER, olderLogsHref, type LogsFilters } from "@/lib/logs-filter";
 import { pods as infraPods } from "@/mock/infra";
-import { LOG_SEARCH_CAP, type LogLine } from "./queries/logs";
+import { olderLogsResponse } from "./log-line";
+import { LOG_SEARCH_CAP, type LogLine, type OlderLogs } from "./queries/logs";
 import { TRACE_PAGE_SIZE } from "./queries/traces";
 
 // run with: node --conditions=react-server --test src/server/data.test.ts
@@ -377,6 +378,25 @@ test("the cap is one slice and a proven fact, in mock mode too (E3)", () => {
   const over = [...exact, line(LOG_SEARCH_CAP)];
   assert.equal(mockSearchLogs(over, {}).logs.length, LOG_SEARCH_CAP);
   assert.equal(mockSearchLogs(over, {}).truncated, true);
+});
+
+test("the demo reads on to its last line, by the request that the page makes", async () => {
+  const data = await dataForSession();
+  const first = await data.searchLogs({});
+  assert.equal(first.truncated, true, "the demo has no more than one page, so its button is never seen");
+  const older = async (filters: LogsFilters, after: string) => {
+    const response = await olderLogsResponse(data, new URL(olderLogsHref(filters, first.nowMs, after), "http://x").searchParams);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    return { status: response.status, found: response.ok ? ((await response.json()) as OlderLogs) : null };
+  };
+  const last = first.logs.at(-1)!.id;
+  const { found } = await older(EMPTY_LOGS_FILTERS, last);
+  assert.deepEqual([...first.logs, ...found!.logs].map((l) => l.id), streamLogs.map((l) => l.id));
+  assert.equal(found!.truncated, false);
+
+  const errors = (await older({ ...EMPTY_LOGS_FILTERS, sev: "error" }, last)).found!.logs;
+  assert.deepEqual(errors.map((l) => l.id), streamLogs.slice(LOG_SEARCH_CAP).filter((l) => ["error", "fatal"].includes(l.severity)).map((l) => l.id));
+  assert.equal((await older(EMPTY_LOGS_FILTERS, "no-such-line")).status, 400);
 });
 
 // S2.2 L1 standing guard: the D42 carrier exclusion is a LIVE-only rule because

@@ -4,7 +4,7 @@ import * as clickhouse from "./clickhouse";
 import type { ScopedClickHouse } from "./clickhouse";
 import { forWorkspace } from "./clickhouse";
 import { dataForSession, dataForSessionContext, dataForWorkspace, NoSessionError } from "./data";
-import { queryLogLine, queryLogSearch } from "./queries/logs";
+import { queryLogLine, queryLogSearch, queryOlderLogs } from "./queries/logs";
 import { queryOverview } from "./queries/overview";
 import { withRoots } from "./queries/trace-roots";
 import { queryTrace, queryTraceSearch } from "./queries/traces";
@@ -199,6 +199,8 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     ["withRoots", 1, (ch) => withRoots(ch, [ROOTLESS, SUMMARY_ROW])],
     // the lines, the filters, and then the servers
     ["queryLogSearch", 3, (ch) => queryLogSearch(ch, { q: "needle" })],
+    // only the lines: the page has the rest already
+    ["queryOlderLogs", 1, (ch) => queryOlderLogs(ch, { q: "needle" }, `1-t1-${"0".repeat(32)}-0`, 1)],
     ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
     ["queryOverview", 3, (ch) => queryOverview(ch, "6h")],
   ];

@@ -72,6 +72,7 @@ const RENDER_ORDER = [
   "2026-12-25-prometheus-exporters",
   "2026-12-25-programs-end-in-time",
   "2026-12-25-one-wrong-time",
+  "2026-12-25-older-log-lines",
   "2026-12-25-nextjs-model-calls",
   "2026-12-25-namespaces-and-memory-limits",
   "2026-12-25-metric-charts-end-right",

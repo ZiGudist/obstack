@@ -206,6 +206,20 @@ test("search_logs waits two seconds for the servers, and then answers with the l
   assert.deepEqual(await late, { hosts: null, services: ["nginx", "sshd"] });
 });
 
+test("search_logs goes on after a line, with the same filters and in the same window", async () => {
+  const asked: unknown[][] = [];
+  const older = { logs: [], truncated: false, nowMs: 7 };
+  const data = {
+    searchLogs: () => assert.fail("it read the newest lines and the lists again"),
+    olderLogs: async (...args: unknown[]) => (asked.push(args), args[1] === "a-line" ? older : undefined),
+  };
+  const call = (args: object) =>
+    TOOL_DEFINITIONS.search_logs.handler(TOOL_DEFINITIONS.search_logs.inputSchema.parse(args), { data } as unknown as McpContext);
+  assert.deepEqual((await call({ host: "web-1", rangeMs: 60_000, after: "a-line", nowMs: 7 })).structuredContent, older);
+  assert.deepEqual(asked, [[{ host: "web-1", rangeMs: 60_000 }, "a-line", 7]]);
+  assert.equal((await call({ after: "nonsense" })).isError, true);
+});
+
 test("D646: nothing under server/mcp/ can reach the Explain rail", () => {
   // The spend is the one thing an agent must not be able to loop (D646): the
   // grep is the guard, over every file in this directory, tests included.

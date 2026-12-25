@@ -158,6 +158,8 @@ const hungUp: string[] = [];
 const requests: Json[] = [];
 let traceparent: unknown;
 let tries = 0;
+/** The model "waits" has sent its half of an answer. */
+let halfSent = false;
 let server: Server;
 let baseURL: string;
 
@@ -187,7 +189,10 @@ async function serve(asked: Json, api: Api, response: ServerResponse): Promise<v
     }
     await sleep(typeof event === "number" ? event : 1); // One event at a time, as a model does.
   }
-  if (model === "waits") return;
+  if (model === "waits") {
+    halfSent = true;
+    return;
+  }
   if (model === "hangs-up") {
     await sleep(20);
     response.destroy();
@@ -303,11 +308,23 @@ async function until(condition: () => boolean | Promise<boolean>, otherwise: str
   }
 }
 
+/**
+ * Stops a call to the model "waits" once the client has its half of the answer. Not after
+ * some milliseconds: on a busy machine the answer may not have begun by then, and a call
+ * that is stopped before it is an error. The client reads in the turns of the event loop.
+ */
+async function onceHalfCame(stop: () => void): Promise<void> {
+  await until(() => halfSent, "the server did not send its half");
+  for (let turn = 0; turn < 10; turn += 1) await sleep(5);
+  stop();
+}
+
 /** Makes one call in an agent step, and waits for the one span it has to become. */
 async function recorded(call: () => Promise<unknown>): Promise<ReadableSpan> {
   const active = trace.getTracerProvider() as unknown as { getDelegate(): { forceFlush(): Promise<void> } };
   exported.length = 0;
   tries = 0;
+  halfSent = false;
   await traceAgent("answer", async () => void (await call()));
   await until(async () => {
     await active.getDelegate().forceFlush();
@@ -413,15 +430,14 @@ for (const leg of LEGS) {
       const abort = new AbortController();
       const signalled = await recorded(async () => {
         const stream = await leg.create("waits", { signal: abort.signal });
-        setTimeout(() => abort.abort(), 50);
-        assert.deepEqual(await read(stream), half);
+        const [events] = await Promise.all([read(stream), onceHalfCame(() => abort.abort())]);
+        assert.deepEqual(events, half);
       });
       assertCutShort(signalled, leg, TEXT[0]);
 
       const helper = await recorded(async () => {
         const stream = leg.stream("waits");
-        setTimeout(() => stream.abort(), 50);
-        await assert.rejects(stream.done(), /aborted/);
+        await Promise.all([assert.rejects(stream.done(), /aborted/), onceHalfCame(() => stream.abort())]);
       });
       assertCutShort(helper, leg, TEXT[0]);
 
@@ -590,8 +606,7 @@ test("a turn of a thread, which makes its stream from the response, has the span
 
   const aborted = await recorded(async () => {
     const stream = turn("waits");
-    setTimeout(() => stream.abort(), 50);
-    await assert.rejects(stream.done(), /aborted/);
+    await Promise.all([assert.rejects(stream.done(), /aborted/), onceHalfCame(() => stream.abort())]);
   });
   assertCutShort(aborted, MESSAGES, TEXT[0]);
   const left = await recorded(async () => {

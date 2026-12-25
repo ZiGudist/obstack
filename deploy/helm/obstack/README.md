@@ -90,6 +90,59 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.10.0
+
+**ClickHouse needs at least four times the disk, and up to forty times if you send a
+lot.** The chart said nothing about plans before, so an install had the free plan of the
+hosted product. Two things change at once:
+
+- **The days.** It kept 7 and now keeps **30**: about four times as much.
+- **The sampling.** Past 50,000 spans and log lines a month, which real traffic can reach
+  in hours, it stored one trace in ten. Now it stores all of them: up to ten times as
+  much a day. A workspace that you moved to `pro` had this too, past 1,000,000.
+
+To keep 7 days, put this in your values file before you upgrade:
+
+```yaml
+retentionDays: 7
+```
+
+That does not bring the sampling back. Only `plans.enabled: true` leaves both as they
+were: the plans, their days and their limits, and `retentionDays` then does nothing. Look
+at the disk before you choose:
+
+```bash
+kubectl exec statefulset/<release>-clickhouse -- clickhouse-client --query \
+  "SELECT formatReadableSize(total_space - free_space) AS used, formatReadableSize(total_space) AS size FROM system.disks WHERE name = 'default'"
+```
+
+**A larger volume is yours to make.** `clickhouse.storage.size` is still 20Gi by default,
+which has room for about 700 MB a day at 30 days. Kubernetes refuses a new size on an
+install that exists, so leave the value as it is and grow the claim,
+`data-<release>-clickhouse-0`, if your StorageClass can do that.
+
+What else changes for an install that is running:
+
+- **A `pro` row in `workspace_plans` does nothing any more.** That workspace had 30 days
+  and still has 30, but nothing is sampled past 1,000,000 a month any more. You can
+  leave the row where it is. Every other workspace was on free and keeps 30 days now too,
+  also `ws_demo`, where the collector writes until you give it a key of your own.
+- **If you keep more than 30 days** because you changed the `plans` table, set
+  `retentionDays` to your number first. Two minutes after ingest starts, it deletes what
+  is older than `retentionDays`.
+- **Going back to 0.9.0 brings the 7 days back**, and with them the same deletion.
+- **Explain and the agent have no monthly limit.** With `web.explainMode: anthropic`,
+  every run is on your own key, and the agent also looks into alerts by itself.
+- **Settings shows what you use**, without a plan and without an upgrade button.
+
+**The ingest and web pods roll once**, for `OBSTACK_BILLING_MODE` and
+`OBSTACK_RETENTION_DAYS`. Both get the same two values. No object is added, removed or
+renamed, and the CPU-request budget is unchanged. A `retentionDays` outside 1 to 90, or a
+`plans.enabled` that is not true or false, fails `helm template`. Take the ingest and web
+images of the same release: older ones do not know `OBSTACK_BILLING_MODE=off`. With
+`--reuse-values` the upgrade is refused, because the old values have neither of the two:
+use `--reset-then-reuse-values`.
+
 ## Upgrading to 0.9.0
 
 0.9.0 gives every liveness and readiness check `timeoutSeconds: 5`. The chart
@@ -1101,8 +1154,8 @@ of a 900s `--wait` timeout. The second is `acceptance.ts render` (chart
 exactly the demo pair, the collector's key is in no pod spec and rolls both
 collectors when it changes, `OBSTACK_EXPLAIN_MODE` is always stated and a
 bad value refuses the render, the `/mcp` address follows the web Ingress,
-the backups objects render only behind their flag, and every health check states
-its timeout — asserted against
+the backups objects render only behind their flag, every health check states
+its timeout, and ingest and web get the same plans and days — asserted against
 `helm template`, again before any image is built (`OBSTACK_CHART_DIR` points
 it at another chart directory, which is how each arm was proven red). The
 run's LAST step is the backups rider: `helm upgrade` with

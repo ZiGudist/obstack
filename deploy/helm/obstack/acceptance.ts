@@ -218,6 +218,9 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
  *   7. (0.9.0) every liveness and readiness check states how long it waits:
  *      the second that Kubernetes takes otherwise restarts healthy pods on a
  *      busy node.
+ *   8. (0.10.0) an install has no plans and keeps 30 days: ingest and web get
+ *      the same two lines, `plans.enabled=true` turns them into the billing
+ *      mode alone, and a value that either process would misread is refused.
  *
  * `OBSTACK_CHART_DIR` points every arm at another chart directory: that is
  * how each was proven RED against a deliberately broken copy before it was
@@ -424,6 +427,38 @@ function chartRenderChecks(): void {
     checks.length > 0 && hasty.length === 0,
     hasty.length > 0 ? `not these: ${hasty.join(", ")}` : `${checks.length} checks`,
   );
+
+  // 8. plans and the days kept (0.10.0)
+  const plansOf = (docs: RenderedDoc[]) => {
+    const read = (doc: RenderedDoc | undefined, container: string) =>
+      ["OBSTACK_BILLING_MODE", "OBSTACK_RETENTION_DAYS"].map((name) => envOf(doc, container, name)?.value ?? null);
+    return JSON.stringify({ ingest: read(ingestOf(docs), "ingest"), web: read(web(docs), "web") });
+  };
+  const both = (...values: (string | null)[]) => JSON.stringify({ ingest: values, web: values });
+  const plansWith = (...sets: string[]) => plansOf(renderedDocs(renderChart(sets.flatMap((s) => ["--set", s]))));
+  for (const [label, got, want] of [
+    ["no plans and 30 days by default", plansOf(base), both("off", "30")],
+    ["retentionDays reaches ingest and web", plansWith("retentionDays=7"), both("off", "7")],
+    ["plans.enabled=true leaves the days to the plan", plansWith("plans.enabled=true", "retentionDays=7"), both("fake", null)],
+  ]) {
+    arm(`0.10.0 ${label}`, got === want, got === want ? got : `${got}, not ${want}`);
+  }
+  for (const [args, sentence] of [
+    [["--set", "retentionDays=0"], 'retentionDays must be a whole number from 1 to 90, got "0"'],
+    [["--set", "retentionDays=91"], 'retentionDays must be a whole number from 1 to 90, got "91"'],
+    [["--set", "retentionDays=7.5"], 'retentionDays must be a whole number from 1 to 90, got "7.5"'],
+    [["--set-string", "plans.enabled=false"], 'plans.enabled must be true or false, got the text "false"'],
+    [["--set", "plans=null"], "plans.enabled and retentionDays are new in 0.10.0 and have no value here"],
+    [["--set", "plans.enabled=off"], 'plans.enabled must be true or false, got the text "off"'],
+  ] as const) {
+    let said = "";
+    try {
+      renderChart([...args]);
+    } catch (err) {
+      said = err instanceof Error ? err.message : String(err);
+    }
+    arm(`0.10.0 ${args.join(" ")} is refused`, said.includes(sentence), said.includes(sentence) ? sentence : said || "helm template ACCEPTED it");
+  }
 
   if (problems.length > 0) {
     for (const p of problems) console.error(`acceptance:   - ${p}`);

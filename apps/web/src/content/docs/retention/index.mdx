@@ -13,7 +13,8 @@ metrics rollups and the series catalog, and from the alert events obstack
 raised for it and the change events its systems posted.
 
 [Your own install](/docs/self-hosting/install) has no plans. There every workspace keeps
-its data for `OBSTACK_RETENTION_DAYS`, 30 unless you set it.
+its data for `OBSTACK_RETENTION_DAYS`, 30 unless you set it. In the
+[Helm chart](/docs/self-hosting/helm-chart) that is `retentionDays`.
 
 Behind it, the ClickHouse tables carry a **90-day TTL** as an outer bound. That
 ordering matters: a sweep that stops running degrades to keeping telemetry

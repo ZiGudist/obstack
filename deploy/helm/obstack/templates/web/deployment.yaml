@@ -49,6 +49,7 @@ spec:
             # line IS the chart's half of D267's "always set it".
             - name: OBSTACK_DATA_MODE
               value: live
+            {{- include "obstack.plansEnv" . | nindent 12 }}
             - name: CLICKHOUSE_URL
               value: http://{{ .Release.Name }}-clickhouse:8123
             - name: CLICKHOUSE_USER

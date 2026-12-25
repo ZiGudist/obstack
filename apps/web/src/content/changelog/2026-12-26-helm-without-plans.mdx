@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "improved",
+  title: "An install with the Helm chart has no plans",
+};
+
+An obstack that you install with the Helm chart now has no plans and no monthly limits, like one that you install with Docker. Before, it had the hosted free plan: 7 days of data, and past 50,000 spans and log lines a month it stored one trace in ten. From chart 0.10.0 on, it stores all of them and keeps them for 30 days, or for the number of days in the new value `retentionDays`. If the chart runs your obstack today, look at ClickHouse's disk before you upgrade: 30 days need about four times the room of 7, and if you sent over 50,000 a month, each day can be up to ten times as large. `retentionDays: 7` keeps 7 days, and `plans.enabled: true` keeps the plans as they were. A workspace that you moved to `pro` by hand still has 30 days, and no monthly limit.

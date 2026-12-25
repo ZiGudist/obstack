@@ -73,3 +73,33 @@ the old release's node-local hostPath directories, fresh install).
 {{- fail (printf "%s exists as a Deployment — the pre-0.3.0 (<=0.2.0) shape this chart no longer ships. There is no upgrade path across that boundary (README.md, \"Upgrading from 0.2.0\"): helm uninstall this release, remove its node-local hostPath directories, then helm install fresh." $name) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Plans and the days kept, for ingest and web: ONE definition, because the two
+have to agree. Ingest samples, limits and deletes by it, and the app shows it.
+"off" stands in quotes, since YAML reads a bare off as false. With plans, the
+plan decides the days, and neither process reads OBSTACK_RETENTION_DAYS.
+A value that one of them would refuse at boot, or misread, fails the render. So
+does a missing one: `helm upgrade --reuse-values` brings the values of the old
+chart, which has neither.
+*/}}
+{{- define "obstack.plansEnv" -}}
+{{- if or (not .Values.plans) (kindIs "invalid" .Values.retentionDays) -}}
+{{- fail "plans.enabled and retentionDays are new in 0.10.0 and have no value here. If you upgrade with --reuse-values, use --reset-then-reuse-values instead (README.md, \"Upgrading to 0.10.0\")." -}}
+{{- end -}}
+{{- if not (kindIs "bool" .Values.plans.enabled) -}}
+{{- fail (printf "plans.enabled must be true or false, got the text %q" (toString .Values.plans.enabled)) -}}
+{{- end -}}
+{{- if not (regexMatch "^([1-9]|[1-8][0-9]|90)$" (toString .Values.retentionDays)) -}}
+{{- fail (printf "retentionDays must be a whole number from 1 to 90, got %q" (toString .Values.retentionDays)) -}}
+{{- end -}}
+{{- if .Values.plans.enabled -}}
+- name: OBSTACK_BILLING_MODE
+  value: "fake"
+{{- else -}}
+- name: OBSTACK_BILLING_MODE
+  value: "off"
+- name: OBSTACK_RETENTION_DAYS
+  value: {{ .Values.retentionDays | quote }}
+{{- end -}}
+{{- end -}}

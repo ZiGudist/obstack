@@ -61,7 +61,13 @@ type: application
 # once on the upgrade. Ingest also gets OBSTACK_APP_URL, from web.betterAuthUrl, for
 # the link in an alert's message. Additive; no value is new and no object is added,
 # removed or renamed — README.md, "Upgrading to 0.9.0".
-version: 0.9.0
+# 0.10.0: an install has no plans. The chart said nothing about them, so ingest and
+# the app took the hosted product's free plan: 7 days, 50,000 events a month, and
+# then one trace in ten. Now both get OBSTACK_BILLING_MODE=off and the days from
+# `retentionDays`, 30 as in Compose; `plans.enabled` brings the plans back. Ingest
+# and web roll once, and no object is added, removed or renamed. Most installs need
+# much more disk for it — README.md, "Upgrading to 0.10.0".
+version: 0.10.0
 appVersion: "0.1.0"
 annotations:
   artifacthub.io/license: AGPL-3.0-only

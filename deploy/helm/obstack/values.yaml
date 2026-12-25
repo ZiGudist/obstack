@@ -13,10 +13,26 @@
 # each explained where it sits below. 0.8.0 (the air-gap posture, README.md
 # "Upgrading to 0.8.0", deploy/airgap/README.md) switches ClickHouse's crash
 # reporting off on every install and adds `ingest.notifier.allowPrivate`,
-# `web.explainBaseUrl` and `web.explainModel`, all default-off.
+# `web.explainBaseUrl` and `web.explainModel`, all default-off. 0.10.0
+# (README.md "Upgrading to 0.10.0") adds `retentionDays` and `plans.enabled`:
+# an install has no plans, and keeps 30 days.
 #
 # Every image below is pinned to an exact tag (D14 precedent) — bumping one
 # is a deliberate edit here, never a floating tag.
+
+# 0.10.0: how many days of telemetry every workspace keeps, 1 to 90. The disk
+# grows with it: see `clickhouse.storage.size`. A lower number deletes what is
+# older, two minutes after ingest starts, and every 24 hours after that.
+retentionDays: 30
+
+# 0.10.0: an install of your own has no plans and no quotas, like the Compose
+# install. `true` gives every workspace a plan of the hosted product instead,
+# with its days, its events a month and its Explain runs. They are rows of the
+# `plans` table; a workspace without a row in `workspace_plans` is on free, and
+# `retentionDays` then does nothing. No payment is taken: the button in Settings
+# changes the plan at once.
+plans:
+  enabled: false
 
 # Live on upgrade like every other value (advisor ruling (c) — ClickHouse is
 # a normal, release-managed resource): an image bump or a password change
@@ -37,7 +53,8 @@ clickhouse:
   existingSecret: ""
   storage:
     # Dev/CI-sized default. A real deployment sets this to what its telemetry
-    # retention actually needs.
+    # needs: what arrives in a day, times `retentionDays`, with headroom. Set it
+    # before the first install, because Kubernetes refuses to change it later.
     size: 20Gi
     # Empty (default): the cluster's default StorageClass provisions the PVC
     # dynamically — the shape a fresh kind cluster (rancher.io/local-path)

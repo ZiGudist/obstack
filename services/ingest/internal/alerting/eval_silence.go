@@ -22,7 +22,8 @@ const (
 	// other, and this is some releases a day of a few of them.
 	seriesOfGroup = 64
 
-	// openGaps is how many gaps in one series of a group are looked into one by one. Where there are more, all that lies between the first and the last is read.
+	// openGaps is how many gaps in one series of a group are looked into one by one. Where
+	// there are more, all that lies between the first and the last is read.
 	openGaps = 8
 )
 

@@ -82,7 +82,7 @@ test("the Overview shows the halves that a workspace uses, and waits for neither
   assert.match(PAGE, /\{app && \(\s*<div className="mb-4 grid[^>]*>\s*\{stats\.map/);
   assert.match(PAGE, /\{app && \(\s*<>\s*<Card title="requests & errors"/);
   // An app that was only quiet for six hours has not gone away.
-  assert.ok(PAGE.includes("requests > 0 || (!nothingYet && (await sentTraces(ch)))"));
+  assert.ok(PAGE.includes("requests > 0 || (!nothingYet && (await sentTraces(ch).catch(() => true)))"));
   assert.match(PAGE, /\{infra && <InfraCounts read=\{infra\} reporting=\{reporting\} \/>\}/);
   assert.match(PAGE, /\{infra && \(\s*<Card title="needs a look" href="\/app\/infra"[\s\S]*?<NeedsLook read=\{infra\}/);
   assert.ok(PAGE.includes("{!app && !infra && "));

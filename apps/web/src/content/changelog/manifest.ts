@@ -80,6 +80,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-older-log-lines" },
   { slug: "2026-12-25-one-wrong-time" },
   { slug: "2026-12-25-pricing-and-contact-pages" },
+  { slug: "2026-12-25-pro-pay-and-cancel" },
   { slug: "2026-12-25-programs-end-in-time" },
   { slug: "2026-12-25-prometheus-exporters" },
   { slug: "2026-12-25-prometheus-remote-write" },

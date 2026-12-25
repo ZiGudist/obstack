@@ -113,15 +113,14 @@ export default function PricingPage() {
           </Plan>
           <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" items={included(pro)}>
             <Link href={appHref("/signup")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
-              Start on Free
+              Sign up, then upgrade
             </Link>
-            {/* It goes when the hosted app has its Polar keys and a first checkout went through. */}
             <p className={NOTE}>
-              Pro isn&apos;t open for payment yet. Once it is, you upgrade in{" "}
+              Signed up already? Open{" "}
               <Link href={appHref("/app/settings")} className={LINK}>
                 Settings
               </Link>
-              , under Billing &amp; usage.
+              , then Billing &amp; usage, and press Upgrade to Pro.
             </p>
           </Plan>
           <Plan

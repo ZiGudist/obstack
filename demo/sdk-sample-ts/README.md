@@ -145,12 +145,11 @@ the app itself reads none of it:
 | `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer%20<key>` — **URL-encoded**, the exporter drops a header with a raw space |
 
 Do not copy `demo/agent-app`'s block across: `obstack-js` builds its exporters
-and batch processors itself, so `OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER`,
+itself, so `OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER` and
 `OTEL_EXPORTER_OTLP_PROTOCOL` (the wire form is always OTLP protobuf over HTTP)
-and the `OTEL_BSP_*` / `OTEL_BLRP_*` batch tuning are not read, and
-`OTEL_SEMCONV_STABILITY_OPT_IN` is not consulted by the pinned HTTP
-instrumentation either. Setting any of them here would suggest an effect they do
-not have — see `packages/obstack-js/README.md`, "Configuration". The Python
+are not read, and `OTEL_SEMCONV_STABILITY_OPT_IN` is not consulted by the
+pinned HTTP instrumentation either. Setting any of them here would suggest an
+effect they do not have — see `packages/obstack-js/README.md`, "Configuration". The Python
 sample's environment differs for real reasons; the two are not typos of each
 other.
 

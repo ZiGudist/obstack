@@ -515,8 +515,48 @@
     "valid": false
   },
   {
-    "name": "invalid/groupBy with onNoData",
+    "name": "valid/groupBy with onNoData",
     "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name"], "onNoData": "alert" },
+    "valid": true
+  },
+  {
+    "name": "valid/groupBy a pod without onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.pod.name"] },
+    "valid": true
+  },
+  {
+    "name": "invalid/groupBy container.id with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "container.id"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy k8s.job.name with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.job.name"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy k8s.pod.name with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.pod.name"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy k8s.pod.uid with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.pod.uid"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy k8s.replicaset.name with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.replicaset.name"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy process.pid with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "process.pid"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy service.instance.id with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["k8s.namespace.name", "service.instance.id"], "onNoData": "alert" },
     "valid": false
   },
   {

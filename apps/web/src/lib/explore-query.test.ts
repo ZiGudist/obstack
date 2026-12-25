@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exploreHref, openMetric, readExploreUrl, withoutFilter } from "./explore-query";
+import { exploreHref, openMetric, readExploreUrl, withFilter, withoutFilter } from "./explore-query";
 import { HOSTILE_URL_VALUES } from "./hostile-url-values";
 import { VALID_AGGS, type MetricCatalogEntry, type MetricSeriesQuery } from "./metrics-types";
 
@@ -25,8 +25,30 @@ test("a chart, its address and the chart again are the same, with a server in it
     { metric: "system.network.io", type: "sum", range: "24h", agg: "rate", groupBy: "direction", filters: { "host.name": "Büro & Co = 1" } },
     { metric: "container.restarts", type: "sum", range: "24h", agg: "sum", groupBy: null, filters: { "host.name": "web-1", "container.name": "shop_db.1" } },
     { metric: "container.restarts", type: "sum", range: "1h", agg: "sum", groupBy: "host.name", filters: { "container.name": "db" } },
+    { metric: "http.server.duration", type: "gauge", range: "1h", agg: "avg", groupBy: null, filters: { route: "/cart?a=1&b=ü %" } },
+    { metric: "system.cpu.utilization", type: "gauge", range: "1h", agg: "avg", groupBy: "state", filters: { "host.name": "web-1", state: "idle" } },
+    // What a store can really hold: nothing, blanks around, a name every object has, and one with the separators in it.
+    { metric: "container.restarts", type: "sum", range: "1h", agg: "sum", groupBy: null, filters: { route: "", "host.name": " ", "container.name": "", constructor: " x ", "a.b=c&d": "e=f" } },
   ];
   for (const chart of charts) assert.deepEqual(read(exploreHref(chart)).query, chart);
+});
+
+test("a filter on any attribute is a parameter of its own, and the links to one server stay as they are", () => {
+  const { query } = read("/app/explore?metric=system.cpu.utilization&host=web-1&filter.state=idle&filter.cpu=0");
+  assert.deepEqual(query?.filters, { "host.name": "web-1", state: "idle", cpu: "0" });
+  const href = exploreHref(query!);
+  assert.match(href, /&host=web-1&filter\.state=idle&filter\.cpu=0$/);
+  assert.deepEqual(read("/app/explore?host=web-1&filter.host.name=web-2").query?.filters, { "host.name": "web-1" }, "one attribute has one value");
+  assert.deepEqual(read("/app/explore?filter.=x").query?.filters, {});
+  assert.deepEqual(withFilter(withFilter(query!, "state", "user"), "route", "/").filters, { "host.name": "web-1", state: "user", cpu: "0", route: "/" });
+});
+
+test("a filter on a route leaves the list of metrics whole, and does not follow to a metric that has no route", () => {
+  const { offered, query } = read("/app/explore?metric=http.server.duration&type=gauge&filter.route=/cart");
+  assert.equal(offered.length, CATALOG.length);
+  assert.deepEqual(openMetric(query!, CATALOG[0]).filters, { route: "/cart" });
+  assert.deepEqual(openMetric(query!, CATALOG[2]).filters, {});
+  assert.deepEqual(openMetric({ ...query!, filters: { "host.name": "web-1", constructor: "x" } }, CATALOG[2]).filters, { "host.name": "web-1" });
 });
 
 test("with a server in the address the list has what servers report, and without one it has everything", () => {
@@ -73,14 +95,16 @@ test("a name sent as two types is two metrics, and the name alone still finds on
 
 test("no address leaves what the store can answer", () => {
   assert.ok(HOSTILE_URL_VALUES.length > 0);
-  for (const key of ["metric", "type", "range", "agg", "group", "host", "container"]) {
+  for (const key of ["metric", "type", "range", "agg", "group", "host", "container", "filter.state", "filter.__proto__"]) {
     for (const value of HOSTILE_URL_VALUES) {
       const { query } = readExploreUrl({ metric: "system.cpu.utilization", type: "gauge", [key]: value }, CATALOG);
       assert.ok(query, `${key}=${value} opens nothing`);
       assert.ok(["1h", "6h", "24h"].includes(query.range));
       assert.ok(VALID_AGGS[query.type].includes(query.agg));
       assert.ok(query.groupBy === null || CATALOG.some((m) => m.name === query.metric && m.attrKeys.includes(query.groupBy!)));
-      assert.deepEqual(Object.keys(query.filters).filter((k) => k !== "host.name" && k !== "container.name"), []);
+      assert.deepEqual(Object.keys(query.filters).filter((k) => !["host.name", "container.name", "state", "__proto__"].includes(k)), []);
+      assert.ok(Object.values(query.filters).every((v) => typeof v === "string"));
+      assert.equal(Object.getPrototypeOf(query.filters), Object.prototype);
     }
   }
 });

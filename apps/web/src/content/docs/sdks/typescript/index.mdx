@@ -69,6 +69,13 @@ throws. `sdk.shutdown()` flushes and stops the exporters and is **not** called
 for you: this library installs no process signal handlers, so await it yourself
 before a deliberate exit.
 
+It doesn't hold a program for long when telemetry can't be delivered. An address that
+takes no connection is tried once. One that takes it and doesn't answer has 5 seconds,
+or as long as OpenTelemetry's own variable for the export timeout says if you set it.
+
+`init()` reads the standard variables for batches too: `OTEL_BSP_*` for spans,
+`OTEL_BLRP_*` for logs and `OTEL_METRIC_EXPORT_INTERVAL` for metrics.
+
 ## What is actually covered
 
 Everything in this table was measured against the version named. Nothing else is

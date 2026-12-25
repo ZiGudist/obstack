@@ -137,8 +137,7 @@ processor, restarts and uptime, not their network or disk traffic, and not why o
 stopped. A server needs a
 `host.name`: metrics without one cannot be told apart, so the page says that they
 arrive and lists nothing for them. A server that stops stays in the list for 7 days,
-marked as quiet, but only an alert rule tells anyone. A dashboard chart can have a
-line for each server, and cannot be kept to one.
+marked as quiet, but only an alert rule tells anyone.
 
 {/* D461 */}
 
@@ -170,9 +169,13 @@ data that stops every night. A rule on a metric without a filter watches all its
 series together, so one queue or host that stops is not missing data while the
 others go on. A rule on a metric can also watch each server, container or other
 attribute value on its own, with the same number for all. Such a rule knows no
-percentile and no "if no data arrives": when one that is firing stops sending, it says so
-after an hour, and it says nothing about the others. It names at most 500 at a time that
-are firing. A rule on log lines counts the lines that match a service, a lowest
+percentile. With "alert me" it names each one that stops sending, and it stays careful:
+nothing in the data says whether one died, was replaced or was switched off. It names one
+only if it had sent regularly for a day, was not also quiet at this hour yesterday, and no
+new one with a like name began to send at about that time or later. So it can miss a server
+that dies on its first day, and one that you switch off for good is named once. A rule on
+each pod can't do this, because every release changes the names. It names at most 500 at a
+time that are firing. A rule on log lines counts the lines that match a service, a lowest
 severity and a text, and alerts when there are more than you allow. It cannot alert on
 too few lines or on none, and it does not know "if no data arrives". The text is words
 that all have to be in the line, in any order, also as part of a longer word: no exact

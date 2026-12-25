@@ -146,12 +146,12 @@ export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>
 `OTEL_SEMCONV_STABILITY_OPT_IN`. The Python SDK is different on this point, so
 do not copy its setup across.
 
-Two standard groups are **not** read, because `init()` builds the exporters and
-batch processors itself: the ones that choose an exporter
-(`OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`; it
-is always OTLP protobuf over HTTP) and the ones that tune batches (`OTEL_BSP_*`,
-`OTEL_BLRP_*`). Endpoint, headers, timeout, compression and certificates are read
-as usual.
+The variables that choose an exporter are **not** read, because `init()` builds the
+exporters itself: `OTEL_TRACES_EXPORTER`, `OTEL_LOGS_EXPORTER` and
+`OTEL_EXPORTER_OTLP_PROTOCOL`. It is always OTLP protobuf over HTTP. Endpoint,
+headers, timeout, compression and certificates are read as usual, and so are the
+sizes and delays of batches: `OTEL_BSP_*` for spans, `OTEL_BLRP_*` for logs and
+`OTEL_METRIC_EXPORT_INTERVAL` for metrics.
 
 ## API
 
@@ -164,6 +164,10 @@ as usual.
 
 `shutdown()` is not called for you: this library installs no process signal
 handlers. Await it yourself before a deliberate exit.
+
+It doesn't hold a program for long when telemetry can't be delivered. An address that
+takes no connection is tried once. One that takes it and doesn't answer has 5 seconds,
+or as long as `OTEL_EXPORTER_OTLP_TIMEOUT` says, in milliseconds, if you set that.
 
 `traceAgent` and `traceTool` record **no arguments and no return values**. Those
 are your customers' data, and sending them somewhere is not this SDK's decision.

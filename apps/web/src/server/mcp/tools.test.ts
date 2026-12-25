@@ -7,6 +7,7 @@ import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
 import { runTool } from "@/server/agent/tools";
 import { KEY_NAME_MAX } from "@/server/api-keys";
 import type { McpContext } from "@/server/mcp/context";
+import type { LogSearchResult } from "@/server/queries/logs";
 import { ReadTimeout } from "@/server/telemetry-store";
 import { NOT_YET_SERVED, TOOL_DEFINITIONS, noSuch } from "./tools";
 
@@ -36,7 +37,11 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
   assert.equal(face("search_logs").safeParse({ minSeverity: "error" }).success, true);
   assert.equal(face("search_logs").safeParse({ minSeverity: "error+" }).success, false, "the mock's severity DSL is not the contract's");
 
-  assert.deepEqual(face("search_logs").parse({ host: "db-1", dropped: 1 }), { host: "db-1" }, "the server filter reaches the store");
+  assert.deepEqual(
+    face("search_logs").parse({ host: "db-1", service: "postgres", dropped: 1 }),
+    { host: "db-1", service: "postgres" },
+    "the server and the service filter reach the store",
+  );
 
   const series = face("get_metric_series").safeParse({ metric: "m", type: "gauge", range: "1h", agg: "avg" });
   assert.equal(series.success, true);
@@ -172,6 +177,33 @@ test("check_arrival says what was refused last on a key, when and why, in the wo
 test("D650: the miss sentence is the NO_SUCH_* shape", () => {
   assert.equal(noSuch("trace"), "no trace with this id in your workspace");
   assert.equal(noSuch("incident"), "no incident with this id in your workspace");
+});
+
+test("search_logs waits two seconds for the servers, and then answers with the lines", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const whole = { namespaces: [], services: ["nginx", "sshd"], pods: [] };
+  const answer = (more: Partial<LogSearchResult>) => {
+    const data = { searchLogs: async () => ({ logs: [], truncated: false, ...whole, nowMs: 0, ...more }) };
+    return TOOL_DEFINITIONS.search_logs.handler({ host: "web-1" }, { data } as unknown as McpContext);
+  };
+  const lists = async (more: Partial<LogSearchResult>) => {
+    const { hosts, services, servers, late } = (await answer(more)).structuredContent ?? {};
+    assert.deepEqual([servers, late], [undefined, undefined], "what the page streams is not part of the answer");
+    return { hosts, services };
+  };
+  const own = { hosts: ["web-1", "web-2"], services: ["nginx"], pods: [] };
+  assert.deepEqual(await lists({ servers: own }), { hosts: ["web-1", "web-2"], services: ["nginx"] });
+  assert.deepEqual(await lists({ late: Promise.resolve(own) }), { hosts: ["web-1", "web-2"], services: ["nginx"] });
+  assert.deepEqual(await lists({ servers: null }), { hosts: null, services: ["nginx", "sshd"] });
+
+  let answered = false;
+  const late = lists({ late: new Promise(() => {}) }).finally(() => (answered = true));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1_999);
+  await new Promise(setImmediate);
+  assert.equal(answered, false);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await late, { hosts: null, services: ["nginx", "sshd"] });
 });
 
 test("D646: nothing under server/mcp/ can reach the Explain rail", () => {

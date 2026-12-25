@@ -10,7 +10,7 @@ import type { SessionContext } from "@/server/session";
 
 /** What the agent-led home says and shows: four reads the other pages already make, and no model call. */
 export async function readHomeHealth({ workspaceId, userId }: SessionContext, data: WorkspaceData): Promise<HomeHealth> {
-  const [inbox, { incidents }, { issues, total }, { points }] = await Promise.all([
+  const [inbox, { incidents }, { issues, total }, { requests }] = await Promise.all([
     readInbox(workspaceId, userId, queryRows),
     listIncidents(workspaceId, queryRows),
     listIssues(forWorkspace(workspaceId)),
@@ -21,7 +21,7 @@ export async function readHomeHealth({ workspaceId, userId }: SessionContext, da
     incidents,
     issues,
     issuesCut: total > issues.length,
-    requests: points.reduce((sum, point) => sum + point.requests, 0),
+    requests,
     nowMs: Date.now(),
   });
 }

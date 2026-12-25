@@ -32,6 +32,11 @@ type standIn struct {
 	value map[string]float64
 	err   error
 	reads int
+
+	// away has who is missed, and since how many minutes.
+	away      map[string]int
+	awayErr   error
+	awayReads int
 }
 
 func (s *standIn) sends(name string, value float64) {
@@ -66,8 +71,37 @@ func (s *standIn) read(_ context.Context, _ string, c Condition, told []string) 
 	return obs, s.err
 }
 
+// stops is goesQuiet for one that is missed.
+func (s *standIn) stops(name string, minutes int) {
+	s.goesQuiet(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.away == nil {
+		s.away = map[string]int{}
+	}
+	s.away[name] = minutes
+}
+
+func (s *standIn) missed(_ context.Context, _ string, _ Condition, told []toldGroup) (missed []missedGroup, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.awayReads++
+	for _, name := range slices.Sorted(maps.Keys(s.away)) {
+		known := slices.ContainsFunc(told, func(t toldGroup) bool { return t.silent && t.labels[0] == name })
+		if _, sends := s.value[name]; !sends && !known {
+			missed = append(missed, away(name, s.away[name]))
+		}
+	}
+	return missed, s.awayErr
+}
+
+// evaluator is one for rules that do not ask for missed groups: it cannot.
 func (s *standIn) evaluator(pool *pgxpool.Pool) *Evaluator {
 	return &Evaluator{pool: pool, evalGroups: s.read}
+}
+
+func (s *standIn) evaluatorOfSilence(pool *pgxpool.Pool) *Evaluator {
+	return &Evaluator{pool: pool, evalGroups: s.read, missed: s.missed}
 }
 
 // passes moves everything that is stored back in time, which is what waiting does.

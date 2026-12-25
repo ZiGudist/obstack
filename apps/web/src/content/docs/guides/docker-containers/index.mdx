@@ -108,23 +108,27 @@ range.
 
 In **Alerts**, choose **New rule** and pick the metric from the list:
 
-| | It takes too much memory | It keeps restarting | It is gone |
-|---|---|---|---|
-| Metric | `container.memory.usage.total` | `container.restarts` | `container.uptime` |
-| Watch | **each container** | **each container** | everything together |
-| Rule | max over 5 minutes above 1500000000 | sum over 30 minutes above 3 | min over 5 minutes below 60 |
-| If no data arrives | do nothing | do nothing | **alert me** |
-| Filter | none, or `container.name` for one | none | `container.name` |
+| | It takes too much memory, or is gone | It keeps restarting |
+|---|---|---|
+| Metric | `container.memory.usage.total` | `container.restarts` |
+| Watch | **each container** | **each container** |
+| Rule | max over 5 minutes above 1500000000 | sum over 30 minutes above 3 |
+| If no data arrives | **alert me** | do nothing |
+| Filter | none, or `container.name` for one | none |
 
-- The first two cover every container of every server. Each one fires and recovers on its
-  own, and the message names it with its server.
+- They cover every container of every server, also those you add later. Each one fires and
+  recovers on its own, and the message names it with its server.
 - Memory is in bytes: 1500000000 is about 1.4 GiB. The number is the same for all
   containers of a rule. For one that may use more, make a rule of its own.
-- The last one fires about 6 minutes after the container stopped, and also when it has
-  just restarted. If the container already went away twice in the last day, it waits
-  longer: that is then taken as usual for it.
-- Make the last one once for each container that must run. If two servers have one of the
-  same name, add `host.name` to the filter.
+- The first one also fires about 6 minutes after a container stopped. If the container
+  already went away twice in the last day, it waits longer: that is then taken as usual for
+  it. All numbers of a container stop together, so set **alert me** on one rule only.
+- A container counts as gone only if it had sent regularly for a day. A build that ran for
+  an hour is no alert, and neither is a new version under the same name. One that you
+  remove for good is named once, and after 7 days the rule forgets it.
+- To know about one container from its first minutes, make a rule for it alone:
+  `container.uptime`, everything together, min over 5 minutes below 60, **alert me**, and
+  its `container.name` as the filter. It fires when it has just restarted, too.
 
 ## Keep a container out
 

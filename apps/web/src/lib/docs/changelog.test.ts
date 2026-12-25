@@ -61,6 +61,7 @@ const BODY_PINS: Record<string, string> = {
 
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
+  "2026-12-25-which-one-stopped",
   "2026-12-25-vercel-ai-streams",
   "2026-12-25-tables-with-room",
   "2026-12-25-syslog",
@@ -69,12 +70,14 @@ const RENDER_ORDER = [
   "2026-12-25-refused-records-say-why",
   "2026-12-25-prometheus-remote-write",
   "2026-12-25-prometheus-exporters",
+  "2026-12-25-programs-end-in-time",
   "2026-12-25-one-wrong-time",
   "2026-12-25-nextjs-model-calls",
   "2026-12-25-namespaces-and-memory-limits",
   "2026-12-25-metric-charts-end-right",
   "2026-12-25-map-and-users-on-postgres",
   "2026-12-25-logs-from-loki-agents",
+  "2026-12-25-logs-by-server",
   "2026-12-25-last-has-one-meaning",
   "2026-12-25-large-fleets",
   "2026-12-25-kubernetes-card",
@@ -83,6 +86,7 @@ const RENDER_ORDER = [
   "2026-12-25-helm-without-plans",
   "2026-12-25-helm-collector-rights",
   "2026-12-25-free-plan-series-limit",
+  "2026-12-25-filter-charts",
   "2026-12-25-faster-metric-charts",
   "2026-12-25-exponential-histograms",
   "2026-12-25-explain-reads-errors-first",

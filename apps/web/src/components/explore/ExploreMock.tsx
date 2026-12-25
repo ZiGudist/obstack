@@ -162,9 +162,9 @@ function SampleMetrics() {
       </aside>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div>
-            <h1 className="font-display text-[19px] font-semibold text-ink">{metric.name}</h1>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="font-display text-[19px] font-semibold text-ink [overflow-wrap:anywhere]">{metric.name}</h1>
             <p className="mt-0.5 font-mono text-[11px] text-faint">{metric.unit}</p>
           </div>
           <button

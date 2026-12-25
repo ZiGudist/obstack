@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
@@ -26,9 +26,10 @@ import type { Severity } from "@/lib/types";
 // nothing below it — never `@/server/queries/*`, never `@/mock/*` (D51(d)).
 // `@/server/saved-views` is a facade of the same standing for the other store:
 // the menu reaches it through server actions, and this file only names a type.
-import type { LogLine } from "@/server/data";
+import type { LogLine, LogServers } from "@/server/data";
 import type { SavedViewFilters } from "@/server/saved-views";
 import { LogLineDetails } from "./LogLineDetails";
+import { serverChoices } from "./server-choices";
 
 /**
  * The severity floors the bar offers: every rank except the strongest, because
@@ -69,6 +70,30 @@ function ago(nowMs: number, ts: number): string {
 }
 
 /**
+ * The servers, once they are there: undefined until then, and null when listing them
+ * took too long.
+ *
+ * Not with `use`: a filter change is a transition, and React keeps the page as it is
+ * until everything in it is there. The lines would wait for the servers again.
+ */
+function useServers(known: LogServers | null | undefined, late: Promise<LogServers | null> | undefined) {
+  const [arrived, setArrived] = useState<{ late: typeof late; servers: LogServers | null }>();
+  useEffect(() => {
+    if (!late) return;
+    let gone = false;
+    const arrive = (servers: LogServers | null) => {
+      if (!gone) setArrived({ late, servers });
+    };
+    // It fails when the connection ends before they are there.
+    late.then(arrive, () => arrive(null));
+    return () => {
+      gone = true;
+    };
+  }, [late]);
+  return late && arrived?.late === late ? arrived.servers : known;
+}
+
+/**
  * The logs explorer. Nothing here filters `logs` — matching happens server-side
  * through the facade under one contract per mode (D13); every control change
  * lands in the URL and the page re-reads the table.
@@ -83,6 +108,8 @@ export function LogsExplorer({
   namespaces,
   services,
   pods,
+  servers: knownServers,
+  late,
   truncated,
   nowMs,
   q: appliedQ,
@@ -100,6 +127,9 @@ export function LogsExplorer({
   namespaces: string[];
   services: string[];
   pods: string[];
+  /** every server, and what the chosen one has of the two lists above; `late` when they are still being listed */
+  servers?: LogServers | null;
+  late?: Promise<LogServers | null>;
   /** proven by the cap+1 fetch — more rows match than the surface renders */
   truncated: boolean;
   nowMs: number;
@@ -145,9 +175,16 @@ export function LogsExplorer({
 
   const set = (patch: Partial<LogsFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
-  // Only a sender on Kubernetes has pods, so the column is there when one does. Two
-  // namespaces can have a pod of one name, so with lines of both it names them too.
-  const hasPods = logs.some((l) => l.pod);
+  const servers = useServers(knownServers, late);
+  const serverFilter = serverChoices({ chosen: filters.host, lines: logs, hosts: servers === null ? null : servers?.hosts });
+  // The lists of the chosen server can take the place of the whole ones after the page
+  // is there. So with a server these two have a fixed width, and the pods stay.
+  const own = appliedHost ? servers : null;
+  const width = filters.host ? "md:w-[180px]" : "";
+
+  // Which pod or server a line is from, when one of them says so. Two namespaces can
+  // have a pod of one name, so with lines of both it names them too.
+  const hasSource = logs.some((l) => l.pod || l.host);
   const nameNamespace = new Set(logs.map((l) => l.namespace).filter(Boolean)).size > 1;
 
   return (
@@ -167,15 +204,27 @@ export function LogsExplorer({
         </span>
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[240px] flex-1">
+      {/* On a phone two columns: a long name then cannot take a row for itself and push the lines down. */}
+      <div className="mb-3 flex flex-wrap items-center gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>select]:max-w-none max-md:[&>select]:min-w-0">
+        <div className="relative min-w-[240px] flex-1 max-md:col-span-2">
           <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
           <input
             value={filters.q}
             onChange={(e) => set({ q: e.target.value })}
             placeholder="Search log bodies…"
-            className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className={`w-full rounded-md border border-line bg-surface py-1.5 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none ${serverFilter ? "pr-[calc(min(46%,180px)+8px)]" : "pr-3"}`}
           />
+          {/* In the search field, because it can come later than the rest: here it moves nothing. */}
+          {serverFilter && (
+            <NameFilter
+              name="server"
+              value={filters.host}
+              names={serverFilter.names}
+              note={serverFilter.note}
+              onPick={(host) => set({ host })}
+              className="absolute inset-y-0 right-0 w-[min(46%,180px)] rounded-l-none"
+            />
+          )}
         </div>
         <select
           value={filters.sev}
@@ -192,12 +241,10 @@ export function LogsExplorer({
         {(namespaces.length > 0 || filters.namespace) && (
           <NameFilter name="namespace" value={filters.namespace} names={namespaces} onPick={(namespace) => set({ namespace })} />
         )}
-        <NameFilter name="service" value={filters.service} names={services} onPick={(service) => set({ service })} />
+        <NameFilter name="service" value={filters.service} names={own?.services ?? services} onPick={(service) => set({ service })} className={width} />
         {(pods.length > 0 || filters.pod) && (
-          <NameFilter name="pod" value={filters.pod} names={pods} onPick={(pod) => set({ pod })} />
+          <NameFilter name="pod" value={filters.pod} names={own?.pods ?? pods} onPick={(pod) => set({ pod })} className={width} />
         )}
-        {/* Set by a server's link on Infrastructure, and here to be seen and taken off. */}
-        {filters.host && <NameFilter name="server" value={filters.host} names={[]} onPick={(host) => set({ host })} />}
         <select
           value={filters.span ? "span" : filters.range}
           onChange={(e) => set({ range: e.target.value as LogRange, span: null })}
@@ -245,7 +292,7 @@ export function LogsExplorer({
               </tr>
             )}
             {logs.map((l) => (
-              <LogRow key={l.id} line={l} nowMs={nowMs} hasPods={hasPods} nameNamespace={nameNamespace} />
+              <LogRow key={l.id} line={l} nowMs={nowMs} hasSource={hasSource} nameNamespace={nameNamespace} />
             ))}
           </tbody>
         </table>
@@ -259,12 +306,17 @@ function NameFilter({
   name,
   value,
   names,
+  note = null,
   onPick,
+  className = "",
 }: {
   name: "namespace" | "service" | "pod" | "server";
   value: string;
   names: string[];
+  /** why these are not all of them */
+  note?: string | null;
   onPick: (value: string) => void;
+  className?: string;
 }) {
   // A link or a view can name one that wrote nothing in this window. It still
   // filters, so the control has to say so.
@@ -274,7 +326,7 @@ function NameFilter({
       value={value}
       onChange={(e) => onPick(e.target.value)}
       aria-label={`${name[0].toUpperCase()}${name.slice(1)} filter`}
-      className="max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none"
+      className={`max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none ${className}`}
     >
       <option value="">{name}: all</option>
       {choices.map((choice) => (
@@ -282,6 +334,7 @@ function NameFilter({
           {choice}
         </option>
       ))}
+      {note && <option disabled>{note}</option>}
     </select>
   );
 }
@@ -292,7 +345,7 @@ function NameFilter({
  * its clicks arrive here like any other. On a phone the cells wrap: when, how
  * bad and who first, the text below them.
  */
-function LogRow({ line, nowMs, hasPods, nameNamespace }: { line: LogLine; nowMs: number; hasPods: boolean; nameNamespace: boolean }) {
+function LogRow({ line, nowMs, hasSource, nameNamespace }: { line: LogLine; nowMs: number; hasSource: boolean; nameNamespace: boolean }) {
   const [open, setOpen] = useState(false);
   const details = useId();
 
@@ -340,10 +393,14 @@ function LogRow({ line, nowMs, hasPods, nameNamespace }: { line: LogLine; nowMs:
           {/* A body can be a whole stack trace. The row shows its start, its details show all of it. */}
           <div className="line-clamp-4">{line.body}</div>
         </td>
-        {hasPods && (
-          <td className="w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
+        {hasSource && (
+          <td className="w-[180px] max-w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
             {nameNamespace && line.namespace && `${line.namespace}/`}
-            {line.pod}
+            {line.pod || (
+              <span title={line.host} className="block truncate">
+                {line.host}
+              </span>
+            )}
           </td>
         )}
         <td className="w-[48px] py-[5px] pr-1 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
@@ -365,7 +422,7 @@ function LogRow({ line, nowMs, hasPods, nameNamespace }: { line: LogLine; nowMs:
       </tr>
       {open && (
         <tr id={details} className="border-b border-line/40 last:border-0 max-md:block">
-          <td colSpan={hasPods ? 7 : 6} className="p-0 max-md:block">
+          <td colSpan={hasSource ? 7 : 6} className="p-0 max-md:block">
             <LogLineDetails id={line.id} />
           </td>
         </tr>

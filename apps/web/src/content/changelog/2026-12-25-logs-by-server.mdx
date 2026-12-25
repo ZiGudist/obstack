@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Choose a server or a device in Logs",
+};
+
+Logs has a filter for the server, at the end of the search field. It lists the servers and devices that wrote a line in the chosen time, by the `host.name` their lines carry: servers with the collector from the Docker logs guide, and the routers, firewalls and NAS boxes from the syslog guide. Until now you could only get there by a link from Infrastructure, or with the name in the address. With a server chosen, the service and pod lists show only its own. The lines do not wait for the list. With millions of lines it can take too long: then it offers the servers whose lines you see, and a shorter time brings the others back. A workspace whose lines name no server does not see the filter. An app on Kubernetes that calls its pod its host is not in the list, because the pod filter has that name. A line without a pod now says which server it is from. The agent and MCP clients get the same list from `search_logs`, which now also takes a service. On a phone the filters stand in two columns, so a long name no longer pushes the lines down.

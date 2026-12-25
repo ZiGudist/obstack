@@ -92,7 +92,23 @@ func (s *Server) httpHandler() http.Handler {
 	}
 	mux.HandleFunc("POST "+RemoteWritePath, s.remoteWriteHandler)
 	mux.HandleFunc("POST "+LokiPushPath, s.lokiPushHandler)
-	return s.settleFirst(recoverPanics(mux))
+	return JoinSlashes(s.settleFirst(recoverPanics(mux)))
+}
+
+// JoinSlashes takes //v1/traces for /v1/traces. A sender asks for that when the address
+// it was given ends in a slash and it adds the path itself. A ServeMux answers with a
+// 307, which some senders do not follow and take for a success (curl -f, OpenTelemetry
+// for Python), so their data would be lost without a word. It goes around the outermost
+// mux, because each one redirects.
+func JoinSlashes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "//") {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/" + strings.TrimLeft(r.URL.Path, "/")
+			r.URL.RawPath = ""
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // answersInJSON reports whether a path speaks the integrations' plain-JSON

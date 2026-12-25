@@ -191,6 +191,7 @@ test("packet §0: the condition string is rendered from the structure, one forma
     "p95_ms < 900 over 1h · all services · or no data",
   );
   assert.equal(formatAlertCondition({ ...metric, groupBy: ["host.name"] }), "sum(rate) http.requests > 100 over 5m · each server");
+  assert.equal(formatAlertCondition({ ...metric, groupBy: ["host.name"], onNoData: ON_NO_DATA_ALERT }), "sum(rate) http.requests > 100 over 5m · each server · or no data");
   assert.equal(
     formatAlertCondition({ ...metric, filters: { env: "prod" }, groupBy: ["queue", "region"] }),
     "sum(rate) http.requests > 100 over 5m · env=prod · each value of queue + region",

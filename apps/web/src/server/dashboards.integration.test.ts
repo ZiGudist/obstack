@@ -283,6 +283,23 @@ test("every mutation is real inside its own workspace, and none of it crosses", 
   });
 });
 
+test("a widget comes back with its filters, and one without any has no word about them", { skip }, async () => {
+  await withWorkspacePair(async (a) => {
+    const board = await withTransaction((q) => createDashboard(a, `Filters ${randomBytes(4).toString("hex")}`, q));
+    const filters = { "host.name": "web-1", route: "", " a\"b\\ ": "ü % & =" };
+    await withTransaction((q) => addWidget(a, board.id, newWidget({ filters }), q));
+    await withTransaction((q) => addWidget(a, board.id, newWidget({ filters: {} }), q));
+    const [filtered, whole] = (await getDashboard(a, board.id, queryRows))!.widgets;
+    assert.deepEqual(filtered.filters, filters);
+    assert.equal("filters" in whole, false);
+    // Every other change writes the whole list of widgets again.
+    await withTransaction((q) => setWidgetPinned(a, board.id, filtered.id, true, q));
+    await withTransaction((q) => moveWidget(a, board.id, filtered.id, "down", q));
+    await withTransaction((q) => removeWidget(a, board.id, whole.id, q));
+    assert.deepEqual((await getDashboard(a, board.id, queryRows))!.widgets, [{ ...filtered, pinned: true }]);
+  });
+});
+
 test("a name is the identity within a workspace, and a taken one is refused rather than upserted", { skip }, async () => {
   await withWorkspacePair(async (a, b) => {
     const name = `Latency ${randomBytes(4).toString("hex")}`;

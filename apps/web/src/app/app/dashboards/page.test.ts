@@ -149,6 +149,17 @@ test("the live dashboards graph never reaches back into the mock product (D431/D
   }
 });
 
+test("a chart on a dashboard says its filters, and the form for a new one sets them", () => {
+  assert.ok(WIDGET.includes("filterLabels(widget.filters)"), "a filtered chart looks like one of everything");
+  assert.match(ADD_WIDGET, /<FilterRow/);
+  assert.ok(ADD_WIDGET.includes("filters: chosen(filters),"));
+  assert.ok(ADD_WIDGET.includes("needsGroup || openFilter}"), "a filter without a value would be left out silently");
+  // A title that cannot break makes every card of the page wider than a phone.
+  assert.match(WIDGET, /<h3 className="[^"]*\[overflow-wrap:anywhere\]">\{widget\.title\}/);
+  assert.ok(EDITOR.includes("canFilter={canFilter(w)}"), "a card says to filter where every attribute has a filter");
+  assert.ok(WIDGET.includes("href={exploreHref(query)}"), "a chart that is too much has nowhere to be made smaller");
+});
+
 test("the two Live files are server components (D428: pages read, Live renders)", () => {
   for (const [what, source] of [
     ["DashboardsLive.tsx", LIST_LIVE],

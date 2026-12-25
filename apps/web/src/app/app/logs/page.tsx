@@ -16,6 +16,9 @@ export const metadata: Metadata = { title: "Logs — obstack" };
  * dynamic rendering at request time" (Next 16 `page.js` file-convention
  * reference), so live rows can never be baked into a prerender (D27a) and the
  * manual refresh (D48) really re-reads the table.
+ *
+ * `late` is not awaited: the lines are on the page while the servers are still
+ * being listed, and they come into it when they are there.
  */
 export default async function LogsPage({
   searchParams,
@@ -35,6 +38,8 @@ export default async function LogsPage({
       namespaces={result.namespaces}
       services={result.services}
       pods={result.pods}
+      servers={result.servers}
+      late={result.late}
       truncated={result.truncated}
       nowMs={result.nowMs}
     />

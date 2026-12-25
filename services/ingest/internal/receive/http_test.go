@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -542,6 +543,47 @@ func TestHTTPRefusalsAreToldToTheOwner(t *testing.T) {
 				t.Errorf("the owner reads %q, want one sentence with %q", whys, tc.want)
 			}
 		})
+	}
+}
+
+// A redirect is what the mux would answer, and not every sender follows one.
+func TestHTTPTakesADoubledSlash(t *testing.T) {
+	body := mustMarshal(t, ptraceotlp.NewExportRequestFromTraces(traceFixture()).MarshalProto)
+	srv, rec := startServer(t)
+
+	// The way the serverless entry point mounts it, with a mux of its own in front.
+	outer := http.NewServeMux()
+	outer.Handle("/v1/", srv.Handler())
+	mounted := httptest.NewServer(receive.JoinSlashes(outer))
+	defer mounted.Close()
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	want := 0
+	for _, base := range []string{"http://" + srv.HTTPAddr(), mounted.URL} {
+		for path, status := range map[string]int{
+			"//v1/traces": http.StatusOK, "///v1/traces": http.StatusOK, "//v1/nothing": http.StatusNotFound,
+		} {
+			req, err := http.NewRequest(http.MethodPost, base+path, bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", contentTypeProto)
+			req.Header.Set("Authorization", "Bearer "+testKey)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != status {
+				t.Errorf("POST %s = %d, want %d", base+path, resp.StatusCode, status)
+			}
+			if status == http.StatusOK {
+				want++
+			}
+		}
+	}
+	if traces, _ := rec.counts(); traces != want {
+		t.Errorf("consumed %d exports, want %d", traces, want)
 	}
 }
 

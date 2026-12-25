@@ -18,6 +18,7 @@ import {
   groupHint,
   logLinesHint,
   logLinesQuery,
+  noDataChoices,
   noDataHint,
   withGroups,
   withMetric,
@@ -165,14 +166,27 @@ test("the form says what last is where there are several disks, and what to take
   assert.doesNotMatch(groupHint(draftFrom(metric), []), /last is/);
 });
 
-test("a rule on each server gives up a percentile and the watch for silence, and the form says so", () => {
+test("a rule on each server gives up a percentile and keeps the watch for silence, and the form says what that is", () => {
   const p95 = { ...withMetric(draftFrom(metric), "latency", "histogram"), agg: "p95", onNoData: "alert me" as const, threshold: "5" };
   const each = withGroups(p95, ["host.name"]);
-  assert.deepEqual([each.agg, each.onNoData], ["avg", "do nothing"]);
+  assert.deepEqual([each.agg, each.onNoData], ["avg", "alert me"]);
   assert.ok(validateAlertCondition(conditionFrom(each)).ok);
   assert.match(groupHint(each, []), /It can watch the average, and no percentile\.$/);
-  assert.match(noDataHint(each), /^If one stops sending, this rule says so only if that one was firing, and after an hour\./);
+  assert.match(noDataHint(each), /^Names each one that sent regularly for a day and then stops for 5m,/);
+  assert.match(noDataHint({ ...each, onNoData: "do nothing" }), /^If one stops sending, this rule says so only if that one was firing, and after an hour\.$/);
   assert.equal(withMetric(withGroups(draftFrom(metric), ["host.name"]), "latency", "histogram").agg, "avg");
+});
+
+test("a rule on each pod cannot watch for silence, and the form says what can", () => {
+  const wanted = { ...draftFrom(metric), onNoData: "alert me" as const, threshold: "3" };
+  const pods = withGroups(wanted, ["k8s.namespace.name", "k8s.pod.name"]);
+  assert.equal(pods.onNoData, "do nothing");
+  assert.ok(validateAlertCondition(conditionFrom(pods)).ok);
+  assert.deepEqual(noDataChoices(pods), ["do nothing"]);
+  assert.equal(noDataHint(pods), "A new release gives every pod a new name, so this rule cannot tell one that stopped from one that was replaced. Watch each Kubernetes container for that.");
+  assert.match(noDataHint(withGroups(wanted, ["container.id"])), /^A new release changes container\.id, so this rule cannot tell one that stopped from one that was replaced\.$/);
+  assert.deepEqual(noDataChoices(withGroups(wanted, ["k8s.namespace.name", "k8s.container.name"])), ["do nothing", "alert me"]);
+  assert.deepEqual(noDataChoices(withGroups(wanted, [])), ["do nothing", "alert me"]);
 });
 
 const log: ConditionDraft = { ...EMPTY_DRAFT, source: "log", service: " nginx ", minSeverity: "error", text: " out of memory ", threshold: "5" };

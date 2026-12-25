@@ -2,7 +2,7 @@
  * The dashboards contract (S6.3, D426) — CLIENT-SAFE like `metrics-types.ts`
  * (D366): type-only imports, plain data constants, no server module. The
  * stored shape of `dashboards.widgets` (JSONB) is exactly `DashboardWidget[]`,
- * ordered (position = index). Frozen: edits return to the advisor.
+ * ordered (position = index).
  */
 import type { MetricAgg, MetricCatalogEntry, MetricRange, MetricSeriesResult } from "./metrics-types";
 
@@ -18,6 +18,7 @@ export const MAX_DASHBOARDS = 50;
 export const MAX_WIDGETS_PER_DASHBOARD = 12;
 export const MAX_PINNED_WIDGETS = 8;
 export const MAX_NAME_CHARS = 80;
+export const MAX_WIDGET_FILTERS = 20;
 
 export interface DashboardWidget {
   /** App-generated (D116), `wdg_<16 hex>`. */
@@ -32,6 +33,8 @@ export interface DashboardWidget {
   range: MetricRange;
   /** stat => null; topn/table => non-null attr key; timeseries => either. */
   groupBy: string | null;
+  /** Attribute to exact value, as `MetricSeriesQuery` has them. Left out when there are none. */
+  filters?: Record<string, string>;
   /** true => rendered on /app's overview watch (D425). */
   pinned: boolean;
 }

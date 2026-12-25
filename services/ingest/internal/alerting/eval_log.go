@@ -48,7 +48,7 @@ var errLogsTooMany = errors.New("counting the log lines took too long")
 // The two conditions on r repeat the ones inside, because it is r that is locked:
 // a rule that another replica has just evaluated is looked at again there.
 const claimLogsSQL = `
-	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition
+	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition, r.unchecked_since IS NOT NULL
 	  FROM alert_rules r
 	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
 	          FROM alert_rules

@@ -15,6 +15,24 @@ export const GROUP_KINDS: readonly { labels: readonly string[]; each: string }[]
   { labels: ["k8s.namespace.name", "k8s.pod.name"], each: "each Kubernetes pod" },
 ];
 
+/**
+ * Labels that name one run of a program (`oneRunLabels` in condition.go). A new release has
+ * other values for them and the old ones never come back, so a rule that watches each of
+ * these cannot say which one stopped.
+ */
+const RUN_LABELS: readonly string[] = [
+  "container.id",
+  "k8s.job.name",
+  "k8s.pod.name",
+  "k8s.pod.uid",
+  "k8s.replicaset.name",
+  "process.pid",
+  "service.instance.id",
+];
+
+/** The label for which a rule on each of these cannot watch for silence, if there is one. */
+export const runLabelOf = (labels: readonly string[]): string | undefined => labels.find((label) => RUN_LABELS.includes(label));
+
 /** How many labels one rule can have (`maxGroupBy` in condition.go). */
 export const MAX_GROUP_BY = 3;
 

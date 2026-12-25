@@ -6,9 +6,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const eachServer = `{"source":"metric","metric":"system.filesystem.utilization","type":"gauge","agg":"max","window":"15m","op":">","threshold":0.9,"filters":{},"groupBy":["host.name"]}`
+
+const eachServerAndNoData = `{"source":"metric","metric":"system.filesystem.utilization","type":"gauge","agg":"max","window":"15m","op":">","threshold":0.9,"filters":{},"groupBy":["host.name"],"onNoData":"alert"}`
+
+func away(name string, minutes int) missedGroup {
+	return missedGroup{labels: []string{name}, quiet: time.Duration(minutes) * time.Minute}
+}
+
+func silent(name string) toldGroup {
+	t := toldServer(name)
+	t.silent, t.quiet, t.value = true, true, "7m"
+	return t
+}
 
 func server(name string, value float64) groupReading {
 	return groupReading{labels: []string{name}, value: value, known: true}
@@ -31,7 +44,7 @@ func seen(groups ...groupReading) groupsObservation {
 // What a message says, for everything that can have happened since the last one.
 func TestOneMessageSaysAllThatChanged(t *testing.T) {
 	const scope = " system.filesystem.utilization (gauge max) over the last 15m."
-	c := mustCondition(t, eachServer)
+	c := mustCondition(t, eachServerAndNoData)
 	gone := toldServer("web-3")
 	gone.quiet, gone.gone = true, true
 	quiet := toldServer("web-3")
@@ -41,6 +54,7 @@ func TestOneMessageSaysAllThatChanged(t *testing.T) {
 		name          string
 		told          []toldGroup
 		obs           groupsObservation
+		missed        []missedGroup
 		title, detail string
 	}{
 		{
@@ -90,9 +104,58 @@ func TestOneMessageSaysAllThatChanged(t *testing.T) {
 			title:  "Disk (db-1): 0.95 > 0.9",
 			detail: "db-1 0.95. Still above: web-3 (no data now)." + scope,
 		},
+		{
+			name:   "one sends nothing",
+			missed: []missedGroup{away("web-3", 7)},
+			title:  "Disk (web-3): no data",
+			detail: "No data: web-3 for 7m." + scope,
+		},
+		{
+			name:   "several send nothing, others did before",
+			told:   []toldGroup{silent("db-1"), toldServer("db-2")},
+			obs:    seen(server("db-2", 0.95)),
+			missed: []missedGroup{away("web-3", 65), away("web-9", 7)},
+			title:  "Disk: no data from 2 more servers",
+			detail: "No data: web-3 for 1h 5m, web-9 for 7m. Still above: db-2. Still no data: db-1." + scope,
+		},
+		{
+			name:   "both at once",
+			obs:    seen(server("db-1", 0.95)),
+			missed: []missedGroup{away("web-3", 7), away("web-4", 7), away("web-5", 7)},
+			title:  "Disk: 1 server above 0.9, no data from 3",
+			detail: "db-1 0.95. No data: web-3 for 7m, web-4 for 7m, web-5 for 7m." + scope,
+		},
+		{
+			name:   "over the threshold and now silent",
+			told:   []toldGroup{quiet},
+			missed: []missedGroup{away("web-3", 7)},
+			title:  "Disk (web-3): no data",
+			detail: "No data: web-3 for 7m." + scope,
+		},
+		{
+			name:   "sends again and all is well",
+			told:   []toldGroup{silent("web-3")},
+			obs:    seen(server("web-3", 0.42)),
+			title:  "Disk (web-3): resolved",
+			detail: "Sends again: web-3 0.42. None is above 0.9 now." + scope,
+		},
+		{
+			name:   "sends again with nothing to measure, and another is back",
+			told:   []toldGroup{silent("web-3"), toldServer("db-1")},
+			obs:    seen(groupReading{labels: []string{"web-3"}}, server("db-1", 0.5)),
+			title:  "Disk (db-1, web-3): resolved",
+			detail: "Back: db-1 0.5. Sends again: web-3 (nothing to measure yet). None is above 0.9 now." + scope,
+		},
+		{
+			name:   "sends again, over the threshold",
+			told:   []toldGroup{silent("web-3")},
+			obs:    seen(server("web-3", 0.97)),
+			title:  "Disk (web-3): 0.97 > 0.9",
+			detail: "web-3 0.97 (sends again)." + scope,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := compare(c, tc.told, tc.obs, true)
+			d := compare(c, tc.told, tc.obs, tc.missed, true)
 			if !d.worthAMessage() {
 				t.Fatalf("nothing to say: %+v", d)
 			}
@@ -127,16 +190,61 @@ func TestNothingChangedIsNoMessage(t *testing.T) {
 		"not a number":                          {obs: seen(server("web-3", math.NaN())), mayLetGo: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if d := compare(c, tc.told, tc.obs, tc.mayLetGo); d.worthAMessage() {
+			if d := compare(c, tc.told, tc.obs, nil, tc.mayLetGo); d.worthAMessage() {
 				t.Errorf("a message for %+v", d)
 			}
 		})
 	}
 }
 
+func TestAServerThatIsToldAsSilentAndStaysAway(t *testing.T) {
+	c := mustCondition(t, eachServerAndNoData)
+	longGone := silent("web-3")
+	longGone.gone = true
+	for _, tc := range []struct {
+		name      string
+		c         Condition
+		told      toldGroup
+		obs       groupsObservation
+		missed    []missedGroup
+		mayLetGo  bool
+		says      bool
+		forgotten int
+	}{
+		{name: "it is told once", c: c, told: silent("web-3"), mayLetGo: true},
+		{name: "a week later it is forgotten without a word", c: c, told: longGone, mayLetGo: true, forgotten: 1},
+		{name: "but not after an outage of our own", c: c, told: longGone},
+		{name: "nobody asks for it any more", c: mustCondition(t, eachServer), told: silent("web-3"), mayLetGo: true, forgotten: 1},
+		{name: "nobody asks, and it is over the threshold", c: mustCondition(t, eachServer), told: silent("web-3"), obs: seen(server("web-3", 0.97)), mayLetGo: true, says: true, forgotten: 1},
+		{name: "it began to send between the two reads", c: c, told: toldServer("web-3"), obs: seen(server("web-3", 0.97)), missed: []missedGroup{away("web-3", 6)}, mayLetGo: true},
+	} {
+		d := compare(tc.c, []toldGroup{tc.told}, tc.obs, tc.missed, tc.mayLetGo)
+		if d.worthAMessage() != tc.says || len(d.forgotten) != tc.forgotten {
+			t.Errorf("%s: a message %v, %d forgotten, want %v and %d", tc.name, d.worthAMessage(), len(d.forgotten), tc.says, tc.forgotten)
+		}
+	}
+}
+
+// 500 is what a rule follows, whatever it follows them for.
+func TestMoreSilentGroupsThanARuleFollows(t *testing.T) {
+	c := mustCondition(t, eachServerAndNoData)
+	var missed []missedGroup
+	for i := range maxFiring {
+		missed = append(missed, away(fmt.Sprintf("web-%03d", i), 7))
+	}
+	d := compare(c, []toldGroup{silent("db-1")}, seen(server("db-2", 0.95)), missed, true)
+	title, detail := eachText("Disk", c, d, "1")
+	if len(d.silent) != maxFiring-1 || len(d.added) != 0 || title != "Disk: no data from 499 more servers" {
+		t.Errorf("%d silent, %d added, %q", len(d.silent), len(d.added), title)
+	}
+	if !strings.Contains(detail, " and 489 more. The rule follows 500 at most, so there may be more. Still no data: db-1.") {
+		t.Errorf("detail %q", detail)
+	}
+}
+
 func TestABelowRuleReadsTheOtherWay(t *testing.T) {
 	c := mustCondition(t, `{"source":"metric","metric":"system.uptime","type":"gauge","agg":"min","window":"5m","op":"<","threshold":300,"filters":{},"groupBy":["host.name"]}`)
-	d := compare(c, nil, groupsObservation{groups: []groupReading{server("a", 200), server("b", 20)}, over: 2, unit: "s"}, true)
+	d := compare(c, nil, groupsObservation{groups: []groupReading{server("a", 200), server("b", 20)}, over: 2, unit: "s"}, nil, true)
 	title, detail := eachText("Restarted", c, d, "s")
 	if title != "Restarted: 2 servers below 300s" || !strings.HasPrefix(detail, "b 20s, a 200s.") {
 		t.Errorf("%q / %q", title, detail)
@@ -150,7 +258,7 @@ func TestMoreGroupsThanARuleFollows(t *testing.T) {
 	for i := range maxFiring {
 		over = append(over, server(fmt.Sprintf("web-%03d", i), 0.99-float64(i)/10000))
 	}
-	d := compare(c, nil, groupsObservation{groups: over, over: 812, unit: "1"}, true)
+	d := compare(c, nil, groupsObservation{groups: over, over: 812, unit: "1"}, nil, true)
 	title, detail := eachText("Disk", c, d, "1")
 	if len(d.added) != maxFiring || title != "Disk: 812 servers above 0.9" {
 		t.Errorf("%d added, %q", len(d.added), title)
@@ -164,7 +272,7 @@ func TestMoreGroupsThanARuleFollows(t *testing.T) {
 		told = append(told, toldServer(g.labels[0]))
 	}
 	worse := append([]groupReading{server("late", 1)}, over...)
-	if d := compare(c, told, groupsObservation{groups: worse, over: 813, unit: "1"}, true); d.worthAMessage() {
+	if d := compare(c, told, groupsObservation{groups: worse, over: 813, unit: "1"}, nil, true); d.worthAMessage() {
 		t.Errorf("a full rule has nothing to say about another one: %d added", len(d.added))
 	}
 }
@@ -199,13 +307,15 @@ func TestAWebhookSaysThatARuleCountsEach(t *testing.T) {
 }
 
 func TestAMessageForAWebhookNamesWhoChanged(t *testing.T) {
-	c := mustCondition(t, eachServer)
+	c := mustCondition(t, eachServerAndNoData)
 	gone := toldServer("web-3")
 	gone.gone = true
-	d := compare(c, []toldGroup{toldServer("db-1"), gone}, seen(server("db-1", 0.5), server("web-9\x00", 0.95)), true)
+	told := []toldGroup{toldServer("db-1"), gone, silent("db-2")}
+	d := compare(c, told, seen(server("db-1", 0.5), server("web-9\x00", 0.95), server("db-2", 0.5)), []missedGroup{away("web-4", 7)}, true)
 	got := changes(c, d)
-	if !slices.EqualFunc(got, []string{"firing web-9 ", "resolved db-1", "stopped web-3"}, func(g groupChange, want string) bool {
-		return g.Change+" "+g.Labels["host.name"] == want
+	want := []string{"firing  web-9 ", "firing no_data web-4", "resolved  db-1", "resolved no_data db-2", "stopped  web-3"}
+	if !slices.EqualFunc(got, want, func(g groupChange, want string) bool {
+		return g.Change+" "+g.Reason+" "+g.Labels["host.name"] == want
 	}) {
 		t.Errorf("%+v", got)
 	}

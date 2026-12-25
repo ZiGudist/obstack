@@ -131,7 +131,7 @@ test("the Python environment table is the README's, row for row", () => {
     .filter((line) => line.startsWith("| `"))
     .map((line) => line.split("|").slice(1, -1).map(strip))
     .filter((cells) => cells.length === 2);
-  assert.equal(rows.length, 6, "the README's environment table changed shape");
+  assert.equal(rows.length, 7, "the README's environment table changed shape");
 
   const component = readFileSync(
     path.join(WEB_SRC, "components/docs/QuickstartSnippets.tsx"),

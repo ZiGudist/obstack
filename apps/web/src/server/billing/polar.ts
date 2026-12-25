@@ -1,15 +1,15 @@
 import "server-only";
-import { Polar } from "@polar-sh/sdk";
-import { ResourceNotFound } from "@polar-sh/sdk/models/errors/resourcenotfound.js";
-import { validateEvent } from "@polar-sh/sdk/webhooks.js";
-import { normalizeWebhook } from "./webhook";
+import { createPolar, errors, webhooks } from "@polar-sh/sdk/2026-10";
+import { normalizeWebhook, workspaceOf } from "./webhook";
 import {
+  BillingNotConfigured,
   CHECKOUT_RETURN_PARAM,
   UnknownCheckout,
   type BillingClient,
   type CheckoutRequest,
   type CheckoutState,
   type CreatedCheckout,
+  type PortalRequest,
   type SubscriptionState,
   type UsageEvent,
   type PolarMode,
@@ -20,18 +20,25 @@ import {
 /**
  * The Polar rail — the ONLY module in the product that calls Polar (D110). One
  * implementation, two environments, chosen by the mode it is built with (D338):
- * `polar-sandbox` gives `server: "sandbox"`, which targets
- * `https://sandbox-api.polar.sh`, and `polar` gives `server: "production"`,
- * which targets `https://api.polar.sh`. Everything below is the same code on
- * both — the environments differ only in which Polar organisation, catalog and
- * money they are.
+ * `polar-sandbox` targets `https://sandbox-api.polar.sh`, and `polar` targets
+ * `https://api.polar.sh`. Everything below is the same code on both — the
+ * environments differ only in which Polar organisation, catalog and money they
+ * are.
+ *
+ * THE API VERSION IS IN THE IMPORT. Polar keeps a version for about nine months
+ * and then answers 404 for it: `2026-10` goes away in April 2027. A request that
+ * names none gets whichever is current that day, so an integration that names
+ * none changes under a paying customer. This one sends `Polar-Version: 2026-10`
+ * with every request, and the webhook endpoint has to be set to the same one
+ * (`deploy/vercel/README.md`). Moving on is this import, that setting, and the
+ * field names read below.
  *
  * Four environment values, none of them ever written to git, a log or CI:
  *
  *  - `POLAR_ACCESS_TOKEN` — an organization access token (`polar_oat_…`).
- *  - `POLAR_WEBHOOK_SECRET` — the endpoint secret, base64 per Standard Webhooks;
- *    it goes to `validateEvent` untouched, which is why the header names stay
- *    inside the SDK and no signature scheme is reimplemented here.
+ *  - `POLAR_WEBHOOK_SECRET` — the endpoint secret (`whsec_…`), given to
+ *    `validateEvent` untouched. Polar changed how it signs on 8 September 2026
+ *    and the SDK accepts both ways, so no signature scheme is written here.
  *  - `OBSTACK_APP_URL` — our own origin, because Polar needs an ABSOLUTE success
  *    URL and this process has no request context when the reporter runs.
  *  - `POLAR_PRODUCT_<PLAN>` — the Polar product behind a plan id, e.g.
@@ -59,20 +66,21 @@ function requiring(mode: PolarMode) {
   return function required(name: string): string {
     const value = process.env[name];
     if (!value) {
-      throw new Error(`${name} is required when OBSTACK_BILLING_MODE=${mode}`);
+      throw new BillingNotConfigured(name, mode);
     }
     return value;
   };
 }
 
 /**
- * Polar's five checkout states, mapped onto the three the product acts on.
- * `confirmed` is payment in flight — it is not paid yet, so it reads as still
- * open and the return path polls again; `failed` is over without a plan change,
- * which is what `expired` means to us.
+ * Polar's five checkout states, mapped onto the four the product acts on.
+ * `confirmed` is payment in flight — not paid yet, and worth a few seconds'
+ * wait on the return path; `failed` is over without a plan change, which is what
+ * `expired` means to us.
  */
 function checkoutStatus(status: string): CheckoutState["status"] {
   if (status === "succeeded") return "succeeded";
+  if (status === "confirmed") return "confirming";
   if (status === "expired" || status === "failed") return "expired";
   return "open";
 }
@@ -87,6 +95,12 @@ function checkoutStatus(status: string): CheckoutState["status"] {
  */
 const ENTITLED_STATUS = new Set(["active", "trialing", "past_due"]);
 
+/** The setting that names a plan's product in Polar's catalog, e.g. `POLAR_PRODUCT_PRO`. */
+export const productSetting = (planId: string) => `POLAR_PRODUCT_${planId.toUpperCase()}`;
+
+/** Seconds. The SDK's own five is short for opening a checkout, where Polar works out tax. */
+const TIMEOUT_S = 10;
+
 /**
  * Built once per process, on first use — not at module load, so a mock-mode or
  * fake-mode deployment that has no token still compiles and boots this file
@@ -94,26 +108,30 @@ const ENTITLED_STATUS = new Set(["active", "trialing", "past_due"]);
  */
 export function createPolarBilling(mode: PolarMode): BillingClient {
   const required = requiring(mode);
-  const client = new Polar({
+  const client = createPolar({
     accessToken: required("POLAR_ACCESS_TOKEN"),
-    server: mode === "polar" ? "production" : "sandbox",
+    environment: mode === "polar" ? "production" : "sandbox",
+    timeout: TIMEOUT_S,
   });
+  // Our own origin, because Polar needs an ABSOLUTE address to send people back to.
+  const absolute = (path: string) => `${required("OBSTACK_APP_URL").replace(/\/+$/, "")}${path}`;
 
   return {
     mode,
 
     async createCheckout(request: CheckoutRequest): Promise<CreatedCheckout> {
-      const product = required(`POLAR_PRODUCT_${request.planId.toUpperCase()}`);
-      const appUrl = required("OBSTACK_APP_URL").replace(/\/+$/, "");
+      const product = required(productSetting(request.planId));
       const checkout = await client.checkouts.create({
         products: [product],
-        // One Polar customer per workspace (D110): the external id IS the
-        // workspace, so Polar creates or reuses the right customer with no
-        // customer table of our own to keep in step.
-        externalCustomerId: request.workspaceId,
+        // A new Polar customer gets the workspace as its external id (D110). One
+        // that Polar already knows by email keeps the id it has, which is why
+        // the metadata below, and not this, says who the payment is for.
+        external_customer_id: request.workspaceId,
         // `{CHECKOUT_ID}` is Polar's own interpolation, which is what lets the
         // return path carry the id under the same parameter the fake uses.
-        successUrl: `${appUrl}${request.returnPath}?${CHECKOUT_RETURN_PARAM}={CHECKOUT_ID}`,
+        success_url: absolute(`${request.returnPath}?${CHECKOUT_RETURN_PARAM}={CHECKOUT_ID}`),
+        // Polar copies this onto the subscription the checkout creates, which is
+        // how `workspaceOf` finds the workspace again for as long as it is paid.
         metadata: { plan_id: request.planId, workspace_id: request.workspaceId },
       });
       return { checkoutId: checkout.id, url: checkout.url };
@@ -122,32 +140,39 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
     async getCheckout(checkoutId: string): Promise<CheckoutState> {
       let checkout;
       try {
-        checkout = await client.checkouts.get({ id: checkoutId });
+        checkout = await client.checkouts.get(checkoutId);
       } catch (error) {
-        // 404 means the id names nothing — a stale link or a hostile parameter.
-        // Anything else is an outage and must NOT read as a finished checkout.
-        if (error instanceof ResourceNotFound) throw new UnknownCheckout(checkoutId, { cause: error });
+        // 404 means the id names nothing, and 422 that it isn't an id at all — a
+        // stale link or a hostile parameter. Anything else is an outage and must
+        // NOT read as a finished checkout.
+        if (error instanceof errors.ResourceNotFound || error instanceof errors.HTTPValidationError) {
+          throw new UnknownCheckout(checkoutId, { cause: error });
+        }
         throw error;
       }
       return {
         status: checkoutStatus(String(checkout.status)),
-        externalCustomerId: checkout.externalCustomerId ?? undefined,
+        workspaceId: workspaceOf(checkout) ?? undefined,
       };
     },
 
     async getSubscriptionState(workspaceId: string): Promise<SubscriptionState> {
-      // The customer's subscriptions, by the external id that IS the workspace
-      // (D110). We converge to the FIRST entitled one — a workspace has one
-      // subscription at a time on this product — and to `free` if none is, which
-      // is also the answer for a customer the rail never subscribed. The list is
-      // paged; the iterator walks pages, and we stop at the first entitled row.
-      const pages = await client.subscriptions.list({ externalCustomerId: workspaceId });
-      for await (const page of pages) {
-        for (const subscription of page.result.items) {
+      // Asked twice: by the workspace the checkout wrote into the metadata, then
+      // by the customer's external id, for a subscription made by hand in Polar's
+      // dashboard. A customer can hold a subscription bought for ANOTHER
+      // workspace (`workspaceOf`), so each one is asked whose it is.
+      //
+      // We converge to the FIRST entitled one — a workspace has one subscription
+      // at a time on this product — and to `free` if none is, which is also the
+      // answer for a workspace the rail never subscribed.
+      const searches = [{ metadata: { workspace_id: workspaceId } }, { external_customer_id: workspaceId }];
+      for (const search of searches) {
+        for await (const subscription of client.subscriptions.iterList({ ...search, limit: 100 })) {
+          if (workspaceOf(subscription) !== workspaceId) continue;
           if (ENTITLED_STATUS.has(String(subscription.status))) {
             return {
               active: true,
-              customerId: subscription.customerId ?? null,
+              customerId: subscription.customer_id ?? null,
               subscriptionId: subscription.id ?? null,
             };
           }
@@ -156,24 +181,57 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
       return { active: false, customerId: null, subscriptionId: null };
     },
 
+    async createPortalSession(request: PortalRequest): Promise<{ url: string }> {
+      // By the workspace and not by the subscription's `customer_id`: anybody can
+      // type anybody's email at a checkout, and Polar then files it under THAT
+      // person (`workspaceOf`), whose invoices and card this page would show. The
+      // customer with our external id is the one made for this workspace.
+      //
+      // It works the other way round too: something bought for another workspace
+      // may have been filed under ours. The page would show that as well, so it
+      // stays shut, and Polar's own link by email is the way in.
+      const { workspaceId } = request;
+      for await (const held of client.subscriptions.iterList({ external_customer_id: workspaceId, limit: 100 })) {
+        if (workspaceOf(held) !== workspaceId) {
+          throw new Error("the Polar customer of this workspace also holds another workspace's subscription");
+        }
+      }
+      const session = await client.customerSessions.create({
+        external_customer_id: workspaceId,
+        return_url: absolute(request.returnPath),
+      });
+      return { url: session.customer_portal_url };
+    },
+
     async ingestUsage(events: UsageEvent[]): Promise<UsageIngestResult> {
       const response = await client.events.ingest({
         events: events.map((event) => ({
-          externalCustomerId: event.externalCustomerId,
-          externalId: event.externalId,
+          external_customer_id: event.externalCustomerId,
+          external_id: event.externalId,
           name: event.name,
-          timestamp: event.timestamp,
+          timestamp: event.timestamp.toISOString(),
           metadata: event.metadata,
         })),
       });
-      return { inserted: response.inserted, duplicates: response.duplicates };
+      return { inserted: response.inserted, duplicates: response.duplicates ?? 0 };
     },
 
-    verifyWebhook(rawBody: string, headers: Record<string, string>): WebhookEvent {
-      // `validateEvent` throws `WebhookVerificationError` on a bad signature and
-      // parses the body itself — the route hands it the RAW body precisely so
-      // nothing has parsed it first (D169).
-      return normalizeWebhook(validateEvent(rawBody, headers, required("POLAR_WEBHOOK_SECRET")));
+    async verifyWebhook(rawBody: string, headers: Record<string, string>): Promise<WebhookEvent> {
+      // `validateEvent` throws on a bad signature and parses the body itself —
+      // the route hands it the RAW body precisely so nothing has parsed it first
+      // (D169).
+      const secret = required("POLAR_WEBHOOK_SECRET");
+      try {
+        return normalizeWebhook(await webhooks.validateEvent(rawBody, headers, secret));
+      } catch (error) {
+        // The signature held and the type is one this SDK has no name for. That is
+        // an event we have no work for: refusing it would count against the
+        // endpoint, which Polar switches off after ten failures in a row.
+        if (error instanceof webhooks.PolarWebhookUnknownTypeError) {
+          return { consumed: "none", type: String(error.eventType) };
+        }
+        throw error;
+      }
     },
   };
 }

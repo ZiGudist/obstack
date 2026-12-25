@@ -183,8 +183,8 @@ test("a fake checkout returns to OUR return path carrying its id", async () => {
   // from the subscription the checkout created, read back through the rail.
   const state = await fakeBilling.getCheckout(created.checkoutId);
   assert.equal(state.status, "succeeded");
-  assert.equal(state.externalCustomerId, "ws_alpha", "one Polar customer per workspace (D110)");
-  assert.deepEqual(Object.keys(state).sort(), ["externalCustomerId", "status"]);
+  assert.equal(state.workspaceId, "ws_alpha", "the workspace it was made for");
+  assert.deepEqual(Object.keys(state).sort(), ["status", "workspaceId"]);
 });
 
 test("a completed fake checkout makes the rail's subscription entitled (D194/D195)", async () => {
@@ -238,29 +238,29 @@ test("ingestUsage deduplicates on externalId and counts the duplicates honestly 
   assert.deepEqual(again, { inserted: 1, duplicates: 1 });
 });
 
-test("verifyWebhook rejects a body whose signature does not cover it", () => {
+test("verifyWebhook rejects a body whose signature does not cover it", async () => {
   const body = JSON.stringify({ type: "checkout.updated", data: { id: "chk_1" } });
   const signature = signFakeWebhook(body);
 
   // Right signature, tampered body: the signature is over BYTES, which is why
   // the route hands the raw body over before anything parses it (D169).
-  assert.throws(
+  await assert.rejects(
     () => fakeBilling.verifyWebhook(`${body} `, { [FAKE_SIGNATURE_HEADER]: signature }),
     /signature does not match/,
   );
-  assert.throws(() => fakeBilling.verifyWebhook(body, {}), /signature does not match/);
-  assert.throws(
+  await assert.rejects(() => fakeBilling.verifyWebhook(body, {}), /signature does not match/);
+  await assert.rejects(
     () => fakeBilling.verifyWebhook(body, { [FAKE_SIGNATURE_HEADER]: "00" }),
     /signature does not match/,
   );
 });
 
-test("verifyWebhook accepts a correctly signed body and normalises it", () => {
+test("verifyWebhook accepts a correctly signed body and normalises it", async () => {
   const body = JSON.stringify({
     type: "checkout.updated",
-    data: { id: "chk_1", status: "succeeded", externalCustomerId: "ws_alpha" },
+    data: { id: "chk_1", status: "succeeded", external_customer_id: "ws_alpha" },
   });
-  const event = fakeBilling.verifyWebhook(body, {
+  const event = await fakeBilling.verifyWebhook(body, {
     [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body),
   });
   assert.deepEqual(event, {
@@ -275,7 +275,7 @@ test("verifyWebhook accepts a correctly signed body and normalises it", () => {
 test("the consumed set is exactly D169's, and everything else is an ACK", () => {
   const subscription = (type: string) => ({
     type,
-    data: { id: "sub_1", customerId: "cus_1", customer: { externalId: "ws_alpha" } },
+    data: { id: "sub_1", customer_id: "cus_1", customer: { external_id: "ws_alpha" } },
   });
 
   // Active in any of its four spellings means pro; the two end states mean
@@ -323,10 +323,10 @@ test("normalizeWebhook is total over shapes we did not author (D68)", () => {
     { type: "checkout.updated" },
     { type: "checkout.updated", data: null },
     { type: "checkout.updated", data: { id: "chk_1" } },
-    { type: "checkout.updated", data: { id: "", externalCustomerId: "ws" } },
+    { type: "checkout.updated", data: { id: "", external_customer_id: "ws" } },
     { type: "subscription.active", data: { id: "sub_1" } },
     { type: "subscription.active", data: { id: "sub_1", customer: "ws_alpha" } },
-    { type: "subscription.active", data: { id: "sub_1", customer: { externalId: 5 } } },
+    { type: "subscription.active", data: { id: "sub_1", customer: { external_id: 5 } } },
     { type: Object.create(null) },
   ]) {
     assert.equal(normalizeWebhook(payload).consumed, "none", JSON.stringify(payload ?? null));
@@ -439,7 +439,7 @@ test("a checkout still open is a warning, not an alert, and writes nothing (D193
   // alerting to routine traffic, so this one is a warn — but still ALWAYS
   // emitted, which is what D190's "loud" means.
   const store = recorder();
-  const pending = railAnswering({ status: "open", externalCustomerId: "ws_alpha" });
+  const pending = railAnswering({ status: "open", workspaceId: "ws_alpha" });
   const forged = "chk_open\n[billing] checkout chk_y belongs to another workspace";
 
   const { result, logged, warned } = await capturingLogs(() =>
@@ -456,7 +456,7 @@ test("a checkout still open is a warning, not an alert, and writes nothing (D193
 
 test("an expired checkout is a warning, not an alert, and writes nothing (D193)", async () => {
   const store = recorder();
-  const expired = railAnswering({ status: "expired", externalCustomerId: "ws_alpha" });
+  const expired = railAnswering({ status: "expired", workspaceId: "ws_alpha" });
   const forged = "chk_expired\n[billing] checkout chk_y is unknown to the rail";
 
   const { result, logged, warned } = await capturingLogs(() =>

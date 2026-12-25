@@ -83,10 +83,16 @@ type LedgerRow = {
   logs: string;
 };
 
-/** What a run needs, injected — no ambient store and no ambient rail (the D113 pattern). */
+/** What a run needs, injected — the store always, the rail by tests (the D113 pattern). */
 export interface ReporterDeps {
   query: QueryRows;
-  billing: BillingClient;
+  /**
+   * Left out, it is `getBilling()`, asked for only once there is something to
+   * send. A deployment that cannot be paid yet has no customer, so it has nothing
+   * to send and nothing to complain about every five minutes; one that has a
+   * customer and lost its token still fails, loudly.
+   */
+  billing?: BillingClient;
   /** The clock, so the closed-window rule is testable without waiting an hour. */
   now?: Date;
 }
@@ -137,7 +143,7 @@ export async function runReporterOnce(deps: ReporterDeps): Promise<ReporterRun> 
   }
 
   if (events.length === 0) return { events: 0, inserted: 0, duplicates: 0 };
-  const result = await deps.billing.ingestUsage(events);
+  const result = await (deps.billing ?? getBilling()).ingestUsage(events);
   return { events: events.length, ...result };
 }
 
@@ -173,7 +179,7 @@ export function startUsageReporter(): NodeJS.Timeout | undefined {
     // billing outage to take a request-serving process down with it. The
     // message carries no token — every secret this path touches lives inside
     // the client (D168).
-    runReporterOnce({ query: queryRows, billing: getBilling() }).catch((error: unknown) => {
+    runReporterOnce({ query: queryRows }).catch((error: unknown) => {
       console.error(
         `[billing] usage report failed: ${error instanceof Error ? error.message : String(error)}`,
       );

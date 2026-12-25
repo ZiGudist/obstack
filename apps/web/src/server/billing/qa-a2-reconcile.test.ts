@@ -5,10 +5,12 @@ import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { fakeBilling, setFakeSubscription } from "./fake";
 import {
   applyWebhook,
+  convergePlan,
   reconcileCheckout,
   reconcileCheckoutReturn,
   syncPlanFromRail,
 } from "./reconcile";
+import { openPortal } from "./portal";
 import { normalizeWebhook } from "./webhook";
 import type { BillingClient, SubscriptionState, WebhookEvent } from "./types";
 import { getPool, queryRows, withTransaction, type QueryRows } from "@/server/postgres";
@@ -59,7 +61,7 @@ async function quiet<T>(body: () => Promise<T>): Promise<T> {
 const subscriptionEvent = (type: string) =>
   normalizeWebhook({
     type,
-    data: { id: "sub_qa_a2", customerId: `cus_${WS}`, customer: { externalId: WS } },
+    data: { id: "sub_qa_a2", customer_id: `cus_${WS}`, customer: { external_id: WS } },
   });
 
 /**
@@ -273,7 +275,7 @@ function returnRail(
 ): BillingClient {
   return {
     ...fakeBilling,
-    getCheckout: async () => ({ status: "succeeded", externalCustomerId: ws }),
+    getCheckout: async () => ({ status: "succeeded", workspaceId: ws }),
     getSubscriptionState: async () => {
       hooks.onRead?.();
       if (hooks.gate) await hooks.gate;
@@ -345,6 +347,92 @@ test(
     }
   },
 );
+
+test("a payment still on its way is waited for, for a moment and no longer", { skip }, async () => {
+  const tag = randomBytes(6).toString("hex");
+  const ws = `ws_wait_${tag}`;
+  await q(pool as Pool)(`INSERT INTO workspaces (id, org_id) VALUES ($1, $2)`, [ws, `org_wait_${tag}`]);
+  const paid: SubscriptionState = { active: true, customerId: "cus_w", subscriptionId: "sub_w" };
+  /** A checkout that is `confirming` for this many reads, then paid. */
+  const rail = (reads: number) => {
+    let asked = 0;
+    return {
+      asked: () => asked,
+      billing: {
+        ...fakeBilling,
+        getCheckout: async () => ({
+          status: (asked += 1) > reads ? ("succeeded" as const) : ("confirming" as const),
+          workspaceId: ws,
+        }),
+        getSubscriptionState: async () => paid,
+      },
+    };
+  };
+  try {
+    assert.equal((await reconcileCheckoutReturn("chk_w", ws, rail(2).billing, 1)).applied, true);
+
+    const stuck = rail(Infinity);
+    const refused = await quiet(() => reconcileCheckoutReturn("chk_w", ws, stuck.billing, 1));
+    assert.equal(refused.applied, false, "not paid yet, so nothing is applied");
+    assert.equal(stuck.asked(), 5, "four reads while it waits, and the reconciler's own");
+  } finally {
+    await q(pool as Pool)(`DELETE FROM workspaces WHERE id = $1`, [ws]);
+  }
+});
+
+test("a workspace that is paid for but still says free heals without a checkout", { skip }, async () => {
+  const tag = randomBytes(6).toString("hex");
+  const ws = `ws_heal_${tag}`;
+  await q(pool as Pool)(`INSERT INTO workspaces (id, org_id) VALUES ($1, $2)`, [ws, `org_heal_${tag}`]);
+  try {
+    const billing: BillingClient = {
+      ...fakeBilling,
+      getSubscriptionState: async () => ({ active: true, customerId: "cus_h", subscriptionId: "sub_h" }),
+    };
+    assert.equal(await convergePlan(ws, billing), "pro");
+    const [row] = await q(pool as Pool)<{ plan_id: string; polar_customer_id: string }>(
+      `SELECT plan_id, polar_customer_id FROM workspace_plans WHERE workspace_id = $1`,
+      [ws],
+    );
+    assert.deepEqual({ ...row }, { plan_id: "pro", polar_customer_id: "cus_h" });
+  } finally {
+    await q(pool as Pool)(`DELETE FROM workspaces WHERE id = $1`, [ws]);
+  }
+});
+
+test("the portal's own query: the owner of THIS workspace, and nobody else's", { skip }, async () => {
+  const tag = randomBytes(6).toString("hex");
+  const db = q(pool as Pool);
+  const [org, ws, other] = [`org_p_${tag}`, `ws_p_${tag}`, `ws_o_${tag}`];
+  const [owner, member, stranger] = ["owner", "member", "stranger"].map((who) => `u_${who}_${tag}`);
+  const opened: string[] = [];
+  const billing: BillingClient = {
+    ...fakeBilling,
+    createPortalSession: async ({ workspaceId }) => {
+      opened.push(workspaceId);
+      return { url: "https://portal.invalid" };
+    },
+  };
+  await db(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'p', $1, now()), ($2, 'o', $2, now())`, [org, `${org}_o`]);
+  await db(`INSERT INTO workspaces (id, org_id) VALUES ($1, $2), ($3, $4)`, [ws, org, other, `${org}_o`]);
+  try {
+    for (const [user, role, at] of [[owner, "owner", org], [member, "member", org], [stranger, "owner", `${org}_o`]]) {
+      await db(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1, $1, $1 || '@example.com', true, now(), now())`, [user]);
+      await db(`INSERT INTO "member" (id, "userId", "organizationId", role, "createdAt") VALUES ($1, $1, $2, $3, now())`, [user, at, role]);
+    }
+    await db(`INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id) VALUES ($1, 'pro', 'cus_ws'), ($2, 'pro', 'cus_other')
+              ON CONFLICT (workspace_id) DO UPDATE SET plan_id = 'pro', polar_customer_id = EXCLUDED.polar_customer_id`, [ws, other]);
+
+    assert.deepEqual(await openPortal(ws, owner, "/app/settings", db, billing), { url: "https://portal.invalid" });
+    assert.deepEqual(await openPortal(ws, member, "/app/settings", db, billing), { refused: "not-owner" });
+    assert.deepEqual(await openPortal(ws, stranger, "/app/settings", db, billing), { refused: "not-owner" });
+    assert.deepEqual(opened, [ws]);
+  } finally {
+    await db(`DELETE FROM workspaces WHERE id = ANY($1)`, [[ws, other]]);
+    await db(`DELETE FROM "user" WHERE id = ANY($1)`, [[owner, member, stranger]]);
+    await db(`DELETE FROM "organization" WHERE id = ANY($1)`, [[org, `${org}_o`]]);
+  }
+});
 
 // --------------------------------------------------------------------------
 // D199 — the compile-refusal proof for the three billing lock-dependent writes.

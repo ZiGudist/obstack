@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<Response> {
   const rawBody = await request.text();
   let event;
   try {
-    event = getBilling().verifyWebhook(rawBody, Object.fromEntries(request.headers));
+    event = await getBilling().verifyWebhook(rawBody, Object.fromEntries(request.headers));
   } catch (error) {
     // The refusal is silent to the SENDER and loud in our log: a deployment
     // whose `POLAR_WEBHOOK_SECRET` is missing rejects every delivery in exactly

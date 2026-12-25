@@ -127,7 +127,7 @@ test("with an address, on our own app, everything leads to them", async () => {
   const price = await pricing();
   assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later months are not refunded/);
   assert.ok(price.links.includes("/terms#refunds"));
-  assert.match(price.words, /Pro isn't open for payment yet/);
+  assert.match(price.words, /then Billing & usage, and press Upgrade to Pro/);
 
   const { publicPaths } = await import("@/lib/public-pages");
   const { llmsTxt } = await import("@/lib/llms-txt");

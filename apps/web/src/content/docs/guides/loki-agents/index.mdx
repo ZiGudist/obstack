@@ -1,0 +1,239 @@
+export const frontmatter = {
+  title: "Send logs from Alloy, Promtail, Fluent Bit, Vector or Docker",
+  searchTitle: "Send logs from Alloy, Promtail, Fluent Bit or Vector to obstack",
+  description: "Keep the agent that reads your logs. If it can send to Loki, it can send to your own obstack, with another address and a key.",
+};
+
+# How to send logs from Alloy, Promtail, Fluent Bit, Vector or Docker
+
+obstack takes logs at the address that Grafana Loki has for them. So if an agent already
+collects your logs, it stays, and you give it another address and a key.
+
+**This is for an obstack that you [run yourself](/docs/self-hosting/install).** The
+hosted version does not take logs this way. Use the OpenTelemetry Collector there, as in
+the guides for [Docker containers](/docs/guides/docker-logs) and
+[a Linux server](/docs/guides/linux-server).
+
+**Status.** Tested with Alloy 1.23, Promtail 3.6, Fluent Bit 5.2, Vector 0.64 and
+Docker's Loki driver 3.7. While all five were sending, the receiver was stopped for 20
+seconds, and its database for a minute. No line was lost, and none came twice. It has not
+been tried in a Kubernetes cluster yet, or with an agent that is itself killed.
+
+**Grafana can't use obstack as a Loki.** There is no LogQL and no address to ask. You
+search in obstack, on the **Logs** page.
+
+## What you need
+
+- The HTTP address of your ingest, which ends in `:4318`, and an obstack API key. The
+  in-app quickstart shows both.
+- Reach. An obstack from our installer answers only on its own machine, at `127.0.0.1`.
+  For an agent on another machine or in a container, set
+  [`OBSTACK_BIND`](/docs/self-hosting/install#settings), and write the machine's address
+  instead of `localhost`. If you have a proxy with HTTPS in front, use the proxy's.
+
+Each block below is only the part that sends. What you have for reading logs stays as it
+is.
+
+## Alloy
+
+```hcl
+loki.write "obstack" {
+  endpoint {
+    url                 = "http://<your ingest>:4318/loki/api/v1/push"
+    bearer_token        = "<your obstack API key>"
+    batch_wait          = "10s"
+    max_backoff_retries = 0
+  }
+}
+```
+
+Then write `loki.write.obstack.receiver` in the `forward_to` of your sources.
+
+## Promtail
+
+```yaml
+clients:
+  - url: http://<your ingest>:4318/loki/api/v1/push
+    bearer_token: <your obstack API key>
+    batchwait: 10s
+    backoff_config:
+      max_retries: 0
+```
+
+Grafana [ended Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/) in
+March 2026. It works with obstack, but it gets no more fixes.
+
+## Fluent Bit
+
+```yaml
+service:
+  flush: 10
+
+pipeline:
+  outputs:
+    - name: loki
+      match: "*"
+      host: <your ingest>
+      port: 4318
+      bearer_token: <your obstack API key>
+      labels: service_name=<the name of your app>
+      drop_single_key: raw
+      compress: gzip
+      retry_limit: no_limits
+```
+
+- **`flush` is for all outputs** of this Fluent Bit, not only for this one.
+- **Without `labels`, every line belongs to a service named `fluent-bit`.** In
+  Kubernetes, `service_name=$kubernetes['container_name']` takes the container's name.
+- **`drop_single_key`** sends a plain line as it is, instead of as JSON with one key.
+
+## Vector
+
+```yaml
+sinks:
+  obstack:
+    type: loki
+    inputs: [<your source>]
+    endpoint: "http://<your ingest>:4318"
+    auth: { strategy: bearer, token: "<your obstack API key>" }
+    encoding: { codec: text }
+    labels: { service_name: "<the name of your app>", host: "{{ host }}" }
+    batch: { timeout_secs: 10 }
+    healthcheck: { enabled: false }
+```
+
+- **`codec: text`** sends only the message. With `json` you get every field, as one line
+  of JSON.
+- **Vector asks Loki whether it is ready** when it starts, and obstack has no such
+  address. Without the last line it writes one error, and sends all the same.
+
+## Docker's Loki driver
+
+Use this if you have [the driver](https://grafana.com/docs/loki/latest/send-data/docker-driver/)
+installed already. In your Compose file:
+
+```yaml
+services:
+  checkout:
+    logging:
+      driver: loki
+      options:
+        loki-url: "http://obstack:<your obstack API key>@<your ingest>:4318/loki/api/v1/push"
+        loki-batch-wait: "10s"
+```
+
+`docker compose up -d` then creates the container again. In obstack the service has the
+container's name, such as `shop-checkout-1`. The driver runs on the machine itself, so
+here `localhost` is the machine.
+
+- **Each container sends by itself.** Twenty busy containers are twenty times the
+  requests: about 100 a minute with this setting, and about 1,000 without it. One Alloy for all
+  of them sends 6.
+- **The key can be read on that machine.** The driver takes it only as a part of the
+  address, and Docker writes the address into its own log and shows it in `docker
+  inspect`.
+
+## One Alloy for all containers of a machine
+
+Your containers stay as they are. This is instead of the driver, not beside it: in our
+test, Alloy missed lines of containers that had the driver. Put this in `config.alloy`:
+
+```hcl
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "service_name"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = { host = constants.hostname }
+  forward_to = [loki.write.obstack.receiver]
+}
+```
+
+Add the block from [Alloy](#alloy) under it, and start:
+
+```sh
+docker run -d --name alloy --restart unless-stopped --hostname "$(hostname)" \
+  -v "$PWD/config.alloy:/etc/alloy/config.alloy:ro" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v alloy:/var/lib/alloy/data \
+  grafana/alloy:v1.23.0
+```
+
+A container that starts later is found within a minute, and read from its first line. The
+volume keeps how far each log was read. **The Docker socket is root on the machine**,
+and here Alloy has it. [The collector for container logs](/docs/guides/docker-logs) does
+the same work without it.
+
+## Why ten seconds
+
+At their own settings, all five send about once a second as long as there are lines: 48 to
+60 requests a minute in our test. With `10s` it is 5 or 6. A line then takes up to 10
+seconds longer to appear.
+
+## Service, level and trace
+
+| In obstack | comes from |
+|---|---|
+| Service | the label `service_name`. Without it, the first of the [labels that Loki takes for it](https://grafana.com/docs/loki/latest/get-started/labels/#default-labels-for-all-users), such as `app`, `container_name` or `job` |
+| Level | `level` or `detected_level`, as a label or as structured metadata. Without it, the line itself, where it says `level=error`, `"level":"error"` or `ERROR` |
+| Trace | `trace_id` or `traceID` in the structured metadata, and `span_id`. With it, the line shows in its trace |
+| Host | the label `host` or `hostname` |
+| Namespace and pod | the labels `namespace` and `pod`, or those that Fluent Bit makes of `$kubernetes['pod_name']` |
+
+All labels are kept with the line, and so is the structured metadata. `X-Scope-OrgID` is
+ignored: the key decides which workspace the lines go to.
+
+## When obstack is away
+
+The blocks above keep every line that the agent can still hold. This is what each does,
+and what it would do without our setting:
+
+| | With the block above | At its own setting |
+|---|---|---|
+| Alloy, Promtail | tries until it works, and reads no further in the file meanwhile | gives up on a batch after 10 tries, up to 8 minutes |
+| Fluent Bit | tries until it works, and holds the lines in memory | tries once more, and then the lines are lost |
+| Vector | tries until it works, and reads no further in the file meanwhile | the same |
+| Docker's driver | holds the lines in memory, and gives up on a batch after 10 tries, up to 8 minutes | the same |
+
+- **Docker waits for its driver.** While obstack is away, `docker stop` of such a
+  container comes back only when the driver has sent its lines or given up. That took 7
+  minutes in our test. With `loki-retries: "0"` it never gives up, so we left that
+  out.
+- **A line can come twice.** Loki hides a line that it has already, and obstack shows
+  both. It happens when the connection breaks between storing the lines and saying so,
+  because the agent then sends them again. And the Alloy for all containers reads the
+  last second again when it starts, and when a container stops.
+- **You send to Loki as well?** Give obstack an agent of its own while you try it. One
+  Alloy with both as its target stops sending to the one when about 10 MB wait for the
+  other.
+
+## Check that it worked
+
+Open **Logs**. Your apps are in the **service** list after some seconds. If nothing
+arrives, read the agent's own log:
+
+| the log says | what to fix |
+|---|---|
+| `401` | the API key |
+| `404` with `does not take pushes from Loki's agents` | `OBSTACK_LOKI_PUSH` is off in this obstack |
+| `400` with `Log lines rejected` or `Log records rejected` | what the sentence says. The other lines are stored, and **Connections** shows the same sentence next to the key |
+
+## Next
+
+- [Collect Docker container logs](/docs/guides/docker-logs) with the OpenTelemetry
+  Collector
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Bring your Prometheus exporters in](/docs/guides/prometheus-exporters)
+- [How long logs are kept](/docs/retention)

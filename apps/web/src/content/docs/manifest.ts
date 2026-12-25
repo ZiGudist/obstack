@@ -77,6 +77,7 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["guides", "linux-server"], section: "Guides" },
   { slug: ["guides", "docker-containers"], section: "Guides" },
   { slug: ["guides", "prometheus-exporters"], section: "Guides" },
+  { slug: ["guides", "loki-agents"], section: "Guides" },
   { slug: ["compare", "langfuse"], section: "Compare" },
   { slug: ["compare", "langsmith"], section: "Compare" },
   { slug: ["compare", "arize-phoenix"], section: "Compare" },

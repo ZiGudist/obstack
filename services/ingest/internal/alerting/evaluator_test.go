@@ -2,8 +2,19 @@ package alerting
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"os"
+	"slices"
 	"testing"
+	"time"
+
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 )
 
 // Hermetic half of T4 (the metrics.test.ts / retention_test.go posture):
@@ -50,6 +61,77 @@ func TestHistogramQuantileMatchesTheContractFixtures(t *testing.T) {
 				t.Errorf("value = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// exponentialPoint is the stored row of an exponential histogram that has recorded
+// these values with an SDK's defaults.
+func exponentialPoint(t *testing.T, name string, at time.Time, values []float64) mapping.MetricRow {
+	t.Helper()
+	md := pmetric.NewMetrics()
+	metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName(name)
+	metric.SetUnit("s")
+	hist := metric.SetEmptyExponentialHistogram()
+	hist.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	dp := hist.DataPoints().AppendEmpty()
+	dp.SetTimestamp(pcommon.NewTimestampFromTime(at))
+	telemetrytest.Exponential(dp, 160, 20, values)
+	rows, rejected := mapping.MetricRows("ws", md, mapping.NewSeriesCache(mapping.DefaultSeriesCap))
+	if len(rows) != 1 || rejected.Total() != 0 {
+		t.Fatalf("%d rows, rejected %q; want one row", len(rows), rejected.Message())
+	}
+	return rows[0]
+}
+
+// How far the percentiles of an exponential histogram are from those of the values
+// themselves. Values that are all the same are the hardest: a percentile is a place
+// inside one bucket, and here only one of its places is right.
+func TestExponentialPercentiles(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 8))
+	latencies := func(n int, median, width float64) []float64 {
+		values := make([]float64, n)
+		for i := range values {
+			values[i] = min(max(median*math.Exp(width*rng.NormFloat64()), 0.001), 10)
+		}
+		return values
+	}
+	for _, tc := range []struct {
+		name   string
+		values func(i int) []float64
+		most   float64 // the largest error allowed
+	}{
+		{"latencies from 1 ms to 10 s", func(i int) []float64 { return latencies(20_000, 0.05*math.Exp2(rng.Float64()), 1.4) }, 0.03},
+		{"latencies close together", func(i int) []float64 { return latencies(20_000, 0.05*math.Exp2(rng.Float64()), 0.3) }, 0.03},
+		{"four in five fast, the rest slow", func(i int) []float64 {
+			return slices.Concat(latencies(16_000, 0.004*math.Exp2(rng.Float64()), 0.25), latencies(4_000, 0.8*math.Exp2(rng.Float64()), 0.3))
+		}, 0.03},
+		{"always the same, 1 ms to 64 s", func(i int) []float64 {
+			return slices.Repeat([]float64{0.001 * math.Pow(64_000, float64(i)/50)}, 100)
+		}, 0.045},
+	} {
+		for _, q := range []float64{0.5, 0.95, 0.99} {
+			var sum, most float64
+			const rounds = 50
+			for i := range rounds {
+				values := tc.values(i)
+				row := metricRow{}
+				for _, n := range exponentialPoint(t, "d", time.Now(), values).BucketCounts {
+					row.HistCounts = append(row.HistCounts, float64(n))
+				}
+				got, ok := metricValue(Condition{Type: "histogram", Agg: fmt.Sprintf("p%.0f", 100*q)}, row, 60)
+				if !ok {
+					t.Fatalf("%s: no p%.0f", tc.name, 100*q)
+				}
+				slices.Sort(values)
+				err := math.Abs(got/values[int(math.Ceil(q*float64(len(values))))-1] - 1)
+				sum, most = sum+err, max(most, err)
+			}
+			t.Logf("%s: p%.0f is off by %.2f%% on average, %.2f%% at most", tc.name, 100*q, 100*sum/rounds, 100*most)
+			if most > tc.most {
+				t.Errorf("%s: p%.0f is off by up to %.2f%%, want %.2f%% at most", tc.name, 100*q, 100*most, 100*tc.most)
+			}
+		}
 	}
 }
 

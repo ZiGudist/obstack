@@ -3,6 +3,7 @@ package write
 import (
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"testing"
@@ -277,6 +278,60 @@ func TestCounterRulesAcrossInstances(t *testing.T) {
 				t.Errorf("stored %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// The running totals of an exponential histogram, whose scale goes down while it runs.
+// Each export reaches another instance, and what is stored is every value once.
+func TestExponentialCountersAcrossInstances(t *testing.T) {
+	store := openCounters(t)
+	workspace := newWorkspace(t, store.Store)
+	ctx := context.Background()
+	instances := []instance{store.instance(t, Config{}), store.instance(t, Config{})}
+	start := time.Now().UTC().Add(-4 * time.Minute) // a new workspace counts from five minutes back
+	var values []float64
+	var scales []int32
+	for export := range 8 {
+		for i := range 100 {
+			values = append(values, math.Exp2(float64((i-50)*(export+1))/14))
+		}
+		md := pmetric.NewMetrics()
+		metric := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		metric.SetName("c.duration")
+		hist := metric.SetEmptyExponentialHistogram()
+		hist.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		dp := hist.DataPoints().AppendEmpty()
+		telemetrytest.Exponential(dp, 160, 20, values)
+		stamp(dp, start, start.Add(time.Duration(export+1)*30*time.Second))
+		scales = append(scales, dp.Scale())
+		// The second time is a sender's repeat: it adds nothing.
+		for range 2 {
+			if rejected, err := instances[export%2].StoreMetrics(ctx, workspace, md, metering.Usage{}); err != nil || rejected.Total() != 0 {
+				t.Fatalf("store: %v, rejected %q", err, rejected.Message())
+			}
+		}
+	}
+	if scales[0] < 4 || scales[len(scales)-1] > 2 {
+		t.Fatalf("the scales were %v, want some above and some below the stored buckets'", scales)
+	}
+
+	var bounds uint64
+	var count float64
+	var buckets []float64
+	store.Read(t, `
+		SELECT toUInt64(max(length(bounds))), toFloat64(sum(h_count)), arrayMap(n -> toFloat64(n), sumForEachMerge(hist_counts))
+		  FROM obstack.metric_points_1m WHERE workspace_id = ?`, `
+		SELECT max(cardinality(bounds)), sum(h_count), telemetry.sum_counts(hist_counts)
+		  FROM telemetry.metric_points_1m WHERE workspace_id = $1`, []any{workspace}, &bounds, &count, &buckets)
+	var inBuckets float64
+	for _, n := range buckets {
+		inBuckets += n
+	}
+	if bounds != 0 || mapping.ExponentialBounds(len(buckets)) == nil {
+		t.Errorf("stored %d bounds and %d counts", bounds, len(buckets))
+	}
+	if count != float64(len(values)) || inBuckets != count {
+		t.Errorf("stored a count of %v and %v in the buckets, want %d", count, inBuckets, len(values))
 	}
 }
 

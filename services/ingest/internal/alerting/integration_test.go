@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -835,6 +837,59 @@ func TestMetricLegObservesTheWindow(t *testing.T) {
 				t.Errorf("observed unit %q, want %q", obs.unit, tc.wantUnit)
 			}
 		})
+	}
+}
+
+// The rows of an exponential histogram have no bounds of their own, and their counts
+// add up whatever the scale of each point was. With an ordinary histogram under the
+// same name nothing adds up, and a rule has to see no percentile, never a wrong one.
+func TestMetricLegObservesExponentialHistograms(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	store := telemetrytest.Open(t)
+	f := newFixture(ctx, t)
+	store.Forget(t, f.workspace)
+	at := time.Now().UTC().Add(-30 * time.Second)
+	name := fmt.Sprintf("it.exponential.%d", time.Now().UnixNano())
+	for i, values := range [][]float64{
+		append(slices.Repeat([]float64{0.02}, 45), 1), // a server with scale 4
+		slices.Repeat([]float64{0.02}, 45),            // one with scale 20
+		slices.Repeat([]float64{8}, 10),
+	} {
+		row := exponentialPoint(t, name, at.Add(-time.Duration(i)*time.Minute), values)
+		row.WorkspaceID, row.SeriesHash = f.workspace, uint64(i)
+		store.SeedMetric(t, row)
+	}
+	ev := newEvaluatorAgainstStore(ctx, t, f.pool)
+	observe := func(agg string) observation {
+		t.Helper()
+		cond, err := ParseCondition(fmt.Appendf(nil,
+			`{"source":"metric","metric":%q,"type":"histogram","agg":%q,"window":"15m","op":">","threshold":1,"filters":{}}`, name, agg))
+		if err != nil {
+			t.Fatalf("parse condition: %v", err)
+		}
+		obs, err := ev.eval(ctx, f.workspace, cond)
+		if err != nil {
+			t.Fatalf("evaluate: %v", err)
+		}
+		return obs
+	}
+	for agg, want := range map[string]float64{"p50": 0.02, "p95": 8, "avg": (90*0.02 + 1 + 80) / 101} {
+		if obs := observe(agg); !obs.hasData || math.Abs(obs.value/want-1) > 0.045 {
+			t.Errorf("%s = %v (data %v), want %v", agg, obs.value, obs.hasData, want)
+		}
+	}
+
+	seedMetricPoint(t, store, f.workspace, metricPoint{
+		name: name, metricType: "histogram", unit: "s", seriesHash: 9, at: at,
+		bounds: []float64{0.01, 0.1, 1}, bucketCounts: []uint64{0, 101, 0, 0}, hSum: 2, hCount: 101,
+	})
+	if obs := observe("p95"); obs.hasData || obs.silent {
+		t.Errorf("p95 of both kinds of histogram = %v (data %v, silent %v), want none", obs.value, obs.hasData, obs.silent)
+	}
+	if obs := observe("avg"); !obs.hasData || math.Abs(obs.value-(90*0.02+1+80+2)/202) > 1e-9 {
+		t.Errorf("average of both = %v (data %v)", obs.value, obs.hasData)
 	}
 }
 

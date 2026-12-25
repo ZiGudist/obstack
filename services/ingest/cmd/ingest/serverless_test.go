@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
@@ -559,37 +561,54 @@ func TestServerlessStoresSummaries(t *testing.T) {
 	}
 }
 
-// An exponential histogram has no column to go to. The export's other metrics are
-// stored, and the answer says what was not.
-func TestServerlessSaysThatExponentialHistogramsAreNotStored(t *testing.T) {
+// An exponential histogram is stored in one set of buckets, whatever its scale. A
+// request can have as many as maxExpPoints: what is over that is not stored, the
+// others are, and the answer says so.
+func TestServerlessStoresExponentialHistograms(t *testing.T) {
+	const most = 10_000
 	e := startServerless(t)
 	_, _, acceptedBefore := e.usage(t)
+	now := time.Now()
+	point := func(scale int) string {
+		return fmt.Sprintf(`{"timeUnixNano":"%d","count":"3","sum":2.5,"scale":%d,"zeroCount":"1","positive":{"offset":-1,"bucketCounts":["2"]}}`, now.UnixNano(), scale)
+	}
+	export := func(points ...string) string {
+		return strings.Replace(gaugeJSON(now), `"metrics":[`,
+			`"metrics":[{"name":"router.service","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[`+strings.Join(points, ",")+`]}},`, 1)
+	}
+	if rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", export(point(0), point(20)))); rejected != 0 || message != "" {
+		t.Fatalf("rejected %d, %q; want nothing", rejected, message)
+	}
+	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", export(slices.Repeat([]string{point(3)}, most+1)...)))
+	if rejected != 1 || !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "10,000 exponential histograms") {
+		t.Errorf("rejected %d, %q; want the one over the limit, the metric and the limit", rejected, message)
+	}
 
-	rejected, message := partialSuccess(t, e.post(t, "/v1/metrics", strings.Replace(gaugeJSON(time.Now()), `"metrics":[`,
-		`"metrics":[{"name":"router.service","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[{"count":"2","sum":3},{"count":"1","sum":1}]}},`, 1)))
-	if rejected != 2 {
-		t.Errorf("rejected = %d, want the histogram's 2 points", rejected)
+	var count, zeros, inBuckets float64
+	var buckets uint64
+	e.store.Read(t, `
+		SELECT toFloat64(sum(h_count)), toFloat64(sum(bucket_counts[1])), toFloat64(sum(arraySum(bucket_counts))), max(length(bucket_counts))
+		  FROM obstack.metric_points WHERE workspace_id = ? AND type = 'histogram'`, `
+		SELECT sum(h_count), sum(hist_counts[1]), sum((SELECT sum(n) FROM unnest(hist_counts) AS n)), max(cardinality(hist_counts))
+		  FROM telemetry.metric_points_1m JOIN telemetry.metric_series USING (workspace_id, series_hash)
+		 WHERE workspace_id = $1 AND type = 'histogram'`, []any{e.workspace}, &count, &zeros, &inBuckets, &buckets)
+	if want := 3.0 * (most + 2); count != want || inBuckets != want || zeros != most+2 || mapping.ExponentialBounds(int(buckets)) == nil {
+		t.Errorf("stored a count of %v, %v in %d buckets and %v zeros; want %v, and %d zeros", count, inBuckets, buckets, zeros, want, most+2)
 	}
-	if !strings.Contains(message, `"router.service"`) || !strings.Contains(message, "exponential histograms") {
-		t.Errorf("message = %q, want it to name the metric and the reason", message)
-	}
-	if got := e.rows(t, "metric_points"); got != 1 {
-		t.Errorf("%d rows, want the gauge's 1", got)
-	}
-	if _, _, accepted := e.usage(t); accepted-acceptedBefore != 1 {
-		t.Errorf("accepted moved by %d, want 1: what is rejected is not accepted", accepted-acceptedBefore)
+	if _, _, accepted := e.usage(t); accepted-acceptedBefore != most+2+2 {
+		t.Errorf("accepted moved by %d, want %d: what is rejected is not accepted", accepted-acceptedBefore, most+2+2)
 	}
 
 	// Nothing of this export is stored, and it is a success all the same: an
 	// exporter must not send it again.
 	if rejected, _ := partialSuccess(t, e.post(t, "/v1/metrics",
 		`{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"router.service","exponentialHistogram":{"dataPoints":[{}]}}]}]}]}`)); rejected != 1 {
-		t.Errorf("an export of nothing else: rejected = %d, want 1", rejected)
+		t.Errorf("an export of one without a time: rejected = %d, want 1", rejected)
 	}
 	// It shows in the key's health, or a key that sends nothing else would look like
 	// one that nobody uses.
-	if _, unsupported := e.dropped(t); unsupported != 3 {
-		t.Errorf("dropped_unsupported = %d, want all 3 points", unsupported)
+	if _, unsupported := e.dropped(t); unsupported != 2 {
+		t.Errorf("dropped_unsupported = %d, want both rejected points", unsupported)
 	}
 }
 

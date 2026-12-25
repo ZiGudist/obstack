@@ -21,6 +21,10 @@ package alerting
 //     nobody wants under an alert. `sum`/`min`/`max`/`anyLast` are associative
 //     and safe to apply at both levels.
 //
+//   - `max(bounds)`, because an exponential histogram's rows have none. With an
+//     ordinary one among them the bounds are that one's, they do not fit the added
+//     counts, and there is no percentile instead of a wrong one.
+//
 //   - workspace_id first (D7/D11), through parameter binding, always. Nothing
 //     in this file interpolates a customer's string into SQL.
 //
@@ -36,6 +40,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
 // metricRow is the one row the metric leg's SQL returns.
@@ -64,7 +70,7 @@ SELECT
     max(gauge_max)                                                  AS gauge_max,
     avgMerge(gauge_avg_state)                                       AS gauge_avg,
     argMaxMerge(gauge_last_state)                                   AS gauge_last,
-    anyLast(bounds)                                                 AS bounds,
+    max(bounds)                                                     AS bounds,
     arrayMap(x -> toFloat64(x), sumForEachMerge(hist_counts_state)) AS hist_counts,
     sum(h_sum)                                                      AS h_sum,
     toFloat64(sum(h_count))                                         AS h_count,
@@ -79,7 +85,7 @@ FROM (
         max(gauge_max)                    AS gauge_max,
         avgMergeState(gauge_avg)          AS gauge_avg_state,
         argMaxMergeState(gauge_last)      AS gauge_last_state,
-        anyLast(bounds)                   AS bounds,
+        max(bounds)                       AS bounds,
         sumForEachMergeState(hist_counts) AS hist_counts_state,
         sum(h_sum)                        AS h_sum,
         sum(h_count)                      AS h_count
@@ -176,6 +182,10 @@ func metricValue(c Condition, row metricRow, windowSecs float64) (float64, bool)
 			return row.SumDelta / windowSecs, true
 		}
 	case "histogram":
+		bounds := row.Bounds
+		if len(bounds) == 0 {
+			bounds = mapping.ExponentialBounds(len(row.HistCounts))
+		}
 		switch c.Agg {
 		case "avg":
 			if row.HCount <= 0 {
@@ -183,13 +193,13 @@ func metricValue(c Condition, row metricRow, windowSecs float64) (float64, bool)
 			}
 			return row.HSum / row.HCount, true
 		case "p50":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.5)
+			return histogramQuantile(bounds, row.HistCounts, 0.5)
 		case "p90":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.9)
+			return histogramQuantile(bounds, row.HistCounts, 0.9)
 		case "p95":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.95)
+			return histogramQuantile(bounds, row.HistCounts, 0.95)
 		case "p99":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.99)
+			return histogramQuantile(bounds, row.HistCounts, 0.99)
 		}
 	}
 	// Unreachable: ParseCondition validates agg against type from the same

@@ -76,3 +76,19 @@ test("a workspace that never received anything gets a place to start, not zeros"
     assert.match(source, /await nothingHasArrived\([\s\S]*?<NothingYetPage title="/, page);
   }
 });
+
+test("the Overview shows the halves that a workspace uses, and waits for neither's slow reads", () => {
+  // No zeros for somebody without an app: the numbers and the charts are both behind it.
+  assert.match(PAGE, /\{app && \(\s*<div className="mb-4 grid[^>]*>\s*\{stats\.map/);
+  assert.match(PAGE, /\{app && \(\s*<>\s*<Card title="requests & errors"/);
+  // An app that was only quiet for six hours has not gone away.
+  assert.ok(PAGE.includes("requests > 0 || (!nothingYet && (await sentTraces(ch, INFRA_SERVER_KEEP_DAYS)))"));
+  assert.match(PAGE, /\{infra && <InfraCounts read=\{infra\} reporting=\{reporting\} \/>\}/);
+  assert.match(PAGE, /\{infra && \(\s*<Card title="needs a look" href="\/app\/infra"[\s\S]*?<NeedsLook read=\{infra\}/);
+  assert.ok(PAGE.includes("{!app && !infra && "));
+  // The numbers come in later: the page passes the promise on, and each part waits for it by itself.
+  assert.equal(PAGE.match(/readInfraBrief\(ch\)/g)?.length, 1);
+  assert.doesNotMatch(PAGE, /await (readInfraBrief|infra\b)/);
+  const brief = readFileSync(path.join(HERE, "../../components/dash/InfraBrief.tsx"), "utf8");
+  assert.equal(brief.match(/<Suspense fallback=/g)?.length, 3, "the counts, the list, and the restarts in it");
+});

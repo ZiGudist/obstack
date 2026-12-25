@@ -1,5 +1,6 @@
 import type { InboxItem } from "./agent-types";
 import type { IncidentRow } from "./incident-types";
+import type { InfraReporting } from "./infra-types";
 import type { Issue } from "./issues-types";
 import type { Layer } from "./types";
 
@@ -46,6 +47,8 @@ export interface HomeFacts {
   issuesCut: boolean;
   /** Requests in the last six hours. */
   requests: number;
+  /** Who reports beside the apps. Only read when no app sent a request. */
+  infra?: InfraReporting | null;
   nowMs: number;
 }
 
@@ -73,7 +76,7 @@ export function layerHealth(issues: Issue[]): LayerHealth[] {
 }
 
 /** One thing to lead with: an alert not seen yet, an open incident, fresh errors, or nothing. */
-export function homeLead({ inbox, incidents, issues, issuesCut, requests, nowMs }: HomeFacts): HomeLead {
+export function homeLead({ inbox, incidents, issues, issuesCut, requests, infra, nowMs }: HomeFacts): HomeLead {
   const alert = inbox
     .filter((item) => item.isNew && item.severity !== "info" && nowMs - Date.parse(item.at) < DAY)
     .toSorted((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical") || b.at.localeCompare(a.at))[0];
@@ -113,6 +116,24 @@ export function homeLead({ inbox, incidents, issues, issuesCut, requests, nowMs 
       threadId: null,
       question: `Why is "${top.title}" happening in ${top.service}, and how do I fix it?`,
       link: { href: `/app/traces/${top.exampleTraceId}`, label: "Open the newest one" },
+    };
+  }
+
+  if (requests === 0 && infra?.any) {
+    const { servers, quietServers, nodes } = infra;
+    const all = [servers > 0 && count(servers, "server"), nodes > 0 && count(nodes, "node")].filter(Boolean).join(" and ");
+    return {
+      state: "quiet",
+      headline:
+        quietServers > 0
+          ? `${quietServers} of ${count(servers, "server")} ${quietServers === 1 ? "is" : "are"} quiet.`
+          : all
+            ? `${all} ${servers + nodes === 1 ? "reports" : "report"}.`
+            : "No requests in the last 6 hours.",
+      detail: "There is no alert you have not seen. Disks, memory and restarts are on Infrastructure.",
+      threadId: null,
+      question: null,
+      link: { href: "/app/infra", label: "Infrastructure" },
     };
   }
 

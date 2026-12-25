@@ -22,16 +22,28 @@ const WAYS: readonly { title: string; text: string; href: string; label: string 
   },
 ];
 
+const LINK = "text-mid underline decoration-line underline-offset-2 hover:text-ink";
+
 /**
  * What a page shows in a workspace that has never received anything, instead of zeros
  * or a hint to loosen a filter. Whether that is so is `nothingHasArrived`'s answer
  * (`@/server/onboarding`): a page that is merely empty for now says so in its own words.
+ *
+ * `elsewhere` is for the Overview: something did arrive, but nothing that it shows.
  */
-export function NothingYet() {
+export function NothingYet({ elsewhere = false }: { elsewhere?: boolean }) {
   return (
     <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
-      <h2 className="text-[15px] font-semibold text-ink">Nothing has arrived yet</h2>
-      <p className="mt-1 text-[13px] text-mid">What do you want to see here first?</p>
+      <h2 className="text-[15px] font-semibold text-ink">{elsewhere ? "No requests and no servers this week" : "Nothing has arrived yet"}</h2>
+      <p className="mt-1 text-[13px] text-mid">
+        {elsewhere && (
+          <>
+            Look in <Link href="/app/logs" className={LINK}>Logs</Link> and in <Link href="/app/explore" className={LINK}>Explore</Link> for
+            what you sent.{" "}
+          </>
+        )}
+        What do you want to see here first?
+      </p>
       <ul className="mt-3.5 grid gap-2.5 md:grid-cols-3">
         {WAYS.map((way) => (
           <li key={way.href}>
@@ -50,10 +62,7 @@ export function NothingYet() {
       </ul>
       <p className="mt-3.5 text-[12.5px] leading-relaxed text-faint">
         Everything else that can send is under{" "}
-        <Link
-          href="/app/connections"
-          className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
-        >
+        <Link href="/app/connections" className={LINK}>
           Connections
         </Link>
         . If you sent something just now, reload this page in a few seconds.

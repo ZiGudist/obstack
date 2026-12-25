@@ -226,6 +226,25 @@ function unfinishedPoint(last: PointRow | undefined, bucketMinutes: number): Unf
   return start === undefined ? undefined : { minutes: Math.max(1, (untilS - start) / 60), of: bucketMinutes };
 }
 
+const SENT_TRACES_SQL = `
+SELECT 1 AS found
+FROM obstack.trace_summaries
+WHERE workspace_id = {workspace_id:String}
+  AND max_seen_date >= toDate(now() - toIntervalDay({days:UInt32}))
+LIMIT 1`;
+
+const SENT_TRACES_SQL_PG = `
+SELECT 1 AS found
+FROM telemetry.trace_summaries
+WHERE workspace_id = {workspace_id:String}
+  AND min_start >= telemetry.seconds_ago({days:UInt32} * 86400)
+LIMIT 1`;
+
+/** Is there an app behind the zeros of a quiet window, or has this workspace none? */
+export async function sentTraces(ch: ScopedClickHouse, days: number): Promise<boolean> {
+  return (await ch.queryRows(forStore(SENT_TRACES_SQL, SENT_TRACES_SQL_PG), { days })).length > 0;
+}
+
 /** The scope is the first parameter (D113): both reads bind the workspace it carries. */
 export async function queryOverview(
   ch: ScopedClickHouse,

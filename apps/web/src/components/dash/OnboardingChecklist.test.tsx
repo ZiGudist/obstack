@@ -87,8 +87,8 @@ test("every step is derived from a flag — a finished workspace reads N/N", () 
 });
 
 test("the suggestions are not steps: no `done`, so nothing renders a box", () => {
-  assert.ok(tryNext.length > 0, "the try-next rail is empty — the rows went nowhere, not sideways");
-  for (const s of tryNext) {
+  assert.ok(tryNext(ALL_DONE).length > 0, "the try-next rail is empty — the rows went nowhere, not sideways");
+  for (const s of tryNext(ALL_DONE)) {
     assert.equal(
       "done" in s,
       false,
@@ -108,7 +108,7 @@ test("a workspace that has done all three sees every step ticked", () => {
     ],
   );
   assert.deepEqual(
-    tryNext.map((s) => [s.label, s.href]),
+    tryNext(ALL_DONE).map((s) => [s.label, s.href]),
     [
       ["Explain a failing trace", "/app/traces?status=error"],
       ["Search your logs", "/app/logs"],
@@ -121,7 +121,7 @@ test("a workspace that has done all three sees every step ticked", () => {
 // copy of its second. Two rows on one strip pointing at one page is a reader
 // clicking twice to arrive where they already were.
 test("no two rows on the strip share a destination", () => {
-  const hrefs = [...checklistSteps(ALL_DONE), ...tryNext].map((s) => s.href);
+  const hrefs = [...checklistSteps(ALL_DONE), ...tryNext(ALL_DONE)].map((s) => s.href);
   assert.equal(
     new Set(hrefs).size,
     hrefs.length,
@@ -138,7 +138,7 @@ test("no two rows on the strip share a destination", () => {
 test("every row sends the reader somewhere the product actually wired", () => {
   // Steps and suggestions alike: a suggestion that pointed at an unbuilt
   // surface would be the R2 defect wearing the new shape.
-  const rows = [...checklistSteps(ALL_DONE), ...tryNext];
+  const rows = [...checklistSteps(ALL_DONE), ...tryNext(ALL_DONE)];
   for (const s of rows) {
     // `isLiveWiredRoute` answers about a PATHNAME (it is fed `usePathname()`
     // everywhere else), and a filtered link carries a query — so the query is
@@ -157,4 +157,14 @@ test("every row sends the reader somewhere the product actually wired", () => {
   // oncall and will move that one; pipelines is M7's opener and outlives it.)
   assert.equal(isLiveWiredRoute("/app/oncall"), false);
   assert.equal(isLiveWiredRoute("/app/pipelines"), false);
+});
+
+test("somebody with servers and no app has three steps too, and none of them is a trace", () => {
+  const flags = { sourceConnected: true, firstTrace: false, teamInvited: false, infrastructure: true };
+  const rows = [...checklistSteps(flags), ...tryNext(flags)];
+  assert.deepEqual(doneLabels(flags), ["Connect a source", "See your infrastructure"]);
+  assert.deepEqual(rows.map((s) => s.href), ["/app/connections", "/app/infra", "/app/settings", "/app/onboarding", "/app/logs"]);
+  // With an app beside them it is the list that everybody has.
+  assert.deepEqual(checklistSteps({ ...ALL_DONE, infrastructure: true }), checklistSteps(ALL_DONE));
+  assert.deepEqual(tryNext({ ...ALL_DONE, infrastructure: true }), tryNext(ALL_DONE));
 });

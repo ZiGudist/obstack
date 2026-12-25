@@ -13,7 +13,8 @@ nothing in it, and your apps stay as they are.
 
 **Status.** Tested on Kubernetes 1.35 in [kind](https://kind.sigs.k8s.io), with one
 node and with three. It has not been tried on a managed cluster such as EKS, GKE or
-AKS yet.
+AKS yet. The share of the memory limit is newer: it was tried with the real collector,
+and with a stand-in for the node.
 
 ## Is this the right page?
 
@@ -93,14 +94,16 @@ daemonset/obstack-node deployment/obstack-cluster --namespace obstack-monitor`.
 | Which container is close to its limit? | **Infrastructure**, right-sizing: the highest use of the last 24 hours against the limit |
 | Which limit is far too high? | the same list, once 12 hours were observed |
 | What did that pod write before it stopped? | the pod's **logs** link |
+| What does staging write, and not production? | **Logs**, with the namespace filter |
 | Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs |
-| How did it change over time? | **Explore**: 17 metrics, by node, namespace, pod or container |
+| How did it change over time? | **Explore**: 18 metrics, by node, namespace, pod or container |
 
 **What it uses of your plan.** Metrics are not events, but their series have a limit. A pod
-with one container makes up to 10, and a node 7. The hosted [free plan](/docs/billing-and-plans)
-takes 3,000 active series, which is about 290 pods on 10 nodes. Pro and your own install
+with one container makes up to 11, and a node 7. The hosted [free plan](/docs/billing-and-plans)
+takes 3,000 active series, which is about 265 pods on 10 nodes. Pro and your own install
 take 25,000. Every new pod has series of its own, which count until the end of the day in
-UTC. So a job that runs every 5 minutes adds up to 2,880 a day.
+UTC. So a job that runs every 5 minutes adds up to 3,168 a day, more than the free plan
+takes.
 
 Log lines carry their pod, namespace, node and service. The level is read from the
 line where the line states one, such as `level=error` or `ERROR`. All others are kept
@@ -116,12 +119,27 @@ Then choose **New rule** and pick the metric from the list:
 | A container keeps restarting | `k8s.container.restarts` | max over 15 minutes above the number you accept |
 | A node is not ready | `k8s.node.condition_ready` | min over 5 minutes below 1 |
 | A pod failed | `k8s.pod.phase` | max over 15 minutes above 3 (4 is failed, 5 is unknown) |
+| A container is close to its memory limit | `obstack.container.memory_limit_percent` | max over 5 minutes above 90 |
 
 On the second one, set **if no data arrives** to **alert me**. Then it also fires when
 the whole cluster, or the collector in it, goes quiet.
 
 `k8s.container.restarts` counts from the pod's start and does not go back down, so
 the first alert stays on until the pod is replaced.
+
+The last one covers every container that has a memory limit, also those you add later.
+The collector works out the number, in percent of the limit:
+
+- It leaves out the file cache that was not read lately, because the system frees that
+  before it stops a container. Other tools may count it and show a higher number.
+- A container without a limit has no number, so this alert cannot warn you about it.
+- The alert does not name the container. Look in **Infrastructure**, right-sizing, for
+  the one with the highest use. It is one alert for all of them: if a second container
+  gets close while it is on, nothing new is sent.
+- For one namespace only, add the filter `k8s.namespace.name` to the rule.
+
+If you added the collector before 26 December 2026, apply the file again to get this
+number. If you chose whose logs to send, set `OBSTACK_LOG_NAMESPACES` again after that.
 
 A rule can also count log lines. Choose **log lines** as the source:
 

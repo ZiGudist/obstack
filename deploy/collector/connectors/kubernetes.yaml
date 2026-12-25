@@ -174,8 +174,34 @@ data:
     processors:
       batch: {}
 
-      # What the Infrastructure page reads. Everything else the receiver has
-      # would be stored and shown nowhere but Explore.
+      # How much of its memory limit each container uses, so that one alert can cover
+      # them all. The kubelet gives what is left up to the limit, and nothing for a
+      # container without one. The working set and what is left make the limit.
+      # A rule cannot read what another rule of the same processor made, so there
+      # are two of them.
+      metricsgeneration/limit:
+        rules:
+          - name: container.memory.limit
+            type: calculate
+            metric1: container.memory.working_set
+            metric2: container.memory.available
+            operation: add
+      metricsgeneration/limit_percent:
+        rules:
+          - name: obstack.container.memory_limit_percent
+            unit: "%"
+            type: calculate
+            metric1: container.memory.working_set
+            metric2: container.memory.limit
+            operation: percent
+      # Some kubelets say 0 is left where there is no limit. That is not 100 percent.
+      filter/no_limit:
+        metrics:
+          datapoint:
+            - 'metric.name == "container.memory.available" and value_int == 0'
+
+      # What the Infrastructure page reads, and the percentage above. Everything else
+      # the receiver has would be stored and shown nowhere but Explore.
       filter/usage:
         metrics:
           include:
@@ -188,6 +214,7 @@ data:
               - k8s.pod.memory.working_set
               - container.cpu.usage
               - container.memory.working_set
+              - obstack.container.memory_limit_percent
 
       # The kubelet names the node on the node's own numbers only. The two ids
       # change with every new pod and would make a new series each time.
@@ -247,7 +274,7 @@ data:
           exporters: [otlp_http]
         metrics:
           receivers: [kubelet_stats]
-          processors: [filter/usage, resource/usage, batch]
+          processors: [filter/no_limit, metricsgeneration/limit, metricsgeneration/limit_percent, filter/usage, resource/usage, batch]
           exporters: [otlp_http]
         metrics/apps:
           receivers: [otlp]

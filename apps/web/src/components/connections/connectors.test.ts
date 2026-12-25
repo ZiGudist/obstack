@@ -107,6 +107,32 @@ test("the kubernetes card creates the secret that its file reads", () => {
 // D210: the definition carries the placeholder, never a token — every step
 // with a key slot uses the exported literal so the surfaces interpolate
 // against one string.
+// A metric that no step lets through is dropped without a word, and a rule on it never fires.
+test("the kubernetes file sends every metric that its guide counts and names", () => {
+  const file = readFileSync(path.join(repoRoot, "deploy/collector/connectors/kubernetes.yaml"), "utf8");
+  const sent = [...file.matchAll(/metric_names:\n((?: +- \S+\n)+)/g)].flatMap(([, list]) => list.trim().split(/\s*- /).filter(Boolean));
+  const page = guidePage("docs/guides/monitor-kubernetes");
+  assert.equal(Number(page.match(/\*\*Explore\*\*: (\d+) metrics/)?.[1]), new Set(sent).size);
+  const alerts = [...page.matchAll(/^\| [^|]+ \| `([a-z0-9_.]+)` \| (?:min|max|avg|last) over /gm)].map(([, metric]) => metric);
+  assert.equal(alerts.length, 4);
+  assert.deepEqual(alerts.filter((metric) => !sent.includes(metric)), []);
+});
+
+// The share of the memory limit is made in two processors, because a rule cannot read what
+// another rule of the same one made. A container without a limit is taken out before them.
+test("the kubernetes file works out the memory limit before the share of it", () => {
+  const file = readFileSync(path.join(repoRoot, "deploy/collector/connectors/kubernetes.yaml"), "utf8");
+  const steps = file.match(/receivers: \[kubelet_stats\]\n +processors: \[(.+)\]/)?.[1].split(", ");
+  assert.deepEqual(steps, [
+    "filter/no_limit",
+    "metricsgeneration/limit",
+    "metricsgeneration/limit_percent",
+    "filter/usage",
+    "resource/usage",
+    "batch",
+  ]);
+});
+
 test("every key slot is the exported placeholder", () => {
   assert.equal(API_KEY_PLACEHOLDER, "<OBSTACK_API_KEY>");
   const naming = connectors.filter((c) => /API_KEY|apiKey|Bearer/.test(textOf(c).join("\n")));

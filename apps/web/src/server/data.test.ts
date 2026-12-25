@@ -275,6 +275,7 @@ const logLine = (over: Partial<LogLine> & { id: string }): LogLine => ({
   severity: "info",
   body: "an ordinary log line",
   service: "svc-1",
+  namespace: "ns-1",
   pod: "pod-1",
   ...over,
 });
@@ -305,7 +306,7 @@ test("each mock logs filter narrows with a control line that would otherwise pas
     logLine({ id: "keep-info", body: "keeper info line" }),
     logLine({ id: "ctl-debug", body: "control debug line", severity: "debug" }),
     logLine({ id: "ctl-pod", body: "control other pod", pod: "pod-2" }),
-    logLine({ id: "ctl-service", body: "control other service", service: "svc-2" }),
+    logLine({ id: "ctl-service", body: "control other service", service: "svc-2", namespace: "ns-2" }),
     logLine({ id: "keep-trace", body: "keeper on trace", traceId: "t1" }),
     logLine({ id: "ctl-old", body: "control out of window", ts: NOW - 7 * 3_600_000 }),
   ];
@@ -315,6 +316,7 @@ test("each mock logs filter narrows with a control line that would otherwise pas
   assert.deepEqual(ids({}), ["keep-info", "ctl-debug", "ctl-pod", "ctl-service", "keep-trace"]);
   assert.deepEqual(ids({ minSeverity: "info" }), ["keep-info", "ctl-pod", "ctl-service", "keep-trace"]);
   assert.deepEqual(ids({ pod: "pod-1" }), ["keep-info", "ctl-debug", "ctl-service", "keep-trace"]);
+  assert.deepEqual(ids({ pod: "pod-1", namespace: "ns-2" }), ["ctl-service"]);
   assert.deepEqual(ids({ service: "svc-1" }), ["keep-info", "ctl-debug", "ctl-pod", "keep-trace"]);
   assert.deepEqual(ids({ host: "web-1" }), [], "no sample line names a host, so none is from this one");
   assert.deepEqual(ids({ service: "svc-1", pod: "pod-1", minSeverity: "info" }), ["keep-info", "keep-trace"]);

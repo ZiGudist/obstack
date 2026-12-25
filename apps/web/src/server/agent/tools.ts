@@ -149,7 +149,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
   search_logs: {
     label: "Searched logs",
     layer: "infra",
-    detail: (a) => words(a.minSeverity && `${a.minSeverity} and above`, a.pod && `on ${a.pod}`, a.host && `from ${a.host}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
+    detail: (a) => words(a.minSeverity && `${a.minSeverity} and above`, a.pod && `on ${a.pod}`, a.namespace && `in ${a.namespace}`, a.host && `from ${a.host}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
     panel: (result, a) => {
       const { logs } = result as LogSearchResult;
       return {

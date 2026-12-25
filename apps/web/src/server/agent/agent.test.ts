@@ -38,7 +38,7 @@ const ctx = {
   data: {
     searchTraces: async () => ({ traces: [{ ...trace, spans: [] }], total: 1 }),
     getTrace: async (id: string) => (id === TRACE_ID ? trace : null),
-    searchLogs: async () => ({ logs: [], truncated: false, pods: [], nowMs: 0 }),
+    searchLogs: async () => ({ logs: [], truncated: false, namespaces: [], services: [], pods: [], nowMs: 0 }),
   },
   query: async () => [],
 } as unknown as McpContext;

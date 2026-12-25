@@ -73,6 +73,7 @@ export interface LogsFilters {
   q: string;
   sev: Severity;
   service: string;
+  namespace: string;
   pod: string;
   /** The sender's `host.name`: how a server's row on Infrastructure leads to its lines. */
   host: string;
@@ -87,6 +88,7 @@ export const EMPTY_LOGS_FILTERS: LogsFilters = {
   q: "",
   sev: DEFAULT_LOG_SEVERITY,
   service: "",
+  namespace: "",
   pod: "",
   host: "",
   onTrace: false,
@@ -141,6 +143,7 @@ export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
     q: one(params.q),
     sev: SEVERITY_ORDER.includes(sev as Severity) ? (sev as Severity) : DEFAULT_LOG_SEVERITY,
     service: one(params.service),
+    namespace: one(params.namespace),
     pod: one(params.pod),
     host: one(params.host),
     onTrace: one(params.onTrace) === "1",
@@ -160,6 +163,7 @@ export function logsSearchString(filters: LogsFilters): string {
   if (filters.q) p.set("q", filters.q);
   if (filters.sev !== DEFAULT_LOG_SEVERITY) p.set("sev", filters.sev);
   if (filters.service) p.set("service", filters.service);
+  if (filters.namespace) p.set("namespace", filters.namespace);
   if (filters.pod) p.set("pod", filters.pod);
   if (filters.host) p.set("host", filters.host);
   if (filters.onTrace) p.set("onTrace", "1");
@@ -185,6 +189,7 @@ export function toLogFilter(filters: LogsFilters): LogFilter {
     q: filters.q,
     minSeverity: filters.sev,
     service: filters.service,
+    namespace: filters.namespace,
     pod: filters.pod,
     host: filters.host,
     onTraceOnly: filters.onTrace,

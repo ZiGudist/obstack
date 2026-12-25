@@ -248,7 +248,7 @@ func seedServersThatSent(ctx context.Context, t *testing.T, store *telemetrytest
 				SELECT $1, i * 1000 + j, telemetry.seconds_ago($5::int * 60), 'gauge', $2, '1', '',
 				       jsonb_build_object('host.name', 'server-' || i, 'state', 's' || j, 'os.type', 'linux', 'host.arch', 'arm64')
 				  FROM generate_series(1, $3::int) i, generate_series(1, $4::int) j
-				    ON CONFLICT (workspace_id, series_hash) DO UPDATE SET last_seen = excluded.last_seen)
+				    ON CONFLICT (workspace_id, series_hash) DO UPDATE SET last_seen = greatest(metric_series.last_seen, excluded.last_seen))
 			INSERT INTO telemetry.metric_points_1m (workspace_id, series_hash, bucket, sum_delta, points,
 				gauge_min, gauge_max, gauge_last, gauge_last_at, h_sum, h_count, bounds, hist_counts)
 			SELECT $1, i * 1000 + j, telemetry.interval_start(telemetry.seconds_ago(m * 60), 1), i, 1, i, i, i, 1, 0, 0, '{}', '{}'

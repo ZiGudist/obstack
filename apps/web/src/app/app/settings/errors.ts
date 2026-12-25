@@ -54,7 +54,7 @@ export const SETTINGS_ERRORS = {
   "checkout-not-open": "Pro isn't open for payment yet. Nothing was charged.",
   "checkout-failed": "We couldn't open the payment page. Nothing was charged. Please try again in a minute.",
   "checkout-unconfirmed":
-    "We couldn't confirm that checkout, so your plan is unchanged for now. If you paid, it changes as soon as Polar confirms it: reload this page in a minute.",
+    "We couldn't confirm that checkout, so your plan is unchanged for now. If you paid, it changes once Polar confirms it: reload this page in a minute.",
   "portal-failed":
     "We couldn't open your subscription page. Your plan hasn't changed. Try again in a minute, or use the link in the email Polar sent you.",
   "portal-not-owner": "Only the organization's owner can manage the subscription.",

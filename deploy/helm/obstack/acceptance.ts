@@ -156,9 +156,17 @@ interface RenderedPodContainer {
   livenessProbe?: { timeoutSeconds?: number };
   readinessProbe?: { timeoutSeconds?: number };
 }
+interface RenderedRule {
+  apiGroups?: string[];
+  resources?: string[];
+  verbs?: string[];
+  nonResourceURLs?: string[];
+}
 interface RenderedDoc {
   kind?: string;
   metadata?: { name?: string };
+  rules?: RenderedRule[];
+  roleRef?: { kind?: string; name?: string };
   data?: Record<string, string>;
   stringData?: Record<string, string>;
   spec?: {
@@ -194,6 +202,22 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
 }
 
 /**
+ * What a rule gives beyond reading objects. A subresource is refused unless it
+ * is named here, because the verb does not tell what it does: `get` on
+ * `nodes/proxy` or `pods/exec` runs commands.
+ */
+function moreThanARead(rule: RenderedRule): string[] {
+  const READS = ["get", "list", "watch"];
+  const SUBRESOURCES = ["nodes/stats"];
+  return [
+    ...(rule.verbs ?? []).filter((v) => !READS.includes(v)).map((v) => `the verb ${v}`),
+    ...(rule.resources ?? []).filter((r) => r === "*" || r === "secrets" || (r.includes("/") && !SUBRESOURCES.includes(r))),
+    ...(rule.apiGroups ?? []).filter((g) => g === "*").map(() => "every API group"),
+    ...(rule.nonResourceURLs ?? []).map((u) => `the address ${u}`),
+  ];
+}
+
+/**
  * Chart 0.7.0: the bump's render-time contract,
  * asserted against `helm template` in about a second and touching no cluster
  * — the second thing `acceptance.sh` runs, right after `budget`. Five arms,
@@ -221,6 +245,10 @@ function envOf(doc: RenderedDoc | undefined, container: string, name: string): R
  *   8. (0.10.0) an install has no plans and keeps 30 days: ingest and web get
  *      the same two lines, `plans.enabled=true` turns them into the billing
  *      mode alone, and a value that either process would misread is refused.
+ *   9. (0.11.0) no role in the chart can run or change anything: only reads,
+ *      and `nodes/stats` as the one subresource. `nodes/proxy` looks like a
+ *      read with the verb `get`, and lets its holder run commands in every pod.
+ *      A binding names a role of the chart, never one that the cluster has.
  *
  * `OBSTACK_CHART_DIR` points every arm at another chart directory: that is
  * how each was proven RED against a deliberately broken copy before it was
@@ -458,6 +486,23 @@ function chartRenderChecks(): void {
       said = err instanceof Error ? err.message : String(err);
     }
     arm(`0.10.0 ${args.join(" ")} is refused`, said.includes(sentence), said.includes(sentence) ? sentence : said || "helm template ACCEPTED it");
+  }
+
+  // 9. 0.11.0: a role of this chart reads, and nothing else.
+  for (const cluster of ["true", "false"]) {
+    const docs = renderedDocs(renderChart(["--set", `collector.cluster.enabled=${cluster}`]));
+    const roles = docs.filter((d) => d.kind === "ClusterRole" || d.kind === "Role");
+    const more = [
+      ...roles.flatMap((role) => (role.rules ?? []).flatMap((rule) => moreThanARead(rule).map((what) => `${docKey(role)}: ${what}`))),
+      ...docs
+        .filter((d) => d.roleRef && !findDoc(roles, d.roleRef.kind ?? "", d.roleRef.name ?? ""))
+        .map((d) => `${docKey(d)}: a role that is not the chart's, ${d.roleRef?.name}`),
+    ];
+    arm(
+      `0.11.0 the roles only read, with collector.cluster.enabled=${cluster}`,
+      roles.length > 0 && more.length === 0,
+      roles.length === 0 ? "no role is rendered" : more.join(", ") || roles.map(docKey).join(", "),
+    );
   }
 
   if (problems.length > 0) {

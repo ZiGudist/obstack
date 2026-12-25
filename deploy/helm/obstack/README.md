@@ -90,6 +90,64 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.11.0
+
+**Upgrade for this one: it takes away a right to run commands in your containers.**
+From 0.6.0 to 0.10.0 the collector's ClusterRole had `get` on `nodes/proxy`. The
+collector does not need it. It reads as a right to look, and it is not one.
+[Kubernetes' documentation](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#access-to-proxy-subresource-of-nodes)
+says that it "allows for command execution on every pod on the node(s)" it covers, and
+that this "bypasses audit logging and admission control". The chart gave it for all
+nodes. We tried it on a kind node with chart 0.10.0 and the collector's token: a command
+in another pod ran.
+
+**Who could use it:** whoever holds a token of the ServiceAccount `<release>-collector`.
+That is somebody who got into one of the collector's pods, who is root on a node (one
+of these pods runs on each), or who may create pods or tokens in the release's namespace.
+An obstack account or an API key does not give it, and the web, ingest and database pods
+run under another ServiceAccount.
+
+**After the upgrade it can work for about 5 minutes more.** The kubelet remembers a
+"yes" for that long (`cacheAuthorizedTTL`, 5 minutes unless you set it), and in our
+cluster it refused after that time. Look at the result with:
+
+```bash
+kubectl auth can-i get nodes --subresource=proxy \
+  --as system:serviceaccount:<namespace>:<release>-collector   # no
+```
+
+**If you can't upgrade now, take it away by hand.** The first line checks that the
+second one changes the right rule:
+
+```bash
+kubectl patch clusterrole <release>-collector --type=json -p '[
+  {"op": "test", "path": "/rules/1/resources", "value": ["nodes/stats", "nodes/proxy"]},
+  {"op": "replace", "path": "/rules/1/resources", "value": ["nodes/stats"]}]'
+```
+
+The numbers of your nodes and pods keep arriving. What the next `helm upgrade` does
+depends on the Helm that first installed the release:
+
+- **Installed with Helm 3:** an upgrade with a chart before 0.11.0 gives the right back,
+  without a word, also when Helm 4 runs it. Take it away again after each one. The
+  upgrade to 0.11.0 needs nothing special.
+- **Installed with Helm 4:** every upgrade is refused with "conflict with
+  "kubectl-patch"", also the one to 0.11.0. Add `--force-conflicts` to that one. With
+  an older chart, the same flag gives the right back.
+
+What else changes for an install that is running:
+
+- **The role loses more that nothing reads:** `namespaces/status`, `nodes/spec`,
+  `pods/status`, `replicationcontrollers/status`, persistent volumes and their claims,
+  and endpoint slices; and `namespaces` when `collector.cluster.enabled` is false. These
+  were only reads. If you use the collector's ServiceAccount for something of your own,
+  give that its own role.
+- **The collector sends one number more,** `obstack.container.memory_limit_percent`: how
+  much of its memory limit each container uses. One alert rule on it covers them all. It
+  adds one series for each container with a memory limit.
+- **The node collector's pods roll once,** for that. Nothing else restarts. No value is
+  new, no object is added, removed or renamed, and the CPU-request budget is unchanged.
+
 ## Upgrading to 0.10.0
 
 **ClickHouse needs at least four times the disk, and up to forty times if you send a
@@ -255,9 +313,10 @@ bump since 0.3.0. Two renames, no aliases:
 
 The ClusterRole also widens, behind that same flag, to what
 `k8sclusterreceiver`'s informers need at the pinned v0.158.0, and the
-DaemonSet gains `get` on `nodes/stats` and `nodes/proxy` unconditionally. "The
-cluster collector (events + cluster metrics)" below has the exact rule and why
-`replicasets` moved from documented-absent to gated-present.
+DaemonSet gains `get` on `nodes/stats` and `nodes/proxy` unconditionally. (The
+second was a mistake: 0.11.0 takes it away, above.) "The cluster collector
+(events + cluster metrics)" below has the exact rule and why `replicasets` moved
+from documented-absent to gated-present.
 
 ## Upgrading from 0.2.0
 
@@ -857,9 +916,9 @@ below) and provides exactly what `deploy/collector/README.md`'s "What
 config.yaml assumes of its DaemonSet" section states:
 
 - a `ServiceAccount` bound to a `ClusterRole` granting `get`/`list`/`watch`
-  on `pods` and `namespaces` (`k8s_attributes`' `auth_type: serviceAccount`)
-  and `get` on `nodes/stats` and `nodes/proxy` (`kubelet_stats`' scrape of the
-  node's own kubelet — "The cluster collector" below has the whole rule);
+  on `pods` (`k8s_attributes`' `auth_type: serviceAccount`) and `get` on
+  `nodes/stats` (`kubelet_stats`' scrape of the node's own kubelet — "The
+  cluster collector" below has the whole rule);
 - `/var/log/pods` and `/var/lib/docker/containers` mounted read-only;
 - `OBSTACK_COLLECTOR_API_KEY` (since 0.7.0 a `secretKeyRef` into the chart's
   Secret or `collector.existingSecret` — `collector.apiKey` is never a
@@ -921,7 +980,7 @@ are BUILT from `node_conditions_to_report` / `allocatable_types_to_report`
 (`receiver/k8sclusterreceiver/internal/node/nodes.go:196,222` at the pinned
 v0.158.0) rather than toggled, so shortening either list deletes those series.
 `deploy/collector/README.md`, "Kubernetes metrics", carries the full name list
-and the series budget (≈10 per single-container pod; ≈15k for 50 nodes × 30
+and the series budget (≈11 per single-container pod; ≈17k for 50 nodes × 30
 pods, against a 25k active-series cap).
 
 **Cluster events.** Kubernetes records its own account of what happened to a
@@ -958,21 +1017,27 @@ endpoint; to ingest it is one more authenticated OTLP client.
 **RBAC.** Behind the same values flag as the workload, the collector's
 ClusterRole gains `get`/`list`/`watch` on core `events` (a watch on the Event
 stream is the entire `k8s_events` receiver) plus the set `k8s_cluster`'s
-informers need: core `namespaces`, `namespaces/status`, `nodes`,
-`nodes/spec`, `persistentvolumes`, `persistentvolumeclaims`, `pods`,
-`pods/status`, `replicationcontrollers`, `replicationcontrollers/status`,
-`resourcequotas`, `services`; `discovery.k8s.io` `endpointslices`; `apps`
+informers need: core `namespaces`, `nodes`, `replicationcontrollers`,
+`resourcequotas`, `services` (and the `pods` it has already); `apps`
 `daemonsets`, `deployments`, `replicasets`, `statefulsets`; `batch` `jobs`,
-`cronjobs`; `autoscaling` `horizontalpodautoscalers`. That is the upstream
-receiver's own documented ClusterRole at the pinned v0.158.0, minus the dead
-`extensions` API group (gone from Kubernetes since 1.16) and minus the
-`events` already granted beside it — nothing wider, and nothing invented.
+`cronjobs`; `autoscaling` `horizontalpodautoscalers`. That is what the pinned
+v0.158.0 watches with this chart's config, read from an API server's audit log,
+and it is less than the receiver's own documentation asks for. `namespaces/status`,
+`nodes/spec`, `pods/status` and `replicationcontrollers/status` are left out,
+because no informer asks for them. So are `persistentvolumes`,
+`persistentvolumeclaims` and `endpointslices`, which the receiver watches only
+when one of their metrics is switched on: if you switch one on in
+`files/collector-cluster-config.yaml`, add its rule too.
+
+Every right in this role is a read of objects. `acceptance.ts render` and
+`chart_contract_test.go` fail on a verb other than `get`, `list` and `watch`, on
+`secrets`, on `*`, and on any subresource but `nodes/stats`.
 
 Gating it on the workload's flag is what keeps it honest: disabling the
 feature narrows the role rather than leaving a standing cluster-wide read
 nothing in the release consumes. The unconditional part of the rule is the
-DaemonSet's alone — `pods`/`namespaces` for `k8s_attributes`, and `get` on
-`nodes/stats` and `nodes/proxy` for the kubelet scrape.
+DaemonSet's — `pods` for `k8s_attributes`, and `get` on `nodes/stats` for the
+kubelet scrape.
 
 `replicasets` used to be documented here as deliberately absent, and it is now
 present: that absence was a statement about `k8s_attributes`, which reads no
@@ -1155,7 +1220,8 @@ exactly the demo pair, the collector's key is in no pod spec and rolls both
 collectors when it changes, `OBSTACK_EXPLAIN_MODE` is always stated and a
 bad value refuses the render, the `/mcp` address follows the web Ingress,
 the backups objects render only behind their flag, every health check states
-its timeout, and ingest and web get the same plans and days — asserted against
+its timeout, ingest and web get the same plans and days, and the collector's
+role only reads — asserted against
 `helm template`, again before any image is built (`OBSTACK_CHART_DIR` points
 it at another chart directory, which is how each arm was proven red). The
 run's LAST step is the backups rider: `helm upgrade` with

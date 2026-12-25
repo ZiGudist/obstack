@@ -67,7 +67,12 @@ type: application
 # `retentionDays`, 30 as in Compose; `plans.enabled` brings the plans back. Ingest
 # and web roll once, and no object is added, removed or renamed. Most installs need
 # much more disk for it — README.md, "Upgrading to 0.10.0".
-version: 0.10.0
+# 0.11.0: the collector's ClusterRole loses `nodes/proxy`, which nothing used and which
+# lets its holder run commands in every pod, and the reads that nothing used either. The
+# node collector also sends obstack.container.memory_limit_percent, and rolls once for
+# it. No value is new and no object is added, removed or renamed — README.md,
+# "Upgrading to 0.11.0".
+version: 0.11.0
 appVersion: "0.1.0"
 annotations:
   artifacthub.io/license: AGPL-3.0-only

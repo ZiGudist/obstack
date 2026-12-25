@@ -100,9 +100,9 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 	var writer receive.DurableConsumer
 	reconnect := pool.Reset
 	if cfg.PostgresTelemetry {
-		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys)})
+		writer = write.NewPostgres(pool, write.Config{Prices: pricesFor(keys), SeriesCap: seriesCap(cfg, keys)})
 	} else {
-		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), Pool: pool})
+		direct, err := write.NewDirect(write.Config{DSN: cfg.ClickHouseDSN, Prices: pricesFor(keys), SeriesCap: seriesCap(cfg, keys), Pool: pool})
 		if err != nil {
 			return err
 		}
@@ -145,6 +145,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		Meter:             meter,
 		Settle:            func(ctx context.Context) { settle(ctx, meter) },
 		Changes:           changes.NewPGStore(pool),
+		RemoteWrite:       remoteWrite(cfg, pool, writer),
 		VercelDrainSecret: cfg.VercelDrainSecret,
 	})
 
@@ -163,6 +164,7 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", receiver.Handler())
+	mux.Handle(receive.RemoteWritePath, receiver.Handler())
 	// Says that the process is up and nothing more: a probe that asked the
 	// databases would keep them awake.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

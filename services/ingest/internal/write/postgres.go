@@ -37,7 +37,7 @@ func NewPostgres(pool *pgxpool.Pool, cfg Config) *Postgres {
 	p := &Postgres{
 		pool:   pool,
 		prices: pricesFor(cfg),
-		metrics: newMetricTurns(cfg.SeriesCap,
+		metrics: newMetricTurns(cfg,
 			func(ctx context.Context, workspaceID string) ([]uint64, error) {
 				return pgtelemetry.ActiveSeries(ctx, pool, workspaceID)
 			}),
@@ -58,6 +58,7 @@ func (p *Postgres) StoreTraces(ctx context.Context, workspaceID string, td ptrac
 	rows, rejected := mapping.SpanRows(workspaceID, td, p.prices(workspaceID))
 	usage.Spans -= int64(rejected.Total())
 	usage.DroppedUnsupported += int64(rejected.Unstorable())
+	usage.Refusal = rejected.Message()
 	return rejected, refused(pgtelemetry.StoreSpans(ctx, p.pool, rows, usage.Queue))
 }
 
@@ -68,6 +69,8 @@ func (p *Postgres) StoreLogs(ctx context.Context, workspaceID string, ld plog.Lo
 	rows, rejected := mapping.LogRows(workspaceID, ld)
 	usage.Logs -= int64(rejected.Total())
 	usage.DroppedUnsupported += int64(rejected.Unstorable())
+	// The receiver can have refused some already, with a reason of its own.
+	usage.Refusal = strings.TrimSpace(usage.Refusal + " " + rejected.Message())
 	return rejected, refused(pgtelemetry.StoreLogs(ctx, p.pool, rows, usage.Queue))
 }
 
@@ -76,9 +79,11 @@ func (p *Postgres) StoreMetrics(ctx context.Context, workspaceID string, md pmet
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	return p.metrics.store(ctx, workspaceID, md, func(ctx context.Context, rows []mapping.MetricRow, rejected mapping.Rejected) error {
-		usage.Points -= int64(rejected.Total())
+		// A point that is kept back is not among usage.Points, and can be rejected.
+		usage.Points = max(usage.Points-int64(rejected.Total()), 0)
 		usage.DroppedCardinality += int64(rejected.NewSeries.Count)
 		usage.DroppedUnsupported += int64(rejected.Unstorable())
+		usage.Refusal = rejected.Message()
 		if mapping.HasTotals(rows) {
 			return refused(pgtelemetry.StoreTotals(ctx, p.pool, workspaceID, rows, usage.Queue))
 		}

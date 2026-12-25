@@ -20,6 +20,15 @@ export function plansApply(): boolean {
  */
 export const NO_PLAN_NAME = "this install";
 
+/**
+ * How many active metric series a workspace may have where no plan applies, mirrored
+ * from `DefaultSeriesCap` in `services/ingest/internal/mapping/metrics.go`, which
+ * enforces it. Two languages, one number, stated in both because a Go constant cannot
+ * be imported (series-cap.parity.test.ts holds them together). Where plans apply it is
+ * the plan's `series_limit`, which both read from Postgres.
+ */
+export const SERIES_CAP = 25_000;
+
 const DEFAULT_RETENTION_DAYS = 30;
 /** The outer bound the storage itself enforces, whatever the sweep is told. */
 const MAX_RETENTION_DAYS = 90;

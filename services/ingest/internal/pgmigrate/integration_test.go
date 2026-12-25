@@ -380,6 +380,12 @@ func TestThePlanCatalogIsSeededOnceWithTheRuledNumbers(t *testing.T) {
 		}
 	}
 
+	// An install of your own can be on the free plan, and must not get the lower number
+	// of the hosted one, which is set in the hosted database (deploy/vercel/README.md).
+	if !queryBool(ctx, t, dsn, "SELECT bool_and(series_limit = 25000) FROM plans") {
+		t.Error("a new database has a plan with another series limit than 25,000: do not lower it in a migration")
+	}
+
 	if _, err := Run(ctx, dsn, pgmigrations.FS); err != nil {
 		t.Fatalf("second Run: %v", err)
 	}

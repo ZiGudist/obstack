@@ -113,10 +113,14 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
 
-          # Skip allowlist (K4): empty today. Add "TestName" entries here,
-          # with a comment naming the reviewed reason, before adding a skip
-          # to any *_test.go file — an unlisted skip must fail this job.
-          allowed_skips=()
+          # Skip allowlist (K4). Add "TestName" entries here, with a comment
+          # naming the reviewed reason, before adding a skip to any
+          # *_test.go file — an unlisted skip must fail this job.
+          allowed_skips=(
+            # A statement of the Postgres store only. The next step runs it, and
+            # fails if it is skipped there.
+            TestOldSeriesAreNotJoinedToThePoints
+          )
 
           fail=0
           while IFS= read -r line; do
@@ -143,8 +147,8 @@ jobs:
       # not need one. The packages are the ones that seed telemetry, found by the
       # helper they seed it with.
       #
-      # The skips have to be exactly these four, all of ClickHouse's own: its batch
-      # writer, and the three tests of its migrator. One more or one fewer fails.
+      # The skips have to be exactly these five, all of ClickHouse's own: its batch
+      # writer, its series cap, and the three tests of its migrator. One more or one fewer fails.
       - name: go test, telemetry in Postgres (no ClickHouse)
         env:
           OBSTACK_TEST_TELEMETRY_STORE: postgres

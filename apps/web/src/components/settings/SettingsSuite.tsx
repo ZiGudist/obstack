@@ -115,6 +115,7 @@ export interface LivePlan {
   name: string;
   priceUsdMonth: number;
   eventQuota: number;
+  seriesLimit: number;
   retentionDays: number;
   upgrade: boolean;
 }
@@ -134,6 +135,10 @@ export interface LiveBilling {
   eventsUsed: number;
   /** Both quotas are null, and `plans` is empty, where billing is off (`server/plan-limits.ts`). */
   eventQuota: number | null;
+  /** Metric series that sent data since 00:00 UTC, or null when the telemetry store did not answer. */
+  seriesToday: number | null;
+  /** What that is held against: the plan's, or the install's where billing is off. */
+  seriesLimit: number;
   retentionDays: number;
   /** The billing period, a UTC calendar month, formatted by the page. */
   periodStart: string;
@@ -681,11 +686,21 @@ function KeysTab() {
  */
 const UPGRADED_NOTICE = "Your plan is updated — the meter below is measured against it now.";
 
+const SERIES_LABEL = "active metric series today";
+
+/** What the limit does, for the plan's and the install's alike. */
+const SERIES_NOTE =
+  "at the series limit, data points that would start a new series are refused until 00:00 UTC — series already active today go on";
+
 /** The same tab where billing is off: what was used, and nothing it is measured against. */
 function UsageTab({ billing }: { billing: LiveBilling }) {
   const rows = [
     ["events (spans + log records)", billing.eventsUsed.toLocaleString("en-US")],
     ["Explain runs", billing.explainUsed.toLocaleString("en-US")],
+    [
+      SERIES_LABEL,
+      `${billing.seriesToday?.toLocaleString("en-US") ?? "not known right now,"} of ${billing.seriesLimit.toLocaleString("en-US")}`,
+    ],
     ["telemetry retention", `${billing.retentionDays} days`],
   ];
   return (
@@ -697,8 +712,9 @@ function UsageTab({ billing }: { billing: LiveBilling }) {
         </div>
       ))}
       <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
-        {billing.asOf ? `as of ${billing.asOf}` : "no events yet this month"} · nothing here is limited
+        {billing.asOf ? `as of ${billing.asOf}` : "no events yet this month"} · neither events nor runs are limited here
       </p>
+      <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
     </Section>
   );
 }
@@ -762,6 +778,17 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
             ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
             : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
         </p>
+        {/* Of today and not of the period, so it stands below both notes above. */}
+        <div className="mt-4">
+          {billing.seriesToday === null ? (
+            <p className="text-[12.5px] text-mid">
+              {SERIES_LABEL}: not known right now, of {billing.seriesLimit.toLocaleString("en-US")}
+            </p>
+          ) : (
+            <Meter label={SERIES_LABEL} used={billing.seriesToday} quota={billing.seriesLimit} />
+          )}
+          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+        </div>
       </Section>
 
       <Section title="retention">
@@ -783,7 +810,8 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] text-ink">{plan.name}</span>
                 <span className="block font-mono text-[10.5px] text-faint">
-                  {plan.eventQuota.toLocaleString("en-US")} events/mo · {plan.retentionDays}-day retention
+                  {plan.eventQuota.toLocaleString("en-US")} events/mo · {plan.retentionDays}-day retention ·{" "}
+                  {plan.seriesLimit.toLocaleString("en-US")} active metric series
                 </span>
               </span>
               <span className="font-mono text-[12.5px] text-mid">${plan.priceUsdMonth}/mo</span>
@@ -812,7 +840,7 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
   );
 }
 
-/** The demo's plan is made up; Pro's numbers are the catalog's own (`plans`, 0005). */
+/** The demo's plan is made up; Pro's numbers are the catalog's own (`plans`: 0005, 0006, 0023). */
 function BillingTab() {
   return (
     <>
@@ -828,13 +856,17 @@ function BillingTab() {
         <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
           at quota, ingestion degrades to sampled mode (never a hard cut) — see Data &amp; ingest
         </p>
+        <div className="mt-4">
+          <Meter label={SERIES_LABEL} used={usage.series.used} quota={usage.series.quota} />
+          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+        </div>
       </Section>
       <Section title="change plan">
         <div className="flex flex-wrap items-center gap-3">
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-ink">Pro</span>
             <span className="block font-mono text-[10.5px] text-faint">
-              1,000,000 events/mo · 30-day retention · 200 Explain runs/mo
+              1,000,000 events/mo · 30-day retention · 25,000 active metric series · 200 Explain runs/mo
             </span>
           </span>
           <span className="font-mono text-[12.5px] text-mid">$49/mo</span>

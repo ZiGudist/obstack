@@ -17,7 +17,9 @@ type Usage struct {
 	Spans, Logs int64 // accepted, and billed
 	Points      int64 // metric points accepted; never billed (D368)
 
-	DroppedUnsupported, DroppedQuota, DroppedCardinality int64
+	DroppedDecode, DroppedUnsupported, DroppedQuota, DroppedCardinality int64
+
+	Refusal string // why, as RecordRefusal takes it
 }
 
 // Queue adds the counts to b as the UPSERTs a Meter's flush would write.
@@ -29,9 +31,11 @@ func (u Usage) Queue(b *pgx.Batch) {
 	m := newMeter(nil) // for its buckets and its rules about blank ids
 	m.RecordAccepted(u.WorkspaceID, u.KeyID, u.Spans, u.Logs)
 	m.RecordAcceptedMetrics(u.WorkspaceID, u.KeyID, u.Points)
+	m.RecordDropped(u.WorkspaceID, u.KeyID, DropDecode, u.DroppedDecode)
 	m.RecordDropped(u.WorkspaceID, u.KeyID, DropUnsupported, u.DroppedUnsupported)
 	m.RecordDropped(u.WorkspaceID, u.KeyID, DropQuota, u.DroppedQuota)
 	m.RecordDropped(u.WorkspaceID, u.KeyID, DropCardinality, u.DroppedCardinality)
+	m.RecordRefusal(u.WorkspaceID, u.KeyID, u.Refusal)
 	m.take().upserts(func(_, sql string, args ...any) error { //nolint:errcheck // queueing cannot fail
 		b.Queue(sql, args...)
 		return nil
@@ -42,7 +46,7 @@ func (u Usage) Queue(b *pgx.Batch) {
 // its way; where Usage carries the counts there is seldom anything to flush.
 func (m *Meter) TrimWindows(ctx context.Context) error {
 	cutoff := m.now().UTC().Add(-windowRetention).Truncate(time.Minute)
-	if _, err := m.pool.Exec(ctx, windowTrimSQL, cutoff); err != nil {
+	if _, err := m.pool.Exec(ctx, windowTrimSQL, cutoff, refusalCutoff(cutoff)); err != nil {
 		return fmt.Errorf("api key health window trim: %w", err)
 	}
 	return nil

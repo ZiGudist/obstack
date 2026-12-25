@@ -72,7 +72,7 @@ receivers:
               target_label: job
 
 processors:
-  # Left out here, a metric takes no place among the workspace's 25,000 series.
+  # Left out here, a metric takes no place among the workspace's active series.
   filter/names:
     metric_conditions:
       - IsMatch(metric.name, "^(${env:OBSTACK_DROP_METRICS:-none})$$")

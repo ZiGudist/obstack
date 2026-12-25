@@ -57,6 +57,7 @@ func TestHistogramQuantileMatchesTheContractFixtures(t *testing.T) {
 
 func TestEventTextComposesFromStructuredFields(t *testing.T) {
 	trace := mustCondition(t, `{"source":"trace","signal":"p95_ms","service":"checkout","window":"15m","op":">","threshold":8000}`)
+	rate := mustCondition(t, `{"source":"metric","metric":"net.io","type":"sum","agg":"rate","window":"5m","op":">","threshold":1000,"filters":{}}`)
 	metric := mustCondition(t, `{"source":"metric","metric":"svc.cpu","type":"gauge","agg":"avg","window":"5m","op":">","threshold":80,"filters":{"env":"prod","region":"eu"}}`)
 
 	for _, tc := range []struct {
@@ -83,6 +84,14 @@ func TestEventTextComposesFromStructuredFields(t *testing.T) {
 			wantTitle: "cpu hot: 93.5% > 80%",
 			wantDetail: "svc.cpu (gauge avg) over the last 5m filtered to env=prod, region=eu " +
 				"measured 93.5% against a threshold of 80%.",
+		},
+		{
+			name:       "metric leg, firing on a rate, which is per second",
+			rule:       "Traffic",
+			cond:       rate,
+			obs:        observation{value: 4096, unit: "By", hasData: true},
+			wantTitle:  "Traffic: 4096By/s > 1000By/s",
+			wantDetail: "net.io (sum rate) over the last 5m measured 4096By/s against a threshold of 1000By/s.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,7 +130,7 @@ func TestFormatObservedValueCarriesTheUnit(t *testing.T) {
 		{8, "{restart}", "8"},
 		{8, "{request}/s", "8/s"},
 	} {
-		if got := formatObserved(tc.value, tc.unit); got != tc.want {
+		if got := formatObserved(Condition{}, tc.value, tc.unit); got != tc.want {
 			t.Errorf("formatObserved(%v, %q) = %q, want %q", tc.value, tc.unit, got, tc.want)
 		}
 	}
@@ -134,7 +143,7 @@ func TestUnitSuffixLeavesOutWhatIsNotAUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fixtures struct {
-		Cases []struct{ Unit, Shown string }
+		Cases []struct{ Unit, Shown, Rate string }
 	}
 	if err := json.Unmarshal(raw, &fixtures); err != nil {
 		t.Fatal(err)
@@ -145,6 +154,11 @@ func TestUnitSuffixLeavesOutWhatIsNotAUnit(t *testing.T) {
 	for _, tc := range fixtures.Cases {
 		if got := unitSuffix(tc.Unit); got != tc.Shown {
 			t.Errorf("unitSuffix(%q) = %q, want %q", tc.Unit, got, tc.Shown)
+		}
+		for agg, want := range map[string]string{"rate": tc.Rate, "sum": tc.Shown} {
+			if got := formatObserved(Condition{Agg: agg}, 5, tc.Unit); got != "5"+want {
+				t.Errorf("%s of 5 in %q = %q, want %q", agg, tc.Unit, got, "5"+want)
+			}
 		}
 	}
 }

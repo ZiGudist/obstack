@@ -546,7 +546,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 		t.Errorf("rejected %d, %d bytes, valid UTF-8 %v; want 2 in a short, valid message",
 			rejected.Total(), len(message), utf8.ValidString(message))
 	}
-	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", `1 (first metric: "c")`, "does not store exponential histograms"} {
+	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", "The Pro plan takes 25,000.", `1 (first metric: "c")`, "does not store exponential histograms"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message = %q, want it to contain %q", message, want)
 		}
@@ -712,6 +712,53 @@ func TestCapRejectsNewSeriesButKeepsEstablishedAdmitted(t *testing.T) {
 	}
 }
 
+// The cap is the plan's, and a plan can end. What is in goes on until the UTC day ends,
+// and nothing new gets in. From 00:00 on only as many as the new cap takes do, also in a
+// receiver that has known all of them for days. A cap that rises is there at once.
+func TestACapThatFallsWaitsForTheDayToEnd(t *testing.T) {
+	now, limit := t0, 5
+	cache := mapping.NewSeriesCache(noCapPressure)
+	cache.Now = func() time.Time { return now }
+	cache.CapOf = func(workspace string) int {
+		if workspace != workspaceID {
+			return noCapPressure
+		}
+		return limit
+	}
+	export := func(from, to int) (admitted int, rejected mapping.Rejected) {
+		md := pmetric.NewMetrics()
+		metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+		for i := from; i < to; i++ {
+			metric := metrics.AppendEmpty()
+			metric.SetName("metric." + strconv.Itoa(i))
+			metric.SetEmptyGauge().DataPoints().AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(t0))
+		}
+		rows, rejected := mapping.MetricRows(workspaceID, md, cache)
+		return len(rows), rejected
+	}
+	want := func(when string, from, to, admitted, cap int) {
+		t.Helper()
+		got, rejected := export(from, to)
+		if got != admitted || rejected.NewSeries.Count != to-from-admitted || rejected.SeriesCap != cap {
+			t.Errorf("%s: %d of %d admitted at a cap of %d, want %d at %d", when, got, to-from, rejected.SeriesCap, admitted, cap)
+		}
+	}
+	want("on Pro", 0, 6, 5, 5)
+	limit = 2
+	want("after the plan ended", 0, 5, 5, 2)
+	want("a new one that day", 5, 6, 0, 2)
+	if rows, _ := mapping.MetricRows("another", newGaugeMetrics("metric.9", 1, t0), cache); len(rows) != 1 {
+		t.Error("another workspace's cap fell too")
+	}
+	now = now.Truncate(24 * time.Hour).Add(24*time.Hour - time.Second)
+	want("the last second of the day", 0, 5, 5, 2)
+	now = now.Add(time.Second)
+	want("the next day", 0, 5, 2, 2)
+	want("the same ones again", 0, 5, 2, 2)
+	limit = 4
+	want("after an upgrade", 0, 5, 4, 4)
+}
+
 // D376: Seed loads a hash as already-established (T4's boot reconciliation
 // from obstack.metric_series) — it is admitted even though the cache starts
 // at cap, and it counts toward ActiveCount immediately, while a genuinely
@@ -818,7 +865,7 @@ func TestTheActiveCountIsWhatCountingGives(t *testing.T) {
 			}
 		} else {
 			maps.DeleteFunc(lastSeen, func(_ uint64, at time.Time) bool { return at.Before(now.Add(-24 * time.Hour)) })
-			_, known := lastSeen[hash]
+			known := !lastSeen[hash].Before(now.Truncate(24 * time.Hour))
 			want := known || active() < capacity
 			if rows, _ := mapping.MetricRows(workspaceID, md, cache); (len(rows) == 1) != want {
 				t.Fatalf("step %d: admitted = %t, want %t", step, !want, want)

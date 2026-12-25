@@ -144,11 +144,13 @@ leaving out.
   many, not when there are none.
 - **No old lines.** It starts with what is written after you install it.
 - **No joined stack traces.** Each line is one log line, so a stack trace is many.
-- **No processor or memory of each container.** For the machine as a whole, see
-  [Monitor a Linux server](/docs/guides/linux-server).
+- **No processor or memory of each container.** That is
+  [a collector of its own](/docs/guides/docker-containers), because it needs the Docker
+  socket and this one does not.
 
 ## Next
 
+- [See what each Docker container uses](/docs/guides/docker-containers)
 - [Monitor a Linux server](/docs/guides/linux-server)
 - [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes), where the pod's name
   comes with every line

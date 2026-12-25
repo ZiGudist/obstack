@@ -76,8 +76,9 @@ dashboard.
 | How much goes over the network? | `system.network.io` | `direction` |
 | Did it restart? | `system.uptime` | it falls to zero |
 
-Our two test machines made 69 and 121 series, out of the 25,000 that a workspace holds.
-Metrics do not count as events on the hosted plans.
+Our two test machines made 69 and 121 series. The hosted [free plan](/docs/billing-and-plans)
+takes 3,000 active series, which is 24 servers like the larger one. Pro and your own
+install take 25,000. Metrics do not count as events on the hosted plans.
 
 ## 3. Make the two alerts
 
@@ -114,10 +115,9 @@ servers together, and the data has stopped only when none of them reports.
   Explore can show one alone.
 - **The logs link appears only for lines that carry the same `host.name`.** This collector
   sends no logs.
-- **No processes, and no Docker containers.** It says that memory is short, not which
-  program or container took it. The logs of the containers do arrive, with
-  [Collect Docker container logs](/docs/guides/docker-logs), and an alert on what they
-  write.
+- **No processes, and no Docker containers by itself.** It says that memory is short, not
+  which program took it. For the containers there is a second collector, which needs the
+  Docker socket: [See what each Docker container uses](/docs/guides/docker-containers).
 - **No log files** of the server itself.
 - **node_exporter does not put a server in the list.** Its metrics have other names. They
   are charts in Explore, and this collector can run beside it.
@@ -125,6 +125,7 @@ servers together, and the data has stopped only when none of them reports.
 
 ## Next
 
+- [See what each Docker container uses](/docs/guides/docker-containers)
 - [Collect Docker container logs](/docs/guides/docker-logs)
 - [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes)
 - [Redis](/docs/connectors/redis), [PostgreSQL](/docs/connectors/postgres),

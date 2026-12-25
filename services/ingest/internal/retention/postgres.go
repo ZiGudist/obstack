@@ -26,6 +26,8 @@ import (
 // The order matters for the two metric tables. A series row stays for as long as it has
 // points, because a point without one could be neither read nor found here again.
 // So the points of a series that has left the window go first, all of them.
+// OFFSET 0 keeps the search for them a lookup per series. As a join, stale statistics
+// made it read all points of the workspace for each one.
 // The telemetry schema's own counter baselines come last.
 var telemetryDeletes = append([]pgDelete{
 	{"spans", `DELETE FROM telemetry.spans WHERE ctid = ANY (ARRAY(
@@ -50,7 +52,7 @@ var telemetryDeletes = append([]pgDelete{
 	{"metric_series", `DELETE FROM telemetry.metric_series WHERE ctid = ANY (ARRAY(
 		SELECT s.ctid FROM telemetry.metric_series s
 		 WHERE s.workspace_id = $1 AND s.last_seen < telemetry.seconds_ago($2::bigint * 86400)
-		   AND NOT EXISTS (SELECT 1 FROM telemetry.metric_points_1m p WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash)
+		   AND NOT EXISTS (SELECT 1 FROM telemetry.metric_points_1m p WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash OFFSET 0)
 		 LIMIT 5000))`},
 }, counterDeletes("telemetry.")...)
 

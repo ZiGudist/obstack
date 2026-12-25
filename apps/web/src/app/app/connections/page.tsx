@@ -6,7 +6,9 @@ import { dataMode } from "@/server/data";
 import {
   getAcceptedRates,
   getIngestHealth,
+  getRefusals,
   RATE_WINDOW_MINUTES,
+  REFUSAL_DAYS,
 } from "@/server/ingest-health";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { connectedSources } from "@/mock/connectors";
@@ -30,8 +32,8 @@ const asMinute = (at: Date): string => `${at.toISOString().slice(0, 16).replace(
  *
  * Live mode reads the two tables the SAME metering flush writes and nothing
  * else: `api_key_health` for the lifetime counters and `api_key_health_windows`
- * for the measured rate (D260). That is still the ONE counter path (D100/D162,
- * S3.3 exit bundle §6.4) — both reads are the flush's own rows, so what this
+ * for the measured rate (D260) and for when something was refused. That is still the ONE counter path (D100/D162,
+ * S3.3 exit bundle §6.4) — all three reads are the flush's own rows, so what this
  * page shows per key is what ingest counted, formatted, with the freshest health
  * row's `updated_at` carried as the panel's "as of". No span query counts the
  * same events a second way.
@@ -48,15 +50,22 @@ export default async function ConnectionsPage() {
   // workspace off a null.
   if (!session) redirect("/login");
 
-  // Two reads, in parallel: the cumulative health rows every live surface uses,
-  // and the windowed rate only this panel renders (D260 — kept a separate read
-  // so the onboarding poll does not pay for a number it never shows).
-  const [health, rates] = await Promise.all([
+  // Three reads, in parallel: the cumulative health rows every live surface uses,
+  // and the windowed rate and the refusals only this panel renders (D260 — kept
+  // separate reads so the onboarding poll does not pay for what it never shows).
+  const [health, rates, refusals] = await Promise.all([
     getIngestHealth(session.workspaceId, queryRows),
     getAcceptedRates(session.workspaceId, queryRows),
+    getRefusals(session.workspaceId, queryRows),
   ]);
+  const refusalsOf = (keyId: string) => {
+    const of = refusals.get(keyId);
+    return of
+      ? { ...of, first: of.first ? asMinute(of.first) : null, last: asMinute(of.last) }
+      : null;
+  };
 
-  // A field copy and two date formats. The drop counts cross RAW — which of
+  // A field copy and the date formats. The drop counts cross RAW — which of
   // them is an error and which is the plan's sampling is the hub's one
   // classification (`sourceErrors`), stated once where it is rendered.
   return (
@@ -77,10 +86,12 @@ export default async function ConnectionsPage() {
           // D260: the measured rate crosses as the number it is; the window it
           // was measured over crosses beside it so the panel can say so.
           ratePerMin: rates.get(key.keyId) ?? null,
+          refusals: refusalsOf(key.keyId),
         })),
         asOf: health.asOf ? asMinute(health.asOf) : null,
         limited: plansApply(),
         rateWindowMinutes: RATE_WINDOW_MINUTES,
+        refusalDays: REFUSAL_DAYS,
       }}
       // D281: resolved after `connection()`, so the read is request-time (the
       // D266 no-build-time-baking rule); the modal substitutes its endpoint

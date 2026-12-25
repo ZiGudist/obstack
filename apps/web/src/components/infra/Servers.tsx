@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { fmtByteRate, fmtUptime } from "@/lib/format";
 import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
+import { Containers, CONTAINERS_NOTE } from "./Containers";
 import { MISSING, UtilBar } from "./parts";
 
 /**
@@ -23,7 +25,7 @@ function Share({ share, href, label, of }: { share: number | null; href: string;
   if (share === null) return <span className="text-faint">{MISSING}</span>;
   return (
     <Link href={href} prefetch={false} aria-label={label} className="group flex items-center gap-2">
-      <span className="w-12 shrink-0">
+      <span className="w-10 shrink-0">
         <UtilBar pct={pct(share)} />
       </span>
       <span className="text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
@@ -41,8 +43,8 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   const text = "text-mid hover:text-ink";
   const none = <span className="text-faint">{MISSING}</span>;
   return (
-    <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
-      <td className="py-2.5 pr-4 pl-3.5">
+    <tr className={`font-mono text-[10.5px] ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}>
+      <td className="py-2.5 pr-3 pl-3.5">
         <span className="flex items-center gap-2">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -58,14 +60,14 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         </span>
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap text-faint">
+      <td className="py-2.5 pr-3 text-faint">
         {s.quiet ? (
           <span style={{ color: "var(--color-err)" }}>{`quiet since ${minuteUtc(s.lastSeen)}`}</span>
         ) : (
           s.lastSeen.slice(11, 16)
         )}
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap">
+      <td className="py-2.5 pr-3">
         {s.uptimeSeconds === null ? (
           none
         ) : (
@@ -74,13 +76,13 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         )}
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share share={s.cpuUsed} href={serverChartHref(s, "cpu")} label={`Processor of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share share={s.memoryUsed} href={serverChartHref(s, "memory")} label={`Memory of ${s.name}`} />
       </td>
-      <td className="py-2.5 pr-4">
+      <td className="py-2.5 pr-3">
         <Share
           share={s.fullestDisk?.used ?? null}
           of={s.fullestDisk?.mountpoint}
@@ -88,7 +90,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           label={`Disks of ${s.name}`}
         />
       </td>
-      <td className="py-2.5 pr-4 whitespace-nowrap">
+      <td className="py-2.5 pr-3">
         {s.load5m === null ? (
           none
         ) : (
@@ -103,7 +105,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
         )}
       </td>
       {[s.networkInBytesPerSecond, s.networkOutBytesPerSecond].map((rate, i) => (
-        <td key={i} className="py-2.5 pr-4 text-right whitespace-nowrap">
+        <td key={i} className="py-2.5 pr-3 text-right">
           {rate === null ? (
             none
           ) : (
@@ -151,29 +153,50 @@ export function Servers({ snapshot }: { snapshot: InfraSnapshot }) {
       {totalServers > 0 && (
         <>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="w-full min-w-[980px] border-collapse">
+            <table className="w-full border-collapse whitespace-nowrap">
               <thead>
                 <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
-                  <th className="py-2 pl-3.5 font-medium">server</th>
-                  <th className="py-2 font-medium">last seen</th>
-                  <th className="py-2 font-medium">uptime</th>
-                  <th className="py-2 font-medium">cpu</th>
-                  <th className="py-2 font-medium">memory</th>
-                  <th className="py-2 font-medium">fullest disk</th>
-                  <th className="py-2 font-medium">load / cores</th>
-                  <th className="py-2 pr-4 text-right font-medium">net in</th>
-                  <th className="py-2 pr-4 text-right font-medium">net out</th>
+                  <th className="py-2 pr-3 pl-3.5 font-medium">server</th>
+                  <th className="py-2 pr-3 font-medium">last seen</th>
+                  <th className="py-2 pr-3 font-medium">uptime</th>
+                  <th className="py-2 pr-3 font-medium">cpu</th>
+                  <th className="py-2 pr-3 font-medium">memory</th>
+                  <th className="py-2 pr-3 font-medium">fullest disk</th>
+                  <th className="py-2 pr-3 font-medium">load / cores</th>
+                  <th className="py-2 pr-3 text-right font-medium">net in</th>
+                  <th className="py-2 pr-3 text-right font-medium">net out</th>
                   <th className="py-2 pr-3.5 text-right font-medium">logs</th>
                 </tr>
               </thead>
               <tbody>
                 {servers.map((server) => (
-                  <ServerRow key={server.name} server={server} />
+                  <Fragment key={server.name}>
+                    <ServerRow server={server} />
+                    {server.containers !== null && (
+                      <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0">
+                        <td colSpan={10} className="pr-3.5 pb-2.5 pl-7">
+                          <Containers server={server} containers={server.containers} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="mt-2 font-mono text-[10px] leading-relaxed text-faint">{ORDER_NOTE}</p>
+          <div className="mt-2 max-w-[880px] space-y-1 font-mono text-[10px] leading-relaxed text-faint">
+            <p>{ORDER_NOTE}</p>
+            {servers.some((s) => s.containers !== null) ? (
+              <p>{CONTAINERS_NOTE}</p>
+            ) : (
+              <p>
+                Docker on a server?{" "}
+                <Link href="/app/docs/guides/docker-containers" prefetch={false} className="underline underline-offset-2 hover:text-ink">
+                  See which container uses the memory
+                </Link>
+              </p>
+            )}
+          </div>
         </>
       )}
     </section>

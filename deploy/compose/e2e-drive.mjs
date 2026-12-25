@@ -183,6 +183,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { Client as McpClient, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
+  CALLED_PROVIDER,
   CARRIER_TOKEN,
   ALERT_DEAD_CHANNEL,
   ALERT_DEAD_RULE,
@@ -2941,7 +2942,8 @@ try {
   // a title that says who calls whom, so this reads the hops and not their shapes.
   const mapSvg = map.html.split('data-tour="map"')[1]?.split("</svg>")[0] ?? "";
   const mapHops = [...mapSvg.matchAll(/<title>([^<]+? calls [^<]+?): /g)].map((m) => m[1]).sort();
-  const chainHops = CHAIN_SERVICES.slice(1).map((service, i) => `${CHAIN_SERVICES[i]} calls ${service}`).sort();
+  const chainHops = CHAIN_SERVICES.slice(1).map((service, i) => `${CHAIN_SERVICES[i]} calls ${service}`);
+  const providerHop = `${CHAIN_AGENT} calls ${CALLED_PROVIDER}`;
   check(
     "/app/map draws the services alice's own spans name — the fixture's three and her quickstart's — with no SAMPLE badge",
     map.status === 200 &&
@@ -2952,8 +2954,9 @@ try {
       `missing: ${CHAIN_SERVICES.filter((s) => !mapSvg.includes(s)).join(", ") || "none"} · quickstart ${mapSvg.includes(firstService)}`,
   );
   check(
-    `and it draws exactly the ${CHAIN_SERVICES.length - 1} cross-service hops the fixture chains — an edge exists only where BOTH spans are stored`,
-    mapHops.join() === chainHops.join(),
+    `and it draws exactly the ${CHAIN_SERVICES.length - 1} cross-service hops the fixture chains, and one to the model provider, which is a box and no service`,
+    mapHops.join() === [...chainHops, providerHop].sort().join() &&
+      !mapSvg.includes(`service=${CALLED_PROVIDER}`),
     `drawn: ${mapHops.join(", ") || "none"}`,
   );
   check(

@@ -1,17 +1,17 @@
 {
-  "about": "What is shown of a metric's unit. Go reads it in evaluator_test.go, the app in format.test.ts.",
+  "about": "What is shown of a metric's unit, and behind a rate of it, which is per second. Go reads it in evaluator_test.go, the app in format.test.ts.",
   "cases": [
-    { "unit": "", "shown": "" },
-    { "unit": "1", "shown": "" },
-    { "unit": "ms", "shown": "ms" },
-    { "unit": "%", "shown": "%" },
-    { "unit": "By", "shown": "By" },
-    { "unit": "By/s", "shown": "By/s" },
-    { "unit": "{restart}", "shown": "" },
-    { "unit": "{request}/s", "shown": "/s" },
-    { "unit": "1/s", "shown": "/s" },
-    { "unit": "ms/{request}", "shown": "ms" },
-    { "unit": "By{memory}", "shown": "By" },
-    { "unit": "{fault}/{request}", "shown": "" }
+    { "unit": "", "shown": "", "rate": "/s" },
+    { "unit": "1", "shown": "", "rate": "/s" },
+    { "unit": "ms", "shown": "ms", "rate": "ms/s" },
+    { "unit": "%", "shown": "%", "rate": "%/s" },
+    { "unit": "By", "shown": "By", "rate": "By/s" },
+    { "unit": "By/s", "shown": "By/s", "rate": "By/s/s" },
+    { "unit": "{restart}", "shown": "", "rate": "/s" },
+    { "unit": "{request}/s", "shown": "/s", "rate": "/s/s" },
+    { "unit": "1/s", "shown": "/s", "rate": "/s/s" },
+    { "unit": "ms/{request}", "shown": "ms", "rate": "ms/s" },
+    { "unit": "By{memory}", "shown": "By", "rate": "By/s" },
+    { "unit": "{fault}/{request}", "shown": "", "rate": "/s" }
   ]
 }

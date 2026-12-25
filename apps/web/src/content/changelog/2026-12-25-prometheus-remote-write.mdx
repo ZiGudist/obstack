@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Your own obstack takes Prometheus remote write",
+};
+
+An obstack that you run yourself now takes what your Prometheus sends with remote_write, so a Prometheus that already scrapes your exporters needs no collector beside it. Counters are stored as how much they grew, gauges as they are, and a restart of the exporter, of Prometheus or of obstack is not counted twice. Prometheus sends the types of its metrics once a minute, so a new metric can take two minutes to appear. The buckets of histograms are not stored this way, only the count and the sum: for percentiles, let the collector scrape that exporter. The hosted version does not take remote write. The guide to Prometheus exporters has the lines for your prometheus.yml.

@@ -99,12 +99,17 @@ export function fmtBytes(n: number): string {
   return `${(n / 1024 ** 4).toFixed(1)} TiB`;
 }
 
-/** Traffic: "480 KiB/s", and with a decimal where a whole number would hide a third of it, "1.4 MiB/s". */
-export function fmtByteRate(bytesPerSecond: number): string {
-  const units = ["B", "KiB", "MiB", "GiB"];
-  let [n, i] = [bytesPerSecond, 0];
+/** Bytes with a decimal where a whole number would hide a third of them: "480 KiB", but "1.4 MiB". */
+function fineBytes(bytes: number): string {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let [n, i] = [bytes, 0];
   while (n >= 1024 && i < units.length - 1) [n, i] = [n / 1024, i + 1];
-  return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}/s`;
+  return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+
+/** Traffic: "480 KiB/s", "1.4 MiB/s". */
+export function fmtByteRate(bytesPerSecond: number): string {
+  return `${fineBytes(bytesPerSecond)}/s`;
 }
 
 /**
@@ -136,6 +141,11 @@ export function unitLabel(unit: string): string {
   return bare.startsWith("1/") ? bare.slice(1) : bare;
 }
 
+/** The unit of a chart's numbers: a rate of bytes is "By/s", and of plain things "/s". */
+export function seriesUnit(unit: string, agg: string): string {
+  return agg === "rate" ? `${unitLabel(unit)}/s` : unitLabel(unit);
+}
+
 /**
  * A number beside a chart's axis, short enough for the room there: 10 200 547 328
  * bytes are "9.5 GiB", and 1 250 000 of anything else is "1.25M". A billion is "G"
@@ -145,7 +155,7 @@ export function unitLabel(unit: string): string {
 export function fmtTick(v: number, unit = ""): string {
   if (!Number.isFinite(v)) return "—";
   if (v < 0) return `-${fmtTick(-v, unit)}`;
-  if (v >= 1024 && unitLabel(unit) === "By") return fmtBytes(v);
+  if (v >= 1024 && unitLabel(unit) === "By") return fineBytes(v);
   for (const [size, letter] of [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]] as const) {
     if (v >= size * (size === 1e3 ? 10 : 1)) return `${Number((v / size).toPrecision(4))}${letter}`;
   }

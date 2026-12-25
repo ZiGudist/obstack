@@ -96,6 +96,12 @@ daemonset/obstack-node deployment/obstack-cluster --namespace obstack-monitor`.
 | Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs |
 | How did it change over time? | **Explore**: 17 metrics, by node, namespace, pod or container |
 
+**What it uses of your plan.** Metrics are not events, but their series have a limit. A pod
+with one container makes up to 10, and a node 7. The hosted [free plan](/docs/billing-and-plans)
+takes 3,000 active series, which is about 290 pods on 10 nodes. Pro and your own install
+take 25,000. Every new pod has series of its own, which count until the end of the day in
+UTC. So a job that runs every 5 minutes adds up to 2,880 a day.
+
 Log lines carry their pod, namespace, node and service. The level is read from the
 line where the line states one, such as `level=error` or `ERROR`. All others are kept
 as info.

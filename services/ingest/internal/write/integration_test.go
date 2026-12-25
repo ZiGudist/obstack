@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -93,27 +94,32 @@ func (postgresExporter) Close(context.Context) error { return nil }
 
 func newWriter(t *testing.T, store *telemetrytest.Store) exporter {
 	t.Helper()
-	return newWriterWithCap(t, store, DefaultSeriesCap)
+	return newWriterWithCap(t, store, mapping.DefaultSeriesCap)
 }
 
 // newWriterWithCap is newWriter with a D376 series cap a test can actually
-// exhaust, rather than the production DefaultSeriesCap of 25,000 — proving
-// Config.SeriesCap really reaches mapping.NewSeriesCache without generating
+// exhaust, rather than the 25,000 of DefaultSeriesCap — proving
+// Config.SeriesCap really reaches mapping.SeriesCache without generating
 // that many series. The flush interval is short so that a test that waits for the
 // timer does not wait a second.
 func newWriterWithCap(t *testing.T, store *telemetrytest.Store, cap int) exporter {
 	t.Helper()
+	return newWriterWithCaps(t, store, func(string) int { return cap })
+}
+
+func newWriterWithCaps(t *testing.T, store *telemetrytest.Store, caps func(workspaceID string) int) exporter {
+	t.Helper()
 	if store.PG != nil {
-		return postgresExporter{NewPostgres(store.PG, Config{SeriesCap: cap}), t}
+		return postgresExporter{NewPostgres(store.PG, Config{SeriesCap: caps}), t}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	w, err := New(ctx, Config{
 		DSN: telemetrytest.ClickHouseDSN(), Pool: accountstest.Pool(t, accountstest.DSN(t)),
-		FlushInterval: 100 * time.Millisecond, SeriesCap: cap,
+		FlushInterval: 100 * time.Millisecond, SeriesCap: caps,
 	})
 	if err != nil {
-		t.Fatalf("new writer with cap %d: %v", cap, err)
+		t.Fatalf("new writer: %v", err)
 	}
 	return w
 }
@@ -408,25 +414,26 @@ func TestWriterLandsMappedFixture(t *testing.T) {
 		inputTokens, outputTokens           uint32
 		cost                                float64
 		namespace, pod, container, node     string
+		peerSystem, peerName                string
 		attributes, resourceAttributes      map[string]string
 	)
 	store.Read(t, `
 		SELECT name, kind, service, status_code, parent_span_id, toUnixTimestamp64Nano(start_time), duration_ns,
 		       gen_ai_system, gen_ai_request_model, gen_ai_response_model,
 		       input_tokens, output_tokens, cost_usd, finish_reason, prompt, completion,
-		       k8s_namespace, k8s_pod, k8s_container, k8s_node, attributes, resource_attributes
+		       k8s_namespace, k8s_pod, k8s_container, k8s_node, peer_system, peer_name, attributes, resource_attributes
 		FROM obstack.spans
 		WHERE workspace_id = ? AND trace_id = ? AND span_id = ?`, `
 		SELECT name, '', service, status_code::text, parent_span_id, start_time, duration_ns,
 		       gen_ai_system, gen_ai_request_model, gen_ai_response_model,
 		       input_tokens, output_tokens, cost_usd, finish_reason, prompt, completion,
-		       k8s_namespace, k8s_pod, '', k8s_node, attributes, '{}'::jsonb
+		       k8s_namespace, k8s_pod, '', k8s_node, peer_system, peer_name, attributes, '{}'::jsonb
 		FROM telemetry.spans
 		WHERE workspace_id = $1 AND trace_id = $2 AND span_id = $3`,
 		[]any{workspaceID, traceID.String(), newSpanID(0x04).String()},
 		&name, &kind, &service, &status, &parent, &startNS, &durationNS,
 		&system, &reqModel, &respModel, &inputTokens, &outputTokens, &cost, &finish, &prompt, &completion,
-		&namespace, &pod, &container, &node, &attributes, &resourceAttributes)
+		&namespace, &pod, &container, &node, &peerSystem, &peerName, &attributes, &resourceAttributes)
 	if store.PG != nil {
 		// Three columns nothing reads, so they are not kept there.
 		kind, container, resourceAttributes = "internal", "app", map[string]string{"service.name": "demo-agent"}
@@ -460,6 +467,9 @@ func TestWriterLandsMappedFixture(t *testing.T) {
 	}
 	if namespace != "obstack" || pod != "demo-agent-7c9f" || container != "app" || node != "node-1" {
 		t.Errorf("k8s columns = %q/%q/%q/%q", namespace, pod, container, node)
+	}
+	if peerSystem != mapping.PeerModel || peerName != "openai" {
+		t.Errorf("peer = %q/%q", peerSystem, peerName)
 	}
 	if attributes["gen_ai.system"] != "openai" {
 		t.Errorf("attributes = %v", attributes)
@@ -788,7 +798,7 @@ func TestWriterLandsMappedMetricsFixture(t *testing.T) {
 
 // TestConsumeMetricsCardinalityCapDropsNewSeriesButKeepsEstablished is D376's
 // plumbing proof at the Writer boundary: Config.SeriesCap really reaches
-// mapping.NewSeriesCache, a point creating a brand-new series past the cap
+// mapping.SeriesCache, a point creating a brand-new series past the cap
 // is dropped and its count returned across the Consumer boundary, and an
 // already-established series is never rejected regardless of the cap.
 func TestConsumeMetricsCardinalityCapDropsNewSeriesButKeepsEstablished(t *testing.T) {
@@ -828,6 +838,51 @@ func TestConsumeMetricsCardinalityCapDropsNewSeriesButKeepsEstablished(t *testin
 		"SELECT count(*)"+pgRollup+"'it.cap.c'", []any{workspaceID}, &cCount)
 	if cCount != 0 {
 		t.Errorf("series c landed %d rows, want 0 — it should never have been admitted", cCount)
+	}
+}
+
+// A writer asks for the cap with every export, so a plan that changes is in force
+// without a restart, and each workspace has its own. What was in before a cap fell goes
+// on that day, and is still there.
+func TestTheSeriesCapChangesWhileTheWriterRuns(t *testing.T) {
+	store := telemetrytest.Open(t)
+	paying, free := newWorkspace(t, store), newWorkspace(t, store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	var limit atomic.Int64
+	limit.Store(3)
+	w := newWriterWithCaps(t, store, func(workspaceID string) int {
+		if workspaceID == paying {
+			return int(limit.Load())
+		}
+		return 1
+	})
+	second := 0
+	export := func(when, workspaceID string, metric string, refused int, cap int) {
+		t.Helper()
+		second++
+		got := w.ConsumeMetrics(ctx, workspaceID, gaugeMetric(metric, 1, now.Add(time.Duration(second)*time.Millisecond)))
+		if got.NewSeries.Count != refused || got.SeriesCap != cap {
+			t.Errorf("%s: %d refused at a cap of %d, want %d at %d", when, got.NewSeries.Count, got.SeriesCap, refused, cap)
+		}
+	}
+	for _, metric := range []string{"it.a", "it.b", "it.c"} {
+		export("on Pro", paying, metric, 0, 3)
+	}
+	export("a free one", free, "it.a", 0, 1)
+	export("a free one at its cap", free, "it.b", 1, 1)
+	limit.Store(2)
+	for _, metric := range []string{"it.a", "it.b", "it.c"} {
+		export("after Pro ended", paying, metric, 0, 2)
+	}
+	export("a new series after it", paying, "it.d", 1, 2)
+	limit.Store(4)
+	export("the same one, on Pro again", paying, "it.d", 0, 4)
+	if err := w.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := store.Rows(t, "metric_series", paying); n != 4 {
+		t.Errorf("%d series stored, want 4", n)
 	}
 }
 

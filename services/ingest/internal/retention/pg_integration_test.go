@@ -15,9 +15,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -90,6 +92,10 @@ func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {
 			VALUES ($1, $2, 'config', 'fresh', $3)`, "chg_"+ws+"_fresh", ws, fresh); err != nil {
 			t.Fatalf("seed fresh change_event: %v", err)
 		}
+		if _, err := pool.Exec(ctx, `INSERT INTO metric_types (workspace_id, name, type, first_seen, last_seen)
+			VALUES ($1, 'gone', 'counter', $2, $2), ($1, 'sent', 'counter', $2, $3)`, ws, old, fresh); err != nil {
+			t.Fatalf("seed metric_types: %v", err)
+		}
 	}
 	for _, ws := range []string{freeWS, proWS} {
 		if got := countPG(ctx, t, pool, "alert_events", ws); got != 3 {
@@ -129,6 +135,12 @@ func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {
 	var freshTitle string
 	if err := pool.QueryRow(ctx, "SELECT title FROM change_events WHERE workspace_id = $1", freeWS).Scan(&freshTitle); err != nil || freshTitle != "fresh" {
 		t.Errorf("the surviving free change_event is %q (%v), want the fresh one", freshTitle, err)
+	}
+	// The type of a metric that is still sent stays, however long ago it was learned.
+	for ws, want := range map[string]int64{freeWS: 1, proWS: 2} {
+		if got := countPG(ctx, t, pool, "metric_types", ws); got != want {
+			t.Errorf("%s metric_types after = %d, want %d", ws, got, want)
+		}
 	}
 	// pro (30 days): three-day-old rows are inside the window — untouched,
 	// which is also the tenancy half: free's sweep did not reach them.
@@ -391,4 +403,34 @@ func TestSweepDropsTheBaselinesOfStreamsThatStopped(t *testing.T) {
 			t.Errorf("%s keeps %d baselines and %d lock rows, want %d and %d", workspaceID, got[0], got[1], want[0], want[1])
 		}
 	}
+}
+
+// Each old series looks for its own points. As a join, a planner with stale statistics
+// read all points of the workspace for each series, and the delete ran out of time.
+func TestOldSeriesAreNotJoinedToThePoints(t *testing.T) {
+	telemetrytest.NeedPostgres(t)
+	if !telemetrytest.Postgres() {
+		t.Skip("the statement runs only where telemetry is in Postgres")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store := telemetrytest.Open(t)
+	for _, d := range telemetryDeletes {
+		if d.table != "metric_series" {
+			continue
+		}
+		rows, err := store.PG.Query(ctx, "EXPLAIN "+d.sql, "ws_ret_plan", int32(30))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(plan, "\n"); strings.Contains(text, "Join") || !strings.Contains(text, "SubPlan") {
+			t.Errorf("the plan joins the two tables:\n%s", text)
+		}
+		return
+	}
+	t.Fatal("metric_series is not swept")
 }

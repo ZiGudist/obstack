@@ -60,20 +60,20 @@ func (s *Server) changesHandler(w http.ResponseWriter, r *http.Request) {
 	// workspace sending something we will not read: dropped_unsupported, the
 	// OTLP path's own column for an encoding it does not take.
 	if r.Header.Get("Content-Encoding") != "" {
-		s.countDrop(identity, dropUnsupported, 1)
+		s.countDrop(identity, dropChangeFormat, 1)
 		changes.Refused(string(changes.RefusedDecode))
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Encoding is not accepted; send the document uncompressed")
 		return
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
-		s.countDrop(identity, dropUnsupported, 1)
+		s.countDrop(identity, dropChangeFormat, 1)
 		changes.Refused(string(changes.RefusedDecode))
 		writeJSONError(w, http.StatusUnsupportedMediaType, "unreadable Content-Type; expected "+contentTypeJSON)
 		return
 	}
 	if mediaType != contentTypeJSON {
-		s.countDrop(identity, dropUnsupported, 1)
+		s.countDrop(identity, dropChangeFormat, 1)
 		changes.Refused(string(changes.RefusedDecode))
 		writeJSONError(w, http.StatusUnsupportedMediaType, "unsupported Content-Type "+mediaType+"; expected "+contentTypeJSON)
 		return
@@ -81,7 +81,7 @@ func (s *Server) changesHandler(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxChangeBytes))
 	if err != nil {
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropChange, 1)
 		changes.Refused(string(changes.RefusedDecode))
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -96,7 +96,7 @@ func (s *Server) changesHandler(w http.ResponseWriter, r *http.Request) {
 	if ref != nil {
 		// D6: one 4xx ends it, and the field is named so the fix is one edit.
 		// A 400 is a dropped_decode on the key's health row (D497).
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropChange, 1)
 		changes.Refused(string(ref.Kind))
 		writeJSONError(w, http.StatusBadRequest, ref.Error())
 		return
@@ -138,6 +138,13 @@ func (s *Server) changesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	writeChangeAnswer(w, http.StatusCreated, id, false)
 }
+
+// The answer names the field; the owner's sentence does not, because the field can be a
+// name that the sender made up.
+var (
+	dropChange       = dropDecode.because("A change event was refused. The answer to its sender says what to correct.")
+	dropChangeFormat = dropUnsupported.because("A change event was refused: only uncompressed JSON is taken.")
+)
 
 // writeChangeAnswer is the 2xx: the row's id and whether it was already there.
 func writeChangeAnswer(w http.ResponseWriter, status int, id string, deduplicated bool) {

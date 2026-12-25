@@ -56,8 +56,9 @@ const selectWorkspaceSeries = `
 	HAVING max(last_seen) >= toStartOfDay(now('UTC'))`
 
 // Direct stores each export before its response, for a platform that pauses the
-// process once the response is out (OBSTACK_INGEST_MODE=serverless). It is
-// Writer without the micro-batcher: same mapping, same columns, no queue.
+// process once the response is out (OBSTACK_INGEST_MODE=serverless), and for
+// Prometheus remote write on every other (receive.RemoteWrite). It is Writer
+// without the micro-batcher: same mapping, same columns, no queue.
 //
 // Small INSERTs are the cost D5's batcher exists to avoid, so the batching moves
 // into the server: async_insert makes ClickHouse collect concurrent INSERTs into
@@ -96,7 +97,7 @@ func NewDirect(cfg Config) (*Direct, error) {
 		return nil, fmt.Errorf("open clickhouse: %w", err)
 	}
 	d := &Direct{opts: opts, prices: pricesFor(cfg)}
-	d.metrics = newMetricTurns(cfg.SeriesCap, d.activeSeries)
+	d.metrics = newMetricTurns(cfg, d.activeSeries)
 	d.baselines = pgtelemetry.Baselines{Pool: cfg.Pool, HasRows: func(ctx context.Context, workspaceID string, series []uint64) (map[uint64]bool, error) {
 		return hasRows(ctx, *d.conn.Load(), workspaceID, series)
 	}}

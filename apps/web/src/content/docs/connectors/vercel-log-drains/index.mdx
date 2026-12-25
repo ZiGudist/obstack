@@ -103,6 +103,10 @@ these fields. What your own code logs is stored as it is.
   route here.
 - **It cannot ask Vercel to send again.** Vercel retries a failed delivery, but does
   not say how often. After that, the lines are lost.
+- **It cannot tell Vercel that one line was refused.** A line whose time is older than
+  90 days or more than 7 days ahead, or whose fields have a wrong type, is left out
+  and the others are stored. Your key on the Connections page shows how many, when
+  and why.
 
 ## Traces
 

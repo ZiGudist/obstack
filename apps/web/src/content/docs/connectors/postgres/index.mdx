@@ -135,11 +135,12 @@ Every metric carries `server.address` and `server.port`. Where it applies,
 `db.namespace` is the database, or the database and schema as `app|public`, and
 `db.collection.name` is the table.
 
-**Mind the number of tables.** Each table makes 9 series and each index 2. A
-workspace holds 25,000 active series. Past that, new series from any source are
-dropped, and the collector logs the warning `Partial success response` with the
-number of points. If you have thousands of tables or partitions, name only the
-databases you need in `POSTGRES_DATABASES`.
+**Mind the number of tables.** Each table makes 9 series and each index 2. The hosted
+[free plan](/docs/billing-and-plans) takes 3,000 active series, which is about 230 tables
+with two indexes each. Pro and your own install take 25,000, which is about 1,900. Past
+that, new series from any source are refused, and the collector logs the warning
+`Partial success response` with the number of points. Partitions count as tables. If you
+have more, name only the databases you need in `POSTGRES_DATABASES`.
 
 ## Why query text is not sent
 

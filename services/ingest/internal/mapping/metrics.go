@@ -50,7 +50,7 @@
 // # Cardinality and admission (D363 packet §2, amended D376)
 //
 // SeriesCache keys every point by (workspace, series), which makes it the
-// per-workspace active-series count that gates the 25,000-series cap: every code
+// per-workspace active-series count that gates the workspace's cap: every code
 // path below registers its series. D376: admission happens INSIDE
 // MetricRows, not downstream — a point on a series the cache does not yet
 // know, arriving while the workspace is already at cap, is dropped whole and
@@ -60,9 +60,13 @@
 // counter and the workspace's api_key_health columns) fire from one call site.
 // Mapping cannot fire it itself: the health leg needs the API key identity,
 // which this package never sees.
-// An established series is ALWAYS admitted, cap or no cap
-// (deterministic, no flapping); a rejected series allocates NO cache entry
+// An established series — one that was admitted today — is ALWAYS admitted, cap or
+// no cap (deterministic, no flapping); a rejected series allocates NO cache entry
 // (binding) — a workspace stuck at cap costs nothing beyond the cap itself.
+//
+// The cap can fall, because it is the plan's. What was admitted today then goes on
+// until the UTC day ends, and from 00:00 only as many as the new cap takes: whichever
+// come first, as on every other day and in a receiver that has just started.
 //
 // Boot reconciliation (T4's job, across process restarts) calls Seed with the
 // hashes obstack.metric_series already considers active — those become
@@ -160,10 +164,19 @@ type MetricRow struct {
 	// StartTime, for Counters.Deltas to take the difference of.
 	Cumulative bool
 	StartTime  time.Time
+	// KeptBack marks one that is no row, whatever it grew: see the constant.
+	KeptBack bool
 }
 
+// KeptBack is a key in the metadata of a cumulative sum whose sender does not know
+// yet whether it is a counter. (Prometheus tells the types once a minute, apart from
+// the values.) Its points only say where counting begins, for a series that has no
+// baseline: once it turns out to be a counter, the growth since then is counted. They
+// have no row and take no place under the cap. OTLP's exporters never set it.
+const KeptBack = "obstack.kept_back"
+
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows, those of
-// running totals marked Cumulative, and enforces the 25k-series cap at admission
+// running totals marked Cumulative, and enforces the workspace's cap at admission
 // (D376). A data point that cannot
 // be mapped is dropped and counted here (D6), same posture as SpanRows — one
 // bad point does not cost the rest of the export.
@@ -176,7 +189,7 @@ type MetricRow struct {
 // single countDrop call site.
 func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (rows []MetricRow, rejected Rejected) {
 	cache.reap(workspaceID)
-	rejected.SeriesCap = cache.cap
+	rejected.SeriesCap = cache.capOf(workspaceID)
 	rows = make([]MetricRow, 0, md.DataPointCount())
 	for _, rm := range md.ResourceMetrics().All() {
 		res := mapResource(rm.Resource().Attributes())
@@ -259,7 +272,7 @@ func gaugeRows(workspaceID string, res resource, metric pmetric.Metric, dps pmet
 		if !ok {
 			continue
 		}
-		if !cache.touch(workspaceID, hash) {
+		if !cache.touch(workspaceID, hash, rejected.SeriesCap) {
 			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
@@ -278,19 +291,21 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 	if cumulative && !sum.IsMonotonic() {
 		return gaugeRows(workspaceID, res, metric, dps, cache, rejected)
 	}
+	_, keptBack := metric.Metadata().Get(KeptBack)
+	keptBack = keptBack && cumulative
 	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
 		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp, rejected)
 		if !ok {
 			continue
 		}
-		if !cache.touch(workspaceID, hash) {
+		if !keptBack && !cache.touch(workspaceID, hash, rejected.SeriesCap) {
 			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
 		row.IsMonotonic = sum.IsMonotonic()
 		row.Value = numberValue(dp)
-		row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
+		row.Cumulative, row.StartTime, row.KeptBack = cumulative, dp.StartTimestamp().AsTime(), keptBack
 		rows = append(rows, row)
 	}
 	return rows
@@ -308,7 +323,7 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 		if !ok {
 			continue
 		}
-		if !cache.touch(workspaceID, hash) {
+		if !cache.touch(workspaceID, hash, rejected.SeriesCap) {
 			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
@@ -352,7 +367,7 @@ func summaryRows(workspaceID string, res resource, metric pmetric.Metric, cache 
 		full := false
 		for _, row := range summaryPoint(base, dp) {
 			row.SeriesHash = seriesHash(row.Name, summaryType, res.service, res.attributes, row.Attributes)
-			if !cache.touch(workspaceID, row.SeriesHash) {
+			if !cache.touch(workspaceID, row.SeriesHash, rejected.SeriesCap) {
 				full = true
 				continue
 			}
@@ -402,13 +417,24 @@ func numberValue(dp pmetric.NumberDataPoint) float64 {
 	}
 }
 
+// DefaultSeriesCap is the D363 §2 cardinality cap: 25,000 active series per workspace,
+// sized to cover a mid-size k8s cluster's metrics volume with headroom while still
+// catching a label-explosion bug within minutes. It is what a workspace has where no
+// plan applies, and what every plan takes until its row says less (`plans.series_limit`,
+// 0023), as the hosted free plan's does.
+const DefaultSeriesCap = 25_000
+
 // SeriesCache knows the series that each workspace has sent lately, and is where the
-// 25k-series cap is admitted (D376). See the package doc's "Cardinality and
+// cap on them is admitted (D376). See the package doc's "Cardinality and
 // admission" and "Activity window" sections for the full contract.
 type SeriesCache struct {
 	mu   sync.Mutex
 	cap  int
 	byWS map[string]*workspaceSeries
+
+	// CapOf is a workspace's own cap, asked once per export, so that a plan that changes
+	// is in force without a restart. Nil gives every workspace the one of NewSeriesCache.
+	CapOf func(workspaceID string) int
 
 	// Now returns the current time. A field, not a direct time.Now() call, so
 	// the D377 24h idle-eviction and current-UTC-day active window are
@@ -460,9 +486,16 @@ func NewSeriesCache(cap int) *SeriesCache {
 	}
 }
 
+func (c *SeriesCache) capOf(workspaceID string) int {
+	if c.CapOf != nil {
+		return c.CapOf(workspaceID)
+	}
+	return c.cap
+}
+
 // ActiveCount returns the number of series observed for workspaceID whose
 // lastSeen falls within the current UTC day (packet §2's definition of
-// "active", exactly) — the same number the 25k cap is admitted against.
+// "active", exactly) — the same number the cap is admitted against.
 func (c *SeriesCache) ActiveCount(workspaceID string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -523,16 +556,15 @@ func (c *SeriesCache) workspaceLocked(workspaceID string) *workspaceSeries {
 	return ws
 }
 
-// touch implements D376: an established series (already in the cache) is always
-// admitted, cap or no cap, and has its lastSeen refreshed to the cache's ingest
-// wall-clock (c.Now(), D380 — never a caller-supplied time); a series with no
-// entry yet is admitted only while the workspace's active count is under cap — and
-// if rejected, allocates NO entry (binding).
-func (c *SeriesCache) touch(workspaceID string, seriesHash uint64) (admitted bool) {
+// touch implements D376: an established series (admitted today) is always admitted
+// again, cap or no cap, and has its lastSeen refreshed to the cache's ingest wall-clock
+// (c.Now(), D380 — never a caller-supplied time); any other is admitted only while the
+// workspace's active count is under cap — and if rejected, allocates NO entry (binding).
+func (c *SeriesCache) touch(workspaceID string, seriesHash uint64, cap int) (admitted bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ws, now := c.workspaceLocked(workspaceID), c.Now()
-	if _, ok := ws.lastSeen[seriesHash]; !ok && ws.countActive(now) >= c.cap {
+	if active := ws.countActive(now); active >= cap && ws.lastSeen[seriesHash].Before(ws.day) {
 		return false
 	}
 	ws.see(seriesHash, now)

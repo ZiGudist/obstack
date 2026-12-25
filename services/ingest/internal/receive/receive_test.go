@@ -173,6 +173,7 @@ type fakeMeter struct {
 	acceptedMetric []acceptedMetricsCall
 	acceptedChange []acceptedChangeCall
 	dropped        []droppedCall
+	refusals       []string
 }
 
 type acceptedCall struct {
@@ -223,6 +224,20 @@ func (m *fakeMeter) RecordDropped(workspaceID, keyID string, reason metering.Dro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.dropped = append(m.dropped, droppedCall{workspaceID, keyID, reason, records})
+}
+
+func (m *fakeMeter) RecordRefusal(_, _, why string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if why != "" {
+		m.refusals = append(m.refusals, why)
+	}
+}
+
+func (m *fakeMeter) refusalSentences() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.refusals...)
 }
 
 func (m *fakeMeter) acceptedCalls() []acceptedCall {
@@ -301,6 +316,8 @@ type serverOptions struct {
 	// changes registers POST /v1/changes against this store (S7.2); nil
 	// leaves the route off, as every pre-S7.2 test expects.
 	changes changes.Store
+	// remoteWrite turns remote write on; nil leaves it off.
+	remoteWrite *receive.RemoteWrite
 	// extraKeys are additional token → workspace resolutions beside testKey,
 	// for tests that need a second workspace on the same listener.
 	extraKeys map[string]string
@@ -343,6 +360,7 @@ func start(t *testing.T, opts serverOptions) *receive.Server {
 		Rand:      opts.rand,
 		Changes:   opts.changes,
 
+		RemoteWrite:       opts.remoteWrite,
 		VercelDrainSecret: opts.vercelDrainSecret,
 	})
 	if err := srv.Start(); err != nil {

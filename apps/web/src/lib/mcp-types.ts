@@ -127,14 +127,15 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
   {
     name: "get_service_map",
     kind: "read",
-    description: "Current topology: services as nodes with per-edge rates and error percentages",
+    description:
+      "Current topology: services as nodes with per-edge rates and error percentages, and as peers the databases, queues, outside APIs and model providers they call, with calls, errors and p95 as each caller measured them",
     example: "get_service_map({})",
   },
   {
     name: "get_infrastructure",
     kind: "read",
     description:
-      "Servers and the Kubernetes cluster as last reported: each server's processor, memory, fullest disk, load, traffic and uptime, and since when a quiet one is quiet; nodes; pods with restarts and limits; right-sizing advice. Shares run from 0 to 1, and null was not reported: it is not 0. notListed counts what the caps left out. hasUnnamedServers means that some servers send no host.name and are in no list",
+      "Servers and the Kubernetes cluster as last reported: each server's processor, memory, fullest disk, load, traffic and uptime, and since when a quiet one is quiet; the Docker containers on them, the biggest by memory first, where a cpuPercent of 100 is one core and restarts are of the last 24 hours; nodes; pods with restarts and limits; right-sizing advice. Shares run from 0 to 1, and null was not reported: it is not 0. notListed counts what the caps left out. hasUnnamedServers means that some servers send no host.name and are in no list",
     example: "get_infrastructure({})",
   },
   {

@@ -3,20 +3,8 @@ import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore } from "@/server/telemetry-store";
 
 /**
- * The D363 §2 cardinality cap, mirrored from `DefaultSeriesCap` in
- * `services/ingest/internal/write/write.go`: 25,000 active series per
- * workspace. Ingest is the one place that ENFORCES it (`mapping.NewSeriesCache`
- * admits or drops); this side only reads whether the workspace is currently AT
- * it, so explore's banner can never disagree with the number ingest actually
- * uses. Two languages, one number, stated in both places because a Go
- * constant cannot be imported across the boundary the way a JSON price list
- * can (`server/ingest-health.ts`'s `BASE_PRICES_AS_OF`).
- */
-export const SERIES_CAP = 25_000;
-
-/**
  * How many series `metric_series` currently counts as active for this
- * workspace — "last_seen within the current UTC day" (packet §2), the exact
+ * workspace, against `WorkspaceUsage.seriesLimit` (`server/usage.ts`) — "last_seen within the current UTC day" (packet §2), the exact
  * definition and UTC boundary `write.go`'s boot reconciliation
  * (`selectActiveSeries`) reads at startup. Never estimated (packet §2's
  * honest-UI rule): a real count over the real table, never derived from the

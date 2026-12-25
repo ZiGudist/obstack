@@ -3,6 +3,7 @@ package mapping
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,14 +115,19 @@ func (r Rejected) Message() string {
 		}
 	}
 	sayTimes := func(kind string, rejected RejectedTimes) {
-		const cause = "Its time reads as %s. Times are in nanoseconds since 1970: check the unit and the clock of the sender."
+		// Vercel and CloudWatch send milliseconds, and their owners read this too.
+		const cause = "Its time reads as %s. OpenTelemetry's times are in nanoseconds since 1970: check the unit and the clock of the sender."
 		say(kind, rejected.Old, fmt.Sprintf("older than %d days, which is as long as obstack keeps anything. "+cause,
 			config.MaxRetentionDays, rejected.OldAt.Format(time.RFC3339)))
 		say(kind, rejected.Ahead, fmt.Sprintf("more than %d days ahead. "+cause,
 			maxAhead/(24*time.Hour), rejected.AheadAt.Format(time.RFC3339)))
 	}
-	say("metric", r.NewSeries, fmt.Sprintf("each would start a new series, and the workspace is at its limit of %d active series. "+
-		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", r.SeriesCap))
+	atLimit := fmt.Sprintf("each would start a new series, and the workspace is at its limit of %s active series. "+
+		"Send fewer series, for example without ids or URLs as attributes. The count starts again at 00:00 UTC.", thousands(r.SeriesCap))
+	if r.SeriesCap < DefaultSeriesCap {
+		atLimit += fmt.Sprintf(" The Pro plan takes %s.", thousands(DefaultSeriesCap))
+	}
+	say("metric", r.NewSeries, atLimit)
 	say("metric", r.Unsupported, "obstack does not store exponential histograms. "+
 		"Send a histogram with explicit buckets.")
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
@@ -141,4 +147,12 @@ func (r Rejected) Message() string {
 		what = "Log records"
 	}
 	return what + " rejected. " + strings.Join(parts, " ")
+}
+
+// thousands writes a limit as the product's pages do: 3,000.
+func thousands(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
 }

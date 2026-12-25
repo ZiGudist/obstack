@@ -1,0 +1,95 @@
+# obstack-collector — what each Docker container on one server uses: memory,
+# processor, restarts and how long it runs.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. It is started by
+# docker-containers.compose.yaml in this folder, which also holds the reason why
+# this collector never sees the Docker socket. The customer guide is
+# apps/web/src/content/docs/guides/docker-containers/index.mdx.
+#
+# Run ONE copy per server. `cumulative_to_delta` keeps the last value of each
+# counter in memory, so two copies would store every restart twice.
+
+receivers:
+  docker_stats:
+    # The filtered socket of the other container in the Compose file.
+    endpoint: unix:///run/docker-read/docker.sock
+    # The filter lets this version through and no other. Docker 25 and newer have it.
+    api_version: "1.44"
+    # obstack stores one point a minute. Two readings per point is enough for the
+    # minute's low and high.
+    collection_interval: 30s
+    # Docker is asked about all containers at once.
+    timeout: 20s
+    # Five numbers for each container. The rest would be a series for each network
+    # card and each disk of each container.
+    metrics:
+      # The percentage of this receiver is an average since the machine started: it
+      # takes one sample from Docker, and a percentage needs two. It is made below.
+      container.cpu.usage.total: { enabled: true }
+      container.cpu.utilization: { enabled: false }
+      container.restarts: { enabled: true }
+      container.uptime: { enabled: true }
+      container.blockio.io_service_bytes_recursive: { enabled: false }
+      container.cpu.usage.kernelmode: { enabled: false }
+      container.cpu.usage.usermode: { enabled: false }
+      container.memory.file: { enabled: false }
+      container.memory.percent: { enabled: false }
+      container.memory.total_cache: { enabled: false }
+      container.network.io.usage.rx_bytes: { enabled: false }
+      container.network.io.usage.rx_dropped: { enabled: false }
+      container.network.io.usage.tx_bytes: { enabled: false }
+      container.network.io.usage.tx_dropped: { enabled: false }
+    # The name is all that is sent about a container. With its id or its image, every
+    # new version of an app would be a new series and lose its history. Docker also
+    # tells this collector the environment variables, labels and command of every
+    # container: none of them is sent, and `env_vars_to_metric_labels` and
+    # `container_labels_to_metric_labels` would change that.
+    resource_attributes:
+      container.name: { enabled: true }
+      container.hostname: { enabled: false }
+      container.id: { enabled: false }
+      container.image.name: { enabled: false }
+      container.runtime: { enabled: false }
+
+processors:
+  # Docker counts restarts since the container was made, and processor time since it
+  # was started. Here they become what was added since the last reading, and the
+  # count begins with the first one: a container that restarted 40 times last month
+  # did not restart 40 times now.
+  cumulative_to_delta:
+    initial_value: drop
+
+  # Processor time per second of clock time, and from nanoseconds to the percentage
+  # that `docker stats` shows: 100 is one core. An average over the 30 seconds, where
+  # `docker stats` shows one of them.
+  delta_to_rate:
+    metrics: [container.cpu.usage.total]
+  transform/cpu:
+    metric_statements:
+      - scale_metric(0.0000001, "%") where metric.name == "container.cpu.usage.total"
+      - set(metric.name, "container.cpu.utilization") where metric.name == "container.cpu.usage.total"
+
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (host.name,
+  # deployment.environment.name, ...) onto every metric. The host.name puts the
+  # containers under their server.
+  resource_detection:
+    detectors: [env]
+
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [docker_stats]
+      processors: [cumulative_to_delta, delta_to_rate, transform/cpu, resource_detection, batch]
+      exporters: [otlp_http]

@@ -86,9 +86,10 @@ parsed out of message text to manufacture a correlation.
 {/* D264b */}
 
 **Ingest receives OTLP, the Vercel and CloudWatch routes and the change-event
-route (`POST /v1/changes`), and nothing else:** it reads no Pub/Sub, no Event Hub,
-no syslog, and no Fly.io, Railway or Heroku Cedar logs, and it has no Loki or
-Elasticsearch compatibility endpoint. For Google Cloud, Azure, Fly.io, Render's
+route (`POST /v1/changes`), and nothing else** except Prometheus remote write, if you
+run obstack yourself. It reads no Pub/Sub, no Event Hub, no syslog, and no Fly.io,
+Railway or Heroku Cedar logs, and it has no Loki or Elasticsearch compatibility
+endpoint. For Google Cloud, Azure, Fly.io, Render's
 logs and Heroku Cedar, the guide has you run a small program in between that turns
 them into OTLP.
 
@@ -98,8 +99,9 @@ them into OTLP.
 calls native. Gauges, sums, summaries and histograms with explicit buckets
 [are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
 many data points were rejected and why, and an OpenTelemetry Collector logs that
-as the warning `Partial success response`. There is no PromQL, no remote write and no
-recording rule: [a collector scrapes your exporters](/docs/guides/prometheus-exporters).
+as the warning `Partial success response`. There is no PromQL and no recording rule:
+[a collector scrapes your exporters](/docs/guides/prometheus-exporters). By remote write,
+a histogram has no percentiles, because its buckets are not stored.
 
 {/* S7.2 packet, scope fence */}
 
@@ -128,8 +130,10 @@ page's recent-deploys panel reads the workspace's own deploy events since S7.2.
 
 **A server is a row on Infrastructure, not a page of its own.** The row has its last
 contact, uptime, processor, memory, fullest disk, load and traffic, and leads to its
-charts. obstack does not measure the processes or the Docker containers on it, but
-[collects the containers' logs](/docs/guides/docker-logs). A server needs a
+charts. obstack does not measure the processes on it. The Docker containers are under
+the row if you add [a second collector](/docs/guides/docker-containers): their memory,
+processor, restarts and uptime, not their network or disk traffic, and not why one
+stopped. A server needs a
 `host.name`: metrics without one cannot be told apart, so the page says that they
 arrive and lists nothing for them. A server that stops stays in the list for 7 days,
 marked as quiet, but only an alert rule tells anyone. A dashboard chart can have a

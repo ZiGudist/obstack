@@ -24,6 +24,7 @@ func TestLoadDefaults(t *testing.T) {
 		OTLPHTTPAddr:  ":4318",
 		AdminAddr:     DefaultAdminAddr,
 		MigrateOnBoot: true,
+		RemoteWrite:   true,
 	}
 	if cfg != want {
 		t.Errorf("Load = %+v, want %+v", cfg, want)
@@ -196,6 +197,31 @@ func TestLoadMode(t *testing.T) {
 			}
 			if tc.secret != "" && strings.Contains(cfg.CronSecretProblem, tc.secret) {
 				t.Error("CronSecretProblem contains the secret")
+			}
+		})
+	}
+}
+
+// Remote write is many small requests, so where each is paid for somebody has to ask
+// for it.
+func TestLoadRemoteWrite(t *testing.T) {
+	for _, tc := range []struct {
+		mode, value   string
+		want, wantErr bool
+	}{
+		{want: true},
+		{value: "false"},
+		{mode: ModeServerless},
+		{mode: ModeServerless, value: "true", want: true},
+		{value: "on", wantErr: true},
+	} {
+		t.Run(tc.mode+"/"+tc.value, func(t *testing.T) {
+			t.Setenv("CLICKHOUSE_DSN", "clickhouse://x@y:9000/obstack")
+			t.Setenv(EnvMode, tc.mode)
+			t.Setenv(EnvRemoteWrite, tc.value)
+			cfg, err := Load()
+			if (err != nil) != tc.wantErr || cfg.RemoteWrite != tc.want {
+				t.Errorf("RemoteWrite = %v, %v; want %v, an error: %v", cfg.RemoteWrite, err, tc.want, tc.wantErr)
 			}
 		})
 	}

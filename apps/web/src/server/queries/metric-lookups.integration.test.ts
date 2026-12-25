@@ -57,7 +57,7 @@ test("Postgres looks points up by their series, also in a workspace its statisti
         assert.match(plan[i + 1], /Index Cond: .*series_hash = /, `${sql}\n${plan.join("\n")}`);
       });
     }
-    assert.equal(scans, 5, "the page's fresh values, its last day and its network, and the two charts");
+    assert.equal(scans, 6, "the page's fresh values, its last day, its network and its containers, and the two charts");
   } finally {
     await client.end();
   }

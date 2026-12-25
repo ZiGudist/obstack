@@ -143,6 +143,8 @@ const COLUMNS: Record<Table, { file: string; columns: [string, (v: unknown) => s
       ["k8s_pod", text],
       ["k8s_node", text],
       ["attributes", map],
+      ["peer_system", text],
+      ["peer_name", text],
     ],
   },
   logs: {

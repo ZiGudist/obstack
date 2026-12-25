@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
-import { OVERRIDE_MAX, OverrideLimit, upsertPricingOverride } from "./ingest-health";
+import { OVERRIDE_MAX, OverrideLimit, getRefusals, upsertPricingOverride } from "./ingest-health";
 import { getPool, queryRows, withTransaction, type QueryRows } from "./postgres";
 
 // run with: docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres ingest
@@ -203,4 +203,56 @@ test(
 void (async (): Promise<void> => {
   // @ts-expect-error a plain pooled `queryRows` is not the branded `TxQuery`
   await upsertPricingOverride("ws", { match: "m", inputPerMTok: 1, outputPerMTok: 2 }, queryRows);
+});
+
+// The refusals against the real schema. Each key is one thing that ingest can have left
+// behind, a receiver from before `last_refused_at` among them.
+test("getRefusals reads what every version of ingest writes", { skip }, async () => {
+  await withWorkspace(async (ws, query) => {
+    const key = async (name: string, lastRefusal: string | null, why: string | null) => {
+      const id = `${ws}_${name}`;
+      await query(
+        `INSERT INTO api_keys (id, workspace_id, name, prefix, token_hash) VALUES ($1, $2, $3, 'ok_test', $1)`,
+        [id, ws, name],
+      );
+      await query(
+        `INSERT INTO api_key_health (key_id, workspace_id, last_event_at, last_refused_at, last_refusal)
+         VALUES ($1, $2, now(), now() - $3::interval, $4)`,
+        [id, ws, lastRefusal, why],
+      );
+      return id;
+    };
+    const minute = (id: string, age: string, unsupported: number, quota: number) =>
+      query(
+        `INSERT INTO api_key_health_windows (key_id, workspace_id, bucket_start, accepted, dropped_unsupported, dropped_quota)
+         VALUES ($1, $2, date_trunc('minute', now() - $3::interval), 1, $4, $5)`,
+        [id, ws, age, unsupported, quota],
+      );
+
+    const yesterday = await key("yesterday", "1 day", "one bad time");
+    await minute(yesterday, "2 days", 2, 0);
+    await minute(yesterday, "1 day", 3, 0);
+    await minute(yesterday, "8 days", 100, 0); // past the days that are counted
+    const old = await key("older ingest", null, null);
+    await minute(old, "0 minutes", 7, 0); // the minute that is still filling
+    const mixed = await key("both versions", "3 days", "not about the last one");
+    await minute(mixed, "1 hour", 1, 0);
+    const sampled = await key("only sampled", null, null);
+    await minute(sampled, "1 minute", 0, 50);
+    const long = await key("long ago", "30 days", "still known");
+
+    const got = await getRefusals(ws, query);
+    const brief = (id: string) => {
+      const r = got.get(id);
+      return r && [r.state, r.count, r.why];
+    };
+    assert.deepEqual(brief(yesterday), ["past", 5, "one bad time"]);
+    assert.deepEqual(brief(old), ["partly", 7, null]);
+    assert.deepEqual(brief(mixed), ["past", 1, null]);
+    assert.equal(brief(sampled), undefined);
+    assert.deepEqual(brief(long), ["past", 0, "still known"]);
+    assert.equal(got.get(long)?.first, null);
+
+    assert.equal((await getRefusals(`${ws}_other`, query)).size, 0);
+  });
 });

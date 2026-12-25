@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Databases, queues and outside APIs on the service map",
+};
+
+The service map now shows what your services call that sends no traces of its own: databases, caches, queues, outside APIs and model providers. Each is a dashed box with its calls, errors and p95, measured by the services that call it, and two services that use the same database lead to the same box. The names come from your spans, in the old and the new OpenTelemetry conventions: `shop@db.internal` is the database `shop` on that server, a queue goes by its topic, and an API by its host. An id in a name becomes a star, so a host per customer is one box. A model call and the HTTP request inside it count once, and an address that turns out to be one of your own services gets no second box. The map shows the 20 systems with the most calls and says how many there are. Your agent gets the same list from `get_service_map`. Only spans that arrive after this release say what they call, so the numbers are complete a day later.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CLUSTER_METRICS,
+  CONTAINER_METRICS,
   INFRA_NODE_CAP,
   INFRA_POD_CAP,
   INFRA_RECS_CAP,
@@ -147,15 +148,15 @@ const respond =
 
 // ---- the statements ------------------------------------------------------
 
-test("four scoped reads of the metric store, all parameterised, none naming a service (D457)", async () => {
+test("five scoped reads of the metric store, all parameterised, none naming a service (D457)", async () => {
   const { ch, calls } = recorder(respond(FRESH_ROWS, WINDOW_ROWS));
   await queryInfraSnapshot(ch);
 
-  assert.equal(calls.length, 4, "the logs are asked only for servers, and there is none here");
+  assert.equal(calls.length, 5, "the logs and the restarts are asked only for servers, and there is none here");
   // Who reported in the last days comes from the list of series, never from days of points.
   assert.deepEqual(
     calls.map((call) => call.sql.match(/FROM obstack\.(\w+)/)?.[1]).sort(),
-    ["metric_points_1m", "metric_points_1m", "metric_points_1m", "metric_series"],
+    ["metric_points_1m", "metric_points_1m", "metric_points_1m", "metric_points_1m", "metric_series"],
   );
   for (const call of calls) {
     assert.ok(call.sql.includes("{workspace_id:String}"), "a statement lost its tenancy predicate");
@@ -189,7 +190,8 @@ test("the metric names are BOUND, never spliced into the statement (D11)", async
   const freshCall = calls.find((call) => isFreshCall(call.sql))!;
   const windowCall = calls.find((call) => isWindowCall(call.sql))!;
 
-  assert.deepEqual(freshCall.params.names, [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS]);
+  const { restarts, ...gauges } = CONTAINER_METRICS;
+  assert.deepEqual(freshCall.params.names, [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS, ...Object.values(gauges)]);
   assert.equal(freshCall.params.stale_minutes, INFRA_STALE_MINUTES);
   assert.ok(freshCall.sql.includes("name IN {names:Array(String)}"));
   assert.ok(freshCall.sql.includes("now() - INTERVAL {stale_minutes:UInt32} MINUTE"));
@@ -201,7 +203,7 @@ test("the metric names are BOUND, never spliced into the statement (D11)", async
   assert.ok(windowCall.sql.includes("now() - INTERVAL {window_hours:UInt32} HOUR"));
   assert.ok(windowCall.sql.includes("max(gauge_max)"));
 
-  for (const name of [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS]) {
+  for (const name of [...KUBELET_METRICS, ...CLUSTER_METRICS, ...SERVER_METRICS, ...Object.values(gauges), restarts]) {
     for (const call of calls) {
       assert.equal(
         call.sql.includes(`'${name}'`),

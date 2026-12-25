@@ -40,6 +40,7 @@ export const apiKeys: ApiKey[] = [
 export const usage = {
   plan: "Free",
   events: { used: 31940, quota: 50000 },
+  series: { used: 1240, quota: 3000 },
   explainRuns: { used: 4, quota: 20 },
   retentionDays: 7,
   resetsOn: "Sep 1, 2026",

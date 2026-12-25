@@ -10,6 +10,16 @@ joins your API calls, agent steps, tool calls, LLM calls and pods into one trace
 When something fails, you can follow it from the request to the prompt to the pod
 in one place, instead of matching timestamps across tools.
 
+**Try it:** [open the demo](https://obstack.dev/app), which needs no account,
+[create a free account](https://app.obstack.dev/signup), or run it on your own
+machine with Git and Docker:
+
+```bash
+git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
+```
+
+The [quick start](#quick-start) has the next steps for both.
+
 You can use either half without the other:
 
 | If you run servers, containers or a cluster | If you build with AI agents |

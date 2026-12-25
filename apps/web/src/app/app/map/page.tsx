@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ServiceMapLive } from "@/components/map/ServiceMapLive";
 import { ServiceMapMock } from "@/components/map/ServiceMapMock";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
 import { queryTopology } from "@/server/queries/topology";
 import { getSessionContext } from "@/server/session";
 
@@ -32,5 +35,8 @@ export default async function MapPage() {
   if (!session) redirect("/login");
 
   const topology = await queryTopology(forWorkspace(session.workspaceId));
+  if (topology.nodes.length === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) {
+    return <NothingYetPage title="Service map" />;
+  }
   return <ServiceMapLive topology={topology} />;
 }

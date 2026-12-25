@@ -34,6 +34,41 @@ put() {
   mv .env.new .env
 }
 
+# taken PORT: something on this machine answers there. localhost and not 127.0.0.1, because
+# a browser tries both of its addresses. curl's 7 is a refused connection, 6 no such host
+# and 3 no such port. Without curl nothing is found, and Docker has the last word.
+taken() {
+  code=0
+  curl -s -o /dev/null -m 2 --noproxy '*' "http://localhost:$1/" 2>/dev/null </dev/null || code=$?
+  case "$code" in 3|6|7|127) return 1 ;; esac
+}
+
+# Stops on a port that another program has. Before the build, because Docker finds out
+# only after it, and OrbStack not at all: obstack starts, and the other program answers.
+check_ports() {
+  busy="" ports="OBSTACK_WEB_PORT:web:3000 OBSTACK_OTLP_HTTP_PORT:ingest:4318 OBSTACK_OTLP_GRPC_PORT:ingest:4317"
+  # What must not be suggested: 4318 is free when 4317 is taken, but obstack needs it.
+  used=" "
+  for entry in $ports; do
+    port="$(get "${entry%%:*}")"
+    used="$used${port:-${entry##*:}} "
+  done
+  for entry in $ports; do
+    name="${entry%%:*}" inside="${entry##*:}" service="${entry#*:}"
+    port="$(get "$name")"
+    port="${port:-$inside}"
+    # Ours already, when this is an upgrade.
+    ours="$(docker compose port "${service%:*}" "$inside" </dev/null 2>/dev/null)" || ours=""
+    if [ "${ours##*:}" = "$port" ] || ! taken "$port"; then continue; fi
+    free=$((port + 1))
+    while case "$used" in *" $free "*) true ;; *) taken "$free" ;; esac; do free=$((free + 1)); done
+    used="$used$free "
+    busy="$busy
+  $name=$port is taken, $free is free"
+  done
+  [ -z "$busy" ] || die "another program uses a port that obstack needs. Change it in $(pwd)/.env and run this again:$busy"
+}
+
 # write_env STORE COMMENT PROFILES. COMMENT is "# " where gRPC is served, because an
 # empty address is what tells the app that it is not.
 write_env() {
@@ -87,7 +122,10 @@ main() {
 
   command -v docker >/dev/null 2>&1 || die "Docker is not installed: https://docs.docker.com/get-docker/"
   arch="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)" || die "Docker is not running, or this user may not use it"
-  docker compose version >/dev/null 2>&1 || die "Docker Compose is missing: https://docs.docker.com/compose/install/"
+  compose="$(docker compose version --short 2>/dev/null)" || die "Docker Compose is missing: https://docs.docker.com/compose/install/"
+  case "${compose#v}" in
+    [01].*|2.[0-9].*|2.1[0-9].*|2.2[0-3].*) die "Docker Compose $compose is too old, obstack needs 2.24 or newer: https://docs.docker.com/compose/install/" ;;
+  esac
 
   # .env holds the secrets, so nobody else may read it.
   umask 077
@@ -124,6 +162,9 @@ main() {
     fi
     say "Wrote new secrets to $(pwd)/.env"
   fi
+  # .env is what counts from here on. An exported value would win over it now and be gone
+  # after the next restart.
+  unset ANTHROPIC_API_KEY OBSTACK_BIND OBSTACK_WEB_PORT OBSTACK_OTLP_HTTP_PORT OBSTACK_OTLP_GRPC_PORT OBSTACK_URL OBSTACK_OTLP_URL
 
   if [ -n "$(get COMPOSE_FILE)" ]; then build=1; fi
   version="${OBSTACK_VERSION:-${RELEASE:-$(get OBSTACK_VERSION)}}"
@@ -137,7 +178,6 @@ main() {
   if [ -n "$build" ]; then
     [ -n "$source" ] || die "--build needs a checkout of the repository"
     put COMPOSE_FILE docker-compose.yml:docker-compose.build.yml
-    say "Building obstack. The first build takes several minutes."
   else
     put OBSTACK_VERSION "$version"
     # The published images are for amd64. A Mac can run them anyway, more slowly; an
@@ -147,15 +187,26 @@ main() {
       say "The released images are for amd64, so this Mac will emulate them. ./install.sh --build in a checkout makes native ones."
       platform=linux/amd64
     fi
-    say "Starting obstack $version"
   fi
   put OBSTACK_IMAGE_PLATFORM "$platform"
+  check_ports
 
-  # An exported key would win over .env now and be gone after the next restart.
-  unset ANTHROPIC_API_KEY
-  # </dev/null: when this script is piped into sh, stdin is the script.
+  # </dev/null, here and below: when this script is piped into sh, stdin is the script.
+  if [ -n "$build" ]; then
+    say "Building obstack. The first build takes several minutes."
+    if ! docker compose build </dev/null; then
+      # Measured: the web app's build is killed at 2 GB and passes at 2.6.
+      memory="$(docker info --format '{{.MemTotal}}' 2>/dev/null)" || memory=""
+      if [ "${memory:-3000000000}" -lt 3000000000 ]; then
+        die "the build failed. Docker has $((memory / 1000000)) MB of memory and the build needs about 3000: give it more and run this again"
+      fi
+      die "the build failed, for the reason above. Run this again to try once more"
+    fi
+  else
+    say "Starting obstack $version"
+  fi
   started=1
-  docker compose up -d --wait --wait-timeout 600 --remove-orphans ${build:+--build} </dev/null || started=""
+  docker compose up -d --wait --wait-timeout 600 --remove-orphans </dev/null || started=""
 
   # Checked even after a failed start, because ingest may be up and answering. Images
   # from before this installer existed leave the public key on.
@@ -168,13 +219,17 @@ main() {
   if [ -z "$started" ] || [ "$open" != 0 ]; then
     docker compose ps -a </dev/null || true
     say ""
-    die "it did not start. If a port is taken, change it in $(pwd)/.env and run this again. Otherwise see: cd $(pwd) && docker compose logs"
+    say "The last lines of ingest and web:"
+    docker compose logs --tail 3 ingest web </dev/null || true
+    say ""
+    die "it did not start. If those lines name a setting, or a port is taken, change it in $(pwd)/.env and run this again. For everything: cd $(pwd) && docker compose logs"
   fi
 
   url="$(get OBSTACK_URL)"
+  url="${url:-http://localhost:$(get OBSTACK_WEB_PORT)}"
   say ""
-  say "obstack is running at ${url:-http://localhost:$(get OBSTACK_WEB_PORT)}"
-  say "Open it and sign up. Quickstart, in the menu, gives you an API key and waits for your first trace."
+  say "obstack is running at $url"
+  say "New here? Create your account at $url/signup. Then open Quickstart: it gives you an API key and waits for your first trace."
   say "Everything about this install is in $(pwd)"
 }
 

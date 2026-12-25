@@ -70,7 +70,6 @@ export function Quickstart(props: QuickstartProps) {
   };
 
   const [tab, setTab] = useState("python");
-  const [copied, setCopied] = useState(false);
 
   /**
    * The issued token, D201: client state and nothing else. It is never written
@@ -110,12 +109,6 @@ export function Quickstart(props: QuickstartProps) {
 
   const tabs = snippetsFor(token ?? API_KEY_PLACEHOLDER, endpoints);
   const active = tabs.find((t) => t.id === tab)!;
-  const copy = () => {
-    if (active.code === null) return;
-    navigator.clipboard.writeText(active.code).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
 
   const issue = (formData: FormData) =>
     startIssuing(async () => {
@@ -131,17 +124,19 @@ export function Quickstart(props: QuickstartProps) {
         Get your first trace
       </h1>
       <p className="mt-1 text-[13.5px] text-mid">
-        Median time from here to a correlated trace: under 15 minutes.{" "}
         {live
-          ? `Issue a key below and every snippet on this page carries it in place of ${API_KEY_PLACEHOLDER}.`
+          ? "Issue a key, connect your app, and your first trace shows up at the end of this page."
           : `The snippets carry the ${API_KEY_PLACEHOLDER} slot — a real deployment issues the key on this page.`}
       </p>
-      <div className="mt-4">
-        <StartTourButton variant="big" />
-        <p className="mt-1.5 font-mono text-[10.5px] text-faint">
-          new here? the tour walks every screen with the demo incident as the thread — ~3 minutes
-        </p>
-      </div>
+      {/* The demo only: the tour follows its incident, and a workspace of one's own has none. */}
+      {!live && (
+        <div className="mt-4">
+          <StartTourButton variant="big" />
+          <p className="mt-1.5 font-mono text-[10.5px] text-faint">
+            new here? the tour walks every screen with the demo incident as the thread — ~3 minutes
+          </p>
+        </div>
+      )}
       {!live && (
         <DemoSignUp className="mt-4">
           The demo has no accounts, so it cannot issue a key. In your own workspace this page does,
@@ -149,7 +144,41 @@ export function Quickstart(props: QuickstartProps) {
         </DemoSignUp>
       )}
 
-      <section className="mt-5 rounded-lg border border-line bg-surface p-4">
+      {/* D201: the key the snippets carry, issued here because a stored token is
+          unrecoverable by design (D98) — a prefix is not something anyone pastes.
+          Before the snippets, so nobody copies one with the placeholder in it, and
+          shown by itself, because the agent and the collector guides need it alone. */}
+      {live && (
+        <section className="mt-5 rounded-lg border border-line bg-surface p-4">
+          <h2 className="text-[14px] font-semibold text-ink">Your API key{token && " and address"}</h2>
+          {token ? (
+            <>
+              <ValueRow name="Key" value={token} />
+              <ValueRow name="Address" value={endpoints.http ?? `${endpoints.grpc} (gRPC only)`} />
+              <p className="mt-2 flex gap-2 text-[12.5px] leading-relaxed text-mid">
+                <Check className="mt-[3px] h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ok)" }} />
+                Both are in the snippets below too. The key is shown once: copy it now, because
+                reloading this page cannot bring it back.
+              </p>
+            </>
+          ) : (
+            <form action={issue} className="mt-2.5 flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={issuing}
+                className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[13px] text-ink hover:bg-overlay disabled:opacity-60"
+              >
+                {issuing ? "issuing…" : "Issue a key"}
+              </button>
+              <span className="min-w-0 flex-1 basis-56 text-[12.5px] text-faint">
+                Shown once, here and in every snippet below. It is stored hashed and cannot be read back.
+              </span>
+            </form>
+          )}
+        </section>
+      )}
+
+      <section className="mt-3 rounded-lg border border-line bg-surface p-4">
         <h2 className="text-[14px] font-semibold text-ink">Let your coding agent do it</h2>
         <p className="mt-1 text-[12.5px] leading-relaxed text-mid">
           Paste this into Claude Code, Codex, Cursor or another agent, inside your project. It shows you a plan
@@ -168,13 +197,13 @@ export function Quickstart(props: QuickstartProps) {
       <h2 className="mt-6 text-[14px] font-semibold text-ink">Or set it up by hand</h2>
 
       {/* tabs */}
-      <div className="mt-2 flex gap-1 border-b border-line">
+      <div className="mt-2 flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`-mb-px rounded-t-md border-b-2 px-3.5 py-2 text-[13px] transition-colors ${
+            className={`shrink-0 rounded-t-md border-b-2 px-3.5 py-2 text-[13px] transition-colors ${
               tab === t.id
                 ? "border-current text-ink"
                 : "border-transparent text-faint hover:text-mid"
@@ -197,19 +226,8 @@ export function Quickstart(props: QuickstartProps) {
           {active.code}
         </pre>
         )}
-        {active.absence === null && (
-        <button
-          type="button"
-          onClick={copy}
-          aria-label="Copy snippet"
-          className="absolute top-3 right-3 rounded border border-line bg-raised p-1.5 text-faint hover:text-ink"
-        >
-          {copied ? (
-            <Check className="h-3.5 w-3.5" style={{ color: "var(--color-ok)" }} />
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
-          )}
-        </button>
+        {active.code !== null && (
+          <CopyButton key={active.id} text={active.code} label="Copy snippet" className="absolute top-3 right-3" />
         )}
       </div>
 
@@ -217,8 +235,8 @@ export function Quickstart(props: QuickstartProps) {
           own packages are published: `snippets.ts` says what to change back. */}
       <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
         This is standard OpenTelemetry. The Python tab is for FastAPI and the OpenAI client, the
-        TypeScript tab for a Node server and the AI SDK 7. For other libraries, use the prompt above
-        or read{" "}
+        TypeScript tab for a Node server and the AI SDK 7. The curl tab needs no app at all. For other
+        libraries, use the prompt above or read{" "}
         <Link
           href="/app/docs/sdks/bring-your-own-otel"
           className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
@@ -227,33 +245,6 @@ export function Quickstart(props: QuickstartProps) {
         </Link>
         .
       </p>
-
-      {/* D201: the key the snippets carry, issued here because a stored token is
-          unrecoverable by design (D98) — a prefix is not something anyone pastes. */}
-      {live && (
-        <div className="mt-3 rounded-lg border border-line bg-surface p-3.5">
-          {token ? (
-            <p className="flex items-center gap-2 text-[12.5px] text-mid">
-              <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ok)" }} />
-              Key issued and pasted into the snippets above. It is shown once — copy a snippet now;
-              reloading this page cannot bring it back.
-            </p>
-          ) : (
-            <form action={issue} className="flex flex-wrap items-center gap-3">
-              <button
-                type="submit"
-                disabled={issuing}
-                className="rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink hover:border-line-strong disabled:opacity-60"
-              >
-                {issuing ? "issuing…" : "Issue a key"}
-              </button>
-              <span className="text-[12.5px] text-faint">
-                shown once, in the snippets above — it is stored hashed and cannot be read back
-              </span>
-            </form>
-          )}
-        </div>
-      )}
 
       <p className="mt-3 text-[12.5px] text-faint">
         Shipping on Docker or Kubernetes? Add the{" "}
@@ -268,6 +259,46 @@ export function Quickstart(props: QuickstartProps) {
         {live ? <LiveArrival status={status} endpoints={endpoints} /> : props.demoArrival}
       </div>
     </div>
+  );
+}
+
+/** One value by itself, as the guides of the collectors ask for it. */
+function ValueRow({ name, value }: { name: string; value: string }) {
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-md border border-line bg-raised py-1.5 pr-1.5 pl-3">
+      <span className="w-14 shrink-0 text-[12px] text-faint">{name}</span>
+      <code className="min-w-0 flex-1 select-all font-mono text-[12px] text-ink [overflow-wrap:anywhere]">{value}</code>
+      <CopyButton text={value} label={`Copy ${name.toLowerCase()}`} />
+    </div>
+  );
+}
+
+function CopyButton({ text, label, className = "" }: { text: string; label: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // No clipboard on plain http, which is how many self-hosted installs are opened.
+      // The text beside the button can be selected; a check mark would be a lie.
+      return;
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={label}
+      className={`shrink-0 rounded border border-line bg-raised p-1.5 text-faint hover:text-ink ${className}`}
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5" style={{ color: "var(--color-ok)" }} />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+    </button>
   );
 }
 
@@ -291,16 +322,28 @@ function LiveArrival({
   const trace = status?.arrived ? status.firstTrace : null;
   if (!trace) {
     return (
-      <div className="flex items-center gap-3 py-3">
-        <span className="pulse-dot h-2 w-2 rounded-full" style={{ background: "var(--color-warn)" }} />
-        <span className="font-mono text-[12.5px] text-mid">
-          waiting for data<span className="pulse-dot">…</span>
-        </span>
-        <span className="ml-auto font-mono text-[11px] text-faint">
-          listening on {listening}
-          {status?.asOf ? ` · as of ${status.asOf}` : ""}
-        </span>
-      </div>
+      <>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="pulse-dot h-2 w-2 rounded-full" style={{ background: "var(--color-warn)" }} />
+          <span className="font-mono text-[12.5px] text-mid">
+            waiting for data<span className="pulse-dot">…</span>
+          </span>
+          <span className="font-mono text-[11px] text-faint sm:ml-auto">
+            listening on {listening}
+            {status?.asOf ? ` · as of ${status.asOf}` : ""}
+          </span>
+        </div>
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
+          A trace takes a few seconds to get here. If nothing comes,{" "}
+          <Link
+            href="/app/docs/quickstart#if-nothing-arrives"
+            className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+          >
+            check these things
+          </Link>
+          , or send one with the curl tab above.
+        </p>
+      </>
     );
   }
   return (

@@ -56,6 +56,7 @@ const fakeData: WorkspaceData = {
   searchTraces: never,
   getOverview: never,
   searchLogs: never,
+  olderLogs: never,
   getLogLine: never,
 };
 const KEY: ResolvedApiKey = { keyId: "key_a", workspaceId: "ws_a", scope: "read" };

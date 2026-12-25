@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { ServicesLive } from "@/components/services/ServicesLive";
 import { ServicesMock } from "@/components/services/ServicesMock";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
 import { listServices } from "@/server/queries/services";
 import { getSessionContext } from "@/server/session";
 
@@ -28,5 +31,9 @@ export default async function ServicesPage() {
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  return <ServicesLive list={await listServices(forWorkspace(session.workspaceId))} />;
+  const list = await listServices(forWorkspace(session.workspaceId));
+  if (list.totalServices === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) {
+    return <NothingYetPage title="Service catalog" />;
+  }
+  return <ServicesLive list={list} />;
 }

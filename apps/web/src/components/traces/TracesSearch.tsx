@@ -11,6 +11,7 @@ import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 import {
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
+  onlyTraceRange,
   parseTracesUrl,
   tracesHref,
   tracesSearchString,
@@ -213,7 +214,20 @@ export function TracesSearch({
             {traces.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-3 py-10 text-center text-[13px] text-faint">
-                  No traces match these filters. Clear a filter or widen the time range.
+                  {!onlyTraceRange(filters) ? (
+                    "No traces match these filters. Clear a filter or widen the time range."
+                  ) : (
+                    <>
+                      No traces in the last {filters.range}. Choose another time range, or{" "}
+                      <Link
+                        href="/app/onboarding"
+                        className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+                      >
+                        connect an app
+                      </Link>
+                      .
+                    </>
+                  )}
                 </td>
               </tr>
             )}

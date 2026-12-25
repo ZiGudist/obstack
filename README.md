@@ -10,6 +10,16 @@ joins your API calls, agent steps, tool calls, LLM calls and pods into one trace
 When something fails, you can follow it from the request to the prompt to the pod
 in one place, instead of matching timestamps across tools.
 
+**Try it:** [open the demo](https://obstack.dev/app), which needs no account,
+[create a free account](https://app.obstack.dev/signup), or run it on your own
+machine with Git and Docker:
+
+```bash
+git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
+```
+
+The [quick start](#quick-start) has the next steps for both.
+
 You can use either half without the other:
 
 | If you run servers, containers or a cluster | If you build with AI agents |
@@ -62,7 +72,7 @@ You need only Git and Docker:
 git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
 ```
 
-Then open <http://localhost:3000> and sign up. The
+It takes a few minutes. Then create your account at <http://localhost:3000/signup>. The
 [self-hosting guide](https://obstack.dev/docs/self-hosting/install) covers your
 first trace, backups, upgrades and building from source, and there is a
 [Helm chart](deploy/helm/obstack/README.md) for Kubernetes.
@@ -91,7 +101,7 @@ prompt, answer and token counts. obstack works out the cost when the data
 arrives.
 
 > **The SDKs aren't on PyPI or npm yet.** The `0.0.1` packages there only hold
-> the names. Install from a clone of this repository, as shown below.
+> the names. Install from this repository, as shown below.
 
 Both SDKs read the standard `OTEL_*` settings. Set `OTEL_SERVICE_NAME` to your
 app's name, next to the settings above.
@@ -99,8 +109,7 @@ app's name, next to the settings above.
 ### Python
 
 ```bash
-# from the root of this repository
-pip install './packages/obstack-py[fastapi]'
+pip install 'obstack-py[fastapi] @ git+https://github.com/ZiGudist/obstack#subdirectory=packages/obstack-py'
 ```
 
 ```python
@@ -133,7 +142,8 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-# from the root of this repository
+# in a clone of this repository
+npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination /path/to/your-app
 # then, in your app's folder
 npm install ./obstack-js-0.1.0.tgz

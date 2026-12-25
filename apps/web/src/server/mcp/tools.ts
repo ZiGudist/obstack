@@ -144,6 +144,8 @@ const searchLogs: ToolDefinition<{
   pod?: string;
   onTraceOnly?: boolean;
   rangeMs?: number;
+  after?: string;
+  nowMs?: number;
 }> = {
   name: "search_logs",
   inputSchema: z.object({
@@ -155,8 +157,15 @@ const searchLogs: ToolDefinition<{
     pod: z.string().max(253).optional().describe("exact pod name; two namespaces can have a pod of the same name"),
     onTraceOnly: z.boolean().optional().describe("only lines carrying a trace id"),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional(),
+    after: z.string().max(200).optional().describe("id of the last line you have: answers with the older lines that follow it"),
+    nowMs: z.number().int().positive().max(Date.UTC(2200, 0)).optional().describe("with after: the nowMs of the first answer, so that the window does not move"),
   }),
-  handler: (filter, ctx) => guard("search_logs", "the log store", async () => ok(asObject(await withServers(await ctx.data.searchLogs(filter))))),
+  handler: ({ after, nowMs = Date.now(), ...filter }, ctx) =>
+    guard("search_logs", "the log store", async () => {
+      if (after === undefined) return ok(asObject(await withServers(await ctx.data.searchLogs(filter))));
+      const older = await ctx.data.olderLogs(filter, after, nowMs);
+      return older ? ok(asObject(older)) : refusal("after is not the id of a log line: take it from a line of search_logs");
+    }),
 };
 
 const getServiceMap: ToolDefinition<Record<string, never>> = {

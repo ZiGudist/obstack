@@ -65,9 +65,9 @@ an agent step receives is arbitrary application data, and shipping it to a
 telemetry backend is a decision this SDK does not make on your behalf.
 
 `init()` is idempotent — a second call returns the first handle — and never
-throws. `sdk.shutdown()` flushes and stops the exporters and is **not** called
-for you: this library installs no process signal handlers, so await it yourself
-before a deliberate exit.
+throws. A program that runs to its end sends what is waiting by itself. One that calls
+`process.exit()` or is stopped by a signal does not: this library installs no process
+signal handlers, so await `sdk.shutdown()` yourself there.
 
 It doesn't hold a program for long when telemetry can't be delivered. An address that
 takes no connection is tried once. One that takes it and doesn't answer has 5 seconds,

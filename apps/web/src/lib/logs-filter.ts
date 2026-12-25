@@ -11,8 +11,9 @@
  * sides import, next to `live-routes.ts` on the same precedent.
  * `traces-filter.ts` is the ratified shape this mirrors (D65).
  *
- * There is no page parameter: `/app/logs` is a capped window, not a paginated
- * list (D44's sub-ruling), so nothing here has a page key to strip.
+ * There is no page parameter: `/app/logs` opens at the newest lines, and the older
+ * ones that somebody loads are added to the list on the page. Their request
+ * (`olderLogsHref`) has the filters of this contract and says where to go on.
  *
  * Filter SEMANTICS are the query layer's (`server/queries/logs.ts`, and the
  * term rules in `server/search-contract.md`): everything here is naming,
@@ -174,9 +175,31 @@ export function logsSearchString(filters: LogsFilters): string {
   return p.toString();
 }
 
+/** Nothing narrows the lines but the time range, so an empty page is no filter's doing. */
+export function onlyLogRange(filters: LogsFilters): boolean {
+  return filters.span === null && logsSearchString({ ...filters, range: DEFAULT_LOG_RANGE }) === "";
+}
+
 /** The href a query string addresses. */
 export function logsHref(search: string): string {
   return search ? `${LOGS_PATH}?${search}` : LOGS_PATH;
+}
+
+/**
+ * Where the lines after one of the list are read from. `nowMs` is the clock the list
+ * was read with, and goes along so that "last 6h" stays the same six hours.
+ */
+export function olderLogsHref(filters: LogsFilters, nowMs: number, after: string): string {
+  const p = new URLSearchParams(logsSearchString(filters));
+  p.set("now", String(nowMs));
+  p.set("after", after);
+  return `${LOGS_PATH}/older?${p}`;
+}
+
+/** That clock out of the request, or null for what is none. */
+export function parseListClock(value: string | null): number | null {
+  const nowMs = Number(value);
+  return Number.isSafeInteger(nowMs) && nowMs > 0 && nowMs < LAST_MS ? nowMs : null;
 }
 
 /**

@@ -610,6 +610,143 @@ test("a server can be chosen, and keeps to its own lines", async (t) => {
   });
 });
 
+// Reading on past the cap (`queryOlderLogs`). A sender whose clock counts in seconds
+// writes many lines with one time, so what is proven here is mostly about those: a
+// page can end anywhere among them, and more of them can arrive while it is read.
+test("the older lines follow the newer ones, each of them once", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { LOG_SEARCH_CAP, queryLogSearch, queryOlderLogs } = await import("./logs");
+  type Filter = Parameters<typeof queryLogSearch>[1];
+  type Line = Awaited<ReturnType<typeof queryLogSearch>>["logs"][number];
+  const run = randomBytes(4).toString("hex");
+  const HOUR_MS = 3_600_000;
+  const nowMs = Date.now();
+  const instant = BigInt(nowMs - 60_000) * NS_PER_MS + BigInt(654_321);
+  const at = chTimestamp;
+  const secondsAgo = (s: number) => at(BigInt(nowMs - s * 1000) * NS_PER_MS);
+  const lineOf = (workspace_id: string) => (timestamp: string, body: string, host = "", more: Partial<Parameters<typeof logRow>[0]> = {}) =>
+    logRow({ workspace_id, timestamp, body, k8s_pod: "", k8s_namespace: "", resource_attributes: host ? { "host.name": host } : {}, ...more });
+  const insert = (values: object[]) => seed.insert({ table: "logs", format: "JSONEachRow", values });
+  const looks = (l: Line) => [l.ts, l.traceId, l.severity, l.service, l.namespace, l.pod, l.host, l.body].join("|");
+  const copies = <T>(n: number, of: (i: number) => T) => Array.from({ length: n }, (_, i) => of(i));
+
+  await t.test("from any line on, the rest is the rest of the list", async () => {
+    const WORKSPACE = `ws_older_${run}`;
+    const NEIGHBOUR = `ws_olderb_${run}`;
+    const ch = forWorkspace(WORKSPACE);
+    const line = lineOf(WORKSPACE);
+    const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+    await insert([
+      line(secondsAgo(1), "newest"),
+      // One nanosecond. Each group differs in one thing that a row shows, and the last in nothing.
+      ...["", "web-1", "web-2", "web-3"].map((host) => line(at(instant), "disk check", host)),
+      ...["shop", "staging"].map((k8s_namespace) => line(at(instant), "disk check", "", { k8s_namespace, k8s_pod: "db-0" })),
+      ...["a|b", "a", "é", "É", "x".repeat(40_000)].map((body) => line(at(instant), body)),
+      line(at(instant), "disk check", "", { service: "cron" }),
+      line(at(instant), "disk check", "", { severity_number: 17, severity_text: "ERROR" }),
+      line(at(instant), "disk check", "", { severity_number: 10 }),
+      line(at(instant), "disk check", "", { trace_id: TRACE }),
+      line(at(instant), "", "", { prompt: "a content carrier" }),
+      ...copies(5, () => line(at(instant), "the same", "web-1")),
+      line(at(instant - BigInt(1)), "one nanosecond older"),
+      line(at(instant + BigInt(1)), "one nanosecond newer"),
+      ...copies(4, (i) => line(secondsAgo(300 + i), `older ${i}`, `web-${i % 2}`, { trace_id: i % 2 ? TRACE : "" })),
+      line(secondsAgo(3_900), "an hour and five minutes old"),
+      line(at(instant), "disk check", "theirs", { workspace_id: NEIGHBOUR }),
+      line(secondsAgo(200), "theirs", "", { workspace_id: NEIGHBOUR }),
+    ]);
+
+    const { logs } = await queryLogSearch(ch, {});
+    assert.equal(logs.length, 28);
+    assert.equal(new Set(logs.map((l) => l.id)).size, logs.length, "two lines share an id");
+    for (const [i, { id, body }] of logs.entries()) {
+      const older = await queryOlderLogs(ch, {}, id, nowMs);
+      assert.deepEqual(older?.logs, logs.slice(i + 1), `after line ${i}, ${body.slice(0, 40)}`);
+      assert.equal(older?.truncated, false);
+    }
+
+    // With a filter too, and from a line that the filter does not keep.
+    const from = logs.findIndex((l) => l.body === "the same");
+    const span = { fromMs: nowMs - 302_500, toMs: nowMs - 10_000 };
+    const filters: Filter[] = [
+      { q: "disk" }, { minSeverity: "error" }, { service: "cron" }, { namespace: "staging" }, { pod: "db-0" },
+      { host: "web-1" }, { onTraceOnly: true }, { rangeMs: HOUR_MS }, { span }, { host: "web-1", q: "same", span },
+    ];
+    for (const filter of filters) {
+      const kept = new Set((await queryLogSearch(ch, filter)).logs.map((l) => l.id));
+      assert.ok(kept.size > 0 && kept.size < logs.length, `${JSON.stringify(filter)} keeps all or nothing, and proves nothing`);
+      for (const i of [0, from]) {
+        const older = await queryOlderLogs(ch, filter, logs[i].id, nowMs);
+        assert.deepEqual(older?.logs.map((l) => l.id), logs.slice(i + 1).map((l) => l.id).filter((id) => kept.has(id)), `${JSON.stringify(filter)} after line ${i}`);
+      }
+    }
+
+    // "Last hour" is the hour before the list was read, and not before the button was pressed.
+    const bodies = async (clock: number) => (await queryOlderLogs(ch, { rangeMs: HOUR_MS }, logs[0].id, clock))?.logs.map((l) => l.body);
+    assert.ok((await bodies(nowMs - 600_000))?.includes("an hour and five minutes old"));
+    assert.ok(!(await bodies(nowMs))?.includes("an hour and five minutes old"));
+
+    // A position is only a place in one's own lines, whoever's line it is, and also when no line is there.
+    const [theirs] = (await queryLogSearch(forWorkspace(NEIGHBOUR), { host: "theirs" })).logs;
+    const gone = theirs.id.replace(/[0-9a-f]{32}-0$/, `${"0".repeat(32)}-0`);
+    const older = logs.slice(logs.findIndex((l) => l.body === "one nanosecond older"));
+    for (const id of [theirs.id, gone]) {
+      assert.deepEqual((await queryOlderLogs(ch, {}, id, nowMs))?.logs, older, "it goes on after that nanosecond");
+    }
+    for (const id of ["", "nonsense", logs[0].id.replace(/-0$/, "-9999999999"), logs[0].id.replace(/-0$/, "--1")]) {
+      assert.equal(await queryOlderLogs(ch, {}, id, nowMs), undefined, id);
+    }
+  });
+
+  await t.test("page after page while lines arrive, with more than a page of them in one nanosecond", async () => {
+    const WORKSPACE = `ws_olderc_${run}`;
+    const ch = forWorkspace(WORKSPACE);
+    const line = lineOf(WORKSPACE);
+    const stored = [
+      ...copies(90, (i) => line(secondsAgo(1 + (i % 7)), `new ${i}`, `web-${i % 3}`)),
+      ...copies(LOG_SEARCH_CAP + 60, (i) => line(at(instant), `burst ${i % 130}`, `web-${i % 4}`)),
+      ...copies(LOG_SEARCH_CAP + 30, () => line(at(instant), "burst the same")),
+      ...copies(150, (i) => line(secondsAgo(200 + (i % 11)), `old ${i}`)),
+    ];
+    await insert(stored);
+
+    const first = await queryLogSearch(ch, {});
+    const pages = [first.logs];
+    const later: string[] = [];
+    for (let more = first.truncated; more; ) {
+      const last = pages.at(-1)!.at(-1)!;
+      const n = pages.length;
+      // Before the position and so not on a later page: newer, and first in the last line's nanosecond.
+      // After it: a copy of the last line, last in its nanosecond, and older than all.
+      const lastNs = BigInt(last.id.split("-")[0]);
+      await insert([
+        line(secondsAgo(0), `came newer ${n}`),
+        line(at(lastNs), `!came first ${n}`),
+        line(at(lastNs), last.body, last.host),
+        line(at(lastNs), `came last ${n}`, "", { k8s_pod: "zz" }),
+        line(secondsAgo(900 + n), `came oldest ${n}`),
+      ]);
+      later.push(looks(last), `came last ${n}`, `came oldest ${n}`);
+      const next = await queryOlderLogs(ch, {}, last.id, first.nowMs);
+      assert.ok(next && next.logs.length > 0);
+      if (next.truncated) assert.equal(next.logs.length, LOG_SEARCH_CAP);
+      pages.push(next.logs);
+      more = next.truncated;
+    }
+
+    const read = pages.flat();
+    assert.ok(pages.length >= 4, `${pages.length} pages end nowhere inside the burst`);
+    assert.equal(new Set(read.map((l) => l.id)).size, read.length, "a line came twice, or two of them share a key");
+    const count = (names: string[]) => names.sort().join("\n");
+    const seen = read.map((l) => (/^came/.test(l.body) ? l.body : looks(l)));
+    const expected = stored.map((row) => [Date.parse(`${row.timestamp.slice(0, 23).replace(" ", "T")}Z`), "", "info", row.service, "", "", row.resource_attributes["host.name"] ?? "", row.body].join("|"));
+    assert.equal(count(seen), count([...expected, ...later]));
+    assert.deepEqual(read.map((l) => l.ts), read.map((l) => l.ts).sort((a, b) => b - a));
+  });
+});
+
 // One line, opened (`queryLogLine`). Log rows have no key, so what is proven here
 // is that an id from the list finds exactly the rows it can mean, in this
 // workspace only, and that two rows nobody can tell apart are both answered.
@@ -755,10 +892,10 @@ test("one line opens whole against a seeded ClickHouse", async (t) => {
 
   await t.test("a content carrier does not open, and an odd id is no error", async () => {
     // The print of an empty line of this service, as the store itself computes it.
-    const md5 = createHash("md5").update("9|INFO|shop||").digest("hex");
+    const md5 = createHash("md5").update("9|INFO|shop|it-ns|||").digest("hex");
     assert.equal(await a.getLogLine(`${ns + BigInt(5)}--${md5}-0`), undefined);
     // Its falsifier: the same recipe finds a line that has a body.
-    const twice = createHash("md5").update("9|INFO|shop||twice").digest("hex");
+    const twice = createHash("md5").update("9|INFO|shop|it-ns|||twice").digest("hex");
     assert.equal((await a.getLogLine(`${ns + BigInt(3)}--${twice}-0`))?.total, 3);
     for (const trace of ["'; DROP TABLE x; --", "a\0b", "%00", "{workspace_id:String}"]) {
       assert.equal(await a.getLogLine(`${ns}-${trace}-${md5}-0`), undefined);

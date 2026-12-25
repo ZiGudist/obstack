@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { IssuesLive } from "@/components/issues/IssuesLive";
 import { IssuesMock } from "@/components/issues/IssuesMock";
+import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { nothingHasArrived } from "@/server/onboarding";
+import { queryRows } from "@/server/postgres";
 import { listIssues } from "@/server/queries/issues";
 import { getSessionContext } from "@/server/session";
 
@@ -31,5 +34,6 @@ export default async function IssuesPage() {
   if (!session) redirect("/login");
 
   const { issues, total } = await listIssues(forWorkspace(session.workspaceId));
+  if (total === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) return <NothingYetPage title="Issues" />;
   return <IssuesLive issues={issues} total={total} />;
 }

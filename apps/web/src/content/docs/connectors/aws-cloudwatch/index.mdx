@@ -65,7 +65,7 @@ aws lambda create-function \
   --runtime nodejs24.x \
   --timeout 60 \
   --memory-size 256 \
-  --environment "Variables={OBSTACK_INGEST_URL=$OBSTACK_INGEST_ENDPOINT/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
+  --environment "Variables={OBSTACK_INGEST_URL=${OBSTACK_INGEST_ENDPOINT%/}/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
 
 # 3. let CloudWatch Logs invoke it for one log group
 aws lambda add-permission \

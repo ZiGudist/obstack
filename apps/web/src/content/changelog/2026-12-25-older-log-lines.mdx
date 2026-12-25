@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Read on in Logs, to the oldest line",
+};
+
+Logs showed the newest 200 lines that match and said that there are more. Now a button at the end of the list loads the next 200, as often as you press it, until the oldest line of the chosen time. It works with every filter and in the demo. No line comes twice and none is left out, also when a sender gives thousands of lines the same time and while new ones arrive. "Last 6h" stays the six hours before you opened the list, however long you read, and lines that you opened stay open. After the last line, the page says that there are no older ones. A changed filter and the refresh button start at the newest line again. The agent and MCP clients can read on too: `search_logs` takes the id of the last line they have. Lines that differ only in their namespace or server now open each on their own.

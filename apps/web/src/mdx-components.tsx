@@ -90,7 +90,7 @@ const components: MDXComponents = {
     />
   ),
   code: (props) => (
-    <code className="rounded-[3px] font-mono text-ink [&:not(pre_&)]:text-[12px]" {...props} />
+    <code className="rounded-[3px] font-mono text-ink [&:not(pre_&)]:text-[12px] [&:not(pre_&)]:break-words" {...props} />
   ),
   // remark-gfm's tables (next.config.ts). They scroll inside their own box
   // rather than widening the page.

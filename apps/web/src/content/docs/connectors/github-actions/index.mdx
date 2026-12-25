@@ -76,9 +76,8 @@ re-run job is a new deploy.
 
 In your repository, open **Settings → Secrets and variables → Actions** and add:
 
-- the **variable** `OBSTACK_INGEST_URL`: the HTTP address of your ingest. **No slash
-  at the end.** With one, the step is green and nothing is recorded, because `curl`
-  does not follow the redirect it gets.
+- the **variable** `OBSTACK_INGEST_URL`: the HTTP address of your ingest, with no path
+  after it.
 - the **secret** `OBSTACK_API_KEY`: your obstack API key.
 
 {/* recipe:start — the e2e drive extracts the `run:` block below and executes it verbatim against a real ingest (S7.2 T7); edit the step, and the proof runs the edit. */}
@@ -90,7 +89,7 @@ In your repository, open **Settings → Secrets and variables → Actions** and 
     OBSTACK_INGEST_URL: ${{ vars.OBSTACK_INGEST_URL }}
     OBSTACK_API_KEY: ${{ secrets.OBSTACK_API_KEY }}
   run: |
-    curl -fsS -X POST "$OBSTACK_INGEST_URL/v1/changes" \
+    curl -fsS -X POST "${OBSTACK_INGEST_URL%/}/v1/changes" \
       -H "Authorization: Bearer $OBSTACK_API_KEY" \
       -H "Content-Type: application/json" \
       -d "$(jq -cn --arg sha "$(printf '%.7s' "$GITHUB_SHA")" --arg who "$GITHUB_ACTOR" \

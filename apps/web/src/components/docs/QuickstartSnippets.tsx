@@ -4,7 +4,7 @@ import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 
 /**
  * The two things a docs page may NOT spell for itself (D322): the quickstart's
- * three snippets, and the SDK environment table they come from.
+ * snippets, and the SDK environment table they come from.
  *
  * `src/content/docs/README.md` states the rule and `Quickstart.test.ts`
  * enforces it — no line of the corpus may carry an install command or an
@@ -30,8 +30,8 @@ const QUOTE =
 const CODE = "rounded-[3px] font-mono text-[12px] text-ink";
 
 /**
- * The three tabs, stacked — the docs have no tab bar because a reader who
- * cannot click is a reader who scrolls, and a printed page shows all three.
+ * The tabs, stacked — the docs have no tab bar because a reader who
+ * cannot click is a reader who scrolls, and a printed page shows them all.
  *
  * The addresses are the compose defaults (`@/lib/ingest-endpoint`, D215), so
  * the snippets are copy-pasteable against a `docker compose up` install with
@@ -71,8 +71,8 @@ export function QuickstartSnippets() {
       <h3 className={H3}>obstack&apos;s own SDKs</h3>
       <p className={P}>
         obstack-py and obstack-js are not on PyPI and npm yet. What is there under those names is an
-        empty placeholder. If you have a checkout of the obstack repository, you can install them
-        from it:
+        empty placeholder. Until then, install them from the repository. You need Git, and Node.js 20
+        or Python 3.10 or newer:
       </p>
       <pre className={PRE}>{SDK_FROM_SOURCE}</pre>
       <h3 className={H3}>If your deployment publishes gRPC only</h3>

@@ -959,7 +959,7 @@ const QUICKSTART = `(() => {
   return {
     badge: text.includes("SAMPLE DATA"),
     waiting: text.includes("waiting for data"),
-    issued: text.includes("Key issued"),
+    issued: text.includes("The key is shown once"),
     received: text.includes("first trace received"),
     placeholder: snippet.includes("<OBSTACK_API_KEY>"),
     bearer: /OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20\\S+/.test(snippet),
@@ -1277,8 +1277,8 @@ try {
   const aliceEmpty = await alice.goto("/app/traces", `!!document.querySelector("main")`).then(() => alice.evaluate(STATE));
   check(
     "a workspace nobody has sent telemetry to is honestly empty, not seeded with anything",
-    aliceEmpty.header?.endsWith("0 of 0 traces") && aliceEmpty.text.includes("No traces match these filters"),
-    aliceEmpty.header,
+    aliceEmpty.text.includes("Nothing has arrived yet") && aliceEmpty.text.includes("Open the Quickstart"),
+    aliceEmpty.text.slice(0, 200),
   );
 
   // ------------------------------------------------------------- seeding
@@ -1612,14 +1612,14 @@ try {
   const bobTraces = await bob.goto("/app/traces", `!!document.querySelector("main")`).then(() => bob.evaluate(STATE));
   check(
     "bob's traces list is the honest empty state, not alice's data",
-    bobTraces.header?.endsWith("0 of 0 traces") && bobTraces.text.includes("No traces match these filters"),
-    bobTraces.header,
+    bobTraces.rows === 0 && bobTraces.text.includes("Nothing has arrived yet"),
+    `${bobTraces.rows} rows`,
   );
   const bobLogs = await bob.goto("/app/logs", `!!document.querySelector("main")`).then(() => bob.evaluate(STATE));
   check(
     `bob's logs are empty too, though ${a.renderableLogs} renderable rows exist in the store`,
-    bobLogs.header?.startsWith("0 shown") && bobLogs.text.includes("No log lines match"),
-    bobLogs.header,
+    bobLogs.rows === 0 && bobLogs.text.includes("Nothing has arrived yet"),
+    `${bobLogs.rows} rows`,
   );
   const bobSearch = await pageFor(bob, `/app/traces?q=${SPAN_PROMPT_TOKEN}`);
   check(
@@ -1628,28 +1628,23 @@ try {
     `${rowsIn(bobSearch.html)} row(s)`,
   );
 
-  // S6.4 (D461): PLACED HERE, and it can only be here. The one seeding
-  // definition is one shape seeded twice (D135), so the moment bob's workspace
-  // is seeded he holds the same two LLM spans she does — the priced one and the
-  // unpriced one — and the zero-calls empty state stops being true of anybody.
-  // This window, after his signup and before his seed, is the only place the
-  // drive can read it, and reading it here also costs nothing: a workspace with
-  // no LLM span in it is exactly what the sentence is about.
+  // Here, between his signup and his seed, because it is the only time that his
+  // workspace has no LLM call.
   const bobCosts = await pageFor(bob, "/app/costs");
   check(
-    "and his cost page states that no LLM call has been traced in his workspace, rather than a $0.00 he never spent (D13/D461)",
+    "and his cost page says that nothing has arrived, rather than a $0.00 he never spent (D13/D461)",
     bobCosts.status === 200 &&
-      bobCosts.html.includes("No LLM calls in this workspace") &&
-      bobCosts.html.includes("traces in the last 24 hours.") &&
+      bobCosts.html.includes("Nothing has arrived yet") &&
+      !bobCosts.html.includes("$0.00") &&
       !bobCosts.html.includes("SAMPLE DATA"),
-    `HTTP ${bobCosts.status} · badge ${bobCosts.html.includes("SAMPLE DATA")} · ` +
-      `${bobCosts.html.match(/No LLM calls[^<]*/)?.[0] ?? "no empty sentence"}`,
+    `HTTP ${bobCosts.status} · badge ${bobCosts.html.includes("SAMPLE DATA")}`,
   );
 
   // On /app/traces, which is the surface alice's view was saved on — a menu on
   // the other surface would be empty for a reason that has nothing to do with
-  // tenancy.
-  await bob.goto("/app/traces", `!!document.querySelector("main")`);
+  // tenancy. With a filter, because without one a page that nothing was ever sent to
+  // says so and has no menu.
+  await bob.goto("/app/traces?status=error", `!!document.querySelector("main")`);
   await bob.evaluate(clickText("saved views"));
   await bob.waitFor(`document.body.textContent.includes("save current filters")`);
   await sleep(600);
@@ -2016,7 +2011,7 @@ try {
   step("she issues a key on that page, and the snippet she copies IS what carries it (D115/D201)");
   must(await alice.evaluate(clickText("Issue a key")), "the quickstart has no issue affordance");
   must(
-    await alice.waitFor(`document.body.textContent.includes("Key issued")`, 20_000),
+    await alice.waitFor(`document.body.textContent.includes("The key is shown once")`, 20_000),
     "the quickstart never confirmed an issued key",
   );
   const issued = await alice.evaluate(QUICKSTART);
@@ -3243,9 +3238,8 @@ try {
   const overview = await pageFor(alice, "/app");
   /** The watch slot's own HTML: from the anchor the product tour spotlights to
    *  the end of the page region, which is where it ends (it is the last thing
-   *  in `<main>`). `/app` carries SAMPLE chips of its own ABOVE this slot and
-   *  Next's flight payload restates all of them BELOW `</main>`, so both bounds
-   *  are load-bearing and every claim here is about the SLICE (S6.2-L3). */
+   *  in `<main>`). Next's flight payload restates the page BELOW `</main>`, so
+   *  both bounds are load-bearing and these claims are about the SLICE (S6.2-L3). */
   const watchSlice = (html) => (html.split('data-tour="watches"')[1] ?? "").split("</main>")[0];
   const watch = watchSlice(overview.html);
   check(
@@ -3264,10 +3258,9 @@ try {
     widgetTitles.slice(1).filter((title) => watch.includes(title)).join(", "),
   );
   check(
-    "nothing in that slice claims to be sample content, while the same page above it still does — which is what makes the absence a fact about the slot (D21/F6)",
-    !watch.includes("still renders sample content") &&
-      overview.html.includes("still renders sample content"),
-    `slice ${labelHits(watch, "still renders sample content")} · page ${labelHits(overview.html, "still renders sample content")}`,
+    "and nothing on her overview is sample content any more (D21/F6)",
+    overview.html.includes("top errors") && !overview.html.includes("sample content"),
+    `top errors ${overview.html.includes("top errors")} · sample ${labelHits(overview.html, "sample content")}`,
   );
 
   step("and for the other stranger the same three URLs are empty — in the words D436 ruled, never hers (D142)");
@@ -3291,14 +3284,14 @@ try {
     `HTTP ${bobBoard.status} · sentence ${bobBoard.html.includes("no dashboard with this id in your workspace")} · ` +
       `${labelHits(bobBoard.html, aliceLabel)}× ${aliceLabel}`,
   );
-  const bobWatch = watchSlice((await pageFor(bob, "/app")).html);
+  // None of his keys ever carried anything: his rows were put into the store directly.
+  const bobOverview = (await pageFor(bob, "/app")).html;
   check(
-    "and his overview's watch slot is the empty state, in the very slice hers renders a widget in",
-    bobWatch.includes("nothing pinned to the overview yet — pin a widget from any dashboard") &&
-      !bobWatch.includes("pinned from your dashboards · 1") &&
-      labelHits(bobWatch, aliceLabel) === 0,
-    `sentence ${bobWatch.includes("nothing pinned to the overview yet")} · ` +
-      `${labelHits(bobWatch, aliceLabel)}× ${aliceLabel} in his slice`,
+    "and his overview says that nothing has arrived, where hers renders a widget",
+    bobOverview.includes("Nothing has arrived yet") &&
+      !bobOverview.includes("pinned from your dashboards · 1") &&
+      labelHits(bobOverview, aliceLabel) === 0,
+    `sentence ${bobOverview.includes("Nothing has arrived yet")} · ${labelHits(bobOverview, aliceLabel)}× ${aliceLabel}`,
   );
 
   const acceptedAfter = await acceptedOnTheirKeys();

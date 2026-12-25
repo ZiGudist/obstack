@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { ReadTimeout } from "@/server/telemetry-store";
-import { queryLogSearch } from "./logs";
+import { queryLogSearch, queryOlderLogs } from "./logs";
 
 // run with: npm test --workspace apps/web
 //
@@ -76,6 +76,14 @@ test("servers that took too long are null, and are not read again with the next 
   const next = await queryLogSearch(ch, { host: "web-1", service: "nginx" });
   assert.deepEqual([next.servers, next.late, next.services, next.pods], [null, undefined, EVERY.services, EVERY.pods]);
   assert.equal(listed(), 1);
+});
+
+test("the older lines are read alone: not the servers again, and not the other filters", async () => {
+  const { ch, reads } = store("ws_older", async () => WITH_SERVERS);
+  await (await queryLogSearch(ch, {})).late;
+  assert.equal(reads.length, 2);
+  assert.deepEqual(await queryOlderLogs(ch, {}, `1-t1-${"0".repeat(32)}-0`, 5), { logs: [], truncated: false, nowMs: 5 });
+  assert.equal(reads.length, 2);
 });
 
 test("a failure of the servers' read takes nothing else away", async (t) => {

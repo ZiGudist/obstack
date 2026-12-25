@@ -71,3 +71,12 @@ export async function getOnboardingStatus(
   const first = traces[0];
   return { arrived: true, firstTrace: first ? { id: first.id } : null, asOf };
 }
+
+/**
+ * For a page that has nothing to show: is that because nothing was ever sent? The same
+ * predicate as `arrived` above, on its own, so a page asks it only when it is empty.
+ */
+export async function nothingHasArrived(workspaceId: string, query: QueryRows): Promise<boolean> {
+  const health = await getIngestHealth(workspaceId, query);
+  return health.keys.every((key) => key.lastEventAt === null);
+}

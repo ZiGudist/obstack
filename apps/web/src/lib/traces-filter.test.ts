@@ -8,6 +8,7 @@ import {
   PAGE_PARAM,
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
+  onlyTraceRange,
   parseTracesUrl,
   toTraceFilter,
   traceRangeMs,
@@ -276,3 +277,11 @@ test("the page parameter is this surface's PAGE_PARAM, never a second literal (D
 // The bar's URL-echo reconciliation is asserted in `use-filter-url-sync.test.ts`
 // (D72): the rule is shared with `/app/logs` now, so its cases live with the
 // module rather than with one surface's vocabulary.
+
+test("an empty list is told apart from one that a filter emptied", () => {
+  assert.equal(onlyTraceRange(EMPTY_TRACES_FILTERS), true);
+  assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, range: "1h", page: 3 }), true);
+  for (const narrowed of [{ q: "x" }, { status: "error" }, { service: "api" }, { model: "m" }, { minMs: 1000 }, { minCost: 0.1 }, { maxCost: 0 }] as const) {
+    assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, ...narrowed }), false, JSON.stringify(narrowed));
+  }
+});

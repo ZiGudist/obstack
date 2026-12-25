@@ -6,8 +6,8 @@ export const frontmatter = {
 
 # Self-host obstack
 
-obstack is free to run yourself, with no plans, no quotas and nothing to buy. You need Docker with Compose 2.24 or newer, and about
-3 GB of free memory.
+obstack is free to run yourself, with no plans, no quotas and nothing to buy. You need Git,
+and Docker with Compose 2.24 or newer and at least 3 GB of memory.
 
 ## Install
 
@@ -16,8 +16,10 @@ git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/inst
 ```
 
 This writes new random passwords to `obstack/deploy/self-host/.env`, builds the images
-from source and starts them. The first build takes a few minutes. Then open
-`http://localhost:3000` and sign up.
+from source and starts them. The first build takes a few minutes. Then create your account
+at `http://localhost:3000/signup`.
+
+If a port is taken, it stops before the build and says which line of `.env` to change.
 
 Every command below runs in the folder that holds `.env`: `obstack/deploy/self-host`.
 
@@ -25,15 +27,7 @@ Every command below runs in the folder that holds `.env`: `obstack/deploy/self-h
 
 Open **Quickstart** in the menu and press **Issue a key**. The page shows how to
 connect your app, and waits for its first trace. To check the install before you touch
-your app, send one by hand:
-
-```bash
-KEY=ok_live_...   # the key you just issued
-hex() { od -An -N$1 -tx1 /dev/urandom | tr -d ' \n'; }
-curl http://localhost:4318/v1/traces \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeSpans":[{"spans":[{"traceId":"'$(hex 16)'","spanId":"'$(hex 8)'","name":"my first trace","kind":2,"startTimeUnixNano":"'$(date +%s)'000000000","endTimeUnixNano":"'$(date +%s)'500000000"}]}]}]}'
-```
+your app, choose **Test with curl** there and paste the command into a terminal.
 
 It appears under **Traces** within a few seconds.
 

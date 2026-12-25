@@ -9,7 +9,7 @@ import {
   logRangeMs,
   type LogSpan,
 } from "@/lib/logs-filter";
-import { parseLogLineId } from "@/lib/log-line";
+import { parseLogLineId, type LogLineKey } from "@/lib/log-line";
 import type { Severity } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { Kept } from "@/server/kept";
@@ -22,15 +22,20 @@ import { splitSearchTerms } from "./traces";
  * not a widening of it: nothing here joins a trace, and the rows this surface
  * renders are mostly rows no trace ever claims.
  *
- * D44 (sub-ruling): this surface does NOT paginate. It is a capped window —
- * `LOG_SEARCH_CAP` rows, fetched one past the cap so truncation is a fact
- * rather than an inference (the S2.2 E3 nearby-logs precedent). The header
- * states the rendered count, the applied bound and the truncation marker; it
- * never claims a row it did not render (D13/D21).
+ * It is read a part at a time, newest first: `queryLogSearch` for the newest
+ * `LOG_SEARCH_CAP` lines, and `queryOlderLogs` for as many again after a line
+ * that is on the page already. That line is the position. There are no page
+ * numbers, because new lines come in at the front and would move them, and no
+ * total, because counting a window means reading all of it.
+ *
+ * Every part is fetched one past the cap, so truncation is a fact rather than an
+ * inference (the S2.2 E3 nearby-logs precedent). The header states the rendered
+ * count, the applied bound and the truncation marker; it never claims a row it
+ * did not render (D13/D21).
  */
 
 /**
- * The rendered-row cap. `queryLogSearch` fetches `LOG_SEARCH_CAP + 1` and
+ * How many lines one read answers with. It fetches `LOG_SEARCH_CAP + 1`, and
  * `capLogRows` is the ONE place that slices to the cap and decides truncation,
  * from the same length check — a bare `=== LOG_SEARCH_CAP` count could never
  * tell "there is more" from "there was exactly that many" (E3).
@@ -193,28 +198,81 @@ function freeTextClauses(termCount: number): string {
   return sql;
 }
 
+const HOST = "resource_attributes['host.name']";
+const HOST_PG = "coalesce(resource_attributes ->> 'host.name', '')";
+
 /**
  * What a row shows apart from its time and its trace, as one short value. The
- * list computes it for the rows it keeps, and `queryLogLine` for the rows at one
- * time, with the same expression.
+ * list computes it for the rows it keeps, and `ONE_LINE` for the rows at one
+ * time, with the same expression. The body is last, so that a '|' in it is not
+ * taken for the end of a name.
  */
-const LINE_PRINT = `lower(hex(MD5(concat(toString(severity_number), '|', severity_text, '|', service, '|', k8s_pod, '|', body))))`;
-const LINE_PRINT_PG = `md5(concat(severity_number, '|', severity_text, '|', service, '|', k8s_pod, '|', body))`;
+const linePrint = (host: string) =>
+  `lower(hex(MD5(concat(toString(severity_number), '|', severity_text, '|', service, '|', k8s_namespace, '|', k8s_pod, '|', ${host}, '|', body))))`;
+const linePrintPg = (host: string) =>
+  `md5(concat(severity_number, '|', severity_text, '|', service, '|', k8s_namespace, '|', k8s_pod, '|', ${host}, '|', body))`;
 
 /**
  * The ORDER BY is TOTAL over what the cap sees, and has to be: `obstack.logs`
  * has no unique key, so under a bare `ORDER BY timestamp DESC` two rows sharing
  * a timestamp come back in physical order — not stable across a merge — and the
  * slice below would keep a different row each time with no new data (the same
- * hazard LOGS_SQL's tiebreak chain closes in `traces.ts`).
+ * hazard LOGS_SQL's tiebreak chain closes in `traces.ts`). It names everything a
+ * row shows, so rows it cannot tell apart look the same, and it does not matter
+ * which of them comes first.
  */
-const ROW_ORDER = "timestamp DESC, trace_id, k8s_pod, body, service, severity_number, severity_text, k8s_namespace";
+const WITHIN_INSTANT = "trace_id, k8s_pod, body, service, severity_number, severity_text, k8s_namespace";
+const ROW_ORDER = `timestamp DESC, ${WITHIN_INSTANT}, host`;
 
 /** The end of a window that has one (`LogFilter.span`), as one more clause. */
 const UNTIL = `
       AND timestamp < fromUnixTimestamp64Milli({until_ms:Int64})`;
 const UNTIL_PG = `
       AND timestamp < {until_ms:Int64} * 1000000`;
+
+/**
+ * The stored lines an id can mean (`parseLogLineId`). Time, workspace and trace are
+ * the start of ClickHouse's sorting key, and time and workspace are Postgres's
+ * index, so both go straight to the lines of one nanosecond. The content-carrier
+ * rule is the list's: what it does not render cannot be named either.
+ */
+const ONE_LINE = `workspace_id = {workspace_id:String}
+  AND timestamp = fromUnixTimestamp64Nano({at_ns:Int64})
+  AND trace_id = {trace_id:String}
+  AND ${NOT_CONTENT_CARRIER}
+  AND ${linePrint(HOST)} = {print:String}`;
+const ONE_LINE_PG = `workspace_id = {workspace_id:String}
+  AND timestamp = {at_ns:Int64}
+  AND trace_id = {trace_id:String}
+  AND ${NOT_CONTENT_CARRIER}
+  AND ${linePrintPg(HOST_PG)} = {print:String}`;
+
+/**
+ * From one line on in `ROW_ORDER`, as one more clause. The time stands alone at the
+ * front, because by it both stores pass over what is newer without reading it. The
+ * rest decides within that nanosecond, where a sender can have written more lines
+ * than fit on a page. The text of the line is not in its id, so it is taken from
+ * the stored line; without one, the list goes on after that nanosecond.
+ *
+ * It starts at the line and not after it, because others can look the same.
+ */
+const FROM_LINE = `
+      AND timestamp <= fromUnixTimestamp64Nano({at_ns:Int64})
+      AND (timestamp < fromUnixTimestamp64Nano({at_ns:Int64})
+        OR (${WITHIN_INSTANT}, ${HOST}) >= (SELECT ${WITHIN_INSTANT}, ${HOST} FROM obstack.logs WHERE ${ONE_LINE} LIMIT 1))`;
+const FROM_LINE_PG = `
+      AND timestamp <= {at_ns:Int64}
+      AND (timestamp < {at_ns:Int64}
+        OR (${WITHIN_INSTANT}, ${HOST_PG}) >= (SELECT ${WITHIN_INSTANT}, ${HOST_PG} FROM telemetry.logs WHERE ${ONE_LINE_PG} LIMIT 1))`;
+
+/**
+ * Of the lines that look the same, `seen` are on the page already. They come first,
+ * so an offset leaves them out, and nothing but them: it counts those that `lines`,
+ * the filtered window, really has.
+ */
+const skipSeen = (lines: string) =>
+  ` OFFSET (WITH ${SEVERITY_RANK} AS severity_rank SELECT least(count(), {seen:UInt32})${lines} AND ${ONE_LINE})`;
+const skipSeenPg = (lines: string) => ` OFFSET (SELECT least(count(*), {seen:UInt32})${lines} AND ${ONE_LINE_PG})`;
 
 /**
  * The window read. `severity_rank` is referenced by name in the WHERE clause —
@@ -227,7 +285,7 @@ const UNTIL_PG = `
  * alerting/eval_log.go); `log-rule.parity.test.ts` and one fixture hold the two
  * together.
  */
-const logRowsSql = (termCount: number, span: boolean): [string, string, string] => [`
+const logRowsSql = (termCount: number, span: boolean, older = false): [string, string, string] => [`
 SELECT
     toString(toUnixTimestamp64Nano(timestamp)) AS at_ns,
     trace_id,
@@ -237,15 +295,15 @@ SELECT
     k8s_namespace,
     k8s_pod,
     host,
-    ${LINE_PRINT} AS print
+    ${linePrint("host")} AS print
 FROM (
     SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
-        resource_attributes['host.name'] AS host,
+        ${HOST} AS host,
         ${SEVERITY_RANK} AS severity_rank`,
 `
     FROM obstack.logs
     WHERE workspace_id = {workspace_id:String}
-      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})${span ? UNTIL : ""}
+      AND timestamp >= fromUnixTimestamp64Milli({since_ms:Int64})${span ? UNTIL : ""}${older ? FROM_LINE : ""}
       AND ${NOT_CONTENT_CARRIER}
       AND severity_rank >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
@@ -255,11 +313,11 @@ FROM (
       AND ({on_trace_only:UInt8} = 0 OR trace_id != '')${freeTextClauses(termCount)}`,
 `
     ORDER BY ${ROW_ORDER}
-    LIMIT {fetch_limit:UInt32}
+    LIMIT {fetch_limit:UInt32}${older ? skipSeen(logRowsSql(termCount, span)[1]) : ""}
 )
 ORDER BY ${ROW_ORDER}`];
 
-const logRowsSqlPg = (termCount: number, span: boolean): [string, string, string] => [`
+const logRowsSqlPg = (termCount: number, span: boolean, older = false): [string, string, string] => [`
 SELECT
     timestamp::text AS at_ns,
     trace_id,
@@ -268,15 +326,16 @@ SELECT
     service,
     k8s_namespace,
     k8s_pod,
-    coalesce(resource_attributes ->> 'host.name', '') AS host,
-    ${LINE_PRINT_PG} AS print
+    host,
+    ${linePrintPg("host")} AS print
 FROM (
-    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod, resource_attributes,
+    SELECT timestamp, trace_id, severity_number, severity_text, body, service, k8s_namespace, k8s_pod,
+        ${HOST_PG} AS host,
         ${SEVERITY_RANK_PG} AS severity_rank`,
 `
     FROM telemetry.logs
     WHERE workspace_id = {workspace_id:String}
-      AND timestamp >= {since_ms:Int64} * 1000000${span ? UNTIL_PG : ""}
+      AND timestamp >= {since_ms:Int64} * 1000000${span ? UNTIL_PG : ""}${older ? FROM_LINE_PG : ""}
       AND ${NOT_CONTENT_CARRIER}
       AND ${SEVERITY_RANK_PG} >= {min_rank:UInt8}
       AND ({service:String} = '' OR service = {service:String})
@@ -289,7 +348,7 @@ FROM (
       ).join("")}`,
 `
     ORDER BY ${ROW_ORDER}
-    LIMIT {fetch_limit:UInt32}
+    LIMIT {fetch_limit:UInt32}${older ? skipSeenPg(logRowsSqlPg(termCount, span)[1]) : ""}
 ) kept
 ORDER BY ${ROW_ORDER}`];
 
@@ -383,11 +442,13 @@ interface LogSearchRow {
 /**
  * `obstack.logs` has no unique key, so the id is made of what finds the line
  * again: its exact time, its trace and its print. Rows that agree on all three
- * are told apart by a count, which is only there for the render key: the store
- * cannot say which of them is which.
+ * are told apart by a count: the store cannot say which of them is which, but the
+ * page has a key for each, and `queryOlderLogs` knows how many are on it. After a
+ * line, the count goes on from there.
  */
-function toLogLines(rows: LogSearchRow[]): LogLine[] {
+function toLogLines(rows: LogSearchRow[], after?: LogLineKey): LogLine[] {
   const copies = new Map<string, number>();
+  if (after) copies.set(`${after.atNs}-${after.traceId}-${after.print}`, after.copy + 1);
   return rows.map((row) => {
     const key = `${row.at_ns}-${row.trace_id}-${row.print}`;
     const copy = copies.get(key) ?? 0;
@@ -443,9 +504,8 @@ export function logOptions(
 }
 
 /** What `logRowsSql` binds for a filter, and the clock its window is measured from. */
-function searchParams(filter: LogFilter) {
+function searchParams(filter: LogFilter, nowMs = Date.now()) {
   const terms = splitSearchTerms(filter.q ?? "");
-  const nowMs = Date.now();
   const sinceMs = filter.span?.fromMs ?? nowMs - (filter.rangeMs ?? DEFAULT_LOG_RANGE_MS);
   const params: Record<string, unknown> = {
     since_ms: sinceMs,
@@ -502,6 +562,32 @@ export async function queryLogSearch(
     ...(answer ? { servers: toServers(answer.value) } : { late: read.then(toServers) }),
     nowMs,
   };
+}
+
+/** The next lines of a list, and whether more match after them. */
+export type OlderLogs = Pick<LogSearchResult, "logs" | "truncated" | "nowMs">;
+
+/**
+ * The lines that come after one of the list, or undefined for an id that is none.
+ * `nowMs` is the clock of the list's first read: with it the window stays where it
+ * was, however long somebody reads.
+ *
+ * Only the lines: the filters' options are those of the window, and the page has them.
+ */
+export async function queryOlderLogs(
+  ch: ScopedClickHouse,
+  filter: LogFilter,
+  after: string,
+  nowMs: number,
+): Promise<OlderLogs | undefined> {
+  const line = parseLogLineId(after);
+  if (!line) return undefined;
+  const { params, terms, span } = searchParams(filter, nowMs);
+  const rows = await ch.queryRows<LogSearchRow>(
+    forStore(logRowsSql(terms, span, true).join(""), logRowsSqlPg(terms, span, true).join("")),
+    { ...params, at_ns: line.atNs, trace_id: line.traceId, print: line.print, seen: line.copy + 1 },
+  );
+  return { ...capLogRows(toLogLines(rows, line)), nowMs };
 }
 
 const toSource = (row: ServerRow) => ({ namespace: row.k8s_namespace, service: row.service, pod: row.k8s_pod, host: row.host });
@@ -605,12 +691,6 @@ export interface LogLineMatches {
 /** How many of the lines that fit one id are read. */
 export const LINE_MATCH_CAP = 20;
 
-/**
- * Time, workspace and trace are the start of ClickHouse's sorting key, and time
- * and workspace are Postgres's index, so both go straight to the lines of one
- * nanosecond. The content-carrier rule is the list's: what it does not render
- * cannot be opened either.
- */
 const LINE_SQL = `
 SELECT
     trace_id,
@@ -625,11 +705,7 @@ SELECT
     resource_attributes,
     count() OVER () AS total
 FROM obstack.logs
-WHERE workspace_id = {workspace_id:String}
-  AND timestamp = fromUnixTimestamp64Nano({at_ns:Int64})
-  AND trace_id = {trace_id:String}
-  AND ${NOT_CONTENT_CARRIER}
-  AND ${LINE_PRINT} = {print:String}
+WHERE ${ONE_LINE}
 ORDER BY span_id, k8s_namespace, k8s_container
 LIMIT {fetch_limit:UInt32}`;
 
@@ -647,11 +723,7 @@ SELECT
     resource_attributes,
     count(*) OVER () AS total
 FROM telemetry.logs
-WHERE workspace_id = {workspace_id:String}
-  AND timestamp = {at_ns:Int64}
-  AND trace_id = {trace_id:String}
-  AND ${NOT_CONTENT_CARRIER}
-  AND ${LINE_PRINT_PG} = {print:String}
+WHERE ${ONE_LINE_PG}
 ORDER BY span_id, k8s_namespace, k8s_container
 LIMIT {fetch_limit:UInt32}`;
 

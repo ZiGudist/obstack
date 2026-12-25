@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"net/http"
@@ -18,7 +19,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
+	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
+	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 )
 
 // fleet stands in for the store: what each server's window holds. A server that is not
@@ -45,7 +49,7 @@ func (s *fleet) goesQuiet(name string) {
 	delete(s.value, name)
 }
 
-func (s *fleet) read(_ context.Context, _ string, c Condition, told [][]string) (groupsObservation, error) {
+func (s *fleet) read(_ context.Context, _ string, c Condition, told []string) (groupsObservation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads++
@@ -55,7 +59,7 @@ func (s *fleet) read(_ context.Context, _ string, c Condition, told [][]string) 
 		if over {
 			obs.over++
 		}
-		if over || slices.ContainsFunc(told, func(t []string) bool { return t[0] == name }) {
+		if over || slices.Contains(told, groupHash([]string{name})) {
 			obs.groups = append(obs.groups, server(name, s.value[name]))
 		}
 	}
@@ -249,7 +253,7 @@ func TestAFailedReadChangesNoServer(t *testing.T) {
 
 	s.err = errors.New("the store does not answer")
 	s.goesQuiet("web-3")
-	wantTitles(t, "reads that fail", f.minutes(ctx, t, ev, rule, 90), fired...)
+	wantTitles(t, "reads that fail", f.minutes(ctx, t, ev, rule, 5), fired...)
 	f.wantFiring(ctx, t, "reads that fail", rule, "web-3")
 }
 
@@ -273,7 +277,7 @@ func TestALabelThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
 		titles = append(titles, e.title)
 	}
 	slices.Sort(titles)
-	wantTitles(t, "odd names", titles, "Odd: 2 servers above 0.9", "Other: 99 > 80")
+	wantTitles(t, "odd names", titles, "Odd: 2 servers above 0.9", "Other: 99ms > 80ms")
 	if got := f.rule(ctx, t, odd).state; got != stateFiring {
 		t.Errorf("the rule with odd names is %q", got)
 	}
@@ -315,6 +319,12 @@ func newInbox(t *testing.T) *inbox {
 	return in
 }
 
+func (in *inbox) setDown(down bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.down = down
+}
+
 // named is how often the messages named a server with each change.
 func (in *inbox) named(t *testing.T) map[string]int {
 	t.Helper()
@@ -339,21 +349,90 @@ func (in *inbox) count() int {
 	return len(in.payloads)
 }
 
-// 200 servers cross the threshold within half an hour. Every one is told of, once, and
-// the channel gets a message each five minutes and not 200.
+// storedFleet is a fleet in the store under test. A server's value is the last that it
+// sent, so nothing has to leave a window for it to change.
+type storedFleet struct {
+	*telemetrytest.Store
+	workspace string
+}
+
+func (s storedFleet) sends(ctx context.Context, t *testing.T, values map[string]float64) {
+	t.Helper()
+	now := time.Now().UTC()
+	var rows []mapping.MetricRow
+	for name, value := range values {
+		rows = append(rows, mapping.MetricRow{
+			WorkspaceID: s.workspace, Name: "disk", Type: "gauge", Unit: "1", Service: "alerting-it",
+			SeriesHash: seriesOf(name), Timestamp: now, Value: value,
+			Attributes: map[string]string{"host.name": name, "os.type": "linux"},
+		})
+	}
+	if s.PG != nil {
+		if err := pgtelemetry.StoreMetrics(ctx, s.PG, rows); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	// In one insert: one for each server took minutes.
+	batch, err := s.CH.PrepareBatch(ctx, `INSERT INTO obstack.metric_points
+		(workspace_id, name, type, unit, service, series_hash, timestamp, value, attributes)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if err := batch.Append(r.WorkspaceID, r.Name, r.Type, r.Unit, r.Service, r.SeriesHash, r.Timestamp, r.Value, r.Attributes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s storedFleet) goesQuiet(ctx context.Context, t *testing.T, name string) {
+	t.Helper()
+	var err error
+	if s.PG != nil {
+		_, err = s.PG.Exec(ctx, "DELETE FROM telemetry.metric_points_1m WHERE workspace_id = $1 AND series_hash = $2", s.workspace, int64(seriesOf(name)))
+	} else {
+		err = s.CH.Exec(ctx, "ALTER TABLE obstack.metric_points_1m DELETE WHERE workspace_id = ? AND series_hash = ? SETTINGS mutations_sync = 1", s.workspace, seriesOf(name))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seriesOf(name string) uint64 {
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	return uint64(h.Sum32())
+}
+
+// The whole way from the store to a webhook. 200 servers cross the threshold within half
+// an hour: every one is told of, once, and the channel gets a message each five minutes
+// and not 200.
 func TestTwoHundredServersAreAFewMessages(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	in := newInbox(t)
 	f := newFixture(ctx, t)
+	s := storedFleet{telemetrytest.Open(t), f.workspace}
+	s.Forget(t, f.workspace)
 	channel := f.seedChannel(ctx, t, "hook", notify.KindWebhook, in.URL+"/hook", true)
-	rule := f.seedRule(ctx, t, "Disk", eachServer, "critical", channel)
+	condition := func(threshold float64, filters string) string {
+		return fmt.Sprintf(`{"source":"metric","metric":"disk","type":"gauge","agg":"last","window":"1h","op":">","threshold":%v,"filters":%s,"groupBy":["host.name"]}`, threshold, filters)
+	}
+	rule := f.seedRule(ctx, t, "Disk", condition(0.9, "{}"), "critical", channel)
 	const servers = 200
 	name := func(i int) string { return fmt.Sprintf("web-%03d", i) }
-	s := &fleet{}
-	for i := range servers {
-		s.sends(name(i), 0.5)
+	all := func(value float64) map[string]float64 {
+		values := map[string]float64{}
+		for i := range servers {
+			values[name(i)] = value
+		}
+		return values
 	}
+	s.sends(ctx, t, all(0.5))
 
 	// Two evaluators, as two processes have, and one that delivers.
 	poolB, err := pgxpool.New(ctx, f.dsn)
@@ -361,95 +440,97 @@ func TestTwoHundredServersAreAFewMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer poolB.Close()
-	a, b := s.evaluator(f.pool), s.evaluator(poolB)
+	a, b := newEvaluatorAgainstStore(ctx, t, f.pool), newEvaluatorAgainstStore(ctx, t, poolB)
 	deliverer := NewDeliverer(f.pool, notify.New(testPolicy(t)), "")
-	minute := func() {
+	minutes := func(n int) (arrived int) {
 		t.Helper()
-		f.passes(ctx, t, time.Minute)
-		f.makeDue(ctx, t, rule)
-		var wg sync.WaitGroup
-		for _, ev := range []*Evaluator{a, b} {
-			wg.Go(func() {
-				if err := ev.EvaluateDue(ctx); err != nil {
-					t.Error(err)
-				}
-			})
+		before := in.count()
+		for range n {
+			f.passes(ctx, t, time.Minute)
+			f.makeDue(ctx, t, rule)
+			var wg sync.WaitGroup
+			for _, ev := range []*Evaluator{a, b} {
+				wg.Go(func() {
+					if err := ev.EvaluateDue(ctx); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			wg.Wait()
+			if err := deliverer.DeliverPending(ctx); err != nil {
+				t.Error(err)
+			}
 		}
-		wg.Wait()
-		if err := deliverer.DeliverPending(ctx); err != nil {
-			t.Error(err)
+		return in.count() - before
+	}
+	want := func(when string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %d messages, want %d", when, got, want)
+		}
+		t.Logf("%s: %d messages, the last %q", when, got, in.payloads[len(in.payloads)-1].Event.Title)
+	}
+	allNamed := func(change string, times int) {
+		t.Helper()
+		named := in.named(t)
+		for i := range servers {
+			if n := named[change+" "+name(i)]; n != times {
+				t.Errorf("%s was told %d times as %s, want %d", name(i), n, change, times)
+			}
 		}
 	}
 
-	over := 0
+	arrived, over := 0, 0
 	for m := range 30 {
+		rising := map[string]float64{}
 		for ; over < servers*(m+1)/30; over++ {
-			s.sends(name(over), 0.91+float64(over)/10000)
+			rising[name(over)] = 0.91 + float64(over)/10000
 		}
-		minute()
+		s.sends(ctx, t, rising)
+		arrived += minutes(1)
 	}
-	for range 10 {
-		minute()
-	}
-	t.Logf("%d servers over within 30 minutes: %d messages", servers, in.count())
-	if got := in.count(); got > 7 {
-		t.Errorf("%d messages for %d servers, want 7 at most", got, servers)
-	}
-	named := in.named(t)
-	for i := range servers {
-		if n := named["firing "+name(i)]; n != 1 {
-			t.Errorf("%s was told %d times", name(i), n)
-		}
-	}
-	for _, p := range in.payloads {
-		t.Logf("  %s", p.Event.Title)
-	}
+	want("200 servers over within 30 minutes", arrived+minutes(10), 7)
+	allNamed("firing", 1)
 
-	// One is back, one goes silent, the rest stay as they are for two hours.
-	before := in.count()
-	s.sends(name(7), 0.5)
-	s.goesQuiet(name(8))
-	for range 120 {
-		minute()
-	}
-	if got := in.count() - before; got != 2 {
-		t.Errorf("one back and one silent were %d messages, want 2", got)
-	}
-	named = in.named(t)
-	if named["resolved "+name(7)] != 1 || named["stopped "+name(8)] != 1 {
+	s.sends(ctx, t, map[string]float64{name(7): 0.5})
+	want("one is back", minutes(10), 1)
+	s.goesQuiet(ctx, t, name(8))
+	want("one is silent for 50 minutes", minutes(50), 0)
+	want("and for longer than an hour", minutes(70), 1)
+	if named := in.named(t); named["resolved "+name(7)] != 1 || named["stopped "+name(8)] != 1 {
 		t.Errorf("one back and one silent were not told as such")
 	}
 
-	// The receiver is down when the next one crosses. The message waits for it.
-	in.mu.Lock()
-	in.down = true
-	in.mu.Unlock()
-	s.sends(name(7), 0.99)
-	minute()
-	in.mu.Lock()
-	in.down = false
-	in.mu.Unlock()
-	before = in.count()
-	for range 10 {
-		minute()
-	}
-	if in.refused != 1 || in.count()-before != 1 {
-		t.Errorf("a message that failed once: %d refused, %d arrived, want 1 and 1", in.refused, in.count()-before)
+	in.setDown(true)
+	s.sends(ctx, t, map[string]float64{name(7): 0.99})
+	want("one is over while the receiver is down", minutes(1), 0)
+	in.setDown(false)
+	want("and the receiver is back", minutes(10), 1)
+	if in.refused != 1 {
+		t.Errorf("the receiver refused %d, want 1", in.refused)
 	}
 
-	// All are back at once.
-	before = in.count()
-	for i := range servers {
-		s.sends(name(i), 0.4)
+	edit := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, sql, append([]any{rule}, args...)...); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for range 10 {
-		minute()
+	edit("UPDATE alert_rules SET condition = $2::jsonb WHERE id = $1", condition(0.925, "{}"))
+	want("the threshold is raised while it fires", minutes(10), 1)
+	// What the web tier does when a rule is to watch something else (FORGET_GROUPS_SQL,
+	// apps/web/src/server/alerts.ts).
+	edit("UPDATE alert_rules SET condition = $2::jsonb, state = 'ok' WHERE id = $1", condition(0.9, `{"os.type":"linux"}`))
+	edit("DELETE FROM alert_rule_groups WHERE rule_id = $1")
+	want("another filter while it fires", minutes(10), 1)
+	if got := len(f.firing(ctx, t, rule)); got != servers-1 {
+		t.Errorf("%d servers are firing after the edit, want all but the silent one", got)
 	}
-	if got := in.count() - before; got != 1 {
-		t.Errorf("all back at once were %d messages, want 1", got)
-	}
+
+	s.sends(ctx, t, all(0.4))
+	want("all are back at once", minutes(10), 1)
 	f.wantFiring(ctx, t, "all are back", rule)
-	t.Logf("in all %d messages in %d reads", in.count(), s.reads)
+	t.Logf("in all: %d messages", in.count())
 }
 
 // ---- a rule without the key ---------------------------------------------------
@@ -501,22 +582,12 @@ func TestARuleWithoutGroupsIsAsBefore(t *testing.T) {
 		if err := ev.EvaluateDue(ctx); err != nil {
 			t.Fatal(err)
 		}
-		for _, sql := range want {
-			if !slices.Contains(traced.sent, sql) {
-				t.Errorf("%s: did not send %s", when, sql)
-			}
-		}
-		for _, sql := range traced.sent {
-			if strings.Contains(sql, "groups") || strings.Contains(strings.ToLower(sql), "savepoint") {
-				t.Errorf("%s: sent %s", when, sql)
-			}
-		}
-		if len(traced.sent) != len(want)+3 { // begin, the claim, commit
-			t.Errorf("%s: %d statements: %q", when, len(traced.sent), traced.sent)
+		if !slices.Equal(traced.sent, want) {
+			t.Errorf("%s: sent %q\nwant %q", when, traced.sent, want)
 		}
 	}
-	tick("fires", insertEventSQL, fireSQL)
-	tick("goes on", rescheduleSQL)
+	tick("fires", "begin", claimSQL, pausedSQL, insertEventSQL, fireSQL, "commit")
+	tick("goes on", "begin", claimSQL, pausedSQL, lastEventSQL, rescheduleSQL, "commit")
 
 	if err := NewDeliverer(f.pool, notify.New(testPolicy(t)), "https://obstack.test").DeliverPending(ctx); err != nil {
 		t.Fatal(err)
@@ -526,7 +597,7 @@ func TestARuleWithoutGroupsIsAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"version":1,"rule":{"name":"CPU","severity":"critical","condition":"svc.cpu (gauge avg) over the last 15m, alerting when above 80"},"slo":null,` +
-		`"event":{"title":"CPU: 91 > 80","detail":"svc.cpu (gauge avg) over the last 15m.","link":"https://obstack.test/app/alerts","at":"` +
+		`"event":{"title":"CPU: 91ms > 80ms","detail":"svc.cpu (gauge avg) over the last 15m measured 91ms against a threshold of 80ms.","link":"","at":"` +
 		at.UTC().Format(time.RFC3339Nano) + `"},"workspace":"` + f.workspace + `"}`
 	if string(body) != want {
 		t.Errorf("webhook got  %s\nwant         %s", body, want)

@@ -19,6 +19,9 @@ type telemetryStore interface {
 	// metric reads one condition's window. filterKeys are the keys of c.Filters
 	// in a fixed order.
 	metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (metricRow, error)
+	// groups reads what each group of a condition has in its window: the worst that are
+	// over the threshold, and those of told, by their hash, that have anything.
+	groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) ([]groupRow, error)
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
 	// metricArrivals and traceArrivals name the minutes, counted back from now and

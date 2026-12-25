@@ -59,7 +59,7 @@ type groupReading struct {
 // groupsObservation is what a read of the telemetry store says about a rule's groups.
 type groupsObservation struct {
 	// groups has those over the threshold, the worst maxFiring of them, and every one
-	// that was asked for by name and has data, over or not. In any order.
+	// that was asked for and has data, over or not. In any order.
 	groups []groupReading
 	// over is how many are over, also those past maxFiring.
 	over int
@@ -154,7 +154,8 @@ func worstFirst(c Condition, groups []groupReading) {
 	})
 }
 
-// groupHash is the key of a group among those of its rule.
+// groupHash is the key of a group among those of its rule. Both telemetry stores work it
+// out as well (eval_groups.go).
 func groupHash(labels []string) string {
 	h := sha256.New()
 	for _, l := range labels {
@@ -206,11 +207,11 @@ func (e *Evaluator) evaluateEach(ctx context.Context, tx pgx.Tx, r claimedRule, 
 	if err != nil {
 		return true, failed("alert rule's firing groups could not be read", err)
 	}
-	names := make([][]string, len(told))
+	hashes := make([]string, len(told))
 	for i, t := range told {
-		names[i] = t.labels
+		hashes[i] = t.hash
 	}
-	obs, err := e.evalGroups(ctx, r.workspaceID, c, names)
+	obs, err := e.evalGroups(ctx, r.workspaceID, c, hashes)
 	if err != nil {
 		return false, failed("alert rule evaluation failed", err)
 	}

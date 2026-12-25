@@ -140,8 +140,9 @@ type Evaluator struct {
 	eval func(ctx context.Context, workspaceID string, c Condition) (observation, error)
 
 	// evalGroups is eval for a rule that counts each group on its own (each.go): who is
-	// over the threshold, and how those stand that people were told about.
-	evalGroups func(ctx context.Context, workspaceID string, c Condition, told [][]string) (groupsObservation, error)
+	// over the threshold, and how those stand that people were told about, by their
+	// hash. evaluateGroups is the real one.
+	evalGroups func(ctx context.Context, workspaceID string, c Condition, told []string) (groupsObservation, error)
 
 	// arrivals is the second read of a rule that alerts when no data arrives
 	// (silence.go), a seam of its own so that a rule which does not ask for it
@@ -171,6 +172,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	if cfg.PostgresTelemetry {
 		e := &Evaluator{pool: cfg.Pool, store: postgresStore{cfg.Pool}}
 		e.eval = e.evaluateCondition
+		e.evalGroups = e.evaluateGroups
 		e.arrivals = e.readArrivals
 		e.evalSLO = e.evaluateSLOCounts
 		return e, nil
@@ -196,6 +198,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	}
 
 	e.eval = e.evaluateCondition
+	e.evalGroups = e.evaluateGroups
 	e.arrivals = e.readArrivals
 	e.evalSLO = e.evaluateSLOCounts
 	return e, nil

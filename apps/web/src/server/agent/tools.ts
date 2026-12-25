@@ -12,6 +12,7 @@ import {
   validateAlertCondition,
   type AlertEventRow,
 } from "@/lib/alert-types";
+import { GROUP_KINDS, MAX_GROUP_BY } from "@/lib/alert-groups";
 import type { ChangeEventRow } from "@/lib/change-types";
 import { fmtBytes, fmtMs } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
@@ -356,6 +357,9 @@ const onNoData = z
   .literal(ON_NO_DATA_ALERT)
   .optional()
   .describe("also fire when the data stops arriving; leave out to stay silent then");
+const groupByMeans = `Watch each of these on its own, by the attributes that tell them apart: ${GROUP_KINDS.map(
+  ({ labels, each }) => `${JSON.stringify(labels)} for ${each}`,
+).join(", ")}, or an attribute of the metric. Choose it whenever the metric has more than one of them and any one can be in trouble: each fires and recovers by itself, new ones are covered, and the message says which one it is. Without it all of them are one number, and the rule cannot say which. A histogram then takes only avg`;
 const proposeAlertRule = z.object({
   name: z.string().trim().min(1).max(120),
   severity: z.enum(["critical", "warning", "info"]),
@@ -378,7 +382,10 @@ const proposeAlertRule = z.object({
       op,
       threshold: z.number(),
       filters: z.record(z.string(), z.string()).describe("attribute equals value; {} for the whole metric"),
-      onNoData,
+      groupBy: z.array(z.string()).min(1).max(MAX_GROUP_BY).optional().describe(groupByMeans),
+      onNoData: onNoData.describe(
+        "also fire when the data stops arriving; leave out to stay silent then. Together with groupBy it names the one that stopped, if it had sent regularly for a day; not for each pod, whose name every release changes",
+      ),
     }),
     z
       .object({
@@ -458,7 +465,7 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
   },
   {
     name: "propose_alert_rule",
-    description: "Suggest an alert rule over a trace signal, a metric or a count of log lines. The engineer sees a card and decides; this creates nothing by itself.",
+    description: "Suggest an alert rule over a trace signal, a metric or a count of log lines. For servers, containers or nodes make one metric rule with groupBy, and not one rule for each of them. The engineer sees a card and decides; this creates nothing by itself.",
     input_schema: schema(proposeAlertRule),
   },
 ];

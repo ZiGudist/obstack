@@ -219,10 +219,11 @@ const FIRING_NAMES = 5;
 /** Whom people were told of, for the rules that count each on its own, the longest first
  *  (services/ingest/internal/alerting/each.go writes them). */
 const LIST_FIRING_GROUPS_SQL = `
-  SELECT r.id AS rule_id, r.condition -> 'groupBy' AS labels, g.named, g.firing
+  SELECT r.id AS rule_id, r.condition -> 'groupBy' AS labels, g.named, g.silent, g.firing
     FROM alert_rules r
    CROSS JOIN LATERAL (
-     SELECT (array_agg(labels ORDER BY since, labels::text))[1:$2::int] AS named, count(*)::int AS firing
+     SELECT (array_agg(labels ORDER BY since, labels::text))[1:$2::int] AS named,
+            (array_agg(reason = 'no_data' ORDER BY since, labels::text))[1:$2::int] AS silent, count(*)::int AS firing
        FROM alert_rule_groups WHERE rule_id = r.id
    ) g
    WHERE r.workspace_id = $1 AND r.state = 'firing' AND g.firing > 0`;
@@ -494,17 +495,18 @@ export async function listAlertRules(workspaceId: string, query: QueryRows): Pro
   return rows.map(toRule);
 }
 
-/** Whom the rules that count each on its own have told of, by the id of the rule. */
+/** Whom the rules that count each on its own have told of, by the id of the rule, and which of them send nothing. */
 export async function listFiringGroups(workspaceId: string, query: QueryRows): Promise<Map<string, FiringGroups>> {
-  const rows = await query<{ rule_id: string; labels: string[] | null; named: Record<string, string>[]; firing: number }>(
+  const rows = await query<{ rule_id: string; labels: string[] | null; named: Record<string, string>[]; silent: boolean[]; firing: number }>(
     LIST_FIRING_GROUPS_SQL,
     [workspaceId, FIRING_NAMES],
   );
   return new Map(
-    rows.map((row) => [
-      row.rule_id,
-      { names: row.named.map((of) => groupName((row.labels ?? []).map((label) => of[label] ?? ""))), all: row.firing },
-    ]),
+    rows.map((row) => {
+      const nameOf = (of: Record<string, string>, i: number) =>
+        groupName((row.labels ?? []).map((label) => of[label] ?? "")) + (row.silent[i] ? " (no data)" : "");
+      return [row.rule_id, { names: row.named.map(nameOf), all: row.firing }];
+    }),
   );
 }
 

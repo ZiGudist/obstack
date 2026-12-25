@@ -144,6 +144,10 @@ type Evaluator struct {
 	// hash. evaluateGroups is the real one.
 	evalGroups func(ctx context.Context, workspaceID string, c Condition, told []string) (groupsObservation, error)
 
+	// missed is the second read of such a rule, as arrivals is for the others: which
+	// groups stopped sending and should not have. readMissed is the real one.
+	missed func(ctx context.Context, workspaceID string, c Condition, told []toldGroup) ([]missedGroup, error)
+
 	// arrivals is the second read of a rule that alerts when no data arrives
 	// (silence.go), a seam of its own so that a rule which does not ask for it
 	// is evaluated by exactly the read above. readArrivals is the real one.
@@ -173,6 +177,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 		e := &Evaluator{pool: cfg.Pool, store: postgresStore{cfg.Pool}}
 		e.eval = e.evaluateCondition
 		e.evalGroups = e.evaluateGroups
+		e.missed = e.readMissed
 		e.arrivals = e.readArrivals
 		e.evalSLO = e.evaluateSLOCounts
 		return e, nil
@@ -199,6 +204,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 
 	e.eval = e.evaluateCondition
 	e.evalGroups = e.evaluateGroups
+	e.missed = e.readMissed
 	e.arrivals = e.readArrivals
 	e.evalSLO = e.evaluateSLOCounts
 	return e, nil
@@ -266,7 +272,7 @@ func (e *Evaluator) evaluateOnce(ctx context.Context) {
 // Rules on log lines have a claim of their own (claimLogsSQL), so that a slow one
 // takes neither the time nor the place of these.
 const claimSQL = `
-	SELECT id, workspace_id, name, severity, channel_id, state, condition
+	SELECT id, workspace_id, name, severity, channel_id, state, condition, unchecked_since IS NOT NULL
 	  FROM alert_rules
 	 WHERE enabled AND next_eval_at <= now() AND condition ->> 'source' IS DISTINCT FROM 'log'
 	 ORDER BY next_eval_at
@@ -330,6 +336,7 @@ type claimedRule struct {
 	channelID   string
 	state       string
 	condition   []byte
+	unchecked   bool // its last evaluation failed
 }
 
 // EvaluateDue runs one tick: claim, evaluate, write, commit — all of it in ONE
@@ -407,7 +414,7 @@ func claim(ctx context.Context, tx pgx.Tx, claimSQL string) ([]claimedRule, erro
 	for rows.Next() {
 		var r claimedRule
 		if err := rows.Scan(&r.id, &r.workspaceID, &r.name, &r.severity,
-			&r.channelID, &r.state, &r.condition); err != nil {
+			&r.channelID, &r.state, &r.condition, &r.unchecked); err != nil {
 			return nil, fmt.Errorf("scan claimed alert rule: %w", err)
 		}
 		claimed = append(claimed, r)

@@ -39,7 +39,7 @@ import {
   LOG_SEVERITY_CHOICES,
   logLinesHint,
   logLinesQuery,
-  NO_DATA_CHOICES,
+  noDataChoices,
   noDataHint,
   withGroups,
   withMetric,
@@ -667,7 +667,7 @@ function RuleForm({
             {select(
               draft.onNoData,
               (v) => set("onNoData", v as ConditionDraft["onNoData"]),
-              draft.source === "metric" && draft.groupBy.length > 0 ? NO_DATA_CHOICES.slice(0, 1) : NO_DATA_CHOICES,
+              noDataChoices(draft),
               "if no data arrives",
             )}
             <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">

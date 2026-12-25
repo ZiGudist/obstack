@@ -15,7 +15,7 @@
  * fixture file, two consumers, identical verdicts. Change a rule here and the
  * Go side must move with it or the parity tests go red.
  */
-import { alertAggs, eachOf, MAX_GROUP_BY } from "./alert-groups";
+import { alertAggs, eachOf, MAX_GROUP_BY, runLabelOf } from "./alert-groups";
 import { VALID_AGGS, type MetricAgg, type MetricCatalogEntry } from "./metrics-types";
 
 /**
@@ -294,7 +294,8 @@ function groupByError(groupBy: unknown, type: MetricCatalogEntry["type"], agg: M
     if (groupBy.indexOf(label) < i) return `groupBy has the label ${label} twice`;
   }
   if (!alertAggs(type, true).includes(agg)) return `${agg} cannot be combined with groupBy`;
-  return alertsOnNoData ? "onNoData cannot be combined with groupBy" : null;
+  const run = alertsOnNoData ? runLabelOf(groupBy) : undefined;
+  return run === undefined ? null : `onNoData cannot be combined with groupBy ${run}, which every release changes`;
 }
 
 /** What only a log condition has (`parseLog` in condition.go). */

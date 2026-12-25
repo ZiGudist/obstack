@@ -15,6 +15,16 @@ import {
   type MetricSeriesQuery,
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
+import {
+  SERVER_COUNTERS,
+  SERVER_DISK_METRIC,
+  SERVER_GAUGES,
+  serverHistory,
+  serverWindow,
+  type ServerPage,
+  type ServerRange,
+  type ServerSeriesRow,
+} from "@/lib/server-history";
 import { NOW } from "./generate";
 import { between, mulberry32 } from "./rand";
 
@@ -160,15 +170,47 @@ export const serverCatalog: MetricCatalogEntry[] = [
   })),
 ].sort((a, b) => (a.name < b.name ? -1 : 1));
 
-/** What each line of a chart stood at in the newest minute, so that a chart ends at its row's number. */
-function levels(server: InfraServer, metric: string): Record<string, number> {
+/** A server's day in short: what its charts show before the numbers of its row. */
+const STARTED = NOW - 0.12 * DAY_S * 1000;
+function serverAt(server: InfraServer, at: number): InfraServer {
+  // The second runner started three hours ago, and the machine has been at its limit since.
+  if (server.name === "build-1" && at < STARTED) {
+    return { ...server, cpuUsed: 0.46, load5m: 4.1, memoryUsed: 0.33, networkInBytesPerSecond: 1900 * KIB };
+  }
+  // Its disk takes thirteen percent more every day.
+  if (server.name === "db-replica-1" && server.fullestDisk) {
+    const days = (NOW - at) / (DAY_S * 1000);
+    return { ...server, fullestDisk: { ...server.fullestDisk, used: Math.max(0.2, server.fullestDisk.used - 0.13 * days) } };
+  }
+  return server;
+}
+
+/** Bytes a second, which no row on Infrastructure has. */
+const DISK_TRAFFIC: Record<string, { read: number; write: number }> = {
+  "build-1": { read: 21 * MIB, write: 64 * MIB },
+  "db-replica-1": { read: 3.4 * MIB, write: 18 * MIB },
+  "gateway-eu-1": { read: 12 * KIB, write: 96 * KIB },
+  "backup-1": { read: 0.4 * MIB, write: 7.5 * MIB },
+};
+
+/** How far a value is from its level at one time, -1 to 1, and the same for whoever asks. */
+function noise(of: string, at: number): number {
+  const knot = 5 * MINUTE;
+  const i = Math.floor(at / knot);
+  const [a, b] = [i, i + 1].map((n) => between(mulberry32(seedOf(`${of}|${n}`)), -1, 1));
+  return a + (b - a) * ((at - i * knot) / knot);
+}
+
+/** What each line of a chart stood at. In the newest point that is the number of the row, so `wave` is 1 there. */
+function levels(server: InfraServer, metric: string, wave: (of: string, swing: number) => number): Record<string, number> {
+  const share = (level: number, swing: number) => Math.min(0.99, level * wave(metric, swing));
   switch (metric) {
     case "system.cpu.utilization": {
-      const used = server.cpuUsed ?? 0.12;
+      const used = share(server.cpuUsed ?? 0.12, 0.14);
       return { idle: 1 - used, system: used * 0.24, user: used * 0.7, wait: used * 0.06 };
     }
     case "system.memory.utilization": {
-      const used = server.memoryUsed ?? 0.4;
+      const used = share(server.memoryUsed ?? 0.4, 0.05);
       return { buffered: (1 - used) * 0.1, cached: (1 - used) * 0.6, free: (1 - used) * 0.3, used };
     }
     case "system.filesystem.utilization": {
@@ -176,12 +218,29 @@ function levels(server: InfraServer, metric: string): Record<string, number> {
       return mountpoint === "/" ? { "/": used } : { "/": 0.34, [mountpoint]: used };
     }
     case "system.network.io":
-      return { receive: server.networkInBytesPerSecond ?? 900 * KIB, transmit: server.networkOutBytesPerSecond ?? 4200 * KIB };
+      return {
+        receive: (server.networkInBytesPerSecond ?? 900 * KIB) * wave("receive", 0.3),
+        transmit: (server.networkOutBytesPerSecond ?? 4200 * KIB) * wave("transmit", 0.3),
+      };
+    case SERVER_DISK_METRIC: {
+      const { read, write } = DISK_TRAFFIC[server.name];
+      return { read: read * wave("read", 0.4), write: write * wave("write", 0.4) };
+    }
     case "system.uptime":
       return { "": server.uptimeSeconds ?? 63 * DAY_S };
+    case "system.cpu.logical.count":
+      return { "": server.cores ?? 4 };
     default:
-      return { "": server.load5m ?? 0.4 };
+      return { "": (server.load5m ?? 0.4) * wave(metric, 0.14) };
   }
+}
+
+/** Every line of one metric at one time, or null when the server was silent. `end` is the newest point. */
+function serverValues(server: InfraServer, metric: string, at: number, end: number): Record<string, number> | null {
+  if (server.quiet && at > Date.parse(server.lastSeen)) return null;
+  const wave = (of: string, swing: number) => 1 + (at >= end ? 0 : swing * noise(`${server.name}|${of}`, at));
+  const values = levels(serverAt(server, at), metric, wave);
+  return metric === "system.uptime" ? { "": Math.max(0, values[""] - (end - at) / 1000) } : values;
 }
 
 const GRID: Record<MetricRange, { minutes: number; points: number }> = {
@@ -199,6 +258,21 @@ function containerLevel(c: InfraContainer, metric: string): number {
   return c.uptimeSeconds ?? 0.2 * DAY_S;
 }
 
+/** One container at one time, or null when it was not running. `minutes` is the length of a point. */
+function containerValue(server: string, c: InfraContainer, metric: string, at: number, end: number, minutes: number): number | null {
+  if (c.stoppedSince !== null && at > Date.parse(c.stoppedSince)) return null;
+  if (metric === CONTAINER_METRICS.restarts) {
+    // Spread over the day the row counts them in, the last one two hours ago.
+    const ages = Array.from({ length: c.restarts ?? 0 }, (_, i) => 2 + (i * 21) / Math.max(1, c.restarts ?? 1));
+    return ages.filter((h) => Math.floor((NOW - h * 60 * MINUTE) / (minutes * MINUTE)) * minutes * MINUTE === at).length;
+  }
+  // The second runner is new. The others ran before, or were started again.
+  if (c.name === "runner-2" && at < STARTED) return null;
+  if (metric === CONTAINER_METRICS.uptime) return Math.max(0, containerLevel(c, metric) - (end - at) / 1000);
+  const swing = metric === CONTAINER_METRICS.cpu ? 0.18 : 0.03;
+  return containerLevel(c, metric) * (1 + (at >= end ? 0 : swing * noise(`${server}|${c.name}|${metric}`, at)));
+}
+
 /** The charts of a server's containers: one of them, or a line for each. */
 function containerSeries(q: MetricSeriesQuery, server: InfraServer | undefined): MetricSeriesResult {
   const { minutes, points } = GRID[q.range];
@@ -207,32 +281,19 @@ function containerSeries(q: MetricSeriesQuery, server: InfraServer | undefined):
   const wanted = q.filters[CONTAINER_ATTR];
   const chosen = (server?.containers?.list ?? []).filter((c) => wanted === undefined || c.name === wanted);
 
-  const valueAt = (c: InfraContainer, at: number, wave: number): number | null => {
-    if (c.stoppedSince !== null && at > Date.parse(c.stoppedSince)) return null;
-    if (q.metric === CONTAINER_METRICS.restarts) {
-      // Spread over the day the row counts them in, the last one two hours ago.
-      const ages = Array.from({ length: c.restarts ?? 0 }, (_, i) => 2 + (i * 21) / Math.max(1, c.restarts ?? 1));
-      const added = ages.filter((h) => Math.floor((NOW - h * 60 * MINUTE) / step) * step === at).length;
-      return q.agg === "rate" ? added / (minutes * 60) : added;
-    }
-    if (q.metric === CONTAINER_METRICS.uptime) return Math.max(0, containerLevel(c, q.metric) - (end - at) / 1000);
-    return containerLevel(c, q.metric) * wave;
-  };
-  const line = (group: string | null, of: InfraContainer[]): MetricSeries => {
-    const rng = mulberry32(seedOf(`${server?.name}|${q.metric}|${of.map((c) => c.name)}|${q.range}`));
-    const swing = q.metric === CONTAINER_METRICS.cpu ? 0.18 : 0.03;
-    return {
-      group,
-      points: Array.from({ length: points }, (_, i) => {
-        const at = end - (points - 1 - i) * step;
-        const wave = 1 + (at === end ? 0 : swing * between(rng, -1, 1));
-        const values = of.map((c) => valueAt(c, at, wave)).filter((v) => v !== null);
-        const total = values.reduce((sum, v) => sum + v, 0);
-        const v = values.length === 0 ? null : q.type === "sum" ? total : q.agg === "max" ? Math.max(...values) : total / values.length;
-        return { t: new Date(at).toISOString().slice(11, 16), v };
-      }),
-    };
-  };
+  const line = (group: string | null, of: InfraContainer[]): MetricSeries => ({
+    group,
+    points: Array.from({ length: points }, (_, i) => {
+      const at = end - (points - 1 - i) * step;
+      const values = of
+        .map((c) => containerValue(server?.name ?? "", c, q.metric, at, end, minutes))
+        .filter((v) => v !== null)
+        .map((v) => (q.metric === CONTAINER_METRICS.restarts && q.agg === "rate" ? v / (minutes * 60) : v));
+      const total = values.reduce((sum, v) => sum + v, 0);
+      const v = values.length === 0 ? null : q.type === "sum" ? total : q.agg === "max" ? Math.max(...values) : total / values.length;
+      return { t: new Date(at).toISOString().slice(11, 16), v };
+    }),
+  });
   if (q.groupBy === CONTAINER_ATTR) return { series: chosen.map((c) => line(c.name, [c])), totalGroups: chosen.length };
   return { series: [line(q.groupBy === null ? null : (server?.name ?? null), chosen)], totalGroups: 1 };
 }
@@ -244,34 +305,90 @@ export function serverSeries(q: MetricSeriesQuery): MetricSeriesResult {
   const { minutes, points } = GRID[q.range];
   const step = minutes * MINUTE;
   const end = Math.floor((NOW - MINUTE) / step) * step;
-  const silentFrom = server?.quiet ? Date.parse(server.lastSeen) : Infinity;
+  const times = Array.from({ length: points }, (_, i) => end - (points - 1 - i) * step);
+  const values = times.map((at) => (server ? serverValues(server, q.metric, at, end) : null));
 
-  const line = (group: string | null, level: number | null): MetricSeries => {
-    const rng = mulberry32(seedOf(`${server?.name}|${q.metric}|${group}|${q.range}`));
-    // An uptime climbs a second a second, a disk hardly moves, the rest breathes.
-    const swing = q.metric === "system.uptime" ? 0 : q.metric === "system.filesystem.utilization" ? 0.004 : 0.14;
+  const line = (group: string | null, of: (now: Record<string, number>) => number): MetricSeries => ({
+    group,
+    points: times.map((at, i) => {
+      const now = values[i];
+      return {
+        t: new Date(at).toISOString().slice(11, 16),
+        v: now === null ? null : of(now) * (q.agg === "sum" ? minutes * 60 : 1),
+      };
+    }),
+  });
+
+  if (!server) return { series: [line(null, () => 0)], totalGroups: 1 };
+  const groups = Object.keys(levels(server, q.metric, () => 1));
+  if (q.groupBy !== null && q.groupBy !== HOST_ATTR) {
+    return { series: groups.map((group) => line(group, (now) => now[group])), totalGroups: groups.length };
+  }
+  const total = (now: Record<string, number>) => groups.reduce((sum, group) => sum + now[group], 0);
+  return {
+    series: [line(q.groupBy === null ? null : server.name, (now) => (q.type === "sum" ? total(now) : total(now) / groups.length))],
+    totalGroups: 1,
+  };
+}
+
+/** What tells the lines of a metric apart, where it is not the state. */
+const LABELS: Record<string, string> = {
+  "system.filesystem.utilization": "mountpoint",
+  "system.network.io": "direction",
+  [SERVER_DISK_METRIC]: "direction",
+};
+
+/**
+ * A sample server's own page, made by what makes the real one: its series in the
+ * shape a store answers in, over the same values as its charts in Explore.
+ */
+export function serverPage(name: string, range: ServerRange): ServerPage | null {
+  const server = servers.find((s) => s.name === name);
+  if (!server) return null;
+  const untilS = (server.quiet ? Date.parse(server.lastSeen) + MINUTE : NOW) / 1000;
+  const window = serverWindow(range, untilS);
+  const end = window.at[window.at.length - 1] * 1000;
+
+  const row = (metric: string, attributes: Record<string, string>, of: (at: number) => number | null, spread: number): ServerSeriesRow => {
+    const seen = window.at.flatMap((at) => {
+      const v = of(at * 1000);
+      return v === null ? [] : [{ at, v, seconds: Math.min(window.bucketMinutes * 60, untilS - at) }];
+    });
+    const cap = (v: number) => (metric.endsWith("utilization") && metric.startsWith("system.") ? Math.min(1, v) : v);
     return {
-      group,
-      points: Array.from({ length: points }, (_, i) => {
-        const back = (points - 1 - i) * step;
-        const at = end - back;
-        const wave = 1 + (back === 0 ? 0 : swing * between(rng, -1, 1));
-        const climb = q.metric === "system.uptime" ? back / 1000 : 0;
-        const now = level === null || at > silentFrom ? null : Math.max(0, level * wave - climb);
-        return {
-          t: new Date(at).toISOString().slice(11, 16),
-          v: now === null ? null : q.agg === "sum" ? now * minutes * 60 : now,
-        };
-      }),
+      name: metric,
+      attributes: { [HOST_ATTR]: server.name, ...attributes },
+      at: seen.map((p) => p.at),
+      mean: seen.map((p) => p.v),
+      low: seen.map((p) => p.v * (1 - spread)),
+      high: seen.map((p) => cap(p.v * (1 + spread))),
+      newest: seen.map((p) => p.v),
+      total: seen.map((p) => (metric === CONTAINER_METRICS.restarts ? p.v : p.v * p.seconds)),
+      last_s: untilS - 60,
+      minutes: seen.length * window.bucketMinutes,
     };
   };
 
-  if (!server) return { series: [line(null, null)], totalGroups: 1 };
-  const byGroup = Object.entries(levels(server, q.metric));
-  if (q.groupBy !== null && q.groupBy !== HOST_ATTR) {
-    return { series: byGroup.map(([group, level]) => line(group, level)), totalGroups: byGroup.length };
-  }
-  const total = byGroup.reduce((sum, [, level]) => sum + level, 0);
-  const level = q.type === "sum" ? total : total / byGroup.length;
-  return { series: [line(q.groupBy === null ? null : server.name, level)], totalGroups: 1 };
+  const own = [...SERVER_GAUGES, ...SERVER_COUNTERS].flatMap((metric) =>
+    Object.keys(levels(server, metric, () => 1)).map((label) =>
+      row(
+        metric,
+        label === "" ? {} : { [LABELS[metric] ?? "state"]: label },
+        (at) => serverValues(server, metric, at, end)?.[label] ?? null,
+        metric === "system.cpu.utilization" ? 0.06 : metric === "system.cpu.load_average.5m" ? 0.05 : 0,
+      ),
+    ),
+  );
+  const containers = (server.containers?.list ?? []).flatMap((c) =>
+    [CONTAINER_METRICS.memory, CONTAINER_METRICS.cpu, CONTAINER_METRICS.restarts].map((metric) => ({
+      ...row(
+        metric,
+        { [CONTAINER_ATTR]: c.name },
+        (at) => containerValue(server.name, c, metric, at, end, window.bucketMinutes),
+        metric === CONTAINER_METRICS.restarts ? 0 : 0.04,
+      ),
+      ...(c.stoppedSince === null ? {} : { last_s: Date.parse(c.stoppedSince) / 1000 }),
+    })),
+  );
+  return { name, lastSeen: server.lastSeen, quiet: server.quiet, history: serverHistory([...own, ...containers], window) };
 }

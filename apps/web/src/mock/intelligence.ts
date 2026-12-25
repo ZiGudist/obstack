@@ -92,6 +92,27 @@ export const alertRules: AlertRuleRow[] = [
     lastTriggeredAt: null,
   },
   {
+    id: "rule-replica-disk",
+    name: "db-replica-1: disk",
+    condition: {
+      source: "metric",
+      metric: "system.filesystem.utilization",
+      type: "gauge",
+      agg: "max",
+      window: "15m",
+      op: ">",
+      threshold: 0.9,
+      filters: { "host.name": "db-replica-1" },
+    },
+    severity: "warning",
+    channelId: "ch-ops",
+    channelName: "ops webhook",
+    enabled: true,
+    runbook: null,
+    state: "firing",
+    lastTriggeredAt: "2026-08-09T11:50:10.000Z",
+  },
+  {
     id: "rule-agent-steps",
     name: "Agent runs too long",
     condition: {
@@ -196,6 +217,14 @@ export const alertEvents: AlertEventRow[] = [
     "Tool timeouts: 11 > 10",
     "agent.tool.timeouts (sum sum) over the last 5m filtered to tool=search_kb measured 11 against a threshold of 10.",
     { rule: "Tool timeouts" },
+  ),
+  event(
+    "evt-0",
+    "11:50:10",
+    "warning",
+    "db-replica-1: disk: 0.9001 > 0.9",
+    "system.filesystem.utilization (gauge max) over the last 15m filtered to host.name=db-replica-1 measured 0.9001 against a threshold of 0.9.",
+    { rule: "db-replica-1: disk" },
   ),
 ];
 

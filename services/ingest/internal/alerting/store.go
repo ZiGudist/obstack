@@ -24,6 +24,12 @@ type telemetryStore interface {
 	// groups reads what each group of a condition has in its window: the worst that are
 	// over the threshold, and those of told, by their hash, that have anything.
 	groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) ([]groupRow, error)
+	// quietGroups reads the groups of a condition that sent in the last day and not in
+	// the window, those that stopped last first and maxQuiet of them, but for the known
+	// ones and those that had sent for some hours only. now is the minute it is, since 1970.
+	quietGroups(ctx context.Context, workspaceID string, c Condition, window uint32, known []string) (groups []quietGroup, now int64, err error)
+	// newGroups reads those that sent for the first time since a minute.
+	newGroups(ctx context.Context, workspaceID string, c Condition, since int64) ([]newGroup, error)
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
 	// metricArrivals and traceArrivals name the minutes, counted back from now and

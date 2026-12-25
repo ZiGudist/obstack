@@ -139,39 +139,16 @@ func worstLast(op string) string {
 	return "DESC"
 }
 
-func chGroups(workspaceID string, c Condition, window uint32, told []string) *statement {
-	ofSeries, value := chGroupColumns(c)
-	s := &statement{}
-	s.add(`
-SELECT labels, value, unit, sum(is_over) OVER () AS all_over
-FROM (
-    SELECT labels, value, unit,
-        ifNull(value `+c.Op+` ?, 0) AS is_over,
-        has(CAST(?, 'Array(String)'), substring(lower(hex(SHA256(arrayStringConcat(
-            arrayMap(l -> concat(toString(length(l)), ':', l), labels))))), 1, 32)) AS is_told
-    FROM (
-        SELECT labels, `, c.Threshold, told)
-	s.add("toNullable(toFloat64("+value+"))", valueArgs(c, window)...)
-	// The labels come from the series and not from each of its points: read from the
-	// points, two of them made this take twice as long as a rule on everything.
+// chSeries adds the read of the condition's series that are in a group, a row for each:
+// the columns asked for and its labels, in the order of the condition.
+func (s *statement) chSeries(workspaceID string, c Condition, columns string) {
 	labels, named := make([]string, len(c.GroupBy)), make([]string, len(c.GroupBy))
 	for i := range c.GroupBy {
 		labels[i] = fmt.Sprintf("l%d", i)
 		named[i] = labels[i] + " != ''"
 	}
-	s.add(` AS value, anyLast(unit) AS unit
-        FROM (
-            SELECT series_hash, anyLast(toString(unit)) AS unit,
-                `+ofSeries+`
-            FROM obstack.metric_points_1m
-            WHERE workspace_id = ?
-              AND name = ?
-              AND type = ?
-              AND bucket >= toStartOfMinute(now() - toIntervalSecond(?))
-            GROUP BY series_hash
-        ) AS point
-        INNER JOIN (
-            SELECT series_hash`, workspaceID, c.Metric, c.Type, int64(window))
+	s.add(`
+            SELECT ` + columns + `, [` + strings.Join(labels, ", ") + `] AS labels`)
 	for i, label := range c.GroupBy {
 		s.add(", any(attributes[?]) AS "+labels[i], label)
 	}
@@ -185,9 +162,72 @@ FROM (
 	}
 	s.add(`
             GROUP BY series_hash
-            HAVING `+strings.Join(named, " AND ")+`
+            HAVING ` + strings.Join(named, " AND "))
+}
+
+// pgSeries is chSeries.
+func (s *statement) pgSeries(workspaceID string, c Condition, columns string) {
+	s.add(`
+			SELECT ` + columns + `, ARRAY[`)
+	for i, label := range c.GroupBy {
+		if i > 0 {
+			s.add(", ")
+		}
+		s.add("attributes ->> ?::text", label)
+	}
+	s.add(`] AS labels
+			  FROM telemetry.metric_series
+			 WHERE workspace_id = ?
+			   AND name = ?
+			   AND type = ?::text::telemetry.metric_type`, workspaceID, c.Metric, c.Type)
+	for _, label := range c.GroupBy {
+		s.add("\n\t\t\t   AND attributes ->> ?::text <> ''", label)
+	}
+	for _, key := range filterKeys(c) {
+		s.add("\n\t\t\t   AND coalesce(attributes ->> ?::text, '') = ?", key, c.Filters[key])
+	}
+}
+
+// groupHash in SQL, of a column that is called labels.
+const (
+	chGroupHash = `substring(lower(hex(SHA256(arrayStringConcat(
+            arrayMap(l -> concat(toString(length(l)), ':', l), labels))))), 1, 32)`
+
+	pgGroupHash = `left(encode(sha256(convert_to((
+	           SELECT string_agg(octet_length(l) || ':' || l, '' ORDER BY i) FROM unnest(labels) WITH ORDINALITY AS of (l, i)
+	       ), 'UTF8')), 'hex'), 32)`
+)
+
+func chGroups(workspaceID string, c Condition, window uint32, told []string) *statement {
+	ofSeries, value := chGroupColumns(c)
+	s := &statement{}
+	s.add(`
+SELECT labels, value, unit, sum(is_over) OVER () AS all_over
+FROM (
+    SELECT labels, value, unit,
+        ifNull(value `+c.Op+` ?, 0) AS is_over,
+        has(CAST(?, 'Array(String)'), `+chGroupHash+`) AS is_told
+    FROM (
+        SELECT labels, `, c.Threshold, told)
+	s.add("toNullable(toFloat64("+value+"))", valueArgs(c, window)...)
+	// The labels come from the series and not from each of its points: read from the
+	// points, two of them made this take twice as long as a rule on everything.
+	s.add(` AS value, anyLast(unit) AS unit
+        FROM (
+            SELECT series_hash, anyLast(toString(unit)) AS unit,
+                `+ofSeries+`
+            FROM obstack.metric_points_1m
+            WHERE workspace_id = ?
+              AND name = ?
+              AND type = ?
+              AND bucket >= toStartOfMinute(now() - toIntervalSecond(?))
+            GROUP BY series_hash
+        ) AS point
+        INNER JOIN (`, workspaceID, c.Metric, c.Type, int64(window))
+	s.chSeries(workspaceID, c, "series_hash")
+	s.add(`
         ) AS series ON series.series_hash = point.series_hash
-        GROUP BY [`+strings.Join(labels, ", ")+`] AS labels
+        GROUP BY labels
     )
 )
 WHERE is_over OR is_told
@@ -211,32 +251,13 @@ func pgGroups(workspaceID string, c Condition, window uint32, told []string) *st
 SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
   FROM (
 	SELECT labels, value, unit, coalesce(value `+c.Op+` ?::float8, false) AS is_over,
-	       left(encode(sha256(convert_to((
-	           SELECT string_agg(octet_length(l) || ':' || l, '' ORDER BY i) FROM unnest(labels) WITH ORDINALITY AS of (l, i)
-	       ), 'UTF8')), 'hex'), 32) = ANY (?::text[]) AS is_told
+	       `+pgGroupHash+` = ANY (?::text[]) AS is_told
 	  FROM (
 		SELECT labels, nullif(`, c.Threshold, told)
 	s.add(value, valueArgs(c, window)...)
 	s.add(`, 'NaN') AS value, (array_agg(unit ORDER BY last_seen DESC))[1] AS unit
-		  FROM (
-			SELECT workspace_id, series_hash, unit, last_seen, ARRAY[`)
-	for i, label := range c.GroupBy {
-		if i > 0 {
-			s.add(", ")
-		}
-		s.add("attributes ->> ?::text", label)
-	}
-	s.add(`] AS labels
-			  FROM telemetry.metric_series
-			 WHERE workspace_id = ?
-			   AND name = ?
-			   AND type = ?::text::telemetry.metric_type`, workspaceID, c.Metric, c.Type)
-	for _, label := range c.GroupBy {
-		s.add("\n\t\t\t   AND attributes ->> ?::text <> ''", label)
-	}
-	for _, key := range filterKeys(c) {
-		s.add("\n\t\t\t   AND coalesce(attributes ->> ?::text, '') = ?", key, c.Filters[key])
-	}
+		  FROM (`)
+	s.pgSeries(workspaceID, c, "workspace_id, series_hash, unit, last_seen")
 	s.add(`
 		  ) AS series
 		 CROSS JOIN LATERAL (

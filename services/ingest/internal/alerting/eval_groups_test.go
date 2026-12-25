@@ -169,19 +169,26 @@ func TestAReadReturnsTheWorstAndCountsThemAll(t *testing.T) {
 // server's value is its own number.
 func seedServers(ctx context.Context, t *testing.T, store *telemetrytest.Store, workspace, metric string, servers, seriesEach int) {
 	t.Helper()
+	seedServersThatSent(ctx, t, store, workspace, metric, servers, seriesEach, 0, 19)
+}
+
+// seedServersThatSent is seedServers for some other minutes, counted back from now.
+func seedServersThatSent(ctx context.Context, t *testing.T, store *telemetrytest.Store, workspace, metric string, servers, seriesEach, from, to int) {
+	t.Helper()
 	var err error
 	if store.PG != nil {
 		_, err = store.PG.Exec(ctx, `
 			WITH series AS (
 				INSERT INTO telemetry.metric_series (workspace_id, series_hash, last_seen, type, name, unit, service, attributes)
-				SELECT $1, i * 1000 + j, telemetry.seconds_ago(0), 'gauge', $2, '1', '',
+				SELECT $1, i * 1000 + j, telemetry.seconds_ago($5::int * 60), 'gauge', $2, '1', '',
 				       jsonb_build_object('host.name', 'server-' || i, 'state', 's' || j, 'os.type', 'linux', 'host.arch', 'arm64')
-				  FROM generate_series(1, $3::int) i, generate_series(1, $4::int) j)
+				  FROM generate_series(1, $3::int) i, generate_series(1, $4::int) j
+				    ON CONFLICT (workspace_id, series_hash) DO UPDATE SET last_seen = excluded.last_seen)
 			INSERT INTO telemetry.metric_points_1m (workspace_id, series_hash, bucket, sum_delta, points,
 				gauge_min, gauge_max, gauge_last, gauge_last_at, h_sum, h_count, bounds, hist_counts)
 			SELECT $1, i * 1000 + j, telemetry.interval_start(telemetry.seconds_ago(m * 60), 1), i, 1, i, i, i, 1, 0, 0, '{}', '{}'
-			  FROM generate_series(1, $3::int) i, generate_series(1, $4::int) j, generate_series(0, 19) m`,
-			workspace, metric, servers, seriesEach)
+			  FROM generate_series(1, $3::int) i, generate_series(1, $4::int) j, generate_series($5::int, $6::int) m`,
+			workspace, metric, servers, seriesEach, from, to)
 	} else {
 		err = store.CH.Exec(ctx, `
 			INSERT INTO obstack.metric_points
@@ -190,7 +197,7 @@ func seedServers(ctx context.Context, t *testing.T, store *telemetrytest.Store, 
 			       map('state', concat('s', toString(j))),
 			       map('host.name', concat('server-', toString(i)), 'os.type', 'linux', 'host.arch', 'arm64')
 			  FROM (SELECT arrayJoin(range(1, ? + 1)) AS i) AS a, (SELECT arrayJoin(range(1, ? + 1)) AS j) AS b,
-			       (SELECT arrayJoin(range(0, 20)) AS m) AS c`, workspace, metric, servers, seriesEach)
+			       (SELECT arrayJoin(range(?, ? + 1)) AS m) AS c`, workspace, metric, servers, seriesEach, from, to)
 	}
 	if err != nil {
 		t.Fatalf("seed %d servers: %v", servers, err)

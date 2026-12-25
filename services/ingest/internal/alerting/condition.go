@@ -285,12 +285,20 @@ func ParseCondition(data []byte) (Condition, error) {
 	return c, nil
 }
 
+// oneRunLabels name one run of a program. A new release has other values for all of them,
+// and the old ones never come back (RUN_LABELS, apps/web/src/lib/alert-groups.ts).
+var oneRunLabels = []string{
+	"container.id", "k8s.job.name", "k8s.pod.name", "k8s.pod.uid", "k8s.replicaset.name",
+	"process.pid", "service.instance.id",
+}
+
 // parseGroupBy reads the labels of a rule that counts each server or container on its
-// own. Two things do not go together with it yet, and are refused rather than ignored:
+// own. Two things do not go together with it, and are refused rather than ignored:
 //
 //   - A percentile. It is worked out here and not in the store's SQL, and the SQL has
 //     to know the value to answer with those over the threshold (each.go).
-//   - `onNoData`. Which one is missing is another question than whether all are.
+//   - `onNoData` where a label names one run: every release would be a message for each
+//     pod that it replaced.
 func parseGroupBy(c Condition, raw json.RawMessage) (Condition, error) {
 	// A null in the list decodes to "", which is refused as well.
 	var labels []string
@@ -311,7 +319,11 @@ func parseGroupBy(c Condition, raw json.RawMessage) (Condition, error) {
 		return Condition{}, invalidf("%s cannot be combined with groupBy", c.Agg)
 	}
 	if c.OnNoData != "" {
-		return Condition{}, invalidf("onNoData cannot be combined with groupBy")
+		for _, label := range labels {
+			if slices.Contains(oneRunLabels, label) {
+				return Condition{}, invalidf("onNoData cannot be combined with groupBy %s, which every release changes", label)
+			}
+		}
 	}
 	c.GroupBy = labels
 	return c, nil

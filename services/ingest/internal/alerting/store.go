@@ -22,7 +22,8 @@ type telemetryStore interface {
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
 	// metricArrivals and traceArrivals name the minutes, counted back from now and
-	// in any order, in which there was anything for metric or traces to read.
+	// in any order, in which there was anything for metric or traces to read. They
+	// may leave minutes out where that never makes silentFor call more data silent.
 	metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) ([]int64, error)
 	traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) ([]int64, error)
 	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
@@ -101,17 +102,6 @@ func (s postgresStore) traces(ctx context.Context, workspaceID string, service *
 	err = s.pool.QueryRow(ctx, pgTraceSQL, workspaceID, int64(window), service).Scan(
 		&row.ErrorSpans, &row.TotalSpans, &row.P95Ms, &row.TraceCount)
 	return row, err
-}
-
-func pgArrivalsSQL(filterCount int) string {
-	return `
-SELECT coalesce(array_agg(DISTINCT (telemetry.seconds_ago(0) - p.bucket) / 60000000000), '{}')
-` + pgPointsSQL("telemetry.seconds_ago($4)", filterCount)
-}
-
-func (s postgresStore) metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) (minutesAgo []int64, err error) {
-	err = s.pool.QueryRow(ctx, pgArrivalsSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(lookback))...).Scan(&minutesAgo)
-	return minutesAgo, err
 }
 
 // Both times are cut to whole seconds before they are compared, as ClickHouse cuts

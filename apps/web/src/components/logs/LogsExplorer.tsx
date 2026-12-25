@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useId, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
@@ -15,6 +15,7 @@ import {
   logsHref,
   logsSearchString,
   logsViewFilters,
+  olderLogsHref,
   spanLabel,
   type LogRange,
   type LogsFilters,
@@ -26,7 +27,7 @@ import type { Severity } from "@/lib/types";
 // nothing below it — never `@/server/queries/*`, never `@/mock/*` (D51(d)).
 // `@/server/saved-views` is a facade of the same standing for the other store:
 // the menu reaches it through server actions, and this file only names a type.
-import type { LogLine, LogServers } from "@/server/data";
+import type { LogLine, LogServers, OlderLogs } from "@/server/data";
 import type { SavedViewFilters } from "@/server/saved-views";
 import { LogLineDetails } from "./LogLineDetails";
 import { serverChoices } from "./server-choices";
@@ -93,6 +94,40 @@ function useServers(known: LogServers | null | undefined, late: Promise<LogServe
   return late && arrived?.late === late ? arrived.servers : known;
 }
 
+interface Older {
+  /** the page's own lines, which these come after */
+  page: LogLine[];
+  lines: LogLine[];
+  truncated: boolean;
+  state: "ready" | "loading" | "failed";
+}
+
+/**
+ * The lines loaded after the page's own. They belong to that page: once a filter
+ * change or a refresh brings another one, they are gone and the list is at the
+ * newest line again. An answer that comes after that changes nothing.
+ */
+function useOlderLines(page: LogLine[], truncated: boolean, hrefAfter: (id: string) => string) {
+  const [kept, setKept] = useState<Older>();
+  const older: Older = kept?.page === page ? kept : { page, lines: [], truncated, state: "ready" };
+
+  const load = async () => {
+    const last = older.lines.at(-1) ?? page.at(-1);
+    if (!last || older.state === "loading") return;
+    const answer = (next: Partial<Older>) => setKept((now) => (now?.page === page ? { ...now, ...next } : now));
+    setKept({ ...older, state: "loading" });
+    try {
+      const response = await fetch(hrefAfter(last.id));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const { logs, truncated } = (await response.json()) as OlderLogs;
+      answer({ lines: [...older.lines, ...logs], truncated, state: "ready" });
+    } catch {
+      answer({ state: "failed" });
+    }
+  };
+  return { ...older, load };
+}
+
 /**
  * The logs explorer. Nothing here filters `logs` — matching happens server-side
  * through the facade under one contract per mode (D13); every control change
@@ -101,16 +136,17 @@ function useServers(known: LogServers | null | undefined, late: Promise<LogServe
  * The `applied*` props are what the server actually queried; `filters` is what
  * the controls currently hold. The header reports the applied values only — a
  * count of what rendered, the query's real bound and the truncation marker
- * (D48/D13/D21). Nothing tails anything: refreshing is a button.
+ * (D48/D13/D21). Nothing tails anything: refreshing is a button, and so is
+ * reading on past the last line.
  */
 export function LogsExplorer({
-  logs,
+  logs: page,
   namespaces,
   services,
   pods,
   servers: knownServers,
   late,
-  truncated,
+  truncated: pageTruncated,
   nowMs,
   q: appliedQ,
   sev: appliedSev,
@@ -122,6 +158,7 @@ export function LogsExplorer({
   range: appliedRange,
   span: appliedSpan,
 }: {
+  /** the newest lines; `useOlderLines` has the ones after them */
   logs: LogLine[];
   /** filter options from the same data the rows came from, never a mock list */
   namespaces: string[];
@@ -175,6 +212,12 @@ export function LogsExplorer({
 
   const set = (patch: Partial<LogsFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
+  // With what the server applied and not what the controls hold: these go on from its lines.
+  const older = useOlderLines(page, pageTruncated, (id) => olderLogsHref(applied, nowMs, id));
+  const { truncated } = older;
+  const logs = [...page, ...older.lines];
+  const windowLabel = appliedSpan ? spanLabel(appliedSpan) : `last ${appliedRange}`;
+
   const servers = useServers(knownServers, late);
   const serverFilter = serverChoices({ chosen: filters.host, lines: logs, hosts: servers === null ? null : servers?.hosts });
   // The lists of the chosen server can take the place of the whole ones after the page
@@ -192,7 +235,7 @@ export function LogsExplorer({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Logs</h1>
         <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
-          {logs.length} shown{truncated && " · more match"} · {appliedSpan ? spanLabel(appliedSpan) : `last ${appliedRange}`}
+          {logs.length} shown{truncated && " · more match"} · {windowLabel}
           <button
             type="button"
             onClick={() => router.refresh()}
@@ -297,6 +340,31 @@ export function LogsExplorer({
           </tbody>
         </table>
       </div>
+
+      {logs.length > 0 && (
+        <div className="flex flex-col items-center gap-2 pt-4 pb-2">
+          {truncated && (
+            // Not `disabled` while it loads: that takes the focus away, and the next press of Enter would go nowhere.
+            <button
+              type="button"
+              onClick={older.load}
+              aria-disabled={older.state === "loading"}
+              className="rounded-md border border-line bg-surface px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink aria-disabled:cursor-default aria-disabled:opacity-60"
+            >
+              Load older lines
+            </button>
+          )}
+          <p role="status" className="text-center text-[12.5px] text-faint">
+            {older.state === "loading"
+              ? "Loading older lines…"
+              : older.state === "failed"
+                ? "The older lines could not be loaded. Try again."
+                : truncated
+                  ? `${logs.length} shown`
+                  : `No older lines match ${appliedSpan ? "from" : "in the"} ${windowLabel}.`}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -344,8 +412,11 @@ function NameFilter({
  * anywhere; the button in it is what the keyboard and a screen reader use, and
  * its clicks arrive here like any other. On a phone the cells wrap: when, how
  * bad and who first, the text below them.
+ *
+ * `memo`, because the filter bar renders with every key that is pressed in it, and
+ * the list can be thousands of lines long.
  */
-function LogRow({ line, nowMs, hasSource, nameNamespace }: { line: LogLine; nowMs: number; hasSource: boolean; nameNamespace: boolean }) {
+const LogRow = memo(function LogRow({ line, nowMs, hasSource, nameNamespace }: { line: LogLine; nowMs: number; hasSource: boolean; nameNamespace: boolean }) {
   const [open, setOpen] = useState(false);
   const details = useId();
 
@@ -429,4 +500,4 @@ function LogRow({ line, nowMs, hasSource, nameNamespace }: { line: LogLine; nowM
       )}
     </>
   );
-}
+});

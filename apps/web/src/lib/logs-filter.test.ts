@@ -273,6 +273,7 @@ const SURFACE_FILES = [
   "lib/log-line.ts",
   "app/app/logs/page.tsx",
   "app/app/logs/line/route.ts",
+  "app/app/logs/older/route.ts",
   "components/logs/LogsExplorer.tsx",
   "components/logs/LogLineDetails.tsx",
   "server/queries/logs.ts",

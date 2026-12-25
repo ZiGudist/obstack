@@ -15,8 +15,9 @@ test("an id reads back into what finds the line, with and without a trace", () =
     atNs: AT,
     traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
     print: PRINT,
+    copy: 0,
   });
-  assert.deepEqual(parseLogLineId(`${AT}--${PRINT}-12`), { atNs: AT, traceId: "", print: PRINT });
+  assert.deepEqual(parseLogLineId(`${AT}--${PRINT}-12`), { atNs: AT, traceId: "", print: PRINT, copy: 12 });
   // Trace ids are hex as they arrive, and an odd one still has one reading.
   assert.equal(parseLogLineId(`${AT}-a-b-${PRINT}-1`)?.traceId, "a-b");
 });
@@ -35,6 +36,8 @@ test("anything else is not an id, and never throws", () => {
     `-1--${PRINT}-0`,
     `${AT}--${PRINT.toUpperCase()}-0`,
     `${AT}--${PRINT}-0 `,
+    // More copies than a store is asked to pass over.
+    `${AT}--${PRINT}-1000000000`,
     // One past the last nanosecond a bigint holds: the store would refuse it.
     `9223372036854775808--${PRINT}-0`,
   ]) {
@@ -59,7 +62,7 @@ test("more than one stored line is said, and what is not known is not claimed", 
   assert.equal(copiesNote(2, [{ copies: 2 }]), "This line is stored 2 times, the same in every field.");
   assert.equal(copiesNote(340, [{ copies: 20 }]), "This line is stored 340 times. These are the first 20.");
   const differ = copiesNote(3, [{ copies: 2 }, { copies: 1 }]);
-  assert.equal(differ, "3 stored lines share this time, trace, service, pod and text, so any of them can be this row.");
+  assert.equal(differ, "3 stored lines share this time, trace, service, server, pod and text, so any of them can be this row.");
   assert.match(copiesNote(50, [{ copies: 19 }, { copies: 1 }])!, /These are the first 20\.$/);
 });
 

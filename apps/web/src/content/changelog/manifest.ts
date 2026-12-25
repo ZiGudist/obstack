@@ -76,6 +76,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-25-metric-charts-end-right" },
   { slug: "2026-12-25-namespaces-and-memory-limits" },
   { slug: "2026-12-25-nextjs-model-calls" },
+  { slug: "2026-12-25-older-log-lines" },
   { slug: "2026-12-25-one-wrong-time" },
   { slug: "2026-12-25-programs-end-in-time" },
   { slug: "2026-12-25-prometheus-exporters" },

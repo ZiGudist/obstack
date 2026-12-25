@@ -16,10 +16,12 @@ import {
   logOptions,
   queryLogLine,
   queryLogSearch,
+  queryOlderLogs,
   type LogFilter,
   type LogLine,
   type LogLineMatches,
   type LogSearchResult,
+  type OlderLogs,
 } from "@/server/queries/logs";
 import {
   queryOverview,
@@ -44,7 +46,7 @@ export type {
 } from "@/server/queries/overview";
 export type { TraceFilter, TraceSearchResult } from "@/server/queries/traces";
 export { DEFAULT_TRACE_RANGE_MS, TRACE_PAGE_SIZE } from "@/server/queries/traces";
-export type { LogFilter, LogLine, LogLineMatches, LogSearchResult, LogServers } from "@/server/queries/logs";
+export type { LogFilter, LogLine, LogLineMatches, LogSearchResult, LogServers, OlderLogs } from "@/server/queries/logs";
 export { DEFAULT_LOG_RANGE_MS, LOG_SEARCH_CAP } from "@/server/queries/logs";
 // The logs URL vocabulary is NOT re-exported: it lives in `@/lib/logs-filter`
 // (D65), which the page and the bar import directly — a facade passthrough
@@ -219,6 +221,14 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
   };
 }
 
+/** The mock half of `queryOlderLogs`: the stream has one order, so what follows a line in it is older. */
+export function mockOlderLogs(all: LogLine[], filter: LogFilter, after: string): OlderLogs | undefined {
+  const at = all.findIndex((line) => line.id === after);
+  if (at === -1) return undefined;
+  const { logs, truncated, nowMs } = mockSearchLogs(all.slice(at + 1), filter);
+  return { logs, truncated, nowMs };
+}
+
 // ---- the workspace's reads (D96/D113) ---------------------------------------
 
 /**
@@ -234,8 +244,10 @@ export interface WorkspaceData {
   /** the traces-list read (D44): one page plus the exact filtered total */
   searchTraces(filter?: TraceFilter): Promise<TraceSearchResult>;
   getOverview(range?: OverviewRange): Promise<Overview>;
-  /** the `/app/logs` read: one capped window plus its filter options (D44/D48) */
+  /** the `/app/logs` read: the newest lines of a window plus its filter options (D48) */
   searchLogs(filter?: LogFilter): Promise<LogSearchResult>;
+  /** the next lines after one of them, in the window that `nowMs` had; undefined when `after` is no line's id */
+  olderLogs(filter: LogFilter, after: string, nowMs: number): Promise<OlderLogs | undefined>;
   /** one of its lines, whole; undefined when this workspace has none by that id */
   getLogLine(id: string): Promise<LogLineMatches | undefined>;
 }
@@ -261,6 +273,9 @@ const MOCK_DATA: WorkspaceData = {
   async searchLogs(filter = {}) {
     return mockSearchLogs(streamLogs, filter);
   },
+  async olderLogs(filter, after) {
+    return mockOlderLogs(streamLogs, filter, after);
+  },
   async getLogLine(id) {
     const line = streamLogDetail(id);
     return line && { lines: [{ ...line, copies: 1 }], total: 1 };
@@ -285,6 +300,7 @@ export function dataForWorkspace(workspaceId: string): WorkspaceData {
     searchTraces: (filter = {}) => queryTraceSearch(ch, filter),
     getOverview: (range = "6h") => queryOverview(ch, range),
     searchLogs: (filter = {}) => queryLogSearch(ch, filter),
+    olderLogs: (filter, after, nowMs) => queryOlderLogs(ch, filter, after, nowMs),
     getLogLine: (id) => queryLogLine(ch, id),
   };
 }

@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Alerts and charts for hundreds of servers",
+};
+
+An alert rule set to "alert me" when no data arrives could run out of time with telemetry in Postgres and hundreds of servers, and then it said nothing. For 200 servers that check now takes a second at most. It asks a few series instead of all of them, and it speaks only when no series could change the answer. With containers that come and go all the time it can therefore speak some minutes later than before, never earlier. A chart that is too much data for one read now says so in its place, in Explore, on a dashboard and in the answer of the MCP server, and says what helps. Before, Explore showed an error page. The rule form lists the values of a label at once, up to 200 of them instead of ten. Nothing has to be migrated.

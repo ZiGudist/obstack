@@ -10,6 +10,7 @@ import {
   deleteNotificationChannel,
   listAlertEvents,
   listAlertEventsInWindow,
+  listFiringGroups,
   listServerAlertEvents,
   listAlertRules,
   listNotificationChannels,
@@ -414,12 +415,72 @@ test("a server's page has the events of the rules that name it, and of no other"
     await fired(a, "all servers together", metric({}));
     await fired(a, "log lines", { source: "log", service: null, minSeverity: "error", text: "rack/2", window: "5m", op: ">", threshold: 1 });
     await fired(b, "the other tenant's", metric({ "host.name": "rack/2" }));
+    // Rules on each server: what one says is about those that it names.
+    const each: AlertCondition = { ...(metric({}) as MetricAlertCondition), groupBy: ["host.name", "disk"] };
+    await fired(a, "each, and it is named", each);
+    await fired(a, "each, and it is not named", each);
+    const named = (host: string) => JSON.stringify([
+      { labels: { "host.name": "db-1", disk: "/" }, change: "firing", value: 1 },
+      { labels: { "host.name": host, disk: "/" }, change: "resolved" },
+    ]);
+    await queryRows(`UPDATE alert_events SET groups = $2::jsonb, created_at = created_at - interval '1 ms' WHERE id = $1`, [`evt_${tag}_each, and it is named`, named("rack/2")]);
+    await queryRows(`UPDATE alert_events SET groups = $2::jsonb WHERE id = $1`, [`evt_${tag}_each, and it is not named`, named("rack")]);
 
     const read = async (workspaceId: string, from = WINDOW_START) =>
       (await listServerAlertEvents(workspaceId, "rack/2", from, 11, queryRows)).map((e) => [e.title, e.ruleName]);
-    assert.deepEqual(await read(a), [["rack/2", "rack/2"]]);
+    assert.deepEqual(await read(a), [["rack/2", "rack/2"], ["each, and it is named", "each, and it is named"]]);
     assert.deepEqual(await read(b), [["the other tenant's", "the other tenant's"]]);
     assert.deepEqual(await read(a, iso(WINDOW_START, 1001)), [], "it fired before the range");
+  });
+});
+
+test("the rules on each server say who is firing, and an edit that changes whom starts them over", { skip }, async () => {
+  await withWorkspacePair(async (a, b) => {
+    const each: AlertCondition = { ...CONDITION, type: "gauge", agg: "max", groupBy: ["host.name", "disk"] };
+    const firing = async (workspaceId: string) => {
+      const channel = await withTransaction((q) => createNotificationChannel(workspaceId, channelInput("https://hooks.example.test/x"), q));
+      const input = { ...ruleInput(channel.id), condition: each };
+      const rule = await withTransaction((q) => createAlertRule(workspaceId, input, q));
+      await queryRows(`UPDATE alert_rules SET state = 'firing' WHERE id = $1`, [rule.id]);
+      await queryRows(
+        `INSERT INTO alert_rule_groups (rule_id, group_hash, labels, value, since)
+         SELECT $1, i, json_build_object('host.name', 'web-' || i, 'disk', chr(9) || '/'), '1', now() - make_interval(mins => i)
+           FROM generate_series(1, 7) i`,
+        [rule.id],
+      );
+      return { id: rule.id, input };
+    };
+    const [mine, theirs] = [await firing(a), await firing(b)];
+    const longestFirst = { names: ["web-7//", "web-6//", "web-5//", "web-4//", "web-3//"], all: 7 };
+    assert.deepEqual([...(await listFiringGroups(a, queryRows))], [[mine.id, longestFirst]]);
+
+    const edit = (over: Partial<AlertCondition>) =>
+      withTransaction((q) => updateAlertRule(a, mine.id, { ...mine.input, condition: { ...each, ...over } }, q));
+    assert.equal((await edit({ threshold: 5 })).state, "firing");
+    assert.equal((await listFiringGroups(a, queryRows)).get(mine.id)?.all, 7, "another threshold is for the evaluator to judge");
+    assert.equal((await edit({ filters: { env: "prod" } } as Partial<AlertCondition>)).state, "ok");
+    assert.equal((await listFiringGroups(a, queryRows)).size, 0);
+    assert.deepEqual([...(await listFiringGroups(b, queryRows))], [[theirs.id, longestFirst]], "the other tenant's rule was touched");
+    const [{ n }] = await queryRows<{ n: number }>(`SELECT count(*)::int AS n FROM alert_rule_groups WHERE rule_id = $1`, [mine.id]);
+    assert.equal(n, 0);
+  });
+});
+
+test("a rule that is not checked says since when and why, until it is changed or switched", { skip }, async () => {
+  await withWorkspacePair(async (a) => {
+    const channel = await withTransaction((q) => createNotificationChannel(a, channelInput("https://hooks.example.test/x"), q));
+    const input = ruleInput(channel.id);
+    const rule = await withTransaction((q) => createAlertRule(a, input, q));
+    assert.equal("unchecked" in rule, false);
+
+    const failing = () =>
+      queryRows(`UPDATE alert_rules SET unchecked_since = '2026-12-25T14:20:00Z', unchecked_because = 'slow' WHERE id = $1`, [rule.id]);
+    await failing();
+    const [listed] = await listAlertRules(a, queryRows);
+    assert.deepEqual(listed.unchecked, { since: "2026-12-25T14:20:00.000Z", why: "reading its data takes too long" });
+    assert.equal((await withTransaction((q) => updateAlertRule(a, rule.id, input, q))).unchecked, undefined);
+    await failing();
+    assert.equal((await withTransaction((q) => setAlertRuleEnabled(a, rule.id, false, q))).unchecked, undefined);
   });
 });
 

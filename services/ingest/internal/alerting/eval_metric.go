@@ -15,11 +15,21 @@ package alerting
 //     reading unmerged parts and UNDER-REPORTING.
 //
 //   - the two-level shape. The inner query merges each series over the window;
-//     the outer folds the series together. `avg` and `argMax` and `sumForEach`
-//     are re-emitted as -MergeState in the inner and finalized exactly once in
-//     the outer, because an avg-of-avgs across the outer regroup is arithmetic
-//     nobody wants under an alert. `sum`/`min`/`max`/`anyLast` are associative
-//     and safe to apply at both levels.
+//     the outer folds the series together. `avg` and `sumForEach` are re-emitted
+//     as -MergeState in the inner and finalized exactly once in the outer,
+//     because an avg-of-avgs across the outer regroup is arithmetic nobody wants
+//     under an alert. `sum`/`min`/`max`/`anyLast` are associative and safe to
+//     apply at both levels.
+//
+//   - `last` is the last reading of each series in the window, and the average of
+//     those where there are several. The newest reading of all would be the one of
+//     whichever server sent last, and among equals any of them. testdata/
+//     last-fixtures.json has what both tiers have to answer.
+//
+//   - histograms with another number of bounds cannot be added up. For a percentile
+//     they are kept apart by it, and the kind with the most values in the window is
+//     the one that counts, as in a point of the chart. An average is over all of them.
+//     testdata/histogram-fixtures.json has what both tiers have to answer.
 //
 //   - workspace_id first (D7/D11), through parameter binding, always. Nothing
 //     in this file interpolates a customer's string into SQL.
@@ -32,10 +42,14 @@ package alerting
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 )
 
 // metricRow is the one row the metric leg's SQL returns.
@@ -53,18 +67,27 @@ type metricRow struct {
 	SeriesCount uint64    `ch:"series_count"`
 }
 
-// metricSQL builds the read for one condition. `filterCount` is the only thing
-// that varies the text; every value — the metric name, the type, the window,
-// every filter key AND value — is bound, never spliced.
-func metricSQL(filterCount int) string {
+// addsHistograms says that a condition needs the buckets of histograms added up.
+func (c Condition) addsHistograms() bool { return c.Type == "histogram" && c.Agg != "avg" }
+
+// metricSQL builds the read for one condition. `filterCount` and whether it has to
+// keep kinds of histograms apart are the only things that vary the text; every value —
+// the metric name, the type, the window, every filter key AND value — is bound, never
+// spliced.
+func metricSQL(filterCount int, addsHistograms bool) string {
+	size, bySize, mostValues := "", "", ""
+	if addsHistograms {
+		size, bySize = "\n        length(bounds)                    AS size,", ", size"
+		mostValues = "\nGROUP BY size\nORDER BY notEmpty(hist_counts) DESC, h_count DESC, size\nLIMIT 1"
+	}
 	return `
 SELECT
     sum(sum_delta)                                                  AS sum_delta,
     min(gauge_min)                                                  AS gauge_min,
     max(gauge_max)                                                  AS gauge_max,
     avgMerge(gauge_avg_state)                                       AS gauge_avg,
-    argMaxMerge(gauge_last_state)                                   AS gauge_last,
-    anyLast(bounds)                                                 AS bounds,
+    avg(series_last)                                                AS gauge_last,
+    anyLast(any_bounds)                                             AS bounds,
     arrayMap(x -> toFloat64(x), sumForEachMerge(hist_counts_state)) AS hist_counts,
     sum(h_sum)                                                      AS h_sum,
     toFloat64(sum(h_count))                                         AS h_count,
@@ -72,14 +95,14 @@ SELECT
     count()                                                         AS series_count
 FROM (
     SELECT
-        series_hash,
+        series_hash,` + size + `
         anyLast(toString(unit))           AS unit,
         sum(sum_delta)                    AS sum_delta,
         min(gauge_min)                    AS gauge_min,
         max(gauge_max)                    AS gauge_max,
         avgMergeState(gauge_avg)          AS gauge_avg_state,
-        argMaxMergeState(gauge_last)      AS gauge_last_state,
-        anyLast(bounds)                   AS bounds,
+        argMaxMerge(gauge_last)           AS series_last,
+        anyLast(bounds)                   AS any_bounds,
         sumForEachMergeState(hist_counts) AS hist_counts_state,
         sum(h_sum)                        AS h_sum,
         sum(h_count)                      AS h_count
@@ -88,8 +111,8 @@ FROM (
       AND name = ?
       AND type = ?
       AND bucket >= toStartOfMinute(now() - toIntervalSecond(?))` + filterSQL(filterCount) + `
-    GROUP BY series_hash
-)`
+    GROUP BY series_hash` + bySize + `
+)` + mostValues
 }
 
 // filterSQL is one predicate per filter.
@@ -118,7 +141,7 @@ func filterKeys(c Condition) []string {
 }
 
 func (s clickhouseStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	err = s.conn.QueryRow(ctx, metricSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(window))...).ScanStruct(&row)
+	err = s.conn.QueryRow(ctx, metricSQL(len(filterKeys), c.addsHistograms()), metricArgs(workspaceID, c, filterKeys, int64(window))...).ScanStruct(&row)
 	return row, err
 }
 
@@ -132,7 +155,7 @@ func (e *Evaluator) evalMetric(ctx context.Context, workspaceID string, c Condit
 	}
 
 	row, err := e.store.metric(ctx, workspaceID, c, filterKeys(c), window)
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) { // no kind of histogram has no row
 		return observation{}, fmt.Errorf("evaluate metric %q: %w", c.Metric, err)
 	}
 
@@ -176,6 +199,10 @@ func metricValue(c Condition, row metricRow, windowSecs float64) (float64, bool)
 			return row.SumDelta / windowSecs, true
 		}
 	case "histogram":
+		bounds := row.Bounds
+		if len(bounds) == 0 {
+			bounds = mapping.ExponentialBounds(len(row.HistCounts))
+		}
 		switch c.Agg {
 		case "avg":
 			if row.HCount <= 0 {
@@ -183,13 +210,13 @@ func metricValue(c Condition, row metricRow, windowSecs float64) (float64, bool)
 			}
 			return row.HSum / row.HCount, true
 		case "p50":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.5)
+			return histogramQuantile(bounds, row.HistCounts, 0.5)
 		case "p90":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.9)
+			return histogramQuantile(bounds, row.HistCounts, 0.9)
 		case "p95":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.95)
+			return histogramQuantile(bounds, row.HistCounts, 0.95)
 		case "p99":
-			return histogramQuantile(row.Bounds, row.HistCounts, 0.99)
+			return histogramQuantile(bounds, row.HistCounts, 0.99)
 		}
 	}
 	// Unreachable: ParseCondition validates agg against type from the same

@@ -175,7 +175,7 @@ export default async function OverviewPage() {
   // the label below is the workspace these numbers were queried under, not a
   // second resolution that could disagree with them (D13/D21).
   const data = await dataForSession();
-  const [{ points, stats, callsWithoutTokens = 0 }, checklist, { pinned, loads }, health] = await Promise.all([
+  const [{ points, stats, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health] = await Promise.all([
     data.getOverview(),
     live ? liveChecklistFlags(data) : null,
     live ? liveWatchWidgets() : EMPTY_WATCH,
@@ -232,13 +232,13 @@ export default async function OverviewPage() {
 
       <div className="grid gap-3 lg:grid-cols-2" data-tour="overview-charts">
         <Card title="requests & errors" href="/app/traces?status=error" hrefLabel="view errors">
-          {points.length ? <RequestsChart data={points} deployMarks={!live} /> : <NoData />}
+          {points.length ? <RequestsChart data={points} unfinished={unfinished} deployMarks={!live} /> : <NoData />}
         </Card>
         <Card title="latency" href="/app/traces?minMs=5000" hrefLabel="view slow traces">
           {points.length ? <LatencyChart data={points} deployMarks={!live} /> : <NoData />}
         </Card>
         <Card title="token spend" href="/app/traces">
-          {points.length ? <TokensChart data={points} /> : <NoData />}
+          {points.length ? <TokensChart data={points} unfinished={unfinished} /> : <NoData />}
           {callsWithoutTokens > 0 && (
             <p className="mt-2 font-mono text-[10px] text-faint">
               {`${callsWithoutTokens.toLocaleString("en-US")} ${callsWithoutTokens === 1 ? "call" : "calls"} did not report all tokens`}

@@ -144,7 +144,7 @@ func (d *Deliverer) Run(ctx context.Context) {
 // status ride into the payload's additive `slo` key.
 const claimPendingSQL = `
 	SELECT e.id, e.workspace_id, e.rule_id, e.channel_id, e.title, e.detail, e.link,
-	       e.attempts, e.created_at,
+	       e.attempts, e.created_at, e.groups,
 	       c.kind, c.target, c.enabled,
 	       r.name, r.severity, r.condition,
 	       e.slo_id, s.name, s.indicator, s.target::float8, s.eval_window, s.status
@@ -170,6 +170,7 @@ type pendingEvent struct {
 	link        *string
 	attempts    int16
 	createdAt   time.Time
+	groups      []byte // of a rule that counts each on its own (each.go)
 
 	channelKind    *string
 	channelTarget  *string
@@ -237,7 +238,7 @@ func claimPending(ctx context.Context, tx pgx.Tx, skip []string) ([]pendingEvent
 	for rows.Next() {
 		var e pendingEvent
 		if err := rows.Scan(&e.id, &e.workspaceID, &e.ruleID, &e.channelID, &e.title, &e.detail,
-			&e.link, &e.attempts, &e.createdAt,
+			&e.link, &e.attempts, &e.createdAt, &e.groups,
 			&e.channelKind, &e.channelTarget, &e.channelEnabled,
 			&e.ruleName, &e.ruleSeverity, &e.ruleCondition,
 			&e.sloID, &e.sloName, &e.sloIndicator, &e.sloTarget, &e.sloWindow, &e.sloStatus); err != nil {
@@ -314,6 +315,7 @@ func payloadFor(e pendingEvent, appURL string) notify.Payload {
 			Title:  e.title,
 			Detail: e.detail,
 			At:     e.createdAt.UTC(),
+			Groups: e.groups,
 		},
 	}
 	if e.link != nil && appURL != "" {

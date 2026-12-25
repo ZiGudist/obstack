@@ -117,19 +117,24 @@ export function forModel(result: unknown): string {
   }
 }
 
-/** A series as its shape: the ends, the extremes, and at most 40 points along it. */
-function metricForModel(result: MetricSeriesResult): string {
+/**
+ * A series as its shape: the ends, the extremes, and at most 40 points along it. A point
+ * whose time still runs is among the points, and is neither the last value nor the lowest.
+ */
+function metricForModel(result: MetricSeriesResult & { notes?: string[] }): string {
   return forModel({
     totalGroups: result.totalGroups,
+    ...(result.notes && { notes: result.notes }),
     series: result.series.map(({ group, points }) => {
       const known = points.filter((p): p is { t: string; v: number } => p.v !== null);
+      const whole = result.unfinished ? known.filter((p) => p !== points.at(-1)) : known;
       const step = Math.max(1, Math.ceil(points.length / 40));
       const values = known.map((p) => p.v);
       return {
         group,
-        min: values.length ? Math.min(...values) : null,
+        min: whole.length ? Math.min(...whole.map((p) => p.v)) : null,
         max: values.length ? Math.max(...values) : null,
-        last: known.at(-1) ?? null,
+        last: whole.at(-1) ?? null,
         // Counted from the end, so the newest point is always one of them.
         points: points.filter((_, i) => (points.length - 1 - i) % step === 0).map((p) => [p.t, p.v]),
       };
@@ -220,7 +225,8 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     detail: (a) => words(a.server),
     panel: (result, a) => {
       if (a.server) return serverPanel(result as ServerNumbers);
-      const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[] };
+      const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[]; notRead: string[] };
+      const uncounted = s.notRead.some((part) => part.startsWith("restarts"));
       const share = (part: number | null, whole: number | null = 1) => (part === null || !whole ? "not measured" : `${Math.round((part / whole) * 100)}%`);
       return table(
         "infra",
@@ -236,7 +242,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
           ...s.containers.slice(0, 10).map((c) => ({
             cells: [
               `${c.server}/${c.name}`,
-              words(c.stoppedSince ? `container, stopped since ${minuteUtc(c.stoppedSince)}` : `container, running${c.restarts ? "," : ""}`, c.restarts ? count(c.restarts, "restart") : ""),
+              words(c.stoppedSince ? `container, stopped since ${minuteUtc(c.stoppedSince)}` : `container, running${c.restarts || uncounted ? "," : ""}`, c.restarts ? count(c.restarts, "restart") : uncounted ? "restarts not read" : ""),
               c.cpuPercent === null ? "not measured" : `${Math.round(c.cpuPercent)}% of one core`,
               c.memoryBytes === null ? "not measured" : words(fmtBytes(c.memoryBytes), c.memoryLimitBytes ? `(${share(c.memoryBytes, c.memoryLimitBytes)} of its limit)` : ""),
               "",
@@ -272,12 +278,15 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     detail: (a) => words(a.agg, a.metric, a.range && `over ${a.range}`),
     panel: (result, a) => {
       const q = a as unknown as MetricSeriesQuery;
+      const { series, unfinished, notes } = result as MetricSeriesResult & { notes?: string[] };
       return {
         kind: "metric",
         key: `metric:${JSON.stringify(a)}`,
         title: `${q.metric}, ${q.agg}`,
         href: "/app/explore",
-        series: (result as MetricSeriesResult).series.slice(0, 5).map((s) => ({ name: clip(s.group ?? q.metric, 80), points: s.points })),
+        series: series.slice(0, 5).map((s) => ({ name: clip(s.group ?? q.metric, 80), points: s.points })),
+        ...(unfinished && { unfinished }),
+        ...(notes && { notes }),
       };
     },
     text: (result) => metricForModel(result as MetricSeriesResult),
@@ -364,7 +373,7 @@ const proposeAlertRule = z.object({
       source: z.literal("metric"),
       metric: z.string().min(1),
       type: z.enum(["gauge", "sum", "histogram"]),
-      agg: z.string().describe("an aggregation the type allows, as get_metric_series takes it"),
+      agg: z.string().describe("an aggregation the type allows, as get_metric_series takes it; last is the average of what each series read last, so take max or min to catch one of several, such as a full disk"),
       window,
       op,
       threshold: z.number(),

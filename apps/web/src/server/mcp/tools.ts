@@ -7,6 +7,7 @@ import {
 } from "@/components/connections/connectors";
 import { snippetsFor } from "@/components/onboarding/snippets";
 import { GITHUB_ACTIONS_DEPLOY_STEP } from "@/lib/change-types";
+import type { InfraLate } from "@/lib/infra-types";
 import { SEVERITY_ORDER } from "@/lib/logs-filter";
 import {
   MCP_CANNOT_MINT_SENTENCE,
@@ -19,6 +20,7 @@ import {
 import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
+import { metricNotes } from "@/lib/metric-notes";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
 import { KEY_NAME_MAX, issueApiKey, parseKeyName } from "@/server/api-keys";
@@ -32,6 +34,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
+import { ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
 import { readSloSilence } from "@/server/slo-silence";
@@ -146,6 +149,12 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
   handler: (_args, ctx) => guard("get_service_map", "the trace store", async () => ok(asObject(await queryTopology(ctx.ch)))),
 };
 
+/** In words, because the null and the empty list in their place would be taken for none. */
+const NOT_READ: Record<keyof InfraLate, string> = {
+  restarts: "restarts: counting them for all containers took too long, so every null there is unknown, not zero. With a server's name this tool counts that server's",
+  rightsizing: "recs: going through a day of usage took too long, so the empty list does not mean that there is no advice",
+};
+
 const getInfrastructure: ToolDefinition<{ server?: string }> = {
   name: "get_infrastructure",
   inputSchema: z.object({
@@ -160,7 +169,7 @@ const getInfrastructure: ToolDefinition<{ server?: string }> = {
         return page ? ok(serverInNumbers(page)) : refusal("no server reports under this name in your workspace; get_infrastructure({}) lists them");
       }
       const snapshot = await queryInfraSnapshot(ctx.ch);
-      const { nodes, recs } = snapshot;
+      const { nodes, recs, notRead } = snapshot;
       const pods = snapshot.pods.slice(0, LIST_MAX);
       const servers = snapshot.servers.map(({ containers, ...row }) => ({
         ...row,
@@ -177,7 +186,7 @@ const getInfrastructure: ToolDefinition<{ server?: string }> = {
         pods: snapshot.totalPods - pods.length,
         recs: snapshot.totalRecs - recs.length,
       };
-      return ok({ ...snapshot, servers, containers, pods, notListed });
+      return ok({ ...snapshot, servers, containers, pods, notListed, notRead: notRead.map((part) => NOT_READ[part]) });
     }),
 };
 
@@ -191,10 +200,19 @@ const listMetrics: ToolDefinition<Record<string, never>> = {
   name: "list_metrics",
   inputSchema: z.object({}),
   handler: (_args, ctx) =>
-    guard("list_metrics", "the metrics store", async () => ok({ metrics: await listMetricCatalog(ctx.ch) })),
+    guard("list_metrics", "the metrics store", async () => {
+      const metrics = await unlessLate(listMetricCatalog(ctx.ch));
+      return metrics ? ok({ metrics }) : refusal(LIST_TOO_LONG);
+    }),
 };
 
+const LIST_TOO_LONG =
+  "the list of metrics took too long to read; try again, or ask get_metric_series for a metric whose name and type you know";
+
 const METRIC_AGGS = ["avg", "min", "max", "last", "sum", "rate", "p50", "p90", "p95", "p99"] as const satisfies readonly MetricAgg[];
+
+const TOO_MUCH_DATA =
+  "this chart is too much data for one read; ask for a shorter range, or filter by one of the metric's attributes (list_metrics has their names)";
 
 const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
   name: "get_metric_series",
@@ -212,7 +230,18 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     if (!VALID_AGGS[q.type].includes(q.agg)) {
       return Promise.resolve(refusal(`invalid aggregation "${q.agg}" for metric "${q.metric}" (type "${q.type}")`));
     }
-    return guard("get_metric_series", "the metrics store", async () => ok(asObject(await queryMetricSeries(ctx.ch, q))));
+    return guard("get_metric_series", "the metrics store", () =>
+      queryMetricSeries(ctx.ch, q).then(
+        (result) => {
+          const notes = metricNotes(q, result);
+          return ok(asObject(notes.length ? { ...result, notes } : result));
+        },
+        (error: unknown) => {
+          if (error instanceof ReadTimeout) return refusal(TOO_MUCH_DATA);
+          throw error;
+        },
+      ),
+    );
   },
 };
 

@@ -1,12 +1,15 @@
 "use client";
 
+import { Fragment } from "react";
 import Link from "next/link";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { chartRows, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { fmtTick } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
-import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView } from "@/lib/widget-view";
+import { cardNotes, metricNotes } from "@/lib/metric-notes";
+import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView, widgetQuery } from "@/lib/widget-view";
 import type { DashboardWidget, WidgetLoad } from "@/lib/dashboard-types";
-import type { MetricSeriesResult } from "@/lib/metrics-types";
+import { tooMuchData, type MetricSeriesResult } from "@/lib/metrics-types";
 
 /**
  * The live widget card (S6.3, D428): props-fed, zero fetching — `widget` is
@@ -56,11 +59,7 @@ const PALETTE = Object.values(layerColor);
 
 function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget: DashboardWidget }) {
   const names = result.series.map((s) => s.group ?? widget.metric);
-  const data =
-    result.series[0]?.points.map((p, i) => ({
-      t: p.t,
-      ...Object.fromEntries(names.map((name, si) => [name, result.series[si]?.points[i]?.v ?? null])),
-    })) ?? [];
+  const data = chartRows(result.series, result.unfinished);
   const caption = groupsCaption(result.series.length, result.totalGroups);
 
   return (
@@ -71,21 +70,23 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
           <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
           <YAxis tick={TICK_STYLE} tickLine={false} axisLine={false} width={46} tickFormatter={(v: number) => fmtTick(v)} />
-          <Tooltip content={<MiniTooltip />} cursor={{ stroke: GRID_COLOR }} />
-          {names.map((name, i) => (
-            // dataKey as a function (not the raw name string) avoids recharts/lodash treating dots
-            // in series names (e.g. "service.name" values) as nested-path separators.
-            <Line
-              key={name}
-              type="monotone"
-              name={name}
-              dataKey={(d: Record<string, number | null>) => d[name]}
-              stroke={PALETTE[i % PALETTE.length]}
-              dot={false}
-              strokeWidth={1.5}
-              connectNulls={false}
-            />
-          ))}
+          <Tooltip content={<MiniTooltip />} cursor={{ stroke: GRID_COLOR }} payloadUniqBy={onceByName} />
+          {names.map((name, i) => {
+            const line = {
+              type: "monotone",
+              name,
+              stroke: PALETTE[i % PALETTE.length],
+              dot: false,
+              strokeWidth: 1.5,
+              connectNulls: false,
+            } as const;
+            return (
+              <Fragment key={name}>
+                <Line {...line} dataKey={wholePart(i)} />
+                {result.unfinished && <Line {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} isAnimationActive={false} />}
+              </Fragment>
+            );
+          })}
         </LineChart>
       </ResponsiveContainer>
       {names.length > 1 && (
@@ -190,6 +191,9 @@ export function WidgetLive({
   /** The widget's home dashboard, when the card should link there (the overview watch, D425). */
   href?: string;
 }) {
+  const query = widgetQuery(widget);
+  const notes =
+    !load.ok || isEmptyResult(load.result) ? [] : (widget.kind === "timeseries" ? metricNotes : cardNotes)(query, load.result);
   const title = (
     <h3 className="truncate font-mono text-[11px] uppercase tracking-widest text-faint">{widget.title}</h3>
   );
@@ -206,7 +210,9 @@ export function WidgetLive({
         )}
       </div>
       {!load.ok ? (
-        <p className="text-[12px] text-faint">couldn&apos;t load this widget</p>
+        <p className="text-[12px] text-faint">
+          {load.tooMuch ? tooMuchData(widget.range) : "couldn't load this widget"}
+        </p>
       ) : isEmptyResult(load.result) ? (
         <p className="text-[12px] text-faint">no points in the last {widget.range}</p>
       ) : widget.kind === "timeseries" ? (
@@ -218,6 +224,11 @@ export function WidgetLive({
       ) : (
         <TableBody result={load.result} widget={widget} />
       )}
+      {notes.map((note) => (
+        <p key={note} className="mt-2 text-[11.5px] leading-snug text-mid">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

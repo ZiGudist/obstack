@@ -2,7 +2,9 @@ package pgmigrate
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"reflect"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
@@ -679,5 +682,59 @@ VALUES ($1, $2, 'credential', $2, now())`
 	}
 	if err := exec(ctx, t, dsn, string(body)); err != nil {
 		t.Errorf("applying the file a second time: %v", err)
+	}
+}
+
+// 0024 needs two tables that an evaluation of the alert rules holds. It must give up
+// while one runs, leave nothing behind, and work when it is run again.
+func TestTheAlertGroupsMigrationGivesWayToARunningEvaluation(t *testing.T) {
+	ctx := requirePostgres(t)
+	dsn := freshSchema(ctx, t)
+	const version = "0024_alert_rule_groups"
+
+	before := fstest.MapFS{}
+	for _, v := range embeddedVersions(t) {
+		if v >= version {
+			continue
+		}
+		body, err := fs.ReadFile(pgmigrations.FS, v+".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[v+".sql"] = &fstest.MapFile{Data: body}
+	}
+	if _, err := Run(ctx, dsn, before); err != nil {
+		t.Fatalf("the migrations before it: %v", err)
+	}
+
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	evaluation, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What a tick does first, and all it does while it reads the telemetry store.
+	if _, err := evaluation.Exec(ctx, "SELECT id FROM alert_rules FOR UPDATE SKIP LOCKED"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = Run(ctx, dsn, pgmigrations.FS)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatalf("beside a running evaluation = %v, want the lock timeout", err)
+	}
+	if appliedInDB(ctx, t, dsn, version) || tableExists(ctx, t, dsn, "alert_rule_groups") {
+		t.Error("the migration that gave up left something behind")
+	}
+
+	if err := evaluation.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := Run(ctx, dsn, pgmigrations.FS)
+	if err != nil || len(applied) == 0 || applied[0] != version {
+		t.Fatalf("run again = %v, %v", applied, err)
 	}
 }

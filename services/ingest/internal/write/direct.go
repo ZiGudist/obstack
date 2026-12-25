@@ -24,7 +24,8 @@ import (
 // Bounds for one stored export. The tightest clock is not the platform's limit
 // but the sender's: OTel SDK exporters give up on a request after 10 seconds by
 // default, and a sender that has hung up never reads the 503 telling it to
-// retry. The usage flush that follows needs a share of those seconds too.
+// retry. The usage flush that follows needs a share of those seconds too. Only the
+// rows of running totals can take longer: see storeTotals.
 const (
 	storeTimeout = 7 * time.Second
 

@@ -40,7 +40,9 @@
 //     value.
 //
 // A summary has no type of its own here: its count and its sum are running totals
-// like the ones above, and each of its quantiles is a gauge (summaryRows).
+// like the ones above, and each of its quantiles is a gauge (summaryRows). An
+// exponential histogram has none either: it is a histogram, with the buckets of
+// exponential.go.
 //
 // h_min/h_max are never delta'd (there is no subtraction that turns two
 // extrema into a third one that means anything) — they pass through the raw
@@ -150,7 +152,7 @@ type MetricRow struct {
 	Value       float64 // a gauge's or a sum's | 0 for histograms
 	IsMonotonic bool
 
-	Bounds       []float64 // histograms only; len = len(BucketCounts) - 1
+	Bounds       []float64 // histograms only; len = len(BucketCounts) - 1, or none (ExponentialBounds)
 	BucketCounts []uint64  // histograms only
 	HSum         float64
 	HCount       uint64
@@ -166,6 +168,8 @@ type MetricRow struct {
 	StartTime  time.Time
 	// KeptBack marks one that is no row, whatever it grew: see the constant.
 	KeptBack bool
+
+	shape *expShape // an exponential histogram's
 }
 
 // KeptBack is a key in the metadata of a cumulative sum whose sender does not know
@@ -174,6 +178,11 @@ type MetricRow struct {
 // baseline: once it turns out to be a counter, the growth since then is counted. They
 // have no row and take no place under the cap. OTLP's exporters never set it.
 const KeptBack = "obstack.kept_back"
+
+// WithoutBuckets is a key in the metadata of an exponential histogram whose points
+// came in a form that its buckets are not read from. They are refused. OTLP's
+// exporters never set it.
+const WithoutBuckets = "obstack.without_buckets"
 
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows, those of
 // running totals marked Cumulative, and enforces the workspace's cap at admission
@@ -191,6 +200,7 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 	cache.reap(workspaceID)
 	rejected.SeriesCap = cache.capOf(workspaceID)
 	rows = make([]MetricRow, 0, md.DataPointCount())
+	room := maxExpPoints
 	for _, rm := range md.ResourceMetrics().All() {
 		res := mapResource(rm.Resource().Attributes())
 		for _, sm := range rm.ScopeMetrics().All() {
@@ -205,8 +215,7 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 				case pmetric.MetricTypeSummary:
 					rows = append(rows, summaryRows(workspaceID, res, metric, cache, &rejected)...)
 				case pmetric.MetricTypeExponentialHistogram:
-					// Its buckets have no columns in the raw table.
-					rejected.Unsupported.add(metric.Name(), metric.ExponentialHistogram().DataPoints().Len())
+					rows = append(rows, exponentialRows(workspaceID, res, metric, &room, cache, &rejected)...)
 				}
 			}
 		}
@@ -311,34 +320,97 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 	return rows
 }
 
-// histogramRows maps a histogram with explicit buckets. h_min/h_max are the raw data
-// point's extrema, reduced by the 1m rollup's own min()/max() combinators.
+// histogramPoint is what the two kinds of histogram have in common. Only their
+// buckets differ.
+type histogramPoint interface {
+	dataPoint
+	StartTimestamp() pcommon.Timestamp
+	Count() uint64
+	Sum() float64
+	HasMin() bool
+	Min() float64
+	HasMax() bool
+	Max() float64
+}
+
+// histogramRow is the row of a histogram's point without its buckets. h_min/h_max are
+// the raw data point's extrema, reduced by the 1m rollup's own min()/max() combinators.
+func histogramRow(workspaceID string, res resource, metric pmetric.Metric, hashType string, dp histogramPoint, cumulative bool, cache *SeriesCache, rejected *Rejected) (row MetricRow, ok bool) {
+	row, hash, ok := baseRow(workspaceID, res, metric, hashType, dp, rejected)
+	if !ok {
+		return row, false
+	}
+	if !cache.touch(workspaceID, hash, rejected.SeriesCap) {
+		rejected.NewSeries.add(metric.Name(), 1)
+		return row, false
+	}
+	row.Type = MetricTypeHistogram
+	row.HSum = dp.Sum()
+	row.HCount = dp.Count()
+	if dp.HasMin() {
+		row.HMin = dp.Min()
+	}
+	if dp.HasMax() {
+		row.HMax = dp.Max()
+	}
+	row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
+	return row, true
+}
+
+// histogramRows maps a histogram with explicit buckets.
 func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cache *SeriesCache, rejected *Rejected) []MetricRow {
 	hist := metric.Histogram()
 	dps := hist.DataPoints()
 	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
 	for _, dp := range dps.All() {
-		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeHistogram, dp, rejected)
-		if !ok {
+		if row, ok := histogramRow(workspaceID, res, metric, MetricTypeHistogram, dp, cumulative, cache, rejected); ok {
+			row.Bounds = dp.ExplicitBounds().AsRaw()
+			row.BucketCounts = dp.BucketCounts().AsRaw()
+			if !cumulative { // Deltas does it for a total
+				row.dropLoneBucket()
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// dropLoneBucket leaves out the bucket of a histogram without bounds, which has
+// everything in it and says no more than the count. Added up with exponential
+// histograms, whose rows have no bounds either, it would be taken for values of zero.
+func (r *MetricRow) dropLoneBucket() {
+	if len(r.BucketCounts) == 1 {
+		r.BucketCounts = nil
+	}
+}
+
+// exponentialType is what an exponential histogram's series are hashed under. A
+// service can send a metric as both kinds of histogram, for example while a new version
+// of it replaces the old one, and the counts of the two cannot be in one row.
+const exponentialType = "exponential histogram"
+
+// exponentialRows maps an exponential histogram, whose rows have the buckets of
+// exponential.go. room is how many more of them the export may have.
+func exponentialRows(workspaceID string, res resource, metric pmetric.Metric, room *int, cache *SeriesCache, rejected *Rejected) []MetricRow {
+	hist := metric.ExponentialHistogram()
+	dps := hist.DataPoints()
+	if _, ok := metric.Metadata().Get(WithoutBuckets); ok {
+		rejected.Unsupported.add(metric.Name(), dps.Len())
+		return nil
+	}
+	var rows []MetricRow
+	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
+	for _, dp := range dps.All() {
+		if *room == 0 {
+			rejected.Exponential.add(metric.Name(), 1)
 			continue
 		}
-		if !cache.touch(workspaceID, hash, rejected.SeriesCap) {
-			rejected.NewSeries.add(metric.Name(), 1)
-			continue
+		if row, ok := histogramRow(workspaceID, res, metric, exponentialType, dp, cumulative, cache, rejected); ok {
+			row.BucketCounts, row.shape = expCounts(dp)
+			rows = append(rows, row)
+			*room--
 		}
-		row.Bounds = dp.ExplicitBounds().AsRaw()
-		row.BucketCounts = dp.BucketCounts().AsRaw()
-		row.HSum = dp.Sum()
-		row.HCount = dp.Count()
-		if dp.HasMin() {
-			row.HMin = dp.Min()
-		}
-		if dp.HasMax() {
-			row.HMax = dp.Max()
-		}
-		row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
-		rows = append(rows, row)
 	}
 	return rows
 }

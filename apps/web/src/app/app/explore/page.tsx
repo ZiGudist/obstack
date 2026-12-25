@@ -8,9 +8,10 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import { listDashboards } from "@/server/dashboards";
 import { queryRows } from "@/server/postgres";
-import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
-import { activeSeriesCount } from "@/server/queries/series-cap";
+import { metricListInTime, queryMetricSeries } from "@/server/queries/metrics";
+import { activeSeriesInTime } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
+import { ReadTimeout } from "@/server/telemetry-store";
 import { getUsage } from "@/server/usage";
 
 export const metadata: Metadata = { title: "Explore metrics — obstack" };
@@ -47,39 +48,29 @@ export default async function ExplorePage({
   // limit it is held against (the layout's own `getUsage`, so no query more), and
   // the workspace's dashboards (D433) — `ExploreLive`'s "save to dashboard"
   // list, read straight from `server/dashboards.ts` rather than through the
-  // mutation-only server actions in `components/dashboards/actions.ts`.
+  // mutation-only server actions in `components/dashboards/actions.ts`. The first two
+  // grow with the workspace, so the page opens without them when they take too long.
   const [catalog, active, { seriesLimit }, dashboards] = await Promise.all([
-    listMetricCatalog(ch),
-    activeSeriesCount(ch),
+    metricListInTime(ch),
+    activeSeriesInTime(ch),
     getUsage(session.workspaceId, queryRows),
     listDashboards(session.workspaceId, queryRows),
   ]);
 
   const { offered, query } = readExploreUrl(await searchParams, catalog);
+  const page = {
+    listTooLate: catalog === null,
+    seriesCap: seriesLimit,
+    capReached: active !== null && active >= seriesLimit,
+    dashboards,
+  };
 
-  if (!query) {
-    return (
-      <ExploreLive
-        catalog={catalog}
-        query={null}
-        result={{ series: [], totalGroups: 0 }}
-        seriesCap={seriesLimit}
-        capReached={active >= seriesLimit}
-        dashboards={dashboards}
-      />
-    );
-  }
+  if (!query) return <ExploreLive catalog={[]} query={null} result={{ series: [], totalGroups: 0 }} {...page} />;
 
-  const result = await queryMetricSeries(ch, query);
+  const result = await queryMetricSeries(ch, query).catch((error: unknown) => {
+    if (error instanceof ReadTimeout) return null;
+    throw error;
+  });
 
-  return (
-    <ExploreLive
-      catalog={offered}
-      query={query}
-      result={result}
-      seriesCap={seriesLimit}
-      capReached={active >= seriesLimit}
-      dashboards={dashboards}
-    />
-  );
+  return <ExploreLive catalog={offered} query={query} result={result} {...page} />;
 }

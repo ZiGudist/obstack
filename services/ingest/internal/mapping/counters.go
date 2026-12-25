@@ -116,6 +116,9 @@ func (c *Counters) Deltas(rows []MetricRow) (deltas []MetricRow, moved map[Count
 			none[i] = true // late, or a second time: a later total has covered it, or will
 			continue
 		}
+		if r.shape != nil {
+			before.Buckets = r.shape.settle(before.Buckets)
+		}
 		grown, wentOn := next.since(before, r.Type)
 		switch {
 		case known && wentOn:
@@ -128,6 +131,7 @@ func (c *Counters) Deltas(rows []MetricRow) (deltas []MetricRow, moved map[Count
 		case !c.neverCounted(key):
 			none[i] = true
 		}
+		r.dropLoneBucket()
 		if !known || next.Value != before.Value || next.Count != before.Count || next.Start != before.Start ||
 			next.At-before.At >= int64(counterTouch) {
 			c.Known[key], moved[key] = next, next

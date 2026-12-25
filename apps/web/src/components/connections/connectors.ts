@@ -210,6 +210,45 @@ kubectl get pods --namespace obstack-monitor`,
   // character (`connectors.test.ts`), so a reader who moves from one to the
   // other never finds a second version.
   {
+    slug: "syslog",
+    name: "Syslog",
+    category: "Containers & K8s",
+    status: "available",
+    guide: "/docs/guides/syslog",
+    blurb: "Routers, firewalls, NAS boxes, hypervisors and old servers, through one small collector on your network.",
+    mark: "SY",
+    markColor: "var(--color-pod)",
+    connectSteps: [
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker, in the same private network as your devices. SYSLOG_ADDRESS is that machine's private address. Syslog has no password, so the ports open there and nowhere else.",
+        snippet: `export SYSLOG_ADDRESS="192.168.1.10"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"`,
+      },
+      {
+        title: "Start the collector",
+        body: "A firewall can write a line for every connection, and each one is an event. SYSLOG_DROP_LEVELS and SYSLOG_DROP_LINES leave out what you don't want. The full guide has both, with values for the usual firewalls.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/syslog.yaml
+
+test -n "$SYSLOG_ADDRESS" && docker run -d --name obstack-syslog --restart unless-stopped --log-driver local \
+  -p "$SYSLOG_ADDRESS:514:5514/udp" \
+  -p "$SYSLOG_ADDRESS:514:5514/tcp" \
+  -p "$SYSLOG_ADDRESS:601:5601/tcp" \
+  --dns-opt timeout:1 --dns-opt attempts:1 \
+  -v "$PWD/syslog.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e SYSLOG_DROP_LEVELS -e SYSLOG_DROP_LINES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+      {
+        title: "Point a device at it",
+        body: "Set the remote syslog server of the device to that address, port 514 over UDP. This line sends a first one from any Linux machine. After some seconds it is in Logs. The guide has the settings for rsyslog, syslog-ng and the usual routers, firewalls and NAS boxes.",
+        snippet: `logger -n 192.168.1.10 -P 514 -d -t test "hello from syslog"`,
+      },
+    ],
+  },
+  {
     slug: "redis",
     name: "Redis",
     category: "Databases",

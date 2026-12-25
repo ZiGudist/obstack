@@ -92,18 +92,17 @@ also takes Prometheus remote write, and logs from
 Loki or a Prometheus. It reads no Pub/Sub, no Event Hub, no syslog, and no Fly.io,
 Railway or Heroku Cedar logs, and it has no Elasticsearch compatibility endpoint. For
 Google Cloud, Azure, Fly.io, Render's
-logs and Heroku Cedar, the guide has you run a small program in between that turns
-them into OTLP.
+logs, Heroku Cedar and [the syslog of your own devices](/docs/guides/syslog), the guide
+has you run a small program in between that turns them into OTLP.
 
 {/* D363 */}
 
-**One kind of metric is not stored: exponential histograms**, which Prometheus
-calls native. Gauges, sums, summaries and histograms with explicit buckets
-[are](/docs/sdks/bring-your-own-otel#metrics). The answer to an export says how
-many data points were rejected and why, and an OpenTelemetry Collector logs that
-as the warning `Partial success response`. There is no PromQL and no recording rule:
+**There is no PromQL and no recording rule**, and no exemplars are stored:
 [a collector scrapes your exporters](/docs/guides/prometheus-exporters). By remote write,
-a histogram has no percentiles, because its buckets are not stored.
+a histogram has no percentiles, because its buckets are not stored, and native
+histograms are rejected. By OTLP, [every kind of metric](/docs/sdks/bring-your-own-otel#metrics)
+is stored. When data points are rejected, the answer to the export says how many and why,
+and an OpenTelemetry Collector logs that as the warning `Partial success response`.
 
 {/* S7.2 packet, scope fence */}
 
@@ -169,13 +168,20 @@ never calls data missing that did not arrive at least twice in the last 24 hours
 or that usually comes less often than about every eight hours. It does alert on
 data that stops every night. A rule on a metric without a filter watches all its
 series together, so one queue or host that stops is not missing data while the
-others go on. A rule on log lines counts the lines that match a service, a lowest
+others go on. A rule on a metric can also watch each server, container or other
+attribute value on its own, with the same number for all. Such a rule knows no
+percentile and no "if no data arrives": when one that is firing stops sending, it says so
+after an hour, and it says nothing about the others. It names at most 500 at a time that
+are firing. A rule on log lines counts the lines that match a service, a lowest
 severity and a text, and alerts when there are more than you allow. It cannot alert on
 too few lines or on none, and it does not know "if no data arrives". The text is words
 that all have to be in the line, in any order, also as part of a longer word: no exact
 phrase and no regular expression. A line that arrives after its window has passed is not counted. When
-counting takes longer than 5 seconds, the rule is not checked in that minute, and
-nobody is told; the form says so when you write such a rule. The message never holds
+counting takes longer than 5 seconds, the rule is not checked in that minute; the form
+says so when you write such a rule. A rule whose check fails, for this or another
+reason, keeps its state and sends no message: only the Alerts page says since when, and
+why. If the part of obstack that checks the rules is not running at all, the page does
+not say so. The message never holds
 the text of a line. An SLO keeps its status when its traces stop, because nothing fails
 without traffic: the page says how long ago the last one arrived, but only an
 alert rule tells anyone.

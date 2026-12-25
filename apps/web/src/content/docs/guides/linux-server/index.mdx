@@ -72,7 +72,8 @@ with the time. Below them are:
   with the ones that stopped or restarted
 - its newest error lines, if its logs carry the same `host.name`, as those from
   [the Docker logs guide](/docs/guides/docker-logs) do
-- the alerts of the rules that have its `host.name` in their filter
+- its alerts: of the rules that have its `host.name` in their filter, and of the rules that
+  watch each server
 
 Above most charts is a link to a new alert on that number, for this server. The range is
 in the address, so you can send somebody the page as you see it. A server that went quiet
@@ -105,15 +106,24 @@ Then choose **New rule** and pick the metric from the list. For the second one, 
 | | A disk is filling up | A server went quiet |
 |---|---|---|
 | Metric | `system.filesystem.utilization` | `system.uptime` |
+| Watch | **each server** | everything together |
 | Rule | max over 15 minutes above 0.85 | min over 5 minutes below 300 |
 | If no data arrives | do nothing | **alert me** |
 | Filter | none | `host.name` = the server's name |
 
-The first one covers every disk of every server. The second one fires after about 6
-minutes without data, and also when the server has just restarted.
+The first one covers every disk of every server, also those you add later. Each server
+fires and recovers on its own, and the message names it. Servers that change within 5
+minutes of a message come together in the next one, so ten full disks are not ten
+messages. The second one fires after about 6 minutes without data, and also when the
+server has just restarted.
 
-**Make the second rule once for each server.** Without the filter, a rule watches all
-servers together, and the data has stopped only when none of them reports.
+**Keep max in the first rule.** `last` is the average of what each disk read last, so an
+empty disk would hide a full one. For an alert on each disk of one server, filter by its
+`host.name` and watch each value of `mountpoint`.
+
+**Make the second rule once for each server.** A rule that watches each server cannot
+alert when the data of one stops, and without the filter the data has stopped only when no
+server reports.
 
 ## Before you do this in production
 
@@ -138,8 +148,9 @@ servers together, and the data has stopped only when none of them reports.
   which program took it. For the containers there is a second collector, which needs the
   Docker socket: [See what each Docker container uses](/docs/guides/docker-containers).
 - **No log files** of the server itself. If you run obstack yourself,
-  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. For
-  the hosted version, use a collector with the
+  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. On
+  every obstack, rsyslog or syslog-ng on the server can send its system log to
+  [a collector for syslog](/docs/guides/syslog). For other files, use the
   [`filelog` receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver).
 - **node_exporter does not put a server in the list.** Its metrics have other names. They
   are charts in Explore, and this collector can run beside it.

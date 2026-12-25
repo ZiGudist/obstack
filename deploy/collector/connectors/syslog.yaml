@@ -1,0 +1,179 @@
+# obstack-collector — syslog, from routers, firewalls, NAS boxes, hypervisors and
+# servers.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/guides/syslog/index.mdx.
+#
+# Publish its ports on a private address only, as the guide does. Syslog has no
+# password: whoever reaches a port can write lines, under any name.
+
+receivers:
+  # One packet, one log, also when it holds several lines.
+  udp_log:
+    listen_address: "0.0.0.0:5514"
+    one_log_per_packet: true
+    # The address of the sender. It also asks DNS for the name of each new one, and
+    # reads nothing until the answer is there: run it with short DNS timeouts, as the
+    # guide does, or a DNS that does not answer costs lines.
+    add_attributes: true
+    # Reads the next packets while a line is worked on.
+    async:
+      max_queue_length: 1000
+    operators: &lines
+      # A blank line says nothing.
+      - type: filter
+        expr: 'body matches "^\\s*$"'
+      # `52 <165>1 ...`: the length in front belongs to the way it was sent.
+      - type: regex_replace
+        if: 'body matches "^\\d+ <\\d{1,3}>"'
+        field: body
+        regex: '^\d+ '
+        replace_with: ""
+      # The severity and the facility, from the `<134>` that a line should begin
+      # with. A line without one has no severity, and is kept.
+      - type: syslog_parser
+        protocol: none
+        on_error: send_quiet
+
+      # What is not worth storing: by level, and by a regular expression that is
+      # tried on the whole line as the device sent it. Both are put into the text
+      # here and not read with env(), so that one with a mistake stops the collector
+      # at its start. Read later, it would drop every line.
+      - type: filter
+        expr: 'attributes.priority != nil and ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"][int(attributes.priority) % 8] matches `^(?:${env:SYSLOG_DROP_LEVELS:-debug})$`'
+      - type: filter
+        expr: '`${env:SYSLOG_DROP_LINES:-}` != "" and body matches `${env:SYSLOG_DROP_LINES:-}`'
+
+      # RFC 5424: <165>1 2026-10-11T22:14:15.003Z host program 111 ID47 - message
+      - type: syslog_parser
+        if: 'body matches "^<\\d{1,3}>1 "'
+        protocol: rfc5424
+        on_error: send_quiet
+      # The space that rsyslog leaves in front of the message, and the mark that the
+      # standard puts in front of UTF-8.
+      - type: regex_replace
+        if: 'attributes.version != nil and attributes.message != nil'
+        field: attributes.message
+        regex: '^[ \x{FEFF}]'
+        replace_with: ""
+
+      # RFC 3164: <34>Oct 11 22:14:15 host program[111]: message
+      # Not the parser of that name. It refuses a message of several lines and a
+      # time like the one above, which ESXi and rsyslog write here, and it cuts
+      # `cron[1]:text` in the wrong place. The host is missing in lines of FreeBSD,
+      # which pfSense is.
+      - type: regex_parser
+        if: 'not (body matches "^<\\d{1,3}>1 ")'
+        regex: '(?s)^(?:<\d{1,3}>)?(?P<time>[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)) (?:(?P<hostname>[^\s\[\]]*[^\s\[\]:]) )?(?:(?P<appname>[^\s\[\]:]+)(?:\[(?P<proc_id>[^\]\s]*)\]: ?|: ))?(?P<message>.*)$'
+        on_error: send_quiet
+      # `Oct 11 22:14:15` has no year and no time zone, so the time of arrival
+      # stands for it. Only a full time is read.
+      - type: time_parser
+        if: 'attributes.time != nil and attributes.time matches "T"'
+        parse_from: attributes.time
+        layout_type: gotime
+        layout: '2006-01-02T15:04:05.999999999Z07:00'
+        on_error: send_quiet
+
+      # The name of the device, and its address where the line has no name.
+      - type: move
+        if: 'attributes.hostname != nil and attributes.hostname != ""'
+        from: attributes.hostname
+        to: resource["host.name"]
+      - type: copy
+        if: 'resource["host.name"] == nil and attributes["net.peer.ip"] != nil'
+        from: attributes["net.peer.ip"]
+        to: resource["host.name"]
+      # The program.
+      - type: move
+        if: 'attributes.appname != nil and attributes.appname != ""'
+        from: attributes.appname
+        to: resource["service.name"]
+      - type: add
+        if: 'resource["service.name"] == nil'
+        field: resource["service.name"]
+        value: syslog
+
+      # The log is the message alone. A line that is not valid syslog, or has no
+      # message, keeps its whole text.
+      - type: move
+        if: 'attributes.message != nil and attributes.message != ""'
+        from: attributes.message
+        to: body
+
+  # One line, one log.
+  tcp_log:
+    listen_address: "0.0.0.0:5514"
+    add_attributes: true
+    preserve_leading_whitespaces: true
+    operators: *lines
+
+  # The length of each message in front of it and no line end after it ("octet
+  # counting", RFC 6587), as syslog-ng's syslog() sends. A message keeps its line
+  # ends here. Syslog over TLS is sent like this too.
+  syslog:
+    protocol: none
+    enable_octet_counting: true
+    tcp:
+      listen_address: "0.0.0.0:5601"
+      add_attributes: true
+      # tls:
+      #   cert_file: /tls/fullchain.pem
+      #   key_file: /tls/privkey.pem
+      #   # Asks each sender for a certificate from this authority.
+      #   client_ca_file: /tls/ca.pem
+      #   # Reads the files again, so a renewed certificate needs no restart.
+      #   reload_interval: 1h
+    operators: *lines
+
+processors:
+  transform:
+    error_mode: ignore
+    log_statements:
+      # No full time in the line: the time of arrival, and what the line said beside it.
+      - set(log.attributes["syslog.time"], log.attributes["time"]) where log.time_unix_nano == 0 and log.attributes["time"] != nil
+      - set(log.time, log.observed_time) where log.time_unix_nano == 0
+      # The same for a clock that is wrong. Nobody would find those lines, and obstack
+      # refuses a line that is months old.
+      - set(log.attributes["syslog.time"], FormatTime(log.time, "%Y-%m-%dT%H:%M:%SZ")) where log.time > log.observed_time + Duration("5m") or log.time < log.observed_time - Duration("720h")
+      - set(log.time, log.observed_time) where log.time > log.observed_time + Duration("5m") or log.time < log.observed_time - Duration("720h")
+
+      - set(log.attributes["syslog.facility"], log.attributes["facility_text"]) where log.attributes["facility_text"] != nil
+      - set(log.attributes["syslog.procid"], log.attributes["proc_id"]) where log.attributes["proc_id"] != nil and log.attributes["proc_id"] != ""
+      - set(log.attributes["syslog.msgid"], log.attributes["msg_id"]) where log.attributes["msg_id"] != nil
+      - set(log.attributes["syslog.structured_data"], log.attributes["structured_data"]) where log.attributes["structured_data"] != nil
+      - set(log.attributes["network.peer.address"], log.attributes["net.peer.ip"]) where log.attributes["net.peer.ip"] != nil
+      - keep_matching_keys(log.attributes, "^(syslog\\.|network\\.peer)")
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # A device sends a line once. While obstack cannot be reached, lines wait in
+    # memory for as long as there is room.
+    retry_on_failure:
+      max_elapsed_time: 0s
+    sending_queue:
+      sizer: bytes
+      queue_size: 20000000
+      # Full: a TCP sender waits, and one that keeps a queue of its own loses
+      # nothing. What comes over UDP is lost then.
+      block_on_overflow: true
+      # Hosted ingest refuses a request over 4.5 MB, so the limit is in bytes.
+      batch:
+        sizer: bytes
+        min_size: 1000000
+        max_size: 4000000
+        flush_timeout: 1s
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [udp_log, tcp_log, syslog]
+      processors: [transform]
+      exporters: [otlp_http]

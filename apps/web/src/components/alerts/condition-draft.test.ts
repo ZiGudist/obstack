@@ -14,9 +14,12 @@ import {
   draftFrom,
   EMPTY_DRAFT,
   filterHint,
+  groupChoices,
+  groupHint,
   logLinesHint,
   logLinesQuery,
   noDataHint,
+  withGroups,
   withMetric,
   type ConditionDraft,
 } from "./condition-draft";
@@ -134,6 +137,42 @@ test("the form says what the filters do, or why there is nothing to pick", () =>
   assert.equal(hint({ metric: "worker.uptime", filters: queue }), "worker.uptime has no attribute queue, so this rule matches nothing.");
   assert.match(hint({ metric: " " }), /^Choose the metric first/);
   assert.match(filterHint(draftFrom(metric), null, true), /could not be read. Filters that are set stay as they are\.$/);
+});
+
+test("a rule can watch each server, and the form offers what the metric can tell apart", () => {
+  const entry = (name: string, type: MetricCatalogEntry["type"], attrKeys: string[]) => ({ name, type, unit: "", lastSeen: "", attrKeys });
+  const catalog = [entry("disk", "gauge", ["host.name", "mountpoint"]), entry("latency", "histogram", ["host.name"]), entry("jobs", "sum", ["queue"])];
+  const together = { ...draftFrom(metric), metric: "disk" };
+  assert.deepEqual(groupChoices(together, catalog, []).map((c) => c.text), ["everything together", "each server", "each value of mountpoint"]);
+  assert.deepEqual(groupChoices(together, null, []).map((c) => c.text), ["everything together"], "nothing is known while it is read");
+
+  const each = withGroups(together, ["host.name"]);
+  assert.deepEqual((conditionFrom(each) as typeof metric).groupBy, ["host.name"]);
+  assert.match(groupHint(each, catalog), /^Each one fires and recovers on its own\. All that changes within 5 minutes is one message\.$/);
+  assert.ok(!("groupBy" in (conditionFrom(withGroups(each, [])) as object)), "everything together is the key left out");
+
+  // The stored choice stays on offer, and the form says that it matches nothing.
+  const gone = withMetric(each, "jobs", "sum");
+  assert.deepEqual(groupChoices(gone, catalog, ["host.name"]).map((c) => c.text), ["everything together", "each value of queue", "each server"]);
+  assert.equal(groupHint(gone, catalog), "jobs has no attribute host.name, so this rule matches nothing.");
+});
+
+test("the form says what last is where there are several disks, and what to take instead", () => {
+  const last = { ...draftFrom(metric), agg: "last" };
+  for (const draft of [last, withGroups(last, ["host.name"])]) {
+    assert.match(groupHint(draft, []), /^\S.*\. last is the average of what each series read last\. To catch one full disk among several, take max, or watch each disk on its own\.$/);
+  }
+  assert.doesNotMatch(groupHint(draftFrom(metric), []), /last is/);
+});
+
+test("a rule on each server gives up a percentile and the watch for silence, and the form says so", () => {
+  const p95 = { ...withMetric(draftFrom(metric), "latency", "histogram"), agg: "p95", onNoData: "alert me" as const, threshold: "5" };
+  const each = withGroups(p95, ["host.name"]);
+  assert.deepEqual([each.agg, each.onNoData], ["avg", "do nothing"]);
+  assert.ok(validateAlertCondition(conditionFrom(each)).ok);
+  assert.match(groupHint(each, []), /It can watch the average, and no percentile\.$/);
+  assert.match(noDataHint(each), /^If one stops sending, this rule says so only if that one was firing, and after an hour\./);
+  assert.equal(withMetric(withGroups(draftFrom(metric), ["host.name"]), "latency", "histogram").agg, "avg");
 });
 
 const log: ConditionDraft = { ...EMPTY_DRAFT, source: "log", service: " nginx ", minSeverity: "error", text: " out of memory ", threshold: "5" };

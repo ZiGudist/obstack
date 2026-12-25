@@ -69,17 +69,22 @@ func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, s
 		gaps[i] = minutesAgo[i+1] - minutesAgo[i]
 	}
 	slices.Sort(gaps)
-	usual := (len(gaps)*95+99)/100 - 1
-	if len(gaps) > 2 {
-		usual = min(usual, len(gaps)-2)
-	}
-	needed := max(window, missedArrivals*time.Duration(gaps[usual])*time.Minute)
+	needed := max(window, missedArrivals*time.Duration(gaps[usualGap(len(gaps))])*time.Minute)
 	if len(gaps) > 1 {
 		needed = max(needed, time.Duration(gaps[len(gaps)-2])*time.Minute+window)
 	}
 
 	quiet = time.Duration(minutesAgo[0]) * time.Minute
 	return quiet, quiet >= needed
+}
+
+// usualGap is the place of the usual gap in a list of so many, the shortest first.
+func usualGap(gaps int) int {
+	usual := (gaps*95+99)/100 - 1
+	if gaps > 2 {
+		usual = min(usual, gaps-2)
+	}
+	return usual
 }
 
 // evaluateSilence is the state machine's step for a rule that is ok, asks to be
@@ -89,7 +94,7 @@ func silentFor(minutesAgo []int64, window time.Duration) (quiet time.Duration, s
 func (e *Evaluator) evaluateSilence(ctx context.Context, tx pgx.Tx, r claimedRule, cond Condition) (read bool, err error) {
 	if time.Now().UnixNano() < e.settlesAt.Load() {
 		// Written to the row as well, because the next tick may be another process.
-		return true, exec(ctx, tx, rescheduleSQL, r.id, silenceSettle)
+		return true, exec(ctx, tx, postponeSQL, r.id, silenceSettle)
 	}
 
 	window, err := windowSeconds(cond.Window)
@@ -101,7 +106,7 @@ func (e *Evaluator) evaluateSilence(ctx context.Context, tx pgx.Tx, r claimedRul
 		evalsFailed.Inc()
 		slog.Warn("alert rule's last arrivals could not be read",
 			"workspace", r.workspaceID, "rule", r.id, "source", cond.Source, "error", err)
-		return false, e.reschedule(ctx, tx, r.id)
+		return false, unchecked(ctx, tx, r.id, whyUnread(err))
 	}
 	quiet, silent := silentFor(minutesAgo, time.Duration(window)*time.Second)
 	if !silent {

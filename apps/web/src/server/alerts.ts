@@ -1,15 +1,18 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import {
+  uncheckedText,
   validateAlertCondition,
   type AlertCondition,
   type AlertDelivery,
   type AlertEventRow,
   type AlertRuleRow,
   type AlertSeverity,
+  type FiringGroups,
   type NotificationChannelKind,
   type NotificationChannelRow,
 } from "@/lib/alert-types";
+import { groupName } from "@/lib/alert-groups";
 import { lockWorkspace, type QueryRows, type TxQuery } from "@/server/postgres";
 
 /**
@@ -110,6 +113,8 @@ type RuleRow = {
   runbook: string | null;
   state: "ok" | "firing";
   last_triggered_at: Date | null;
+  unchecked_since: Date | null;
+  unchecked_because: string | null;
 };
 
 const toRule = (row: RuleRow): AlertRuleRow => ({
@@ -123,6 +128,7 @@ const toRule = (row: RuleRow): AlertRuleRow => ({
   runbook: row.runbook,
   state: row.state,
   lastTriggeredAt: row.last_triggered_at ? row.last_triggered_at.toISOString() : null,
+  ...(row.unchecked_since && { unchecked: { since: row.unchecked_since.toISOString(), why: uncheckedText(row.unchecked_because) } }),
 });
 
 type ChannelRow = {
@@ -173,7 +179,7 @@ const toEvent = (row: EventRow): AlertEventRow => ({
 
 const LIST_RULES_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1
@@ -181,7 +187,7 @@ const LIST_RULES_SQL = `
 
 const GET_RULE_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1 AND r.id = $2`;
@@ -190,14 +196,40 @@ const INSERT_RULE_SQL = `
   INSERT INTO alert_rules (workspace_id, id, name, condition, severity, channel_id, runbook)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`;
 
+/** Here and when a rule is switched on or off, what kept it from being checked is over
+ *  or a new question. The next evaluation answers it. */
 const UPDATE_RULE_SQL = `
   UPDATE alert_rules
-     SET name = $3, condition = $4::jsonb, severity = $5, channel_id = $6, runbook = $7, updated_at = now()
+     SET name = $3, condition = $4::jsonb, severity = $5, channel_id = $6, runbook = $7, updated_at = now(),
+         unchecked_since = NULL, unchecked_because = NULL
    WHERE workspace_id = $1 AND id = $2`;
+
+/** After an edit that changes WHAT a rule watches: whom it had told of says nothing about
+ *  what it watches now. It starts over, and tells of all that are over the threshold. The
+ *  UPDATE above has waited for a running evaluation, so this sees what that one wrote. */
+const FORGET_GROUPS_SQL = `
+  WITH rule AS (
+    UPDATE alert_rules SET state = 'ok' WHERE workspace_id = $1 AND id = $2 RETURNING id
+  )
+  DELETE FROM alert_rule_groups g USING rule WHERE g.rule_id = rule.id`;
+
+/** How many of a rule's firing groups the list of rules names. */
+const FIRING_NAMES = 5;
+
+/** Whom people were told of, for the rules that count each on its own, the longest first
+ *  (services/ingest/internal/alerting/each.go writes them). */
+const LIST_FIRING_GROUPS_SQL = `
+  SELECT r.id AS rule_id, r.condition -> 'groupBy' AS labels, g.named, g.firing
+    FROM alert_rules r
+   CROSS JOIN LATERAL (
+     SELECT (array_agg(labels ORDER BY since, labels::text))[1:$2::int] AS named, count(*)::int AS firing
+       FROM alert_rule_groups WHERE rule_id = r.id
+   ) g
+   WHERE r.workspace_id = $1 AND r.state = 'firing' AND g.firing > 0`;
 
 const SET_RULE_ENABLED_SQL = `
   UPDATE alert_rules
-     SET enabled = $3, updated_at = now()
+     SET enabled = $3, updated_at = now(), unchecked_since = NULL, unchecked_because = NULL
    WHERE workspace_id = $1 AND id = $2`;
 
 const DELETE_RULE_SQL = `
@@ -315,9 +347,10 @@ const LIST_EVENTS_IN_WINDOW_SQL = `
    LIMIT $4`;
 
 /**
- * The events of the rules whose filter names one server, newest first, for that
- * server's page. A rule without the filter watches every server together, so what
- * it says is about none of them. The feed's projection, as above.
+ * The events about one server, newest first, for that server's page: those of a rule
+ * whose filter names it, and those that name it themselves, of a rule that counts each
+ * server on its own. Any other rule watches every server together, so what it says is
+ * about none of them. The feed's projection, as above.
  */
 const LIST_SERVER_EVENTS_SQL = `
   SELECT e.id, e.rule_id, r.name AS rule_name, e.slo_id, s.name AS slo_name,
@@ -326,7 +359,9 @@ const LIST_SERVER_EVENTS_SQL = `
     LEFT JOIN alert_rules r ON r.id = e.rule_id
     LEFT JOIN slos s ON s.id = e.slo_id
    WHERE e.workspace_id = $1 AND e.created_at >= $2
-     AND r.condition ->> 'source' = 'metric' AND r.condition -> 'filters' ->> 'host.name' = $3
+     AND r.condition ->> 'source' = 'metric'
+     AND (r.condition -> 'filters' ->> 'host.name' = $3
+          OR e.groups @> jsonb_build_array(jsonb_build_object('labels', jsonb_build_object('host.name', $3::text))))
    ORDER BY e.created_at DESC
    LIMIT $4`;
 
@@ -459,6 +494,20 @@ export async function listAlertRules(workspaceId: string, query: QueryRows): Pro
   return rows.map(toRule);
 }
 
+/** Whom the rules that count each on its own have told of, by the id of the rule. */
+export async function listFiringGroups(workspaceId: string, query: QueryRows): Promise<Map<string, FiringGroups>> {
+  const rows = await query<{ rule_id: string; labels: string[] | null; named: Record<string, string>[]; firing: number }>(
+    LIST_FIRING_GROUPS_SQL,
+    [workspaceId, FIRING_NAMES],
+  );
+  return new Map(
+    rows.map((row) => [
+      row.rule_id,
+      { names: row.named.map((of) => groupName((row.labels ?? []).map((label) => of[label] ?? ""))), all: row.firing },
+    ]),
+  );
+}
+
 /** The events feed, newest-first. `ruleId`/`ruleName` are null for a
  *  rule-less (test) event (D491) and for an event whose rule was since
  *  deleted (the join misses, CASCADE means this case cannot actually persist,
@@ -498,7 +547,7 @@ export async function listAlertEventsInWindow(
   return rows.map(toEvent);
 }
 
-/** What fired on one server since a time, by the rules that name it (`host.name` in their filter), newest first. */
+/** What fired on one server since a time, by the rules that name it (`host.name` in their filter, or among what changed), newest first. */
 export async function listServerAlertEvents(
   workspaceId: string,
   host: string,
@@ -558,6 +607,16 @@ export async function createAlertRule(
   return readBackRule(workspaceId, id, query);
 }
 
+/** Whether an edit changes whom a rule that counts each on its own is about. The threshold,
+ *  its direction and the window do not: those that are fine by the new one recover. */
+function watchesOtherGroups(before: AlertCondition, after: AlertCondition): boolean {
+  const groupsOf = (c: AlertCondition) => (c.source === "metric" ? c.groupBy : undefined);
+  if (!groupsOf(before) && !groupsOf(after)) return false;
+  const about = (c: AlertCondition) =>
+    c.source === "metric" && [c.metric, c.type, c.agg, c.groupBy ?? [], Object.entries(c.filters).sort()];
+  return JSON.stringify(about(before)) !== JSON.stringify(about(after));
+}
+
 /** Update a rule's editable content. Never touches `enabled`, `state`,
  *  `last_triggered_at` or `next_eval_at` — those are `setAlertRuleEnabled`'s
  *  and the evaluator's alone. The workspace cannot be changed: it is not part
@@ -570,7 +629,7 @@ export async function updateAlertRule(
 ): Promise<AlertRuleRow> {
   const checked = checkedRuleInput(input);
   await lockWorkspace(query, workspaceId);
-  await readRuleRow(workspaceId, id, query);
+  const before = await readRuleRow(workspaceId, id, query);
   await assertChannelExists(workspaceId, checked.channelId, query);
 
   await refusingDuplicateName(checked.name, () =>
@@ -584,6 +643,7 @@ export async function updateAlertRule(
       checked.runbook,
     ]),
   );
+  if (watchesOtherGroups(before.condition, checked.condition)) await query(FORGET_GROUPS_SQL, [workspaceId, id]);
   return readBackRule(workspaceId, id, query);
 }
 

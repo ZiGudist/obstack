@@ -49,7 +49,7 @@ const (
 // and, for the first two, `onNoData`. A key of another source is as unknown to a
 // condition as a misspelled one.
 var ownKeys = map[string][]string{
-	SourceMetric: {"metric", "type", "agg", "filters", "onNoData"},
+	SourceMetric: {"metric", "type", "agg", "filters", "onNoData", "groupBy"},
 	SourceTrace:  {"signal", "service", "onNoData"},
 	SourceLog:    {"service", "minSeverity", "text"},
 }
@@ -93,6 +93,10 @@ const maxLogText = 200
 // existed, to this binary and to one that predates it.
 const OnNoDataAlert = "alert"
 
+// maxGroupBy is how many labels can tell the groups of a rule apart. A container
+// needs two: its own name, and the server's or the namespace's.
+const maxGroupBy = 3
+
 // Condition is one parsed alert condition — the union of the sources' shapes,
 // flattened, with `Source` as the discriminator. Only the fields belonging to
 // the named source are populated; ParseCondition rejects a document that carries
@@ -110,6 +114,11 @@ type Condition struct {
 	Type    string            `json:"type,omitempty"`
 	Agg     string            `json:"agg,omitempty"`
 	Filters map[string]string `json:"filters,omitempty"`
+
+	// GroupBy has the labels that tell apart what the rule counts each on its own
+	// (each.go), or nothing for a rule that watches everything together. Its absence
+	// is the document from before the key existed, as with OnNoData.
+	GroupBy []string `json:"groupBy,omitempty"`
 
 	// The trace leg (Source == SourceTrace).
 	Signal string `json:"signal,omitempty"`
@@ -142,8 +151,8 @@ type Condition struct {
 // them") and absence is not, so they decode as json.RawMessage: nil = the key was
 // absent, "null" = the key was present and null. The TypeScript half draws the
 // same distinction with Object.hasOwn, and the fixture file pins both cases.
-// `OnNoData` is raw for the opposite reason: it is the one key that may be ABSENT,
-// and null is refused.
+// `OnNoData` and `GroupBy` are raw for the opposite reason: they are the keys that
+// may be ABSENT, and null is refused.
 type rawCondition struct {
 	Source      *string            `json:"source"`
 	Metric      *string            `json:"metric"`
@@ -158,6 +167,7 @@ type rawCondition struct {
 	Op          *string            `json:"op"`
 	Threshold   *float64           `json:"threshold"`
 	OnNoData    json.RawMessage    `json:"onNoData"`
+	GroupBy     json.RawMessage    `json:"groupBy"`
 }
 
 func invalidf(format string, args ...any) error {
@@ -167,8 +177,8 @@ func invalidf(format string, args ...any) error {
 // ParseCondition decodes and validates one alert_rules.condition document.
 //
 // Strict by the same rules the TypeScript half applies: unknown keys rejected,
-// every key of the named variant required (`onNoData` alone is optional), no key
-// of another variant, window and op and signal from their closed vocabularies,
+// every key of the named variant required (`onNoData` and `groupBy` are optional),
+// no key of another variant, window and op and signal from their closed vocabularies,
 // agg valid for type per
 // validAggs, threshold a finite number, metric and service names non-empty,
 // filter values strings; for the log leg see parseLog. Every rejection wraps
@@ -269,6 +279,41 @@ func ParseCondition(data []byte) (Condition, error) {
 	if c.Filters == nil {
 		c.Filters = map[string]string{}
 	}
+	if raw.GroupBy != nil {
+		return parseGroupBy(c, raw.GroupBy)
+	}
+	return c, nil
+}
+
+// parseGroupBy reads the labels of a rule that counts each server or container on its
+// own. Two things do not go together with it yet, and are refused rather than ignored:
+//
+//   - A percentile. It is worked out here and not in the store's SQL, and the SQL has
+//     to know the value to answer with those over the threshold (each.go).
+//   - `onNoData`. Which one is missing is another question than whether all are.
+func parseGroupBy(c Condition, raw json.RawMessage) (Condition, error) {
+	// A null in the list decodes to "", which is refused as well.
+	var labels []string
+	if err := json.Unmarshal(raw, &labels); err != nil || len(labels) == 0 || len(labels) > maxGroupBy {
+		return Condition{}, invalidf("groupBy must be a list of 1 to %d labels, or left out", maxGroupBy)
+	}
+	for i, label := range labels {
+		switch {
+		case strings.TrimSpace(label) == "":
+			return Condition{}, invalidf("a label in groupBy must not be empty")
+		case strings.ContainsRune(label, 0):
+			return Condition{}, invalidf("a label in groupBy must not contain a NUL character")
+		case slices.Contains(labels[:i], label):
+			return Condition{}, invalidf("groupBy has the label %s twice", label)
+		}
+	}
+	if c.Type == "histogram" && c.Agg != "avg" {
+		return Condition{}, invalidf("%s cannot be combined with groupBy", c.Agg)
+	}
+	if c.OnNoData != "" {
+		return Condition{}, invalidf("onNoData cannot be combined with groupBy")
+	}
+	c.GroupBy = labels
 	return c, nil
 }
 

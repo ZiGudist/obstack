@@ -241,7 +241,7 @@ function Alerts({ alerts }: { alerts: AlertEventRow[] }) {
       )}
       <p className="mt-2 font-mono text-[10px] leading-relaxed text-faint">
         {alerts.length > SERVER_FEED && `The ${SERVER_FEED} newest. `}
-        Only rules with this host.name in their filter. A rule without it watches all servers together.
+        Only rules that watch each server on its own, or that have this host.name in their filter.
       </p>
     </section>
   );

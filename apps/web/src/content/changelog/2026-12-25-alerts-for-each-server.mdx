@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "One alert rule for all your servers, and it names the one that is in trouble",
+};
+
+A rule on a metric can now watch each server, each Docker container, each Kubernetes node, container or pod, or each value of another attribute, on its own. Before, a rule without a filter watched all of them together: it didn't say which one, and while one server was over the limit, a second one was not reported. Now each one fires and recovers on its own, and the message names it with its value. When many change at once, you don't get a message for each: the first one is sent in the next minute, and all that changes in the 5 minutes after it comes in one message. In our test, 200 servers that went over the limit within half an hour were 7 messages. Choose it in the rule's form under "watch". Rules that you already have stay as they are, and a webhook gets the same fields for them. For a rule that watches each one, the body has a list `groups` with the names, the values and what changed. Such a rule can't watch a percentile, and it can't alert when the data of one stops: make a rule with a filter for that. One that is firing and stops sending is let go after an hour, and the message says so.

@@ -286,17 +286,18 @@ func TestSeriesHashIsOrderIndependent(t *testing.T) {
 	}
 }
 
-// Unsupported metric types (no column shape in the D363 raw table) are
-// dropped per data point and counted, same posture as every other mapping
-// drop — the export's other metrics still land, and the sender is told.
-func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
+// A native histogram whose buckets were not read is dropped per data point and
+// counted, same posture as every other mapping drop — the export's other metrics
+// still land, and the sender is told.
+func TestHistogramWithoutItsBucketsIsDroppedAndCounted(t *testing.T) {
 	cache := newTestCache(noCapPressure)
 	md := pmetric.NewMetrics()
 	rm := md.ResourceMetrics().AppendEmpty()
 	sm := rm.ScopeMetrics().AppendEmpty()
 
 	expo := sm.Metrics().AppendEmpty()
-	expo.SetName("exponential.duration")
+	expo.SetName("native_duration")
+	expo.Metadata().PutBool(mapping.WithoutBuckets, true)
 	points := expo.SetEmptyExponentialHistogram().DataPoints()
 	points.AppendEmpty()
 	points.AppendEmpty()
@@ -311,8 +312,8 @@ func TestUnsupportedMetricTypeIsDroppedAndCounted(t *testing.T) {
 	if len(rows) != 1 || rows[0].Name != "queue.depth" {
 		t.Fatalf("got %d rows, want the one mappable gauge", len(rows))
 	}
-	const want = `Data points rejected. 2 (first metric: "exponential.duration"): obstack does not store ` +
-		`exponential histograms. Send a histogram with explicit buckets.`
+	const want = `Data points rejected. 2 (first metric: "native_duration"): obstack does not take ` +
+		`native histograms over remote write. Send them with an OpenTelemetry Collector.`
 	if rejected.Total() != 2 || rejected.Message() != want {
 		t.Errorf("rejected %d, %q; want 2, %q", rejected.Total(), rejected.Message(), want)
 	}
@@ -538,6 +539,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 	over.SetEmptyGauge().DataPoints().AppendEmpty().SetTimestamp(pcommon.NewTimestampFromTime(t0))
 	expo := all.AppendEmpty()
 	expo.SetName("c")
+	expo.Metadata().PutBool(mapping.WithoutBuckets, true)
 	expo.SetEmptyExponentialHistogram().DataPoints().AppendEmpty()
 
 	_, rejected := mapping.MetricRows(workspaceID, md, newTestCache(1))
@@ -546,7 +548,7 @@ func TestRejectedMessageNamesEveryReason(t *testing.T) {
 		t.Errorf("rejected %d, %d bytes, valid UTF-8 %v; want 2 in a short, valid message",
 			rejected.Total(), len(message), utf8.ValidString(message))
 	}
-	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", "The Pro plan takes 25,000.", `1 (first metric: "c")`, "does not store exponential histograms"} {
+	for _, want := range []string{`1 (first metric: "b\xff\nbbb`, "at its limit of 1 active series", "The Pro plan takes 25,000.", `1 (first metric: "c")`, "does not take native histograms"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message = %q, want it to contain %q", message, want)
 		}

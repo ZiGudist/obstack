@@ -7,6 +7,7 @@ import {
   validateAlertCondition,
   type AlertCondition,
 } from "@/lib/alert-types";
+import { alertAggs, eachOf, groupsOf } from "@/lib/alert-groups";
 import { HOST_ATTR, VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
 import { SLO_SILENCE_WINDOW } from "@/lib/silence";
 import type { SloRow } from "@/lib/slo-types";
@@ -29,6 +30,8 @@ export type ConditionDraft = {
   metricType: MetricCatalogEntry["type"];
   agg: string;
   filters: FilterDraft[];
+  /** The labels that tell apart what a metric rule watches each on its own; none is everything together. */
+  groupBy: string[];
   signal: (typeof TRACE_SIGNALS)[number];
   /** of a trace rule and of a log rule */
   service: string;
@@ -46,6 +49,7 @@ export const EMPTY_DRAFT: ConditionDraft = {
   metricType: "gauge",
   agg: VALID_AGGS.gauge[0],
   filters: [],
+  groupBy: [],
   signal: "error_rate_pct",
   service: "",
   minSeverity: "any",
@@ -77,6 +81,7 @@ export function draftFrom(condition: AlertCondition): ConditionDraft {
       metricType: condition.type,
       agg: condition.agg,
       filters: Object.entries(condition.filters).map(([key, value]) => ({ key, value })),
+      groupBy: condition.groupBy ?? [],
       window: condition.window,
       op: condition.op,
       threshold: String(condition.threshold),
@@ -147,10 +152,51 @@ export function startForServer(host: string, metric: string): RuleStart | null {
 export const serverAlertHref = (host: string, metric: string): string =>
   `/app/alerts?${new URLSearchParams({ host, metric })}`;
 
-/** The draft with another metric. An aggregation that its type does not have gives way to the type's first (D390). */
-export function withMetric(draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft {
-  const aggs: readonly string[] = VALID_AGGS[metricType];
-  return { ...draft, metric, metricType, agg: aggs.includes(draft.agg) ? draft.agg : aggs[0] };
+/** The aggregations the draft can have. */
+export const aggsOf = (draft: ConditionDraft) => alertAggs(draft.metricType, draft.groupBy.length > 0);
+
+/** An aggregation that the draft cannot have gives way to the first that it can (D390). */
+const withValidAgg = (draft: ConditionDraft): ConditionDraft => {
+  const aggs: readonly string[] = aggsOf(draft);
+  return aggs.includes(draft.agg) ? draft : { ...draft, agg: aggs[0] };
+};
+
+/** The draft with another metric. */
+export const withMetric = (draft: ConditionDraft, metric: string, metricType: MetricCatalogEntry["type"]): ConditionDraft =>
+  withValidAgg({ ...draft, metric, metricType });
+
+/** The draft that watches each of these on its own, or everything together. Only the second can watch for silence. */
+export const withGroups = (draft: ConditionDraft, groupBy: string[]): ConditionDraft =>
+  withValidAgg({ ...draft, groupBy, onNoData: groupBy.length > 0 ? "do nothing" : draft.onNoData });
+
+/** What the form offers to watch: the labels, none of them for everything together, and how that reads. */
+export function groupChoices(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null, stored: string[]): { labels: string[]; text: string }[] {
+  const entry = catalog?.find((m) => m.name === draft.metric.trim() && m.type === draft.metricType);
+  const offered = groupsOf(entry?.attrKeys ?? []);
+  const same = (a: string[]) => (b: string[]) => a.join("\0") === b.join("\0");
+  // The choice the rule came with stays on offer, also when the metric no longer has it.
+  const kept = [stored, draft.groupBy].filter(
+    (labels, i, all) => labels.length > 0 && !offered.some(same(labels)) && all.findIndex(same(labels)) === i,
+  );
+  return [
+    { labels: [], text: "everything together" },
+    ...[...offered, ...kept].map((labels) => ({ labels, text: eachOf(labels) })),
+  ];
+}
+
+/** What the choice means, in the form, for the draft as it stands. */
+export function groupHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null): string {
+  const last =
+    draft.agg === "last"
+      ? " last is the average of what each series read last. To catch one full disk among several, take max, or watch each disk on its own."
+      : "";
+  if (draft.groupBy.length === 0) return `One alert for all the data that matches.${last}`;
+  const metric = draft.metric.trim();
+  const entry = catalog?.find((m) => m.name === metric && m.type === draft.metricType);
+  const missing = draft.groupBy.find((label) => entry && !entry.attrKeys.includes(label));
+  if (missing) return `${metric} has no attribute ${missing}, so this rule matches nothing.`;
+  const average = draft.metricType === "histogram" ? " It can watch the average, and no percentile." : "";
+  return `Each one fires and recovers on its own. All that changes within 5 minutes is one message.${average}${last}`;
 }
 
 /** The filters that are complete, as a condition holds them. */
@@ -185,6 +231,7 @@ export function conditionFrom(draft: ConditionDraft): unknown {
       threshold,
       filters: chosenFilters(draft.filters),
       ...onNoData,
+      ...(draft.groupBy.length > 0 ? { groupBy: draft.groupBy } : {}),
     };
   }
   return {
@@ -219,6 +266,7 @@ export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] 
   if (strange) return `${metric} has no attribute ${strange.key}, so this rule matches nothing.`;
   if (draft.filters.length > 0) return "The rule watches only the data that matches every filter.";
   if (entry.attrKeys.length === 0) return "This metric has no attributes to filter by.";
+  if (draft.groupBy.length > 0) return "Without a filter, the rule watches every series of the metric.";
   return draft.onNoData === "alert me"
     ? "Without a filter, the rule watches every series of the metric together, and the data has stopped only when all of them stop."
     : "Without a filter, the rule watches every series of the metric together.";
@@ -226,6 +274,9 @@ export function filterHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] 
 
 /** What the choice means, in the form, for the draft as it stands. */
 export function noDataHint(draft: ConditionDraft): string {
+  if (draft.source === "metric" && draft.groupBy.length > 0) {
+    return "If one stops sending, this rule says so only if that one was firing, and after an hour. To be told whenever its data stops, make another rule with a filter for it.";
+  }
   if (draft.onNoData === "do nothing") return "If the data stops, this rule stays silent.";
   const starts =
     draft.source === "trace"

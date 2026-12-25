@@ -197,13 +197,28 @@ export interface RightsizingRec {
   observedHours: number;
 }
 
-export interface InfraSnapshot {
+/** Restarts in INFRA_CONTAINER_KEEP_HOURS, by server and then by container. */
+export type RestartCounts = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
+export interface Rightsizing {
+  recs: RightsizingRec[];
+  totalRecs: number;
+}
+
+/**
+ * What comes after the rest of the page, because each looks at every minute of a
+ * day. Null when that took too long: not read, which is not the same as none.
+ */
+export interface InfraLate {
+  restarts: Promise<RestartCounts | null>;
+  rightsizing: Promise<Rightsizing | null>;
+}
+
+export interface InfraSnapshot extends Rightsizing {
   nodes: InfraNode[];
   totalNodes: number;
   pods: InfraPod[];
   totalPods: number;
-  recs: RightsizingRec[];
-  totalRecs: number;
   hasKubeletMetrics: boolean;
   hasClusterMetrics: boolean;
   /** ISO UTC minute of the last point about a node, when a cluster reported in INFRA_SERVER_KEEP_DAYS and does not now. */

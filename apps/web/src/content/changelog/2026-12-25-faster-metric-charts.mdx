@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Metric charts load faster",
+};
+
+A metric chart now computes only what it shows. In Explore, on dashboards and in the answers of the MCP server, a percentile over many series loads about three times as fast with telemetry in Postgres, and most other charts take about a quarter less time there and about half on ClickHouse. The numbers are the same, with one exception: histograms with a different number of buckets are no longer added up as if they were alike. Where one line of a chart has several kinds at the same time, it shows the kind with the most values. There is still a limit: with telemetry in Postgres, a chart over a day of more than about 50 servers can take several seconds, and one of 200 servers can run out of time. ClickHouse does it in under 2 seconds. Nothing has to be migrated.

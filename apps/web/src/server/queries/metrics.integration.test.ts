@@ -298,7 +298,8 @@ test("sum + histogram temperaments against a seeded ClickHouse", async (t) => {
   const suffix = randomBytes(6).toString("hex");
   const sumMetric = `it.sum.${suffix}`;
   const histMetric = `it.hist.${suffix}`;
-  const bucketStartS = Math.floor(Date.now() / 1000 / 60) * 60;
+  // Three minutes ago: a chart of a sum ends with the last minute that has arrived.
+  const bucketStartS = (Math.floor(Date.now() / 1000 / 60) - 3) * 60;
   const at = (second: number) => chTimestamp(BigInt(bucketStartS + second) * NS_PER_SECOND);
 
   // Two deltas of 30 in ONE 1-minute bucket: sum = 60, rate = 60/60s = 1.
@@ -371,6 +372,92 @@ test("sum + histogram temperaments against a seeded ClickHouse", async (t) => {
       /invalid aggregation "last"/,
     );
   });
+});
+
+test("a counter that adds one a second does not fall at the end of its chart", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryMetricSeries } = await import("./metrics");
+  const metric = `it.steady.${randomBytes(6).toString("hex")}`;
+  // The clock stands at 7:20 past a quarter of an hour. The minute that runs has half
+  // of its data, and the one before it has all of it.
+  const quarterS = (Math.floor(Date.now() / 1000 / 900) - 1) * 900;
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: Array.from({ length: 48 }, (_, i) =>
+      point({
+        workspace_id: WORKSPACE_ID,
+        name: metric,
+        type: "sum",
+        series_hash: 75,
+        timestamp: chTimestamp(BigInt(quarterS + (i - 40) * 60) * NS_PER_SECOND),
+        value: i === 47 ? 30 : 60,
+      }),
+    ),
+  });
+  const real = Date.now;
+  Date.now = () => (quarterS + 440) * 1000;
+  try {
+    const read = async (range: "1h" | "6h" | "24h", agg: "rate" | "sum") => {
+      const { series, unfinished } = await queryMetricSeries(forWorkspace(WORKSPACE_ID), { metric, type: "sum", range, agg, groupBy: null, filters: {} });
+      return { last: series[0].points.slice(-2).map((p) => p.v), unfinished };
+    };
+    for (const range of ["1h", "6h", "24h"] as const) assert.deepEqual(await read(range, "rate"), { last: [1, 1], unfinished: undefined }, range);
+    assert.deepEqual(await read("1h", "sum"), { last: [60, 60], unfinished: undefined });
+    assert.deepEqual(await read("6h", "sum"), { last: [300, 60], unfinished: { minutes: 1, of: 5 } });
+    assert.deepEqual(await read("24h", "sum"), { last: [900, 360], unfinished: { minutes: 6, of: 15 } });
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("histograms with many bounds are added up over minutes and series, and never with ones of another size", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { histogramQuantile, queryMetricSeries } = await import("./metrics");
+  const ch = forWorkspace(WORKSPACE_ID);
+  const metric = `it.many.${randomBytes(6).toString("hex")}`;
+  const bucketStartS = (Math.floor(Date.now() / 1000 / 300) - 1) * 300;
+  const bounds = Array.from({ length: 19 }, (_, i) => (i + 1) * 10);
+  const counts = (seed: number) => Array.from({ length: 20 }, (_, i) => (i * 7 + seed * 5) % 11);
+  const histogram = (series_hash: number, minute: number, own: number[], bucket_counts: number[]) =>
+    point({
+      workspace_id: WORKSPACE_ID,
+      name: metric,
+      type: "histogram",
+      series_hash,
+      timestamp: chTimestamp(BigInt(bucketStartS + minute * 60) * NS_PER_SECOND),
+      bounds: own,
+      bucket_counts,
+      h_count: bucket_counts.reduce((sum, n) => sum + n, 0),
+      h_sum: 1,
+      attributes: { instance: String(series_hash) },
+    });
+  const all = [1, 2, 3, 4].map(counts);
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: all.map((bucketCounts, i) => histogram(300 + (i % 2), Math.floor(i / 2), bounds, bucketCounts)),
+  });
+
+  const merged = counts(0).map((_, i) => all.reduce((sum, one) => sum + one[i], 0));
+  const values = async (agg: "p50" | "p99") => {
+    const { series } = await queryMetricSeries(ch, { metric, type: "histogram", range: "6h", agg, groupBy: null, filters: {} });
+    return series[0].points.map((p) => p.v).filter((v) => v !== null);
+  };
+  for (const [agg, q] of [["p50", 0.5], ["p99", 0.99]] as const) {
+    assert.deepEqual(await values(agg), [histogramQuantile(bounds, merged, q)], agg);
+  }
+
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: [histogram(302, 0, [1, 2], [5, 5, 5]), { ...histogram(303, 0, [], []), h_count: 1_000_000 }],
+  });
+  assert.deepEqual(await values("p50"), [histogramQuantile(bounds, merged, 0.5)], "of those with buckets, the size with more values is shown");
 });
 
 // D378/D384: a name genuinely emitted as two types (a mapping bug, or two

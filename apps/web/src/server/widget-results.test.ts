@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import type { DashboardWidget } from "@/lib/dashboard-types";
+import { ReadTimeout } from "./telemetry-store";
 import { loadWidgetResults } from "./widget-results";
 
 // run with: npm test --workspace apps/web -- widget-results
@@ -65,6 +66,11 @@ test("loadWidgetResults: all widgets succeeding answers ok:true for every slot",
   assert.ok(loads.every((l) => l.ok === true));
 });
 
+test("loadWidgetResults: a read that the store stopped for taking too long is told from one that failed", async () => {
+  const ch: ScopedClickHouse = { queryRows: () => Promise.reject(new ReadTimeout("stopped")) };
+  assert.deepEqual(await loadWidgetResults(ch, [widget("wdg_1", "metric-1")]), [{ ok: false, tooMuch: true }]);
+});
+
 test("loadWidgetResults: an empty widget list answers an empty list", async () => {
   const { ch } = fakeCh(new Set());
   assert.deepEqual(await loadWidgetResults(ch, []), []);
@@ -76,5 +82,5 @@ test("loadWidgetResults: every widget failing answers ok:false for every slot, n
 
   const loads = await loadWidgetResults(ch, widgets);
 
-  assert.deepEqual(loads, [{ ok: false }, { ok: false }]);
+  assert.deepEqual(loads, [{ ok: false, tooMuch: false }, { ok: false, tooMuch: false }]);
 });

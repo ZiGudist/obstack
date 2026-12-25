@@ -65,10 +65,11 @@ func (r Request) Metrics(kinds map[string]Kind) (md pmetric.Metrics, waiting int
 
 func (s *Series) appendTo(metrics pmetric.MetricSlice, kind Kind) (waiting int) {
 	if len(s.Histograms) > 0 {
-		// OTLP's name for a native histogram is an exponential one, and mapping
-		// refuses those with the reason.
+		// OTLP's name for a native histogram is an exponential one. Only its time was
+		// decoded, so mapping refuses it with the reason.
 		metric := metrics.AppendEmpty()
 		metric.SetName(s.Name)
+		metric.Metadata().PutBool(mapping.WithoutBuckets, true)
 		dps := metric.SetEmptyExponentialHistogram().DataPoints()
 		for _, at := range s.Histograms {
 			dps.AppendEmpty().SetTimestamp(fromMillis(at))

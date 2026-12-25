@@ -443,5 +443,90 @@
     "name": "invalid/log with a metric's key as null",
     "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "metric": null },
     "valid": false
+  },
+  {
+    "name": "valid/groupBy each server",
+    "condition": { "source": "metric", "metric": "system.filesystem.utilization", "type": "gauge", "agg": "max", "window": "15m", "op": ">", "threshold": 0.9, "filters": { "type": "ext4" }, "groupBy": ["host.name"] },
+    "valid": true
+  },
+  {
+    "name": "valid/groupBy each container of a namespace",
+    "condition": { "source": "metric", "metric": "obstack.container.memory_limit_percent", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 90, "filters": {}, "groupBy": ["k8s.namespace.name", "k8s.container.name"] },
+    "valid": true
+  },
+  {
+    "name": "valid/groupBy on a rate, three labels",
+    "condition": { "source": "metric", "metric": "http.requests", "type": "sum", "agg": "rate", "window": "5m", "op": "<", "threshold": 1, "filters": {}, "groupBy": ["a", "b", "c"] },
+    "valid": true
+  },
+  {
+    "name": "valid/groupBy on a histogram's average",
+    "condition": { "source": "metric", "metric": "http.server.duration", "type": "histogram", "agg": "avg", "window": "5m", "op": ">", "threshold": 250, "filters": {}, "groupBy": ["service.name"] },
+    "valid": true
+  },
+  {
+    "name": "invalid/groupBy empty (everything together is the key's absence)",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": [] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy null",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": null },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a string",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": "host.name" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy four labels",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["a", "b", "c", "d"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a blank label",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name", " "] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a null label",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name", null] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a number as a label",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name", 1] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a label twice",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name", "host.name"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy a label with a NUL",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host\u0000name"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy with a percentile",
+    "condition": { "source": "metric", "metric": "http.server.duration", "type": "histogram", "agg": "p95", "window": "5m", "op": ">", "threshold": 250, "filters": {}, "groupBy": ["service.name"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy with onNoData",
+    "condition": { "source": "metric", "metric": "a.b", "type": "gauge", "agg": "max", "window": "5m", "op": ">", "threshold": 1, "filters": {}, "groupBy": ["host.name"], "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy on a trace condition",
+    "condition": { "source": "trace", "signal": "p95_ms", "service": null, "window": "5m", "op": ">", "threshold": 100, "groupBy": ["service.name"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/groupBy on a log condition",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "groupBy": ["service.name"] },
+    "valid": false
   }
 ]

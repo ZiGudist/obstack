@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/accountstest"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
@@ -640,21 +641,20 @@ func TestFlushWithoutAnAnswerIsNotCountedTwice(t *testing.T) {
 	dsn := migratedSchema(ctx, t)
 	seed(ctx, t, dsn)
 
-	// A commit that takes a second, and that a client which leaves cannot cancel.
-	if err := exec(ctx, t, dsn, `
-		CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN PERFORM pg_sleep(1); RETURN NULL; EXCEPTION WHEN query_canceled THEN RETURN NULL; END $$;
-		CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON usage_ledger DEFERRABLE INITIALLY DEFERRED
-			FOR EACH ROW EXECUTE FUNCTION slow()`); err != nil {
-		t.Fatalf("slow the commit down: %v", err)
-	}
+	arrived, release := accountstest.HoldCommits(t, dsn, "usage_ledger")
 	m := openMeter(ctx, t, dsn, testClock())
 	m.RecordAccepted("ws_alice", "key_alice", 5, 0)
-	impatient, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	if err := m.Flush(impatient); !errors.Is(err, errMaybeCommitted) {
+	impatient, leave := context.WithCancel(ctx)
+	defer leave()
+	flushed := make(chan error, 1)
+	go func() { flushed <- m.Flush(impatient) }()
+	// The flush leaves once Postgres has its COMMIT, however long it took to get there.
+	arrived()
+	leave()
+	if err := <-flushed; !errors.Is(err, errMaybeCommitted) {
 		t.Fatalf("Flush: %v, want it to say that the outcome is unknown", err)
 	}
+	release()
 
 	m.RecordAccepted("ws_alice", "key_alice", 2, 0)
 	if err := m.Flush(ctx); err != nil {

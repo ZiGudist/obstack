@@ -10,8 +10,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -19,10 +21,14 @@ type telemetryStore interface {
 	// metric reads one condition's window. filterKeys are the keys of c.Filters
 	// in a fixed order.
 	metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (metricRow, error)
+	// groups reads what each group of a condition has in its window: the worst that are
+	// over the threshold, and those of told, by their hash, that have anything.
+	groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) ([]groupRow, error)
 	// traces reads the traces of a window; a nil service means all of them.
 	traces(ctx context.Context, workspaceID string, service *string, window uint32) (traceRow, error)
 	// metricArrivals and traceArrivals name the minutes, counted back from now and
-	// in any order, in which there was anything for metric or traces to read.
+	// in any order, in which there was anything for metric or traces to read. They
+	// may leave minutes out where that never makes silentFor call more data silent.
 	metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) ([]int64, error)
 	traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) ([]int64, error)
 	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
@@ -37,34 +43,70 @@ type clickhouseStore struct{ conn driver.Conn }
 // already written there.
 type postgresStore struct{ pool *pgxpool.Pool }
 
+// pgReadSettings are those of the app's own reads (BEGIN_READ, apps/web/src/server/
+// clickhouse.ts, with the reasons), but for the time that a read may take.
+const pgReadSettings = `
+SET LOCAL statement_timeout = %d;
+SET LOCAL jit = off;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL random_page_cost = 1.1;
+SET LOCAL work_mem = '32MB'`
+
+// read runs one read with pgReadSettings. They need a transaction, because a pooler
+// hands the connection to someone else after it.
+func (s postgresStore) read(ctx context.Context, limit time.Duration, do func(tx pgx.Tx) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // it only read
+	if _, err := tx.Exec(ctx, fmt.Sprintf(pgReadSettings, limit.Milliseconds())); err != nil {
+		return err
+	}
+	return do(tx)
+}
+
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
-// enough: a gauge's average is its sum over its count, whatever the grouping.
-func pgMetricSQL(filterCount int) string {
+// enough: a gauge's average is its sum over its count, whatever the grouping. For
+// `last` the points are the newest one of each series, and nothing else is read.
+func pgMetricSQL(c Condition) string {
+	mostValues, points := "", "OFFSET 0"
+	if c.Agg == "last" {
+		points = "ORDER BY bucket DESC LIMIT 1"
+	}
+	if c.addsHistograms() {
+		// An ordinary histogram can have as many counts as an exponential one has.
+		mostValues = `
+ GROUP BY cardinality(p.hist_counts), p.bounds = '{}'
+ ORDER BY cardinality(p.hist_counts) > 0 DESC, sum(p.h_count) DESC, cardinality(p.hist_counts)
+ LIMIT 1`
+	}
 	return `
 SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(min(p.gauge_min), 0),
        coalesce(max(p.gauge_max), 0),
        coalesce(sum(p.sum_delta) / sum(p.points), 0),
-       coalesce((array_agg(p.gauge_last ORDER BY p.gauge_last_at DESC))[1], 0),
-       coalesce((array_agg(p.bounds::text ORDER BY p.bucket DESC))[1], '{}')::float8[],
+       coalesce(avg(p.gauge_last), 0),
+       coalesce(max(p.bounds), '{}'),
        telemetry.sum_counts(p.hist_counts),
        coalesce(sum(p.h_sum), 0),
        coalesce(sum(p.h_count), 0),
        coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
        count(DISTINCT p.series_hash)
-` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", filterCount)
+` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", points, len(c.Filters)) + mostValues
 }
 
 // pgPointsSQL is the points of a condition's series, p and s, from a time on. They
-// are looked up series by series, and OFFSET 0 is what keeps Postgres from making a
-// plain join of it: metrics.ts says what that join did in a new workspace.
-func pgPointsSQL(since string, filterCount int) string {
+// are looked up series by series, and OFFSET 0 (or a LIMIT) is what keeps Postgres
+// from making a plain join of it: metrics.ts says what that join did in a new
+// workspace.
+func pgPointsSQL(since, points string, filterCount int) string {
 	return `  FROM telemetry.metric_series s
  CROSS JOIN LATERAL (
 	SELECT * FROM telemetry.metric_points_1m
 	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
 	   AND bucket >= ` + since + `
-	OFFSET 0) p
+	` + points + `) p
  WHERE s.workspace_id = $1
    AND s.name = $2
    AND s.type = $3::text::telemetry.metric_type` + pgFilterSQL(filterCount)
@@ -81,9 +123,11 @@ func pgFilterSQL(filterCount int) string {
 }
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
-	err = s.pool.QueryRow(ctx, pgMetricSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
-		&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
-		&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
+	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, pgMetricSQL(c), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
+			&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
+			&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
+	})
 	return row, err
 }
 
@@ -101,17 +145,6 @@ func (s postgresStore) traces(ctx context.Context, workspaceID string, service *
 	err = s.pool.QueryRow(ctx, pgTraceSQL, workspaceID, int64(window), service).Scan(
 		&row.ErrorSpans, &row.TotalSpans, &row.P95Ms, &row.TraceCount)
 	return row, err
-}
-
-func pgArrivalsSQL(filterCount int) string {
-	return `
-SELECT coalesce(array_agg(DISTINCT (telemetry.seconds_ago(0) - p.bucket) / 60000000000), '{}')
-` + pgPointsSQL("telemetry.seconds_ago($4)", filterCount)
-}
-
-func (s postgresStore) metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) (minutesAgo []int64, err error) {
-	err = s.pool.QueryRow(ctx, pgArrivalsSQL(len(filterKeys)), metricArgs(workspaceID, c, filterKeys, int64(lookback))...).Scan(&minutesAgo)
-	return minutesAgo, err
 }
 
 // Both times are cut to whole seconds before they are compared, as ClickHouse cuts

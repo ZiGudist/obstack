@@ -6,11 +6,11 @@ export const frontmatter = {
 
 # Connectors
 
-Kubernetes, Docker, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude
-Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is
-listed as coming soon.
+Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions,
+Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog
+is listed as coming soon.
 
-The catalog in the product holds 22 cards: **10 available** and **12 coming
+The catalog in the product holds 23 cards: **11 available** and **12 coming
 soon**.
 
 - **Available** means that we ran it with the real software and read the stored
@@ -26,6 +26,7 @@ soon**.
 | OpenTelemetry (OTLP) | Any OTel SDK or collector. Point your exporter at ingest: three `OTEL_*` variables and no code change. |
 | [Kubernetes](/docs/guides/monitor-kubernetes) | One file for a cluster you already have. It sends nodes, pods, restarts, limits, events and container logs to the workspace you read the card in. |
 | Docker | One collector container that tails other containers' Docker logs and ships them as OTLP. |
+| [Syslog](/docs/guides/syslog) | One small container on your network takes the syslog of routers, firewalls, NAS boxes, hypervisors and servers, and makes it searchable. |
 | [Redis](/docs/connectors/redis) | One small container reads your Redis server's own statistics every 30 seconds and sends them to obstack as metrics. |
 | [PostgreSQL](/docs/connectors/postgres) | One small container reads your Postgres server's own statistics every minute and sends them to obstack as metrics. |
 | [MongoDB](/docs/connectors/mongodb) | One small container reads your MongoDB server's own statistics every minute and sends them to obstack as metrics. |

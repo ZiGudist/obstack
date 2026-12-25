@@ -38,12 +38,25 @@ type silenceFixtures struct {
 	LookbackMinutes int
 	SLOEvalMinutes  int
 	SLOLateMinutes  int
-	Cases           []struct {
-		Name          string
-		WindowMinutes int
-		Arrivals      []struct{ From, To, Every, Minutes int64 }
-		Stopped       bool
+	Cases           []silenceCase
+}
+
+type silenceCase struct {
+	Name          string
+	WindowMinutes int
+	Arrivals      []struct{ From, To, Every, Minutes int64 }
+	Stopped       bool
+}
+
+func (c silenceCase) minutesAgo() (minutesAgo []int64) {
+	for _, run := range c.Arrivals {
+		for start := run.From; start < run.To; start += run.Every {
+			for m := start; m < min(start+max(run.Minutes, 1), run.To); m++ {
+				minutesAgo = append(minutesAgo, m)
+			}
+		}
 	}
+	return minutesAgo
 }
 
 func readSilenceFixtures(t *testing.T) (f silenceFixtures) {
@@ -65,14 +78,7 @@ func TestSilentForKnowsHowOftenTheDataComes(t *testing.T) {
 	}
 	for _, tc := range fixtures.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			var minutesAgo []int64
-			for _, run := range tc.Arrivals {
-				for start := run.From; start < run.To; start += run.Every {
-					for m := start; m < min(start+max(run.Minutes, 1), run.To); m++ {
-						minutesAgo = append(minutesAgo, m)
-					}
-				}
-			}
+			minutesAgo := tc.minutesAgo()
 			quiet, silent := silentFor(minutesAgo, time.Duration(tc.WindowMinutes)*time.Minute)
 			if silent != tc.Stopped {
 				t.Errorf("silent = %v, want %v", silent, tc.Stopped)
@@ -380,6 +386,9 @@ func TestAnUnreadableStoreIsAFailedEvaluationAndNotSilence(t *testing.T) {
 	if got := f.rule(ctx, t, rule); got.state != stateOK || !got.nextEvalAt.After(time.Now()) {
 		t.Errorf("rule = %+v, want ok and rescheduled", got)
 	}
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != becauseUnread {
+		t.Errorf("the rule is unchecked because %q, want %q", because, becauseUnread)
+	}
 
 	// The store is back and its window is empty, because nothing could be written
 	// to it either. That is not the sender's silence until senders had their chance.
@@ -388,8 +397,14 @@ func TestAnUnreadableStoreIsAFailedEvaluationAndNotSilence(t *testing.T) {
 	if next := time.Until(f.rule(ctx, t, rule).nextEvalAt); next < 2*time.Minute {
 		t.Errorf("the rule is due again in %s, want the wait on its row for a tick of another process", next)
 	}
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != becauseUnread {
+		t.Errorf("a rule that waits is unchecked because %q, want still %q", because, becauseUnread)
+	}
 	ev.settlesAt.Store(0)
 	wantTitles(t, "after the wait", f.tick(ctx, t, ev, rule), "Queue depth: no data")
+	if because, _ := f.uncheckedSince(ctx, t, rule); because != "" {
+		t.Errorf("the rule was checked and is still unchecked because %q", because)
+	}
 }
 
 // One rule too heavy to answer in time is not the store being down, and must not
@@ -524,6 +539,19 @@ func TestSilenceAgainstARealStore(t *testing.T) {
 	for _, m := range []int{12, 22, 32} {
 		point(f.workspace, "every.ten", 2, nil, m)
 	}
+	// Containers that lived for three minutes each, one after the other. Of the live
+	// ones, one more goes on.
+	for m := 8; m < 128; m++ {
+		point(f.workspace, "stopped.pods", uint64(1000+m/3), nil, m)
+		point(f.workspace, "live.pods", uint64(2000+m/3), nil, m)
+	}
+	point(f.workspace, "live.pods", 2999, nil, 0)
+	// Twenty that send every fifteen minutes, all in the same one.
+	for m := 20; m < 200; m += 15 {
+		for i := range 20 {
+			point(f.workspace, "every.fifteen", uint64(3000+i), nil, m)
+		}
+	}
 	// What must not count as the data being there: another series of the same
 	// metric, another service, another workspace.
 	point(f.workspace, "queue.depth", 3, returns, 0)
@@ -538,11 +566,14 @@ func TestSilenceAgainstARealStore(t *testing.T) {
 		return fmt.Sprintf(`{"source":"trace","signal":"error_rate_pct","service":%s,"window":"5m","op":">","threshold":5,"onNoData":"alert"}`, service)
 	}
 	f.seedRule(ctx, t, "stopped metric", metric("queue.depth", `{"queue":"orders"}`), "warning", f.channelID)
+	f.seedRule(ctx, t, "stopped pods", metric("stopped.pods", `{}`), "warning", f.channelID)
 	f.seedRule(ctx, t, "stopped service", trace(`"checkout"`), "warning", f.channelID)
 	for name, condition := range map[string]string{
 		"live metric":    metric("queue.depth", `{}`),
 		"live services":  trace("null"),
 		"seldom metric":  metric("every.ten", `{}`),
+		"live pods":      metric("live.pods", `{}`),
+		"seldom fleet":   metric("every.fifteen", `{}`),
 		"unknown metric": metric("queue.dept", `{}`),
 		"unknown filter": metric("queue.depth", `{"queue":"order"}`),
 		"unknown":        trace(`"chekcout"`),
@@ -562,12 +593,13 @@ func TestSilenceAgainstARealStore(t *testing.T) {
 	for _, e := range events {
 		details[e.title] = e.detail
 	}
-	if len(events) != 2 {
-		t.Errorf("events = %v, want the two that stopped", details)
+	if len(events) != 3 {
+		t.Errorf("events = %v, want the three that stopped", details)
 	}
 	// The minute may turn between seeding and reading.
 	for title, want := range map[string]string{
 		"stopped metric: no data":  `^No data arrived for queue\.depth filtered to queue=orders in the last [89]m\.`,
+		"stopped pods: no data":    `^No data arrived for stopped\.pods in the last [89]m\.`,
 		"stopped service: no data": `^No traces arrived from service checkout in the last [89]m\.`,
 	} {
 		if !regexp.MustCompile(want).MatchString(details[title]) {

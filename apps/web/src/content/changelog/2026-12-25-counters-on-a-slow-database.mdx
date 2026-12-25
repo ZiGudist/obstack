@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "improved",
+  title: "Counters keep their growth when a database is slow",
+};
+
+If you keep telemetry in ClickHouse, a counter could lose part of its growth for good while one of the databases was slow. An export that ran out of time could be answered as not stored after obstack had already noted the counter's new total. When the sender repeated it, nothing seemed to have grown, and charts of requests or errors were too low for that time. This can't happen any more: once the new total is on its way, obstack finishes storing the growth that belongs to it, even if the sender has stopped waiting. In that case an export with counters can take longer than the usual 7 seconds. Telemetry in Postgres, and with it the hosted obstack, never had this fault.

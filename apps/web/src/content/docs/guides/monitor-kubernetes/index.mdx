@@ -113,15 +113,21 @@ as info.
 In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
 Then choose **New rule** and pick the metric from the list:
 
-| Alert | Metric | Rule |
-|---|---|---|
-| A container keeps restarting | `k8s.container.restarts` | max over 15 minutes above the number you accept |
-| A node is not ready | `k8s.node.condition_ready` | min over 5 minutes below 1 |
-| A pod failed | `k8s.pod.phase` | max over 15 minutes above 3 (4 is failed, 5 is unknown) |
-| A container is close to its memory limit | `obstack.container.memory_limit_percent` | max over 5 minutes above 90 |
+| Alert | Metric | Watch | Rule |
+|---|---|---|---|
+| A container keeps restarting | `k8s.container.restarts` | each Kubernetes container | max over 15 minutes above the number you accept |
+| A node is not ready | `k8s.node.condition_ready` | everything together | min over 5 minutes below 1 |
+| A pod failed | `k8s.pod.phase` | each Kubernetes pod | max over 15 minutes above 3 (4 is failed, 5 is unknown) |
+| A container is close to its memory limit | `obstack.container.memory_limit_percent` | each Kubernetes container | max over 5 minutes above 90 |
 
 On the second one, set **if no data arrives** to **alert me**. Then it also fires when
-the whole cluster, or the collector in it, goes quiet.
+the whole cluster, or the collector in it, goes quiet. A rule that watches each Kubernetes
+node names the node, but it cannot alert when the data stops.
+
+In the others, each container or pod fires and recovers on its own, and the message names
+it with its namespace. Those that change within 5 minutes of a message come together in the
+next one. The pods of one container count as one, because a pod gets a new name with every
+release.
 
 `k8s.container.restarts` counts from the pod's start and does not go back down, so
 the first alert stays on until the pod is replaced.
@@ -132,9 +138,8 @@ The collector works out the number, in percent of the limit:
 - It leaves out the file cache that was not read lately, because the system frees that
   before it stops a container. Other tools may count it and show a higher number.
 - A container without a limit has no number, so this alert cannot warn you about it.
-- The alert does not name the container. Look in **Infrastructure**, right-sizing, for
-  the one with the highest use. It is one alert for all of them: if a second container
-  gets close while it is on, nothing new is sent.
+- The alert does not name the pod. In **Explore**, group the metric by `k8s.pod.name` to
+  see which one it is.
 - For one namespace only, add the filter `k8s.namespace.name` to the rule.
 
 If you added the collector before 25 December 2026, apply the file again to get this

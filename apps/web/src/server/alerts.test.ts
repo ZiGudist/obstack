@@ -14,6 +14,7 @@ import {
   deleteNotificationChannel,
   listAlertEvents,
   listAlertEventsInWindow,
+  listFiringGroups,
   listServerAlertEvents,
   listAlertRules,
   listNotificationChannels,
@@ -226,8 +227,11 @@ test("every read statement is bound to the workspace it was handed", async () =>
   await listAlertEvents("ws_a", 50, query);
   await listAlertEventsInWindow("ws_a", WINDOW_START, WINDOW_END, 51, query);
   await listNotificationChannels("ws_a", query);
+  const firing = recordingQuery();
+  await listFiringGroups("ws_a", firing.query);
+  seen.push(...firing.seen);
 
-  assert.ok(seen.length >= 4);
+  assert.ok(seen.length >= 5);
   for (const { sql, params } of seen) {
     assert.match(sql, /workspace_id/, `a read does not scope by workspace: ${sql}`);
     assert.equal(params?.[0], "ws_a", `a read bound ${String(params?.[0])} as its workspace`);
@@ -266,7 +270,7 @@ test("a server's alerts are the feed's rows, of the rules that name that server,
   assert.equal(projection(server.sql), projection(feed.sql));
   assert.equal(orderBy(server.sql), orderBy(feed.sql));
   assert.match(server.sql, /WHERE e\.workspace_id = \$1 AND e\.created_at >= \$2\s/);
-  assert.match(server.sql, /r\.condition -> 'filters' ->> 'host\.name' = \$3/);
+  assert.match(server.sql, /AND \(r\.condition -> 'filters' ->> 'host\.name' = \$3\s+OR e\.groups @> [^\n]*'host\.name', \$3::text\)\)\)\)\n/);
   assert.deepEqual(server.params, ["ws_a", WINDOW_START, "web-1", 11]);
 });
 
@@ -531,6 +535,35 @@ test("updateAlertRule's UPDATE never names enabled, state or next_eval_at", asyn
   assert.equal(/\benabled\b/.test(update.sql), false, update.sql);
   assert.equal(/\bstate\b/.test(update.sql), false, update.sql);
   assert.equal(/next_eval_at/.test(update.sql), false, update.sql);
+});
+
+test("an edit that changes what a rule on each server watches starts it over, and no other edit does", async () => {
+  const together = { ...CONDITION, type: "gauge", agg: "max" };
+  const each = { ...together, groupBy: ["host.name"] };
+  const edits: [string, object, object, boolean][] = [
+    ["the name alone", each, each, false],
+    ["the threshold, the side and the window", each, { ...each, threshold: 1, op: "<", window: "1h" }, false],
+    ["filters in another order", { ...each, filters: { a: "1", b: "2" } }, { ...each, filters: { b: "2", a: "1" } }, false],
+    ["a rule on everything together", together, { ...together, metric: "another" }, false],
+    ["the metric", each, { ...each, metric: "another" }, true],
+    ["the aggregation", each, { ...each, agg: "min" }, true],
+    ["a filter", each, { ...each, filters: { env: "prod" } }, true],
+    ["what each is", each, { ...each, groupBy: ["host.name", "disk"] }, true],
+    ["each to together", each, together, true],
+    ["together to each", together, each, true],
+    ["another source", each, { source: "trace", signal: "p95_ms", service: null, window: "5m", op: ">", threshold: 1 }, true],
+  ];
+  for (const [name, before, after, startsOver] of edits) {
+    const { query, seen } = recordingQuery(engine({ rule: ruleRow({ condition: before }) }));
+    await updateAlertRule("ws_a", RULE_ID, ruleInput({ condition: after }), query);
+    const [update, ...more] = writes(seen);
+    assert.match(update.sql, /SET name = \$3/, name);
+    assert.equal(more.length, startsOver ? 1 : 0, name);
+    if (startsOver) {
+      assert.match(more[0].sql, /SET state = 'ok' WHERE workspace_id = \$1 AND id = \$2[\s\S]*DELETE FROM alert_rule_groups/, name);
+      assert.deepEqual(more[0].params, ["ws_a", RULE_ID], name);
+    }
+  }
 });
 
 // ---- the FK RESTRICT surfaced as a typed refusal (packet §4) ----------------

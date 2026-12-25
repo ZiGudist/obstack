@@ -1,0 +1,288 @@
+export const frontmatter = {
+  title: "Send syslog from routers, firewalls and servers",
+  searchTitle: "How to collect syslog from routers, firewalls, NAS and servers",
+  description: "One collector on your own network takes the syslog of routers, firewalls, NAS boxes, hypervisors and old servers, and makes it searchable.",
+};
+
+# How to collect syslog from routers, firewalls, NAS boxes and servers
+
+Network devices cannot run an agent, and most of them can send their log only as
+syslog. Run one OpenTelemetry Collector on a machine in the same network. It takes their
+syslog, reads the device, the program and the level out of each line, and sends it on
+over HTTPS.
+
+**Status.** Tested with rsyslog 8.2610, syslog-ng 4.13 and `logger`, over UDP, TCP and
+TLS, and with single packets in the form that other makers document. We had no router,
+firewall, NAS or hypervisor to try. Their settings below come from the makers' own pages.
+
+## What you need
+
+- A machine with Docker that is always on, in the same private network as the devices.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## 1. Start the collector
+
+```sh
+export SYSLOG_ADDRESS="<the private address of this machine, such as 192.168.1.10>"
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/syslog.yaml
+
+test -n "$SYSLOG_ADDRESS" && docker run -d --name obstack-syslog --restart unless-stopped --log-driver local \
+  -p "$SYSLOG_ADDRESS:514:5514/udp" \
+  -p "$SYSLOG_ADDRESS:514:5514/tcp" \
+  -p "$SYSLOG_ADDRESS:601:5601/tcp" \
+  --dns-opt timeout:1 --dns-opt attempts:1 \
+  -v "$PWD/syslog.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e SYSLOG_DROP_LEVELS -e SYSLOG_DROP_LINES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+**Syslog has no password.** Whoever can reach these ports can write lines, and can put the
+name of any device in them. So the command opens the ports on the private address alone,
+and does nothing without one. Never open them to the internet. Docker's ports
+[go past `ufw`](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw),
+so a rule there does not protect them.
+
+`--dns-opt` is there because the collector asks your DNS for the name of each device, and
+asks again every 5 minutes. If the DNS does not answer, no line goes on until it gives up:
+after 20 seconds without this option, and after 2 with it.
+
+There are three ports, because syslog is sent in three ways:
+
+| Port | What it takes |
+|---|---|
+| 514, UDP | One packet is one line. Nearly every device can do this |
+| 514, TCP | One line after the other, each with a line break at its end |
+| 601, TCP | The length in front of each line, "octet counting". A line can hold line breaks |
+
+**The two TCP ports are not interchangeable.** Lines that come to the wrong one are lost, or
+arrive as one big lump when the connection ends.
+
+## 2. Check that it works
+
+From another machine:
+
+```sh
+logger -n 192.168.1.10 -P 514 -d -t test "hello from syslog"
+```
+
+Open **Logs** and search for `hello from syslog`. If nothing is there after some seconds,
+read `docker logs obstack-syslog`:
+
+| The log says | What to fix |
+|---|---|
+| `HTTP Status Code 401` | the obstack API key |
+| `failed to make an HTTP request` | the address of the ingest. The lines wait, and are sent later |
+| `Scanner error` and `token too long` | a device sends to the wrong one of the two TCP ports |
+| `failed to compile expression` | `SYSLOG_DROP_LEVELS` or `SYSLOG_DROP_LINES` has a mistake in it |
+| nothing | the device sends elsewhere, or a firewall is in between |
+
+## 3. Point your devices at it
+
+### rsyslog
+
+Most Linux servers have it. Put this in `/etc/rsyslog.d/90-obstack.conf`, and run
+`sudo systemctl restart rsyslog`:
+
+```sh
+*.* action(type="omfwd" target="192.168.1.10" port="601" protocol="tcp"
+           TCP_Framing="octet-counted" template="RSYSLOG_SyslogProtocol23Format"
+           queue.type="LinkedList" queue.filename="obstack"
+           queue.saveOnShutdown="on" action.resumeRetryCount="-1")
+```
+
+The last two lines keep a queue on the server, so that nothing is lost while the collector
+is away.
+
+### syslog-ng
+
+Take the name of the source from your own file. It is often `s_src` or `s_sys`. Up to
+version 4.2, `capacity-bytes` is called `disk-buf-size`. Without `frac-digits(3)` the time has
+no fractions of a second, and lines of the same second lose their order:
+
+```sh
+destination d_obstack {
+  syslog("192.168.1.10" transport("tcp") port(601)
+    frac-digits(3)
+    disk-buffer(capacity-bytes(100000000) reliable(yes)));
+};
+log { source(s_src); destination(d_obstack); };
+```
+
+### Routers, firewalls, NAS boxes and hypervisors
+
+Choose RFC 5424 where you can. It has the full time and the time zone, and always a place
+for the name of the device. We took these from the makers' documentation and tried none
+of them on a device.
+
+| Device | Where | What to set |
+|---|---|---|
+| [OPNsense](https://docs.opnsense.org/manual/settingsmenu.html) | System, Settings, Logging, Remote | UDP or TCP, port 514. Tick RFC5424 |
+| [pfSense](https://docs.netgate.com/pfsense/en/latest/monitoring/logs/remote.html) | Status, System Logs, Settings | Send log messages to remote syslog server. UDP only. Log Message Format: syslog (RFC 5424), because the other one leaves out the name of the firewall |
+| [MikroTik RouterOS 7](https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/) | `/system/logging/action` | `set remote remote=192.168.1.10 remote-log-format=syslog`, then a rule for each topic: `/system/logging/add topics=info,!firewall action=remote`. Use UDP |
+| [FortiGate](https://docs.fortinet.com/document/fortigate/7.4.8/cli-reference/141516630/config-log-syslogd-setting) | `config log syslogd setting` | `set status enable`, `set server 192.168.1.10`, `set format rfc5424`. It uses UDP. For TCP, `set mode reliable` and `set port 601` |
+| [Cisco IOS XE](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/esm/command/esm-cr-book/esm-cr-a1.html) | configuration mode | `logging host 192.168.1.10` and `logging trap informational`. Use UDP |
+| [Synology DSM 7](https://kb.synology.com/en-global/DSM/help/LogCenter/logcenter_client?version=7) | Log Center, Log Sending | UDP, port 514, format IETF (RFC 5424) |
+| [TrueNAS](https://www.truenas.com/docs/scale/25.10/scaleuireference/systemsettings/advancedsettingsscreen/) | Advanced Settings, Syslog | `192.168.1.10:514` as the server, UDP |
+| [VMware ESXi 8](https://techdocs.broadcom.com/us/en/vmware-cis/vsphere/vsphere/8-0/vsphere-security/securing-esxi-hosts/managing-esxi-log-files/esxi-syslog-options.html) | `Syslog.global.logHost` | `tcp://192.168.1.10:601?formatter=RFC_5424&framing=octet_counting`. Its own firewall has to let syslog out |
+
+A Cisco switch and a FortiGate in its default format write lines of their own kind. They
+arrive whole, under the address of the device, and with the right level.
+
+## What you see
+
+| In the line | In obstack |
+|---|---|
+| the device | `host.name`. The page of [a server](/docs/guides/linux-server) with exactly this name shows its error lines. A line without a name gets the address that it came from |
+| the program | the **service**. A line without one is under `syslog` |
+| the severity | the **level**: emergency is fatal, alert, critical and error are error, warning is warn, notice and informational are info, debug is debug |
+| the message | the log, without what was in front of it |
+| the rest | on the line, when you click it: the facility, the process, the fields of RFC 5424 and the address it came from |
+
+**A line that is not proper syslog is kept as it came**, whole.
+
+**The lines of one device** are at **Logs** with `?host=` and its name in the address, such
+as `/app/logs?host=fw01`. There is no list of devices to choose from yet.
+
+**The name has to be the same on both sides** for a server's page. rsyslog and syslog-ng
+send the short name, `web01`. If the server's collector was started with
+`web01.example.com`, they are two.
+
+## The time of a line
+
+The old format, RFC 3164, has a time such as `Oct 11 22:14:15`: no year and no time zone. A
+guess at these would put lines hours away from where you look. So those lines get the time
+at which they arrived, which is right as long as they are sent at once. What the device
+wrote is kept beside it, as `syslog.time`.
+
+RFC 5424 has a full time, and so do ESXi and rsyslog's newer formats. That time is used,
+unless it is more than 5 minutes ahead or 30 days old. Then the clock of the device is
+wrong, and the time of arrival stands for it here too.
+
+## Keep a loud device from using up your plan
+
+**Look at this before you connect a firewall.** On the hosted service every line is an
+event, and a firewall can write one for every connection:
+
+| One device writes | In a month |
+|---|---|
+| a line every 52 seconds | 50,000, the [free plan](/docs/billing-and-plans) |
+| a line every 10 seconds | 259,000 |
+| a line every second | 2.6 million |
+| 10 lines a second, as when a busy office logs each connection | 26 million |
+
+Over the quota obstack keeps one line in ten, and that hits the lines of everything you
+send, not just the firewall's.
+
+The best place to stop it is the device: log what is blocked and not what is allowed, or do
+not send the traffic log at all. On a FortiGate that is `set forward-traffic disable` in
+`config log syslogd filter`, and on a MikroTik the `!firewall` above. If you cannot, let the
+collector drop it. Set one of these, or both, and start the collector as above. If it runs
+already, first `docker stop obstack-syslog && docker rm obstack-syslog`:
+
+```sh
+export SYSLOG_DROP_LEVELS="debug|info"
+export SYSLOG_DROP_LINES="filterlog\b"
+```
+
+- **`SYSLOG_DROP_LEVELS`**: the levels that you don't want, of `emerg`, `alert`, `crit`,
+  `err`, `warning`, `notice`, `info` and `debug`. Without it, `debug` is dropped. Set it to
+  `none` to keep everything. Sign-ins to a server are often `info`.
+- **`SYSLOG_DROP_LINES`**: a
+  [regular expression](https://github.com/google/re2/wiki/Syntax). It is tried on the whole
+  line, as the device sent it.
+
+| Lines about single connections, from | `SYSLOG_DROP_LINES` |
+|---|---|
+| pfSense and OPNsense | `filterlog\b` |
+| FortiGate | `type="?traffic` |
+| Linux and `ufw`, and devices built on it | `IN=\S* OUT=\S*` |
+| Cisco ASA | `%ASA-6-30[25]01[1-6]:` |
+
+We tried these on lines from documentation, so check in **Logs** that yours are gone.
+
+To see which of your services sends the most, open **Connections**.
+
+## Encrypt it
+
+Syslog goes over the network in the clear, with whatever is in the lines. For a network that
+you don't trust, use TLS. You need a certificate for the name or the address of the
+collector, from an authority that the devices know.
+
+1. In `syslog.yaml`, take the `#` away in front of `tls:` and the lines under it. With
+   `client_ca_file` a sender also has to show a certificate from that authority, and that is
+   the only password that syslog has. Without it, leave this line out.
+2. Put the files where the collector can read them. It runs as user 10001:
+
+   ```sh
+   sudo install -D -o 10001 -m 0400 fullchain.pem tls/fullchain.pem
+   sudo install -D -o 10001 -m 0400 privkey.pem tls/privkey.pem
+   sudo install -D -o 10001 -m 0400 ca.pem tls/ca.pem
+   ```
+3. In the command of step 1, write `-p "$SYSLOG_ADDRESS:6514:5601/tcp"` for the port 601,
+   leave out the two for 514 if all devices can do TLS, and add `-v "$PWD/tls:/tls:ro"`.
+
+In rsyslog, install the package `rsyslog-openssl`, set the port to 6514, and add this to the
+action:
+
+```sh
+StreamDriver="ossl" StreamDriverMode="1"
+StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logs.example.com"
+```
+
+Its own certificate and the authority go into a line of their own:
+
+```sh
+global(DefaultNetstreamDriverCAFile="/etc/ssl/obstack/ca.pem"
+       DefaultNetstreamDriverCertFile="/etc/ssl/obstack/client.pem"
+       DefaultNetstreamDriverKeyFile="/etc/ssl/obstack/client.key")
+```
+
+In syslog-ng, write `transport("tls") port(6514)`, and add:
+
+```sh
+tls(ca-file("/etc/ssl/obstack/ca.pem") peer-verify(yes)
+    cert-file("/etc/ssl/obstack/client.pem") key-file("/etc/ssl/obstack/client.key"))
+```
+
+## What can be lost
+
+We sent numbered lines, and counted them in obstack:
+
+| | 10,000 at once | Collector restarted meanwhile | obstack away for 20 seconds |
+|---|---|---|---|
+| rsyslog and syslog-ng, as above | none lost | none lost | none lost |
+| UDP | none lost in 0.4 seconds. Three in four lost in 0.04 seconds | what is sent while it is down: 0.3 seconds here | none lost |
+
+- **UDP is sent once.** Nobody asks again for a packet that did not arrive.
+- **A DNS that never answers** makes the collector pause for each device, as said above. It
+  holds about 1,200 packets meanwhile. At 200 lines a second we lost none, and at 1,000 a
+  second 808 of 5,000. A DNS that answers for your private addresses, even with "no such
+  name", ends this.
+- **While obstack cannot be reached, lines wait** in the memory of the collector, up to
+  20 MB. In our trial that was 80,000 lines of a firewall, and the collector took 300 MB of
+  memory for them. After that, rsyslog and syslog-ng wait too, and what comes over UDP is
+  lost.
+- **A collector that is stopped while obstack is away** loses the lines that wait in it.
+- **A line over 1 MiB over TCP** ends the connection, and is lost.
+
+## What it does not do
+
+- **It does not take the lines apart.** The fields of a firewall line are text, and you
+  search in the text.
+- **No SNMP and no NetFlow.** This is the log of a device and not its traffic or its
+  processor.
+- **A message of several lines over TCP on port 514 is several logs**, and only the first has
+  the name of the program. Port 601 and UDP keep it together.
+- **No alert when a device goes quiet.** [A rule on log lines](/docs/guides/docker-logs)
+  alerts when there are many, not when there are none.
+
+## Next
+
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Collect Docker container logs](/docs/guides/docker-logs)
+- [How long logs are kept](/docs/retention)

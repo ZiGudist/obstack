@@ -340,7 +340,7 @@ test("no corner renders an empty export (D282's class test)", () => {
 // ---------------------------------------------------------------------------
 // D322 — the snippets are a module because TWO surfaces render them
 //
-// The docs corpus (`src/content/docs/quickstart`) renders the same three tabs
+// The docs corpus (`src/content/docs/quickstart`) renders the same tabs
 // through `@/components/docs/QuickstartSnippets`. That only stays one
 // definition if two things hold: the module is importable from a server
 // component, and no page ever hand-copies a line out of it. Both are asserted

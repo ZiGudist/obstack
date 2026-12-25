@@ -21,6 +21,8 @@ case "$*" in
   "compose port web 3000") [ -n "\${FAKE_WEB_PORT:-}" ] && echo "127.0.0.1:$FAKE_WEB_PORT" || exit 1 ;;
   "compose port"*) exit 1 ;;
   "compose build") exit "\${FAKE_BUILD:-0}" ;;
+  "compose up"*) exit "\${FAKE_UP:-0}" ;;
+  "compose logs --tail 3 ingest web") echo "ingest | OBSTACK_RETENTION_DAYS must be from 1 to 90" ;;
   "compose exec"*) echo 0 ;;
 esac
 `;
@@ -119,6 +121,13 @@ test("a build that fails says so, and names the memory only when there is little
   const large = await machine(t).install({ ...ports, FAKE_BUILD: "1" });
   assert.equal(large.code, 1);
   assert.match(large.out, /the build failed, for the reason above/);
+});
+
+test("a start that fails shows the lines that say why", async (t) => {
+  const ports = await freePorts();
+  const { code, out } = await machine(t).install({ ...ports, FAKE_UP: "1" });
+  assert.equal(code, 1);
+  assert.match(out, /The last lines of ingest and web:\ningest \| OBSTACK_RETENTION_DAYS must be from 1 to 90\n[\s\S]*it did not start/);
 });
 
 test("Docker Compose older than 2.24 is refused, and newer is not", async (t) => {

@@ -9,9 +9,9 @@ import { costCell, withUnknown } from "@/lib/llm-labels";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 import {
-  DEFAULT_TRACE_RANGE,
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
+  onlyTraceRange,
   parseTracesUrl,
   tracesHref,
   tracesSearchString,
@@ -214,7 +214,7 @@ export function TracesSearch({
             {traces.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-3 py-10 text-center text-[13px] text-faint">
-                  {tracesSearchString({ ...filters, range: DEFAULT_TRACE_RANGE, page: 1 }) !== "" ? (
+                  {!onlyTraceRange(filters) ? (
                     "No traces match these filters. Clear a filter or widen the time range."
                   ) : (
                     <>

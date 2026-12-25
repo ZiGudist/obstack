@@ -197,7 +197,7 @@ export function ModeNotice({ mode }: { mode: AgentMode }) {
         <>
           {" "}
           <Link href="/app/docs/agent#connecting-a-model-on-a-self-hosted-deployment" className="underline underline-offset-2">
-            How to connect one
+            Read about connecting one
           </Link>
         </>
       )}

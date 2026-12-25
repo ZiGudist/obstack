@@ -15,6 +15,7 @@ import {
   logsHref,
   logsSearchString,
   logsViewFilters,
+  onlyLogRange,
   parseLogsUrl,
   spanLabel,
   toLogFilter,
@@ -355,5 +356,14 @@ test("D65: the bar's dropdowns are generated from the contract, so they cannot o
   }
   for (const sev of SEVERITY_ORDER) {
     assert.equal(parseLogsUrl({ sev }).sev, sev, `the bar offers ${sev} but the parser rejects it`);
+  }
+});
+
+test("an empty page is told apart from one that a filter emptied", () => {
+  assert.equal(onlyLogRange(EMPTY_LOGS_FILTERS), true);
+  assert.equal(onlyLogRange({ ...EMPTY_LOGS_FILTERS, range: "1h" }), true);
+  const span = { fromMs: 0, toMs: 60_000 };
+  for (const narrowed of [{ q: "x" }, { sev: "error" }, { service: "api" }, { namespace: "n" }, { pod: "p" }, { host: "h" }, { onTrace: true }, { span }] as const) {
+    assert.equal(onlyLogRange({ ...EMPTY_LOGS_FILTERS, ...narrowed }), false, JSON.stringify(narrowed));
   }
 });

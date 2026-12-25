@@ -174,6 +174,11 @@ export function logsSearchString(filters: LogsFilters): string {
   return p.toString();
 }
 
+/** Nothing narrows the lines but the time range, so an empty page is no filter's doing. */
+export function onlyLogRange(filters: LogsFilters): boolean {
+  return filters.span === null && logsSearchString({ ...filters, range: DEFAULT_LOG_RANGE }) === "";
+}
+
 /** The href a query string addresses. */
 export function logsHref(search: string): string {
   return search ? `${LOGS_PATH}?${search}` : LOGS_PATH;

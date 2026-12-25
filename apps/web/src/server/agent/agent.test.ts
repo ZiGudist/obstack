@@ -226,7 +226,8 @@ test("asked about one server, the agent reads its day and shows it with a way to
   const idle = {
     name: "system.cpu.utilization",
     attributes: { "host.name": "rack/2", state: "idle" },
-    at: [Math.floor(lastS / 900) * 900],
+    // the block that the last minute ends in, also when that minute ends a quarter of an hour
+    at: [Math.floor((lastS - 1) / 900) * 900],
     mean: [0.25],
     low: [0.05],
     high: [0.9],

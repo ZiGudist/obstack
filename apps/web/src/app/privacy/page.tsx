@@ -1,0 +1,185 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { LegalPage, LegalPart, LegalTable } from "@/components/marketing/LegalPage";
+import { CONTACT_EMAIL, POLAR_PRIVACY_URL, STOP_COUNTING_URL } from "@/lib/community";
+import { legalPagesLive } from "@/lib/legal";
+import { HOSTED_PLANS } from "@/lib/plans";
+import { pageMetadata } from "@/lib/site";
+
+/** Change it with every change to the words below. */
+const LAST_CHANGED = "2026-12-25";
+
+const { free, pro } = HOSTED_PLANS;
+
+// Without the page, its 404 does not name it either.
+export const metadata: Metadata = legalPagesLive()
+  ? pageMetadata({
+      title: "Privacy — obstack",
+      description:
+        "What obstack.dev and the hosted obstack store about you, where and for how long, who else handles it, and how to have it deleted.",
+      path: "/privacy",
+    })
+  : {};
+
+export default function PrivacyPage() {
+  if (!legalPagesLive()) notFound();
+  const email = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
+  return (
+    <LegalPage title="Privacy" lastChanged={LAST_CHANGED}>
+      <p>
+        This page is about obstack.dev and app.obstack.dev, the version of obstack that we host. If you run obstack
+        yourself, your copy sends us nothing.
+      </p>
+      <p>
+        Ziad Ahmed Ahmed Abdelsalam, an individual in Egypt, is responsible for it. Write to {email} about anything on this
+        page.
+      </p>
+
+      {/* What is counted is `lib/website-events.ts`, and `app/legal.test.ts` holds this list to it. */}
+      <LegalPart id="website" title="When you visit the website">
+        <p>
+          We count visits with Vercel Web Analytics. It tells us which pages people open, which site they came from, their
+          country and city, and their browser, system and type of device. It also counts six actions:
+        </p>
+        <ul>
+          <li>a click on sign-up;</li>
+          <li>a click on GitHub or Discord;</li>
+          <li>copying a setup snippet, and on which page;</li>
+          <li>reaching a section of the home page;</li>
+          <li>asking a question in the demo;</li>
+          <li>choosing a look.</li>
+        </ul>
+        <p>For a click, it also counts which part of the page the link was in.</p>
+        <p>
+          Some links to obstack that we post elsewhere, for example on X or Reddit, end in the name of that place. If one of
+          them brought you here, we count that name. It says where the link was, not who you are.
+        </p>
+        <p>
+          The count never holds what you typed, asked or copied. It doesn&apos;t recognize you by a cookie, but by a code
+          made from the request, which Vercel discards after 24 hours. To be left out, open{" "}
+          <a href={STOP_COUNTING_URL}>obstack.dev/?count=off</a> once in your browser.
+        </p>
+        <p>The demo&apos;s answers are made in your browser, so your question isn&apos;t sent to us.</p>
+        <p>Like any host, Vercel also keeps technical logs of requests, with internet addresses.</p>
+      </LegalPart>
+
+      <LegalPart id="cookies" title="Cookies and what your browser keeps">
+        <p>There are no advertising cookies and no tracking across other sites. We use three cookies:</p>
+        <ul>
+          <li>one keeps you signed in;</li>
+          <li>one remembers the look you chose, for a year;</li>
+          <li>one remembers whether you use the agent view or the dashboard, for a year.</li>
+        </ul>
+        <p>Your browser also keeps a few settings for itself, such as sound on or off.</p>
+      </LegalPart>
+
+      <LegalPart id="account" title="When you create an account">
+        <p>We keep:</p>
+        <ul>
+          <li>
+            your name, your email address, and a scrambled form of your password that we can&apos;t read back;
+          </li>
+          <li>a picture, if you add one;</li>
+          <li>
+            for each sign-in, the time, your internet address and your browser. You can see these on your account page and
+            end a session there, which deletes its record. The record of a session that simply runs out can stay until your
+            account is deleted;
+          </li>
+          <li>the organizations you belong to, and the email addresses that were invited to them.</li>
+        </ul>
+        <p>People who share an organization with you can see your name, your email address and your picture.</p>
+        <p>
+          To stop people who guess passwords, we also count sign-up and sign-in attempts per internet address. A count
+          covers an hour at most, and old counts are deleted as new attempts come in.
+        </p>
+      </LegalPart>
+
+      <LegalPart id="your-data" title="The data you send to obstack">
+        <p>
+          obstack stores the traces, logs, metrics and change events that you send. They can contain the prompts and answers
+          of your AI system, the names of people who made a change, and whatever else your software puts in them. Please
+          don&apos;t send passwords, other secrets or sensitive data about people.
+        </p>
+        <ul>
+          <li>
+            <strong>Where:</strong> in a database in Frankfurt, Germany.
+          </li>
+          <li>
+            <strong>How long:</strong> {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. A clean-up
+            once a day deletes what is older. If you leave Pro, the {free.retentionDays} days count from the next clean-up.
+            If a clean-up fails, data can stay longer until the next one works.
+          </li>
+          <li>
+            <strong>What stays longer:</strong> what you make in the app, such as dashboards, alert rules, incidents and
+            saved views, stays until you delete it. Your usage counts stay as long as your workspace exists.
+          </li>
+          <li>
+            <strong>Who can see it:</strong> the people in your workspace, and any program you give a{" "}
+            <code>read</code> or <code>setup</code> key.
+          </li>
+          <li>
+            <strong>Alerts:</strong> they go to the web address or Slack channel you enter, with what happened, the values,
+            and a link. That can include the names of your services and servers.
+          </li>
+          {/* As `/docs/explain` and `/docs/agent` say. It has to change on the day a model is connected. */}
+          <li>
+            <strong>AI:</strong> the hosted app has no AI model connected, so no customer data goes to one.
+          </li>
+          <li>
+            <strong>Voice:</strong> if you talk to the agent, your browser turns your speech into words. Some browsers send
+            the sound to their maker for that. We never get the sound.
+          </li>
+        </ul>
+        <p>
+          We never sell your data, use it for advertising, or train AI models with it. We look at it only if you ask us for
+          help, to fix a fault, to stop abuse, or if the law requires it.
+        </p>
+      </LegalPart>
+
+      <LegalPart id="payment" title="When you pay">
+        <p>
+          Polar sells Pro to you and takes the payment. You give your card and billing details to Polar, never to us.
+          Polar&apos;s <a href={POLAR_PRIVACY_URL}>privacy policy</a> says what it does with them. We can see your orders and
+          billing details there.
+        </p>
+        <p>
+          We send Polar an ID for your workspace, the plan you chose, and how many spans and log records a paying workspace
+          sent each hour. We never send it their content. We keep the plan you are on, and Polar&apos;s IDs for you and your
+          subscription.
+        </p>
+      </LegalPart>
+
+      <LegalPart id="companies" title="Who helps us run obstack">
+        <LegalTable
+          head={["Company", "What it does for obstack"]}
+          rows={[
+            ["Vercel (USA)", "runs the website, the app and the receiver, and counts visits"],
+            ["Neon, part of Databricks (USA)", "runs the database, in Frankfurt"],
+            ["Polar (USA)", "sells Pro and takes payments"],
+            ["Google (USA)", "runs the mailbox where your mail to us arrives"],
+          ]}
+        />
+        <p>
+          All four are American companies, so some data can be handled in the USA, even though the database is in Frankfurt.
+        </p>
+      </LegalPart>
+
+      <LegalPart id="your-choices" title="Your choices">
+        <p>
+          You can change your name, email address and picture on your account page. You can also ask us for a copy of your
+          data, another correction, or the deletion of your account and everything in your workspace. There is no button for
+          these in the app yet, so write to {email}. We don&apos;t check email addresses at sign-up, so we first ask you to
+          show that the account is yours.
+        </p>
+        <p>
+          We delete by hand, within 30 days of your request. Older copies of our database that still hold your data are gone
+          within those 30 days too. Polar keeps its own records of payments.
+        </p>
+        <p>
+          If this page changes in a way that matters to you, we say so in the <Link href="/changelog">changelog</Link>.
+        </p>
+      </LegalPart>
+    </LegalPage>
+  );
+}

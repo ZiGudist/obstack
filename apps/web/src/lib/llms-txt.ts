@@ -2,6 +2,7 @@ import { appHref, appHost } from "./app-href";
 import { SDK_INSTALL } from "@/components/onboarding/snippets";
 import { INTEGRATE_PATH } from "./agent-prompt";
 import { DISCORD_URL, GITHUB_URL } from "./community";
+import { legalPagesLive } from "./legal";
 import { HOSTED_PLANS } from "./plans";
 import { siteOrigin } from "./site";
 
@@ -22,7 +23,7 @@ export interface LlmsSection {
  * Links are absolute on the website and relative on every other build, so a copy
  * that somebody runs points at its own docs and never at ours.
  */
-export function llmsTxt(sections: readonly LlmsSection[]): string {
+export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive()): string {
   const site = siteOrigin() ?? "";
   const link = (page: { title: string; description?: string; path: string }) =>
     `- [${page.title}](${site}${page.path})${page.description ? `: ${page.description}` : ""}`;
@@ -67,6 +68,12 @@ export function llmsTxt(sections: readonly LlmsSection[]): string {
     link({ title: "Contact", description: "Questions, faults and security reports.", path: "/contact" }),
     link({ title: "Changelog", path: "/changelog" }),
     link({ title: "Status", path: "/status" }),
+    ...(legal
+      ? [
+          link({ title: "Terms", description: "The terms of the hosted version.", path: "/terms" }),
+          link({ title: "Privacy", description: "What the website and the hosted version store.", path: "/privacy" }),
+        ]
+      : []),
     "",
   ].join("\n");
 }

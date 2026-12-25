@@ -1,0 +1,29 @@
+import "server-only";
+import { CONTACT_EMAIL } from "./community";
+
+/**
+ * The host of the app that we run. It is written here and is not a setting: `/terms` is
+ * a contract with us, so an app at any other address may not show it as its own.
+ */
+const OUR_APP = "app.obstack.dev";
+
+/**
+ * Whether this build shows `/terms` and `/privacy`, and links to them. Two things decide:
+ *
+ *   - `CONTACT_EMAIL` holds an address, because both pages tell people to write there;
+ *   - this is our own website or our own hosted app. The website knows the app by
+ *     `OBSTACK_APP_ORIGIN` (`app-href.ts`), and the app knows itself by `BETTER_AUTH_URL`.
+ *
+ * Without either, both pages answer 404 and nothing names them.
+ *
+ * `OBSTACK_APP_ONLY` marks the container image, but only while it is built, and the
+ * sign-up page asks on every request. That is why the address decides, and not this alone.
+ */
+export function legalPagesLive(
+  email: string = CONTACT_EMAIL,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (email === "" || env.OBSTACK_APP_ONLY === "1") return false;
+  const app = (env.OBSTACK_DATA_MODE === "live" ? env.BETTER_AUTH_URL : env.OBSTACK_APP_ORIGIN)?.trim() ?? "";
+  return URL.canParse(app) && new URL(app).host === OUR_APP;
+}

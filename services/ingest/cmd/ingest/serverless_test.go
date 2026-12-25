@@ -47,6 +47,7 @@ type gate struct {
 	target string
 	dials  atomic.Int64
 	epoch  atomic.Int64
+	asked  atomic.Int64 // what was sent into a stranded connection, but for goodbyes
 
 	mu     sync.Mutex
 	closed bool
@@ -92,6 +93,7 @@ func (g *gate) pipe(client net.Conn) {
 
 	epoch := g.epoch.Load()
 	done := make(chan struct{}, 2)
+	goodbye := []byte{'X', 0, 0, 0, 4} // Postgres' Terminate
 	forward := func(dst, src net.Conn) {
 		defer func() { done <- struct{}{} }()
 		buf := make([]byte, 32<<10)
@@ -101,6 +103,9 @@ func (g *gate) pipe(client net.Conn) {
 				return
 			}
 			if g.epoch.Load() != epoch {
+				if src == client && !bytes.Equal(buf[:n], goodbye) {
+					g.asked.Add(1)
+				}
 				continue // stranded: swallowed, and nobody is told
 			}
 			if _, err := dst.Write(buf[:n]); err != nil {
@@ -880,7 +885,8 @@ func TestServerlessSurvivesAPausedStore(t *testing.T) {
 
 // An instance resumed after a long pause holds pools full of connections that
 // are dead and do not say so. The first export must neither wait on them one by
-// one nor be answered 200 with its usage unwritten.
+// one nor be answered 200 with its usage unwritten. It asks none of them for
+// anything: how long one would have cost it depends on the machine too.
 func TestServerlessResumesWithDeadConnections(t *testing.T) {
 	e := startServerless(t)
 	const warm = 8
@@ -898,12 +904,11 @@ func TestServerlessResumesWithDeadConnections(t *testing.T) {
 	e.pgGate.strand()
 	time.Sleep(pausedAfter + 100*time.Millisecond)
 
-	begin := time.Now()
 	if resp := e.post(t, "/v1/logs", logJSON(time.Now())); resp.StatusCode != http.StatusOK {
 		t.Errorf("first export after the pause = %d, want 200", resp.StatusCode)
 	}
-	if took := time.Since(begin); took > 2*time.Second {
-		t.Errorf("first export after the pause took %s", took)
+	if store, accounts := e.gate.asked.Load(), e.pgGate.asked.Load(); store != 0 || accounts != 0 {
+		t.Errorf("the first export after the pause used dead connections: %d times to the store, %d to the accounts", store, accounts)
 	}
 	if got := e.rows(t, "logs"); got != warm+1 {
 		t.Errorf("%d logs stored, want %d", got, warm+1)

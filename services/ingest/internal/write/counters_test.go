@@ -5,12 +5,14 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -156,13 +158,25 @@ func (s counterStore) counted(t *testing.T, workspaceID string) (got total) {
 	return got
 }
 
+// outOfTime tells the limits that an export has for each step from everything else that
+// can go wrong with one.
+func outOfTime(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "55P03" || pgErr.Code == "25P03" // the two of pgtelemetry's limitCounterLock
+	}
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, errOpenTimeout)
+}
+
 // The stored sum is what the counters really grew by, whichever instance an export
 // reaches and in whatever order: across a restart of the sender, a second copy of
 // it that sends under the same name, exports that arrive twice, and a restart of
-// every instance.
+// every instance. The exports of a workspace take turns, so in a burst this large the
+// last ones can run out of time. That is a 503, and a sender repeats what gets one.
 func TestCountersAddUpAcrossInstances(t *testing.T) {
 	store := openCounters(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	now := time.Now().UTC()
 
@@ -205,8 +219,15 @@ func TestCountersAddUpAcrossInstances(t *testing.T) {
 		var sending sync.WaitGroup
 		for i, e := range half {
 			sending.Go(func() {
-				if _, err := instances[i%len(instances)].StoreMetrics(ctx, e.workspace, e.md, metering.Usage{}); err != nil {
-					t.Errorf("store: %v", err)
+				for {
+					_, err := instances[i%len(instances)].StoreMetrics(ctx, e.workspace, e.md, metering.Usage{})
+					if err == nil {
+						return
+					}
+					if !outOfTime(err) || ctx.Err() != nil {
+						t.Errorf("store: %v", err)
+						return
+					}
 				}
 			})
 		}

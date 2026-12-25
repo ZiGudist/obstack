@@ -63,7 +63,7 @@ test("a valid delivery we have no work for is ACKed, not refused (D169)", async 
   // An unACKed event costs ten retries with backoff, so the majority of the
   // event enum — everything outside the consumed set — has to answer 200.
   for (const type of ["order.paid", "subscription.past_due", "customer.created"]) {
-    const body = JSON.stringify({ type, data: { id: "x", customer: { externalId: "ws_alpha" } } });
+    const body = JSON.stringify({ type, data: { id: "x", customer: { external_id: "ws_alpha" } } });
     const response = await post(body, { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) });
     assert.equal(response.status, 200, type);
   }
@@ -79,7 +79,7 @@ test(
     // the route opens for a consumed event, which is why this one needs Postgres.
     const body = JSON.stringify({
       type: "checkout.updated",
-      data: { id: "chk_never_issued", status: "succeeded", externalCustomerId: "ws_alpha" },
+      data: { id: "chk_never_issued", status: "succeeded", external_customer_id: "ws_alpha" },
     });
     const response = await post(body, { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) });
     assert.equal(response.status, 200);

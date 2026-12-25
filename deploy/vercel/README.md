@@ -120,7 +120,7 @@ retention job may use 270.
 | `BETTER_AUTH_SECRET` | new and random: `openssl rand -base64 32`. It signs the sessions, so changing it signs everybody out |
 | `BETTER_AUTH_URL`, `OBSTACK_APP_URL` | both `https://app.obstack.dev` |
 | `OBSTACK_BILLING_MODE` | `polar`. Never `fake` or `polar-sandbox` in production |
-| `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar: an organisation access token, and the secret of a webhook that points at `/api/billing/webhook` |
+| `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar, see **Payment** below |
 | `POLAR_PRODUCT_PRO` | the id of the Pro plan's product in Polar. It is not a secret |
 | `CRON_SECRET` | another new value, for the usage report job |
 | `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
@@ -129,6 +129,43 @@ retention job may use 270.
 Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
+
+**Payment.** Until all three `POLAR_*` settings are there, the app shows no Upgrade
+button and says that Pro isn't open for payment yet. Set them, redeploy, and the button
+appears. In [Polar](https://polar.sh), in the organisation's own dashboard:
+
+1. One product, recurring every month, with one fixed price: what `plans` says Pro
+   costs. Any live subscription of the organisation puts its workspace on Pro, so do not
+   sell anything else there.
+2. An organisation access token with these scopes and no others:
+
+   | scope | what for |
+   |---|---|
+   | `checkouts:write` | open a checkout and read it back |
+   | `subscriptions:read` | which plan a workspace is on |
+   | `customer_sessions:write` | **Manage subscription** in the settings |
+   | `events:write` | the usage report |
+
+   Creating the webhook below through Polar's API needs `webhooks:write` as well. The
+   app never uses it: take it off the token afterwards.
+3. A webhook endpoint:
+
+   | setting | value |
+   |---|---|
+   | URL | `https://app.obstack.dev/api/billing/webhook` |
+   | API version | `2026-10`, the one the code speaks |
+   | format | `raw` |
+   | events | `checkout.updated`, `subscription.created`, `subscription.updated`, `subscription.active`, `subscription.uncanceled`, `subscription.canceled`, `subscription.revoked` |
+
+   Polar shows its secret once, when the endpoint is made or its secret is reset. A
+   reset stops the old secret at once, so set the new one and redeploy straight away.
+
+Polar's SDK needs Node 24 or newer: check the project's Node.js version. Polar removes
+API version `2026-10` in April 2027. Before then, change the import in
+`apps/web/src/server/billing/polar.ts` and the endpoint's API version together.
+
+A refund does not end a subscription. To take Pro away with it, cancel the subscription
+in Polar as well, immediately and not at the end of the period.
 
 To prove to Google Search Console that the website is yours, choose its **HTML tag**
 method and set `OBSTACK_GOOGLE_SITE_VERIFICATION` on the website project, in
@@ -238,6 +275,9 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   projects, redeploy. Between the two, exports get `503` and nobody can sign in.
 - **Logs worth an alert:** `export not stored`, `cron tick failed`, and `usage counts
   not written` (with telemetry in Postgres, only counts that are never billed).
+  In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
+  row Polar switches the endpoint off) and `names no workspace` (somebody has a
+  subscription that changed no plan).
   **Search for the text, not the level:** Vercel files ingest's ERROR lines as level
   info, so a filter on errors finds none of them.
 

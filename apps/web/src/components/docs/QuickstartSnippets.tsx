@@ -1,5 +1,6 @@
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
 import { SDK_INSTALL, snippetsFor } from "@/components/onboarding/snippets";
+import { appHost } from "@/lib/app-href";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 
 /**
@@ -50,9 +51,18 @@ export function QuickstartSnippets() {
     http: null,
     grpc: OTLP_GRPC_ENDPOINT,
   }).find((tab) => tab.absence !== null)?.absence;
+  // The website sends its sign-ups to another host, and that host has another address.
+  const host = appHost();
 
   return (
     <>
+      {host && (
+        <p className={P}>
+          <strong className="text-ink">Did you sign up on {host}?</strong> Then take the snippets from
+          the quickstart in your workspace. They have its address and your key. The ones below send to{" "}
+          <code className={CODE}>{OTLP_HTTP_ENDPOINT}</code>, which is your own computer.
+        </p>
+      )}
       {tabs.map((tab) => (
         <section key={tab.id}>
           <h3 className={H3}>{tab.label}</h3>

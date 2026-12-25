@@ -1,7 +1,7 @@
 import "server-only";
 import { fakeBilling } from "./fake";
-import { createPolarBilling } from "./polar";
-import type { BillingClient, BillingMode, PolarMode } from "./types";
+import { createPolarBilling, productSetting } from "./polar";
+import { PLAN_PRO, type BillingClient, type BillingMode, type PolarMode } from "./types";
 
 /**
  * Which implementation the process talks to. Everything the product does with
@@ -55,6 +55,19 @@ export function isPolar(mode: BillingMode): mode is PolarMode {
 export function createBillingClient(mode: BillingMode): BillingClient {
   if (mode === "off") throw new Error("billing is off in this install (OBSTACK_BILLING_MODE=off)");
   return isPolar(mode) ? createPolarBilling(mode) : fakeBilling;
+}
+
+/**
+ * Can anybody pay here? On a Polar rail only once the token, the webhook secret
+ * and the product are all set. One of them missing is enough to say no: without
+ * the token or the product there is no checkout, and without the secret a payment
+ * would go through and its renewals and cancellations would be refused at the
+ * door. Read on every call, so the answer changes with the settings and not with
+ * the code. The fake always takes the "payment".
+ */
+export function paymentsOpen(mode: BillingMode = billingMode()): boolean {
+  if (!isPolar(mode)) return mode === "fake";
+  return ["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET", productSetting(PLAN_PRO)].every((name) => process.env[name]);
 }
 
 let client: BillingClient | undefined;

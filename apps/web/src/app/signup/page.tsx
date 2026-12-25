@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-types";
 import { appHost } from "@/lib/app-href";
 import { legalPagesLive } from "@/lib/legal";
 import { dataMode } from "@/server/data";
@@ -104,8 +105,8 @@ export default async function SignupPage({
             them (D98), so the scoping line is a fact rather than the promise
             D13/D21 kept it from being while keys mapped by env. */}
         <p className="mt-1.5 text-[14.5px] leading-relaxed text-mid">
-          Signing up creates one organization with one workspace, and your account owns it.
-          Telemetry sent with a key you issue in settings lands in that workspace and no other.
+          An account is free. Signing up creates one organization with one workspace, and your account
+          owns it. Telemetry sent with a key you issue in settings lands in that workspace and no other.
         </p>
 
         <form action={signUp} className="mt-7 flex flex-col gap-4">
@@ -130,7 +131,7 @@ export default async function SignupPage({
           </div>
           <div className="flex flex-col gap-1.5">
             <label className={LABEL} htmlFor="password">
-              Password
+              Password (at least {PASSWORD_MIN} characters)
             </label>
             <input
               id="password"
@@ -138,6 +139,8 @@ export default async function SignupPage({
               type="password"
               autoComplete="new-password"
               required
+              minLength={PASSWORD_MIN}
+              maxLength={PASSWORD_MAX}
               className={FIELD}
             />
           </div>

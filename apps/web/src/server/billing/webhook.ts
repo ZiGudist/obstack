@@ -15,9 +15,11 @@ import { PLAN_FREE, PLAN_PRO, type WebhookEvent } from "./types";
  * Total over hostile input by construction (D68): the payload arrives as parsed
  * JSON of a shape we did not author, so every field read below is guarded and
  * anything unrecognised falls through to `none`. Nothing here trusts the body
- * for authorization either — the workspace comes from Polar's
- * `external_customer_id`, which only Polar can set, and which we set to the
- * workspace id when the customer was created (D110).
+ * for authorization either — see `workspaceOf` for where the workspace comes
+ * from and why nobody outside can set it.
+ *
+ * The field names are Polar's own, as they arrive on the wire. The fake signs
+ * bodies of the same shape.
  */
 
 /** A subscription in any of these states means the workspace is on `pro`. */
@@ -48,6 +50,25 @@ const stringField = (source: unknown, name: string): string | null => {
 };
 
 /**
+ * Which workspace a checkout or a subscription belongs to.
+ *
+ * The checkout's own metadata decides, and Polar copies it onto the subscription
+ * the checkout creates. Only our access token can write it. The customer's
+ * external id is the second choice and not the first, because Polar may attach a
+ * checkout to a customer it already knows by EMAIL, and that customer keeps the
+ * external id it was made with. Someone who pays for a second workspace with the
+ * address they used for the first is then the first workspace's customer, and
+ * going by the customer would upgrade the wrong one, or none.
+ */
+export function workspaceOf(source: unknown): string | null {
+  return (
+    stringField(field(source, "metadata"), "workspace_id") ??
+    stringField(source, "external_customer_id") ??
+    stringField(field(source, "customer"), "external_id")
+  );
+}
+
+/**
  * The validated payload → what we do about it. Callers pass whatever their
  * verifier returned; the SDK's `validateEvent` and the fake's HMAC path produce
  * the same two fields (`type`, `data`), which is the only overlap this needs.
@@ -58,9 +79,9 @@ export function normalizeWebhook(payload: unknown): WebhookEvent {
 
   if (type === "checkout.updated") {
     const checkoutId = stringField(data, "id");
-    const workspaceId = stringField(data, "externalCustomerId");
-    // A checkout with no external customer is not one of ours — there is no
-    // workspace to write a plan onto, so it is an ACK and nothing else.
+    const workspaceId = workspaceOf(data);
+    // A checkout that names no workspace is not one of ours — there is nothing
+    // to write a plan onto, so it is an ACK and nothing else.
     if (checkoutId && workspaceId) {
       return {
         consumed: "checkout",
@@ -76,16 +97,24 @@ export function normalizeWebhook(payload: unknown): WebhookEvent {
   const active = SUBSCRIPTION_ACTIVE.has(type);
   if (active || SUBSCRIPTION_ENDED.has(type)) {
     const subscriptionId = stringField(data, "id");
-    const workspaceId = stringField(field(data, "customer"), "externalId");
+    const workspaceId = workspaceOf(data);
     if (subscriptionId && workspaceId) {
       return {
         consumed: "plan",
         type,
         workspaceId,
         planId: active ? PLAN_PRO : PLAN_FREE,
-        customerId: stringField(data, "customerId"),
+        customerId: stringField(data, "customer_id"),
         subscriptionId,
       };
+    }
+    // Somebody may have paid and got nothing: a subscription sold outside the
+    // app has no workspace. Retrying would not find one, so it is an ACK, and
+    // this line is how anyone learns of it.
+    if (active) {
+      console.error(
+        `[billing] webhook ${type} names no workspace — subscription ${JSON.stringify(subscriptionId)} changed no plan`,
+      );
     }
     return { consumed: "none", type };
   }

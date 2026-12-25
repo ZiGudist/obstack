@@ -8,6 +8,7 @@ import {
   type CheckoutRequest,
   type CheckoutState,
   type CreatedCheckout,
+  type PortalRequest,
   type SubscriptionState,
   type UsageEvent,
   type UsageIngestResult,
@@ -105,7 +106,7 @@ export const fakeBilling: BillingClient = {
     // The checkout carries only the trigger and its owner (D195): a paid session
     // for this workspace. It names no plan and no ids — the plan comes from the
     // subscription, not from the checkout object.
-    checkouts.set(checkoutId, { status: "succeeded", externalCustomerId: request.workspaceId });
+    checkouts.set(checkoutId, { status: "succeeded", workspaceId: request.workspaceId });
     // A completed fake checkout means Polar created the subscription: the rail's
     // present state for this workspace is now an entitled subscription, which is
     // what `getSubscriptionState` will answer and convergence will write as pro.
@@ -134,6 +135,11 @@ export const fakeBilling: BillingClient = {
     return subscriptions.get(workspaceId) ?? { active: false, customerId: null, subscriptionId: null };
   },
 
+  /** The fake has no page of its own, so its "portal" is the way back from one. */
+  async createPortalSession(request: PortalRequest): Promise<{ url: string }> {
+    return { url: request.returnPath };
+  },
+
   async ingestUsage(events: UsageEvent[]): Promise<UsageIngestResult> {
     let inserted = 0;
     let duplicates = 0;
@@ -147,7 +153,7 @@ export const fakeBilling: BillingClient = {
     return { inserted, duplicates };
   },
 
-  verifyWebhook(rawBody: string, headers: Record<string, string>): WebhookEvent {
+  async verifyWebhook(rawBody: string, headers: Record<string, string>): Promise<WebhookEvent> {
     const given = headers[FAKE_SIGNATURE_HEADER] ?? headers[FAKE_SIGNATURE_HEADER.toUpperCase()];
     if (!given || !signatureMatches(signFakeWebhook(rawBody), given)) {
       throw new Error("fake webhook signature does not match");

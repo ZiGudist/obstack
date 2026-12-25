@@ -13,11 +13,12 @@ import "server-only";
  * only import outside this directory is this one path. `metersUsage` and
  * `runReporterOnce` are out for the same report's other trigger, the cron route.
  */
-export { billingMode, createBillingClient, getBilling } from "./client";
-export { applyWebhook, reconcileCheckout, reconcileCheckoutReturn, setWorkspacePlan } from "./reconcile";
+export { billingMode, createBillingClient, getBilling, paymentsOpen } from "./client";
+export { openPortal, polarCustomerId } from "./portal";
+export { applyWebhook, convergePlan, reconcileCheckout, reconcileCheckoutReturn, setWorkspacePlan } from "./reconcile";
 export type { ReconcileResult } from "./reconcile";
 export { metersUsage, runReporterOnce, startUsageReporter } from "./reporter";
-export { CHECKOUT_RETURN_PARAM, PLAN_FREE, PLAN_PRO, UnknownCheckout } from "./types";
+export { BillingNotConfigured, CHECKOUT_RETURN_PARAM, PLAN_FREE, PLAN_PRO, UnknownCheckout } from "./types";
 export type {
   BillingClient,
   BillingMode,

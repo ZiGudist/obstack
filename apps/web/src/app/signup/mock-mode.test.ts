@@ -444,6 +444,7 @@ test("every settings action trips the same way in mock mode (D152)", async () =>
     // property is one property (D152). Its guard would also be the difference
     // between refusing and reaching Polar with no workspace behind it.
     ["start checkout", billing.startCheckout],
+    ["manage subscription", billing.manageSubscription],
     // The Data & ingest tab's two. Its READ is not here because it is not an
     // action at all — the page reads those rows (D182) — and the writes carry
     // the same gate as everything above: without it, a post in mock mode would

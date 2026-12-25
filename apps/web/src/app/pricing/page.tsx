@@ -234,8 +234,9 @@ export default function PricingPage() {
 
         <Part id="questions" title="Common questions">
           <Question q="How do I cancel Pro?">
-            In Polar&apos;s customer portal, with the email address you paid with. obstack has no button for it. When the
-            month you paid for is over, the workspace is on Free.
+            In Settings, under Billing &amp; usage, with Manage subscription. Only the organization&apos;s owner has that
+            button. It opens your page at Polar, and you cancel there. When the month you paid for is over, the workspace
+            is on Free.
           </Question>
           <Question q="Where is my data stored?">
             In Frankfurt, Germany, in a Postgres database that Neon runs on AWS. If you run obstack yourself, your data is

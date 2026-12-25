@@ -156,9 +156,9 @@ export default function Landing() {
               <span>Servers run deeper.</span>
             </h1>
             <p>
-              See to the bottom of both. Metrics, logs and alerts for your servers, containers and clusters. Every
-              step, tool call, prompt and token of your AI agents. One trace joins them, from the request to the
-              prompt to the pod.
+              Open-source observability that sees to the bottom of both. Metrics, logs and alerts for your servers,
+              containers and clusters. Every step, tool call, prompt and token of your AI agents. One trace joins
+              them, from the request to the prompt to the pod.
             </p>
             <div className="descent-actions">
               <Link href={appHref("/signup")} className="descent-button glass glass-press">
@@ -168,6 +168,10 @@ export default function Landing() {
                 {appLink}
               </Link>
               <CommunityLinks className="sm:hidden" />
+              {/* A phone has no room for the bar's links, and the docs are the one a stranger needs. */}
+              <Link href="/docs" className="descent-docs sm:hidden">
+                Docs
+              </Link>
             </div>
             {demo && (
               <p className="demo-note">
@@ -186,7 +190,12 @@ export default function Landing() {
                 obstack you run - the whole thing, today. */}
             <p className="glass">
               Signing up creates your workspace {hostingClause}. Point your app&apos;s OpenTelemetry exporter or
-              a collector at it, and your traces, logs and metrics land there.
+              a collector at it, and your traces, logs and metrics land there. Or run it on your own machine, for
+              free: <Link href="/docs/self-hosting/install">one command installs it</Link>. The code is{" "}
+              <a href={GITHUB_URL} target="_blank" rel="noopener">
+                on GitHub
+              </a>
+              , under AGPL-3.0.
             </p>
           </div>
         </section>

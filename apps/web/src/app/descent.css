@@ -321,6 +321,9 @@
   flex-wrap: wrap;
   gap: 0.8rem;
 }
+.descent-docs {
+  align-self: center;
+}
 
 /* ── the strata */
 
@@ -373,7 +376,9 @@
   max-width: 25rem;
   font-size: 0.9375rem;
 }
-.demo-note a {
+.demo-note a,
+.surface-water p a,
+.descent-docs {
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 0.25em;

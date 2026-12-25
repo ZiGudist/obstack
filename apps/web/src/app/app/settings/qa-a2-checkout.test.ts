@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reconcileCheckout } from "@/server/billing";
-import { settingsErrorMessage } from "./errors";
+import { SETTINGS_ERRORS, isBillingError, settingsErrorMessage } from "./errors";
 
 // run with: npm test --workspace apps/web
 // DESTINATION: apps/web/src/app/app/settings/qa-a2-checkout.test.ts
@@ -116,4 +116,20 @@ test("B2-A2: every refused return resolves to the one fixed sentence, never the 
   // read on this surface — an array whose head is unknown is still the generic.
   assert.equal(settingsErrorMessage(["checkout-unconfirmed", "nonsense"]), refusal);
   assert.equal(settingsErrorMessage(undefined), null);
+});
+
+/** A refusal about money comes with a way to reach us; no other text from the URL does. */
+test("every refusal about paying is told apart, and nothing hostile is", () => {
+  const about = Object.keys(SETTINGS_ERRORS).filter((code) => isBillingError(code));
+  assert.deepEqual(about, [
+    "checkout-not-open",
+    "checkout-failed",
+    "checkout-unconfirmed",
+    "portal-failed",
+    "portal-not-owner",
+  ]);
+  assert.equal(isBillingError(["checkout-failed", "settings-failed"]), true);
+  for (const other of [undefined, "", "settings-failed", "toString", "__proto__", ["settings-failed", "checkout-failed"]]) {
+    assert.equal(isBillingError(other), false, JSON.stringify(other));
+  }
 });

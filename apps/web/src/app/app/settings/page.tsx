@@ -11,7 +11,13 @@ import {
 import { avatarPath } from "@/lib/account-types";
 import { listApiKeys } from "@/server/api-keys";
 import { listAvatarEtags } from "@/server/avatars";
-import { CHECKOUT_RETURN_PARAM, reconcileCheckoutReturn } from "@/server/billing";
+import {
+  CHECKOUT_RETURN_PARAM,
+  PLAN_FREE,
+  paymentsOpen,
+  polarCustomerId,
+  reconcileCheckoutReturn,
+} from "@/server/billing";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
 import {
@@ -28,7 +34,7 @@ import { queryRows } from "@/server/postgres";
 import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
 import { getUsage, listPlans } from "@/server/usage";
-import { settingsErrorMessage } from "./errors";
+import { isBillingError, settingsErrorMessage } from "./errors";
 
 export const metadata: Metadata = { title: "Settings — obstack" };
 
@@ -149,7 +155,7 @@ export default async function SettingsPage({
   await applyCheckoutReturn(params[CHECKOUT_RETURN_PARAM], session.workspaceId);
 
   const requestHeaders = await headers();
-  const [orgName, members, keys, usage, series, explain, plans, health, overrides] = await Promise.all([
+  const [orgName, members, keys, usage, series, explain, plans, health, overrides, customer] = await Promise.all([
     getOrgName(session.orgId, queryRows),
     listOrgMembers(session.orgId, queryRows),
     listApiKeys(session.workspaceId, queryRows),
@@ -166,6 +172,7 @@ export default async function SettingsPage({
     plansApply() ? listPlans(queryRows) : [],
     getIngestHealth(session.workspaceId, queryRows),
     listPricingOverrides(session.workspaceId, queryRows),
+    plansApply() ? polarCustomerId(session.workspaceId, queryRows) : null,
   ]);
 
   // A member row pointing at an organization that does not exist is the same
@@ -194,7 +201,8 @@ export default async function SettingsPage({
   // by price against the catalog rather than by a list of plan names: a plan
   // costing more than the current one is an upgrade, and everything else is not
   // offered, because a checkout is how you pay more and not how you pay less.
-  // Cancelling a subscription is Polar's own surface (D110 — merchant of record).
+  // Cancelling is Polar's own surface (D110 — merchant of record), and the
+  // subscription below is the way there.
   const currentPrice = plans.find((plan) => plan.id === usage.planId)?.priceUsdMonth ?? 0;
 
   const billing: LiveBilling = {
@@ -218,6 +226,13 @@ export default async function SettingsPage({
       upgrade: plan.priceUsdMonth > currentPrice,
     })),
     upgraded: upgradedFlag(params.upgraded),
+    paymentsOpen: paymentsOpen(),
+    subscription: customer
+      ? {
+          canManage: role === "owner",
+          retentionAfterDays: plans.find((plan) => plan.id === PLAN_FREE)?.retentionDays ?? null,
+        }
+      : null,
   };
 
   // The Data & ingest tab, read HERE like every other tab's rows (D182): a tab
@@ -276,6 +291,7 @@ export default async function SettingsPage({
     ingest,
     // The code from the URL is mapped to fixed copy and never rendered (D121).
     errorMessage: settingsErrorMessage(params.error),
+    billingError: isBillingError(params.error),
   };
 
   return <SettingsSuite live={live} />;

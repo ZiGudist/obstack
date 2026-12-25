@@ -4,6 +4,7 @@ import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { FooterLinks } from "@/components/marketing/FooterLinks";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { appHref } from "@/lib/app-href";
 import { formatEntryDate, type ChangelogKind } from "@/lib/docs/changelog";
 import { loadChangelog } from "@/lib/docs/changelog-load";
 import { pageMetadata } from "@/lib/site";
@@ -67,6 +68,9 @@ export default async function ChangelogPage() {
             </Link>
             <CommunityLinks className="text-mid max-sm:hidden" />
             <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 max-sm:p-1.5 [&>svg]:h-5 [&>svg]:w-5" />
+            <Link href={appHref("/signup")} className="whitespace-nowrap px-2 text-[13px] font-medium text-mid hover:text-ink">
+              Sign up
+            </Link>
             <Link
               href="/app"
               className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"

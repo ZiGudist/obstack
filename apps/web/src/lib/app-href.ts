@@ -26,8 +26,8 @@ import "server-only";
  * Scope is the three "Create your workspace" buttons, deliberately (D329) —
  * the nav's, the hero's and the closing CTA's; `app-href.test.ts` counts them
  * against the page so this sentence cannot drift again (it said "two" for a
- * sprint after the hero grew its own). Two other callers: `/pricing`, for its sign-up
- * and settings links, and the prompt for coding agents (`agent-prompt.ts`), whose guide
+ * sprint after the hero grew its own). Three other callers: `/pricing`, for its sign-up
+ * and settings links, "Sign up" in the top bar of the other public pages, and the prompt for coding agents (`agent-prompt.ts`), whose guide
  * only the running app can serve. The auth pages' own LINKS stay same-host
  * because their prose is about THIS deployment ("there is nothing here to sign
  * in to"). The half of that prose which turned false the day obstack got a

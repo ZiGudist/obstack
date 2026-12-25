@@ -73,7 +73,7 @@ const copyFrom = (around: string[], isCollapsed = false) => {
   page.dispatchEvent(new Event("copy"));
 };
 
-const cameFrom = ["x", "x-reply", "hn", "reddit", "linkedin", "facebook", "whatsapp", "telegram", "discord", "slack", "dev", "newsletter", "message"];
+const cameFrom = ["x", "x-reply", "hn", "reddit", "linkedin", "facebook", "whatsapp", "telegram", "discord", "slack", "github", "dev", "newsletter", "message"];
 
 test("the events and their values are exactly these", () => {
   const places = ["top bar", "headline", "page end", "demo", "pricing", "contact"];

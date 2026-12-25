@@ -405,7 +405,7 @@ export default function Landing() {
                 price: "$49",
                 per: "/mo",
                 hot: true,
-                items: ["1M events included", "25,000 active metric series", "30-day retention"],
+                items: ["1M events/mo", "25,000 active metric series", "30-day retention"],
               },
               {
                 name: "Scale",

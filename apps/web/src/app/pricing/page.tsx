@@ -214,7 +214,7 @@ export default function PricingPage() {
             for.
           </p>
           <p>
-            Polar (polar.sh) takes the payment as the seller, and sends the invoices. Tax may be added to the price,
+            Polar (polar.sh) takes the payment as the seller, and handles the invoices. Tax may be added to the price,
             depending on your country. The checkout shows it before you pay. obstack stores which plan you are on, never a
             card.
           </p>

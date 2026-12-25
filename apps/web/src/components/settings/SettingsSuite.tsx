@@ -868,7 +868,7 @@ function BillingTab() {
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-ink">Pro</span>
             <span className="block font-mono text-[10.5px] text-faint">
-              1,000,000 events/mo · 30-day retention · 25,000 active metric series · 200 Explain runs/mo
+              1,000,000 events/mo · 30-day retention · 25,000 active metric series
             </span>
           </span>
           <span className="font-mono text-[12.5px] text-mid">$49/mo</span>

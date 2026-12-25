@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   API_KEY_SCOPES,
   API_KEY_SCOPE_LABELS,
@@ -26,6 +27,7 @@ import {
   saveOverride,
 } from "@/app/app/settings/actions";
 import { startCheckout } from "@/app/app/settings/billing-actions";
+import { forgetOpener } from "@/lib/opened-by";
 
 /**
  * One settings surface, two data sources. `live` is the signed-in session's real
@@ -1333,7 +1335,13 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   // and its notice, the new plan and the meter it is measured against all live in
   // Billing & usage — opening on General would hide the outcome of a payment
   // behind a click.
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>(live?.billing.upgraded ? "Billing & usage" : "General");
+  const show = (next: Tab) => {
+    setTab(next);
+    // It opened Billing & usage, and says so there for as long as the reader stays.
+    if (next !== "Billing & usage") forgetOpener(router, "upgraded");
+  };
   return (
     <div className="mx-auto max-w-3xl px-5 py-6">
       <h1 className="font-display text-[19px] font-semibold text-ink">Settings</h1>
@@ -1360,7 +1368,7 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
             <button
               key={t}
               type="button"
-              onClick={() => setTab(t)}
+              onClick={() => show(t)}
               className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition-colors ${
                 tab === t ? "border-current text-ink" : "border-transparent text-faint hover:text-mid"
               }`}

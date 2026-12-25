@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { parseLogsUrl, toLogFilter } from "@/lib/logs-filter";
+import { onlyLogRange, parseLogsUrl, toLogFilter } from "@/lib/logs-filter";
 import { dataForSession } from "@/server/data";
 import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
@@ -34,8 +34,9 @@ export default async function LogsPage({
   const data = await dataForSession();
   const result = await data.searchLogs(toLogFilter(filters));
 
-  // The demo has no workspace, and is never empty.
-  if (data.workspaceId !== null && result.logs.length === 0 && (await nothingHasArrived(data.workspaceId, queryRows))) {
+  // The demo has no workspace, and is never empty. A search that finds nothing keeps its
+  // box, whatever has arrived.
+  if (data.workspaceId !== null && result.logs.length === 0 && onlyLogRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
     return <NothingYetPage title="Logs" />;
   }
 

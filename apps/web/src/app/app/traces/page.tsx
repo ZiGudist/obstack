@@ -4,7 +4,7 @@ import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
 import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { TracesSearch } from "@/components/traces/TracesSearch";
-import { parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
+import { onlyTraceRange, parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
 
 export const metadata: Metadata = { title: "Traces — obstack" };
 
@@ -35,8 +35,9 @@ export default async function TracesPage({
   const data = await dataForSession();
   const { traces, total } = await data.searchTraces(toTraceFilter(filters));
 
-  // The demo has no workspace, and is never empty.
-  if (data.workspaceId !== null && total === 0 && (await nothingHasArrived(data.workspaceId, queryRows))) {
+  // The demo has no workspace, and is never empty. A search that finds nothing keeps its
+  // box, whatever has arrived.
+  if (data.workspaceId !== null && total === 0 && onlyTraceRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
     return <NothingYetPage title="Traces" />;
   }
 

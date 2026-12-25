@@ -350,8 +350,8 @@ func TestSweepDrainsThePostgresTablesPerWorkspace(t *testing.T) {
 
 	want := []call{
 		{"alert_events", "w_free", 7}, {"alert_events", "w_free", 7}, {"alert_events", "w_free", 7},
-		{"change_events", "w_free", 7},
-		{"alert_events", "w_pro", 30}, {"change_events", "w_pro", 30},
+		{"change_events", "w_free", 7}, {"metric_types", "w_free", 7},
+		{"alert_events", "w_pro", 30}, {"change_events", "w_pro", 30}, {"metric_types", "w_pro", 30},
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("got %d postgres deletes %v, want %d %v", len(calls), calls, len(want), want)
@@ -363,7 +363,7 @@ func TestSweepDrainsThePostgresTablesPerWorkspace(t *testing.T) {
 	}
 }
 
-// A failed Postgres table is counted and skipped; the other table and the
+// A failed Postgres table is counted and skipped; the other tables and the
 // other workspace still get their sweep.
 func TestSweepContinuesPastAFailedPostgresTable(t *testing.T) {
 	var swept []string
@@ -385,20 +385,20 @@ func TestSweepContinuesPastAFailedPostgresTable(t *testing.T) {
 	}
 	s.Sweep(context.Background())
 
-	want := []string{"w_a/change_events", "w_b/alert_events", "w_b/change_events"}
+	want := []string{"w_a/change_events", "w_a/metric_types", "w_b/alert_events", "w_b/change_events", "w_b/metric_types"}
 	if fmt.Sprint(swept) != fmt.Sprint(want) {
 		t.Errorf("swept %v, want %v", swept, want)
 	}
 }
 
 // The statements carry the rules the packet froze: alert_events by created_at,
-// change_events by the event's own time.
+// change_events by the event's own time, metric_types by when it was last sent.
 func TestPostgresStatementsCarryTheirRules(t *testing.T) {
-	if len(pgDeletes) != 2 {
-		t.Fatalf("pgDeletes has %d tables, want alert_events and change_events", len(pgDeletes))
+	if len(pgDeletes) != 3 {
+		t.Fatalf("pgDeletes has %d tables, want alert_events, change_events and metric_types", len(pgDeletes))
 	}
 	for _, d := range pgDeletes {
-		col := map[string]string{"alert_events": "created_at <", "change_events": "at <"}[d.table]
+		col := map[string]string{"alert_events": "created_at <", "change_events": "at <", "metric_types": "last_seen <"}[d.table]
 		if col == "" || !strings.Contains(d.sql, col) {
 			t.Errorf("%s does not cut on its ruled column: %s", d.table, d.sql)
 		}
@@ -417,9 +417,9 @@ func TestPostgresStatementsCarryTheirRules(t *testing.T) {
 // postmortem seven days later.
 //
 // This is its OWN function on purpose. TestPostgresStatementsCarryTheirRules
-// opens with `if len(pgDeletes) != 2 { t.Fatalf(...) }`, and t.Fatalf ABORTS
+// opens with `if len(pgDeletes) != 3 { t.Fatalf(...) }`, and t.Fatalf ABORTS
 // the function — so an assertion added inside it would stop running the moment
-// a third pgDeletes entry appeared, i.e. exactly in the case it exists to
+// a fourth pgDeletes entry appeared, i.e. exactly in the case it exists to
 // catch. The raw metric_points precedent above works for the same reason.
 func TestIncidentsAreDeliberatelyNotSwept(t *testing.T) {
 	byTable := map[string]string{}

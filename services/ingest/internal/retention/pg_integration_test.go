@@ -92,6 +92,10 @@ func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {
 			VALUES ($1, $2, 'config', 'fresh', $3)`, "chg_"+ws+"_fresh", ws, fresh); err != nil {
 			t.Fatalf("seed fresh change_event: %v", err)
 		}
+		if _, err := pool.Exec(ctx, `INSERT INTO metric_types (workspace_id, name, type, first_seen, last_seen)
+			VALUES ($1, 'gone', 'counter', $2, $2), ($1, 'sent', 'counter', $2, $3)`, ws, old, fresh); err != nil {
+			t.Fatalf("seed metric_types: %v", err)
+		}
 	}
 	for _, ws := range []string{freeWS, proWS} {
 		if got := countPG(ctx, t, pool, "alert_events", ws); got != 3 {
@@ -131,6 +135,12 @@ func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {
 	var freshTitle string
 	if err := pool.QueryRow(ctx, "SELECT title FROM change_events WHERE workspace_id = $1", freeWS).Scan(&freshTitle); err != nil || freshTitle != "fresh" {
 		t.Errorf("the surviving free change_event is %q (%v), want the fresh one", freshTitle, err)
+	}
+	// The type of a metric that is still sent stays, however long ago it was learned.
+	for ws, want := range map[string]int64{freeWS: 1, proWS: 2} {
+		if got := countPG(ctx, t, pool, "metric_types", ws); got != want {
+			t.Errorf("%s metric_types after = %d, want %d", ws, got, want)
+		}
 	}
 	// pro (30 days): three-day-old rows are inside the window — untouched,
 	// which is also the tenancy half: free's sweep did not reach them.

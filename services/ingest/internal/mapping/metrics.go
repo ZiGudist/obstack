@@ -160,7 +160,16 @@ type MetricRow struct {
 	// StartTime, for Counters.Deltas to take the difference of.
 	Cumulative bool
 	StartTime  time.Time
+	// KeptBack marks one that is no row, whatever it grew: see the constant.
+	KeptBack bool
 }
+
+// KeptBack is a key in the metadata of a cumulative sum whose sender does not know
+// yet whether it is a counter. (Prometheus tells the types once a minute, apart from
+// the values.) Its points only say where counting begins, for a series that has no
+// baseline: once it turns out to be a counter, the growth since then is counted. They
+// have no row and take no place under the cap. OTLP's exporters never set it.
+const KeptBack = "obstack.kept_back"
 
 // MetricRows maps a decoded metrics payload to obstack.metric_points rows, those of
 // running totals marked Cumulative, and enforces the 25k-series cap at admission
@@ -278,19 +287,21 @@ func sumRows(workspaceID string, res resource, metric pmetric.Metric, cache *Ser
 	if cumulative && !sum.IsMonotonic() {
 		return gaugeRows(workspaceID, res, metric, dps, cache, rejected)
 	}
+	_, keptBack := metric.Metadata().Get(KeptBack)
+	keptBack = keptBack && cumulative
 	rows := make([]MetricRow, 0, dps.Len())
 	for _, dp := range dps.All() {
 		row, hash, ok := baseRow(workspaceID, res, metric, MetricTypeSum, dp, rejected)
 		if !ok {
 			continue
 		}
-		if !cache.touch(workspaceID, hash) {
+		if !keptBack && !cache.touch(workspaceID, hash) {
 			rejected.NewSeries.add(metric.Name(), 1)
 			continue
 		}
 		row.IsMonotonic = sum.IsMonotonic()
 		row.Value = numberValue(dp)
-		row.Cumulative, row.StartTime = cumulative, dp.StartTimestamp().AsTime()
+		row.Cumulative, row.StartTime, row.KeptBack = cumulative, dp.StartTimestamp().AsTime(), keptBack
 		rows = append(rows, row)
 	}
 	return rows

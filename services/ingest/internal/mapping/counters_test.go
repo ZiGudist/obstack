@@ -94,6 +94,33 @@ func TestCounterDeltas(t *testing.T) {
 	}
 }
 
+// The points that came before anybody knew that they are a counter's say where the
+// counting begins, the first of them for all.
+func TestCounterKeptBack(t *testing.T) {
+	never := time.Unix(0, 0)
+	kept := func(at time.Time, value float64) MetricRow {
+		r := totalRow(never, at, value)
+		r.KeptBack = true
+		return r
+	}
+	at := func(second int) time.Time { return counterNow.Add(time.Duration(second) * time.Second) }
+	c := counters()
+	if rows, moved := c.Deltas([]MetricRow{kept(at(0), 100), kept(at(15), 104)}); len(rows) != 0 || len(moved) != 1 {
+		t.Errorf("kept back: %d rows and %d baselines, want none and 1", len(rows), len(moved))
+	}
+	if rows, moved := c.Deltas([]MetricRow{kept(at(30), 110)}); len(rows) != 0 || len(moved) != 0 {
+		t.Errorf("kept back again: %d rows and %d baselines, want none", len(rows), len(moved))
+	}
+	rows, _ := c.Deltas([]MetricRow{totalRow(never, at(45), 111), totalRow(never, at(60), 115)})
+	if got := rowValues(rows); !slices.Equal(got, []float64{11, 4}) {
+		t.Errorf("once it is a counter: %v, want 11 since the first and then 4", got)
+	}
+	// Another receiver may still wait.
+	if rows, moved := c.Deltas([]MetricRow{kept(at(75), 120)}); len(rows) != 0 || len(moved) != 0 {
+		t.Errorf("kept back by one that is late: %d rows and %d baselines, want none", len(rows), len(moved))
+	}
+}
+
 // A total that stands still costs no write, but its baseline must not be taken for
 // that of a process that has gone.
 func TestCounterThatStandsStill(t *testing.T) {

@@ -112,8 +112,8 @@ func (c *Counters) Deltas(rows []MetricRow) (deltas []MetricRow, moved map[Count
 		if key.Stream == 0 {
 			next.Start = r.StartTime.UnixNano()
 		}
-		if known && next.At <= before.At {
-			none[i] = true // late, or a second time: a later total has covered it
+		if known && (next.At <= before.At || r.KeptBack) {
+			none[i] = true // late, or a second time: a later total has covered it, or will
 			continue
 		}
 		grown, wentOn := next.since(before, r.Type)

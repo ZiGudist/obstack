@@ -21,8 +21,7 @@ tried on a managed cluster such as EKS, GKE or AKS yet.
 
 - **There is no PromQL.** You pick a metric, an aggregation and a group in
   **Explore**. A formula over two metrics is not possible.
-- **There is no remote write**, and no address that Grafana can use as a Prometheus
-  data source. The collector is the way in.
+- **Grafana can't use obstack as a Prometheus data source.** There is no such address.
 - **There are no recording rules, and Alertmanager files are not read.** You make the
   alert rules in obstack.
 - **It keeps one value a minute**, for as long as [your plan](/docs/billing-and-plans)
@@ -103,17 +102,65 @@ metadata:
 The service's name is the pod's label `app.kubernetes.io/name`, or else `app`, or else
 the name of the pod. Namespace, pod and node are attributes that you can group by.
 
+## From a Prometheus that you already run
+
+If you [run obstack yourself](/docs/self-hosting/install), your Prometheus can send what
+it scrapes, and you need no collector. The hosted version does not take remote write:
+use the collector there.
+
+```yaml
+# prometheus.yml
+remote_write:
+  - url: "http://<your ingest>:4318/api/v1/write"
+    authorization:
+      credentials: "<your obstack API key>"
+    queue_config:
+      batch_send_deadline: 30s
+      max_samples_per_send: 10000
+      capacity: 30000
+    write_relabel_configs:
+      - source_labels: [__name__]
+        regex: ".+_bucket"
+        action: drop
+```
+
+The last two parts only save work: obstack keeps one value a minute, and stores no
+buckets that come this way. For one server's `node_exporter` and Prometheus itself, read
+every 15 seconds, they make it 3 requests a minute instead of 5 to 9.
+
+- **There are no percentiles this way.** Prometheus sends each bucket of a histogram as a
+  series of its own, and obstack does not put them together again. You have the
+  histogram's `_count` and `_sum`, as counters. For `p50` to `p99`, let the collector
+  scrape that exporter, and leave it out here.
+- **A new metric takes up to two minutes to appear.** Prometheus sends the types once a
+  minute, apart from the values, and obstack waits for them. What a counter grew by in
+  the meantime is added when its type comes. A gauge begins at that point.
+- **What never gets a type is a gauge**, like the results of your recording rules. A
+  counter is still one if its name ends in `_total`. Types are part of what Prometheus
+  sends, unless you turn `metadata_config` off.
+- **The job is the service's name**, and `instance` is `service.instance.id`. A job with
+  several targets is one service, so group by the instance, and add it to an alert's
+  filter.
+- **Send every exporter once.** From one Prometheus of a pair, and not through the
+  collector as well. Otherwise its counters are added up twice.
+- **After an outage of obstack, Prometheus sends what was missed.** It keeps that for
+  about two hours.
+- **It is version 1.0 of remote write**, which is what Prometheus sends if you don't
+  choose. Native histograms and exemplars are not stored.
+
 ## Check that it worked
 
-After two minutes, open **Explore**, pick `up`, and group by `service.name`. There is
-one line for each exporter: 1 is reached, 0 is not. If there is none, read the
-collector's own log, with `docker logs obstack-prometheus` or `kubectl logs --namespace
+After three minutes, open **Explore**, pick `up`, and group by `service.name`. There is
+one line for each exporter: 1 is reached, 0 is not. If there is none, read the log of
+your Prometheus, or the collector's own, with `docker logs obstack-prometheus` or `kubectl logs --namespace
 obstack-monitor deployment/obstack-prometheus`:
 
 | the log says | what to fix |
 |---|---|
 | `HTTP Status Code 401` | the API key |
 | `Failed to scrape Prometheus endpoint` | that exporter's address, or a network rule in between |
+| `does not take Prometheus remote write` | use the collector: this obstack has remote write turned off |
+| `this request is 2.0` | leave `protobuf_message` out of `remote_write` |
 
 ## How your metrics arrive
 
@@ -121,7 +168,7 @@ obstack-monitor deployment/obstack-prometheus`:
 |---|---|---|
 | gauge | a gauge: `avg`, `min`, `max`, `last` | `avg_over_time()` and the like |
 | counter | how much it grew: `rate` for a second, `sum` for the whole step | `rate()`, `increase()` |
-| histogram | one metric, without `_bucket` in its name: `p50` to `p99`, `avg` | `histogram_quantile()` |
+| histogram | one metric, without `_bucket` in its name: `p50` to `p99`, `avg`. By remote write, only `_count` and `_sum` | `histogram_quantile()` |
 | summary | `_count` and `_sum` as counters, and a gauge for the quantiles | the same three names |
 
 Group a summary's gauge by `quantile`, or the median and the slowest are mixed. Native
@@ -158,7 +205,8 @@ questions with about 70 to 120.
 - **A pod that is replaced makes all of its series again**, because its name is new.
   The old ones count until the end of the day, in UTC.
 - **At the limit, series that exist go on and new ones are rejected.** The collector
-  then logs `Partial success response`, with how many.
+  then logs `Partial success response`, with how many, and Prometheus logs
+  `non-recoverable error`, with the reason.
 
 ## Leave out what you don't look at
 
@@ -178,7 +226,8 @@ kubectl set env deployment/obstack-prometheus --namespace obstack-monitor \
 ```
 
 To leave out one mount or one network card, use `metric_relabel_configs` with `action:
-drop` in the job, as in Prometheus.
+drop` in the job, as in Prometheus. With remote write, add the names to the `regex` under
+`write_relabel_configs`.
 
 ## An alert when an exporter stops
 

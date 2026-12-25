@@ -160,13 +160,16 @@ type pgDelete struct{ table, sql string }
 // cuts on created_at (an event is when it was emitted); change_events cuts on
 // at, the event's OWN time — retention is "how far back the product shows",
 // so a backfilled event older than the window is outside it however recently
-// it arrived. Each statement deletes one bounded batch by ctid so the loop
+// it arrived. metric_types is no telemetry: the type of a metric is needed for as
+// long as it is sent, and nobody asks for it after that. Each statement deletes one bounded batch by ctid so the loop
 // below can drain a backlog without one statement holding the table.
 var pgDeletes = []pgDelete{
 	{"alert_events", `DELETE FROM alert_events WHERE ctid IN (
 		SELECT ctid FROM alert_events WHERE workspace_id = $1 AND created_at < now() - make_interval(days => $2) LIMIT 5000)`},
 	{"change_events", `DELETE FROM change_events WHERE ctid IN (
 		SELECT ctid FROM change_events WHERE workspace_id = $1 AND at < now() - make_interval(days => $2) LIMIT 5000)`},
+	{"metric_types", `DELETE FROM metric_types WHERE ctid IN (
+		SELECT ctid FROM metric_types WHERE workspace_id = $1 AND last_seen < now() - make_interval(days => $2) LIMIT 5000)`},
 }
 
 // Ops-only counters, the metering flusher's split: what a customer sees is the
@@ -177,7 +180,7 @@ var (
 	// number exists and is kept.
 	pgRowsDeleted = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "obstack_ingest_retention_postgres_rows_deleted_total",
-		Help: "Rows the retention sweep deleted from Postgres (alert_events, change_events, and the telemetry where it is kept there), past each workspace's plan window, and of the baselines of counters that have stopped.",
+		Help: "Rows the retention sweep deleted from Postgres (alert_events, change_events, metric_types, and the telemetry where it is kept there), past each workspace's plan window, and of the baselines of counters that have stopped.",
 	}, []string{"table"})
 
 	sweeps = promauto.NewCounter(prometheus.CounterOpts{

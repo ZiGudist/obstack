@@ -83,6 +83,7 @@ services:
       OBSTACK_BILLING_MODE: "off"
       OBSTACK_RETENTION_DAYS: ${OBSTACK_RETENTION_DAYS:-30}
       OBSTACK_VERCEL_DRAIN_SECRET: ${OBSTACK_VERCEL_DRAIN_SECRET:-}
+      OBSTACK_PROMETHEUS_REMOTE_WRITE: ${OBSTACK_PROMETHEUS_REMOTE_WRITE:-true}
       # "true" lets an alert webhook reach private addresses. Anyone who can sign up
       # can create one, so turn it on only where you trust everybody who can.
       OBSTACK_NOTIFIER_ALLOW_PRIVATE: ${OBSTACK_NOTIFIER_ALLOW_PRIVATE:-false}

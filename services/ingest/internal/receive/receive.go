@@ -66,9 +66,14 @@ type Consumer interface {
 type DurableConsumer interface {
 	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) (mapping.Rejected, error)
 	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (mapping.Rejected, error)
+	MetricStore
+}
+
+// MetricStore is the part of a DurableConsumer that stores metrics.
+type MetricStore interface {
 	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
 
-	// CountsUsage reports whether those calls also write the usage they are handed,
+	// CountsUsage reports whether the calls above also write the usage they are handed,
 	// in the transaction that stores the rows. If so the receivers must not record
 	// it in the Meter, which would write it a second time.
 	CountsUsage() bool
@@ -143,6 +148,10 @@ type Config struct {
 	// leaves the route unregistered — a receiver built without a store has no
 	// honest answer to give it.
 	Changes changes.Store
+
+	// RemoteWrite turns on Prometheus remote write. Nil answers it with a 404 that says
+	// what to use instead.
+	RemoteWrite *RemoteWrite
 
 	// Rand draws the sampling verdict for a log record that carries no trace id
 	// — the one record class with no trace to be whole with. Nil uses the
@@ -342,7 +351,7 @@ func (s *Server) consumeMetrics(ctx context.Context, workspaceID string, req pme
 	identity := auth.Identity{WorkspaceID: workspaceID, KeyID: auth.IdentityFromContext(ctx).KeyID}
 	md := req.Metrics()
 	if s.cfg.Durable != nil {
-		return s.storeMetrics(ctx, identity, md)
+		return s.storeMetrics(ctx, s.cfg.Durable, identity, md, md.DataPointCount())
 	}
 
 	points := md.DataPointCount()

@@ -20,8 +20,7 @@ pip install 'obstack-py[fastapi]'
 ```
 
 It installs as `obstack-py` and imports as `obstack`. It needs Python 3.10 or
-newer. The first real release is 0.1.0; if pip gives you 0.0.1, an empty package
-that held the name, that release is not out yet: install it
+newer. A version that is not released yet can be installed
 [from the repository](#from-the-repository).
 
 The quotes are for zsh, which reads `[fastapi]` as a pattern. The `[fastapi]`

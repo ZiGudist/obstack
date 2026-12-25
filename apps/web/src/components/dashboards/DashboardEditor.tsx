@@ -8,9 +8,11 @@ import {
   MAX_NAME_CHARS,
   MAX_WIDGETS_PER_DASHBOARD,
   type Dashboard,
+  type DashboardWidget,
   type DashboardActionResult,
   type WidgetLoad,
 } from "@/lib/dashboard-types";
+import { unfiltered } from "@/lib/metric-filters";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
 import { AddWidgetLive } from "./AddWidgetLive";
 import { WidgetLive } from "./WidgetLive";
@@ -144,6 +146,10 @@ export function DashboardEditor({
 
   const widgets = dashboard.widgets;
   const full = widgets.length >= MAX_WIDGETS_PER_DASHBOARD;
+  const canFilter = ({ metric, type, filters = {} }: DashboardWidget) => {
+    const known = catalog?.find((m) => m.name === metric && m.type === type);
+    return !known || unfiltered(known.attrKeys, filters).length > 0;
+  };
 
   /** The page's own read is the one definition of what this dashboard holds. */
   const change = (work: () => Promise<DashboardActionResult>) => call(work, () => router.refresh());
@@ -258,7 +264,7 @@ export function DashboardEditor({
         <div className="grid gap-3 md:grid-cols-2">
           {widgets.map((w, i) => (
             <div key={w.id}>
-              <WidgetLive widget={w} load={loads[i]} />
+              <WidgetLive widget={w} load={loads[i]} canFilter={canFilter(w)} />
               {editing && (
                 <div className="mt-1.5 flex items-center gap-1.5">
                   <button

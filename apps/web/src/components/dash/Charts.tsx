@@ -18,6 +18,7 @@ import {
 import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { unfinishedNote } from "@/lib/metric-notes";
 import type { Unfinished } from "@/lib/metrics-types";
+import { TIME_AXIS } from "@/lib/time-axis";
 import type { MetricPoint } from "@/mock/metrics";
 import { EndBar } from "./EndBar";
 
@@ -135,7 +136,7 @@ export function RequestsChart({
       <ResponsiveContainer width="100%" height={170}>
         <AreaChart data={counted(data, ["requests", "errors"], unfinished)} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
           <CartesianGrid stroke={C.grid} vertical={false} />
-          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <YAxis tick={tickStyle} tickLine={false} axisLine={false} width={54} />
           <Tooltip content={<DarkTooltip />} cursor={{ stroke: C.grid }} payloadUniqBy={onceByName} />
           {deployMarks ? deployLines() : null}
@@ -174,7 +175,7 @@ export function LatencyChart({
       <ResponsiveContainer width="100%" height={170}>
         <LineChart data={data} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
           <CartesianGrid stroke={C.grid} vertical={false} />
-          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <YAxis
             tick={tickStyle}
             tickLine={false}
@@ -204,7 +205,7 @@ export function TokensChart({ data, unfinished }: { data: MetricPoint[]; unfinis
       <ResponsiveContainer width="100%" height={170}>
         <BarChart data={counted(data, ["tokens"], unfinished)} margin={{ top: 4, right: 4, left: -10, bottom: 0 }} barCategoryGap="30%">
           <CartesianGrid stroke={C.grid} vertical={false} />
-          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={tickStyle} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <YAxis
             tick={tickStyle}
             tickLine={false}

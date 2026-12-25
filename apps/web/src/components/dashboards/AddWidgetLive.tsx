@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   MAX_NAME_CHARS,
   MAX_WIDGETS_PER_DASHBOARD,
@@ -9,7 +9,9 @@ import {
   WIDGET_KINDS,
   type WidgetKind,
 } from "@/lib/dashboard-types";
+import { FilterRow } from "@/components/metrics/FilterRow";
 import { unitLabel } from "@/lib/format";
+import { type FilterDraft, unfiltered } from "@/lib/metric-filters";
 import { LIST_TOO_LATE, VALID_AGGS, type MetricAgg, type MetricCatalogEntry, type MetricRange } from "@/lib/metrics-types";
 import { addWidget } from "./actions";
 
@@ -52,6 +54,7 @@ export function AddWidgetLive({
   const [aggChoice, setAggChoice] = useState<MetricAgg | null>(null);
   const [range, setRange] = useState<MetricRange>("1h");
   const [groupChoice, setGroupChoice] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<FilterDraft[]>([]);
   const [title, setTitle] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +69,10 @@ export function AddWidgetLive({
   const groupBy =
     metric && kind !== "stat" && groupChoice && metric.attrKeys.includes(groupChoice) ? groupChoice : null;
   const needsGroup = (kind === "topn" || kind === "table") && groupBy === null;
+  const filters = drafts.filter((f) => f.key === "" || metric?.attrKeys.includes(f.key));
+  const chosen = (rows: FilterDraft[]) =>
+    Object.fromEntries(rows.flatMap((f) => (f.value === null ? [] : [[f.key, f.value]])));
+  const openFilter = filters.some((f) => f.value === null);
   const defaultTitle = metric && agg ? `${metric.name} · ${agg}` : "";
 
   const add = () => {
@@ -80,6 +87,7 @@ export function AddWidgetLive({
           agg,
           range,
           groupBy,
+          filters: chosen(filters),
           pinned,
         });
         if (result === null) {
@@ -224,6 +232,38 @@ export function AddWidgetLive({
               )}
             </div>
 
+            {metric.attrKeys.length > 0 && (
+              <div>
+                <p className={LABEL}>Filters</p>
+                <div className="space-y-2">
+                  {filters.map((filter, i) => {
+                    const rest = filters.toSpliced(i, 1);
+                    return (
+                      <FilterRow
+                        key={i}
+                        metric={metric}
+                        keys={metric.attrKeys.filter((key) => !rest.some((f) => f.key === key))}
+                        others={chosen(rest)}
+                        filter={filter}
+                        onChange={(next) => setDrafts(filters.with(i, next))}
+                        onRemove={() => setDrafts(rest)}
+                      />
+                    );
+                  })}
+                  {!openFilter && unfiltered(metric.attrKeys, chosen(filters)).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDrafts([...filters, { key: "", value: null }])}
+                      className="flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 font-mono text-[11px] text-faint hover:text-ink"
+                    >
+                      <Plus className="h-3 w-3" />
+                      add filter
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="widget-title" className={LABEL}>
                 Title
@@ -253,7 +293,7 @@ export function AddWidgetLive({
             <button
               type="button"
               onClick={add}
-              disabled={pending || full || needsGroup}
+              disabled={pending || full || needsGroup || openFilter}
               className="w-full rounded-md border border-line-strong bg-raised px-3 py-2 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised"
             >
               Add widget

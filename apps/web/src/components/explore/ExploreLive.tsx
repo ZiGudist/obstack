@@ -18,11 +18,10 @@ import {
   YAxis,
 } from "recharts";
 import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
-import { EXPLORE_FILTERS, exploreHref, openMetric, withoutFilter } from "@/lib/explore-query";
+import { exploreHref, filterName, openMetric, withFilter, withoutFilter } from "@/lib/explore-query";
+import { tooMuchData, unfiltered, valueText } from "@/lib/metric-filters";
 import {
-  HOST_ATTR,
   LIST_TOO_LATE,
-  tooMuchData,
   VALID_AGGS,
   type MetricCatalogEntry,
   type MetricRange,
@@ -33,7 +32,9 @@ import type { Dashboard } from "@/lib/dashboard-types";
 import { metricNotes } from "@/lib/metric-notes";
 import { fmtTick, seriesUnit, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
+import { TIME_AXIS } from "@/lib/time-axis";
 import { EndBar } from "@/components/dash/EndBar";
+import { AddFilter } from "@/components/explore/AddFilter";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
 /**
@@ -247,6 +248,9 @@ export function ExploreLive({
   // `find`'s `undefined` arm, not a state the page can produce.
   if (!selected) return null;
 
+  const filters = Object.entries(query.filters);
+  const free = unfiltered(selected.attrKeys, query.filters);
+
   return (
     <div className="flex h-full flex-col md:flex-row">
       <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line px-3 py-4 md:max-h-none md:w-60 md:border-r md:border-b-0">
@@ -276,9 +280,9 @@ export function ExploreLive({
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
         {capReached && cap}
 
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div>
-            <h1 className="font-display text-[19px] font-semibold text-ink">{query.metric}</h1>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="font-display text-[19px] font-semibold text-ink [overflow-wrap:anywhere]">{query.metric}</h1>
             <p className="mt-0.5 font-mono text-[11px] text-faint">
               {unitLabel(selected.unit) || selected.type}
               {selected.lastSeen && ` · last seen ${selected.lastSeen}`}
@@ -297,21 +301,38 @@ export function ExploreLive({
         </div>
 
         <div className="mb-4 flex flex-wrap gap-5 rounded-lg border border-line bg-surface p-3.5">
-          {EXPLORE_FILTERS.filter(({ attr }) => query.filters[attr]).map(({ attr, thing }) => (
-            <div key={attr}>
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">{thing}</p>
-              <button
-                type="button"
-                onClick={() => navigate(withoutFilter(query, attr))}
-                aria-label={`Only ${query.filters[attr]}. Show every ${thing}`}
-                title={query.filters[attr]}
-                className="flex max-w-[260px] items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 font-mono text-[10.5px] text-ink hover:bg-overlay"
-              >
-                <span className="truncate">{query.filters[attr]}</span>
-                <X className="h-3 w-3 shrink-0 text-faint" />
-              </button>
+          {/* The demo has nowhere to read the values from. */}
+          {(filters.length > 0 || (dashboards && free.length > 0)) && (
+            <div className="min-w-0 basis-full">
+              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">filter</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {filters.map(([attr, value]) => (
+                  <button
+                    key={attr}
+                    type="button"
+                    onClick={() => navigate(withoutFilter(query, attr))}
+                    aria-label={`${filterName(attr)} is ${valueText(value)}. Take this filter off`}
+                    title={`${attr} = ${valueText(value)}`}
+                    className="flex max-w-full items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 font-mono text-[10.5px] text-ink hover:bg-overlay md:max-w-[360px]"
+                  >
+                    <span className="truncate">
+                      <span className="text-faint">{filterName(attr)} = </span>
+                      {valueText(value)}
+                    </span>
+                    <X className="h-3 w-3 shrink-0 text-faint" />
+                  </button>
+                ))}
+                {dashboards && (
+                  <AddFilter
+                    key={`${selected.name}\0${selected.type}`}
+                    metric={selected}
+                    filters={query.filters}
+                    onAdd={(attr, value) => navigate(withFilter(query, attr, value))}
+                  />
+                )}
+              </div>
             </div>
-          ))}
+          )}
           <ChipGroup
             label="aggregation"
             options={VALID_AGGS[selected.type].map((a) => ({ value: a, label: a }))}
@@ -333,16 +354,7 @@ export function ExploreLive({
 
         {result === null ? (
           <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
-            <p className="text-[13px] text-ink">{tooMuchData(query.range)}</p>
-            {selected.attrKeys.includes(HOST_ATTR) && !query.filters[HOST_ATTR] && (
-              <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
-                One server has less data. Its numbers under{" "}
-                <Link href="/app/infra" className="text-ink underline underline-offset-2">
-                  Infrastructure
-                </Link>{" "}
-                open this page for that server alone.
-              </p>
-            )}
+            <p className="text-[13px] text-ink">{tooMuchData(query.range, free.length > 0)}</p>
           </div>
         ) : (
           <div className="rounded-lg border border-line bg-surface p-3.5">
@@ -356,15 +368,7 @@ export function ExploreLive({
             <ResponsiveContainer width="100%" height={320}>
               <ChartComp data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-                {/* As many times as there is room for, evenly spaced: a phone has room for four. */}
-                <XAxis
-                  dataKey="t"
-                  tick={TICK_STYLE}
-                  tickLine={false}
-                  axisLine={false}
-                  interval="equidistantPreserveStart"
-                  minTickGap={50}
-                />
+                <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} {...TIME_AXIS} />
                 <YAxis
                   tick={TICK_STYLE}
                   tickLine={false}
@@ -414,9 +418,9 @@ export function ExploreLive({
 
             <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-line pt-2.5">
               {seriesNames.map((name, i) => (
-                <span key={name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid">
-                  <span className="h-2 w-2 rounded-[2px]" style={{ background: palette[i % palette.length] }} />
-                  {name}
+                <span key={name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid [overflow-wrap:anywhere]">
+                  <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: palette[i % palette.length] }} />
+                  <span className="min-w-0">{name}</span>
                 </span>
               ))}
             </div>

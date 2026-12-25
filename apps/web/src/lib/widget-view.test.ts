@@ -19,6 +19,11 @@ import {
 // Pure (D428): every rule D427 states — the fold per agg, `n of N`, ordering,
 // the D381 truncation caption — is provable here without a DOM.
 
+test("a widget asks for the data that its filters leave, and one without any for all of it", () => {
+  assert.deepEqual(widgetQuery(widget()).filters, {});
+  assert.deepEqual(widgetQuery(widget({ filters: { "host.name": "web-1", route: "" } })).filters, { "host.name": "web-1", route: "" });
+});
+
 function widget(overrides: Partial<DashboardWidget> = {}): DashboardWidget {
   return {
     id: "wdg_0000000000000001",

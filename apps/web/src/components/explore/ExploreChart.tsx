@@ -14,6 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { TIME_AXIS } from "@/lib/time-axis";
 import { exploreSeries, metricCatalog, type ExploreQuery } from "@/mock/explore";
 
 /* tick/grid styling copied from src/components/dash/Charts.tsx for visual consistency */
@@ -82,7 +83,7 @@ export function ExploreChart({
       <ResponsiveContainer width="100%" height={320}>
         <ChartComp data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <YAxis
             tick={TICK_STYLE}
             tickLine={false}

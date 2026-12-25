@@ -251,7 +251,8 @@ const MOCK_DATA: WorkspaceData = {
     return mockSearchTraces(allTraces, filter);
   },
   async getOverview() {
-    return { points: timeseries(), stats: [...statCards] };
+    const points = timeseries();
+    return { points, stats: [...statCards], requests: points.reduce((sum, point) => sum + point.requests, 0) };
   },
   async searchLogs(filter = {}) {
     return mockSearchLogs(streamLogs, filter);

@@ -9,7 +9,10 @@ import { layerColor } from "@/lib/layers";
 import { cardNotes, metricNotes } from "@/lib/metric-notes";
 import { cardCaption, groupRows, groupsCaption, isEmptyResult, statView, widgetQuery } from "@/lib/widget-view";
 import type { DashboardWidget, WidgetLoad } from "@/lib/dashboard-types";
-import { tooMuchData, type MetricSeriesResult } from "@/lib/metrics-types";
+import { exploreHref } from "@/lib/explore-query";
+import { filterLabels, tooMuchData } from "@/lib/metric-filters";
+import type { MetricSeriesResult } from "@/lib/metrics-types";
+import { TIME_AXIS } from "@/lib/time-axis";
 
 /**
  * The live widget card (S6.3, D428): props-fed, zero fetching — `widget` is
@@ -68,7 +71,7 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
       <ResponsiveContainer width="100%" height={150}>
         <LineChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <YAxis tick={TICK_STYLE} tickLine={false} axisLine={false} width={46} tickFormatter={(v: number) => fmtTick(v)} />
           <Tooltip content={<MiniTooltip />} cursor={{ stroke: GRID_COLOR }} payloadUniqBy={onceByName} />
           {names.map((name, i) => {
@@ -92,9 +95,9 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
       {names.length > 1 && (
         <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-line pt-2">
           {names.map((name, i) => (
-            <span key={name} className="flex items-center gap-1.5 font-mono text-[10px] text-mid">
-              <span className="h-2 w-2 rounded-[2px]" style={{ background: PALETTE[i % PALETTE.length] }} />
-              {name}
+            <span key={name} className="flex items-center gap-1.5 font-mono text-[10px] text-mid [overflow-wrap:anywhere]">
+              <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: PALETTE[i % PALETTE.length] }} />
+              <span className="min-w-0">{name}</span>
             </span>
           ))}
         </div>
@@ -183,11 +186,14 @@ function TableBody({ result, widget }: { result: MetricSeriesResult; widget: Das
 export function WidgetLive({
   widget,
   load,
+  canFilter = true,
   href,
 }: {
   widget: DashboardWidget;
   /** This widget's own slot from `loadWidgetResults` — a failure here never takes the rest of the page down. */
   load: WidgetLoad;
+  /** Whether its metric has an attribute without a filter. Unknown counts as yes: so many series differ by something. */
+  canFilter?: boolean;
   /** The widget's home dashboard, when the card should link there (the overview watch, D425). */
   href?: string;
 }) {
@@ -195,7 +201,7 @@ export function WidgetLive({
   const notes =
     !load.ok || isEmptyResult(load.result) ? [] : (widget.kind === "timeseries" ? metricNotes : cardNotes)(query, load.result);
   const title = (
-    <h3 className="truncate font-mono text-[11px] uppercase tracking-widest text-faint">{widget.title}</h3>
+    <h3 className="font-mono text-[11px] uppercase tracking-widest text-faint [overflow-wrap:anywhere]">{widget.title}</h3>
   );
 
   return (
@@ -208,10 +214,22 @@ export function WidgetLive({
         ) : (
           title
         )}
+        {widget.filters && (
+          <p className="mt-0.5 font-mono text-[10.5px] text-mid [overflow-wrap:anywhere]">{filterLabels(widget.filters).join(" · ")}</p>
+        )}
       </div>
       {!load.ok ? (
         <p className="text-[12px] text-faint">
-          {load.tooMuch ? tooMuchData(widget.range) : "couldn't load this widget"}
+          {load.tooMuch ? (
+            <>
+              {tooMuchData(widget.range, canFilter)}{" "}
+              <Link href={exploreHref(query)} className="underline underline-offset-2 hover:text-ink">
+                Open it in Explore
+              </Link>
+            </>
+          ) : (
+            "couldn't load this widget"
+          )}
         </p>
       ) : isEmptyResult(load.result) ? (
         <p className="text-[12px] text-faint">no points in the last {widget.range}</p>

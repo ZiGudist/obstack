@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { TIME_AXIS } from "@/lib/time-axis";
 import { exploreSeries, metricCatalog, type ExploreSeries } from "@/mock/explore";
 import type { Widget } from "@/mock/dashboards";
 
@@ -138,7 +139,7 @@ function TimeseriesBody({ series }: { series: ExploreSeries[] }) {
       <ResponsiveContainer width="100%" height={150}>
         <LineChart data={data} margin={{ top: 4, right: 4, left: -18, bottom: 0 }}>
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
-          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} interval={5} />
+          <XAxis dataKey="t" tick={TICK_STYLE} tickLine={false} axisLine={false} {...TIME_AXIS} />
           <Tooltip content={<MiniTooltip />} cursor={{ stroke: GRID_COLOR }} />
           {series.map((s) => (
             // dataKey as a function (not the raw name string) avoids recharts/lodash treating

@@ -320,6 +320,39 @@ test("every shape refusal is judged before Postgres and costs no statement", asy
   }
 });
 
+test("a widget keeps its filters, and one without any is stored as it always was", async () => {
+  const stored = async (over: object) => {
+    const { query, seen } = recordingQuery(engine());
+    await addWidget("ws_a", "dash_00112233445566aa", newWidget(over), query);
+    const [, , json] = writes(seen)[0].params as string[];
+    return (JSON.parse(json) as DashboardWidget[]).at(-1)!;
+  };
+  const filters = { "host.name": "web-1", route: "", constructor: " x " };
+  assert.deepEqual((await stored({ filters })).filters, filters);
+  for (const none of [{}, { filters: undefined }, { filters: {} }]) {
+    assert.deepEqual(Object.keys(await stored(none)), ["id", "title", "kind", "metric", "type", "agg", "range", "groupBy", "pinned"]);
+  }
+});
+
+test("a filter that no chart could use is refused before Postgres", async () => {
+  const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k${i}`, "v"]));
+  for (const [filters, sentence] of [
+    [null, "filters are attributes and their values"],
+    ["host.name=web-1", "filters are attributes and their values"],
+    [["web-1"], "filters are attributes and their values"],
+    [{ "host.name": 1 }, "filters are attributes and their values"],
+    [{ "": "web-1" }, "filters are attributes and their values"],
+    [{ "host.name": "a\0" }, "a filter must not contain a NUL character"],
+    [{ ["k".repeat(201)]: "v" }, "an attribute in a filter is longer than 200 characters"],
+    [{ route: "v".repeat(501) }, "a value in a filter is longer than 500 characters"],
+    [many, "a widget has at most 20 filters"],
+  ] as const) {
+    const { query, seen } = recordingQuery(engine());
+    await refusal(addWidget("ws_a", "dash_00112233445566aa", newWidget({ filters } as never), query), sentence);
+    assert.equal(seen.length, 0);
+  }
+});
+
 test("a metric type borrowed from the prototype chain is refused, not thrown (D68)", async () => {
   // `VALID_AGGS[type]` on an unchecked payload walks the chain: `constructor`
   // answers a function whose `.includes` is not one, and that TypeError is not a

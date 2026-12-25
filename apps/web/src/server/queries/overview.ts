@@ -33,6 +33,8 @@ export interface OverviewStat {
 export interface Overview {
   points: OverviewPoint[];
   stats: OverviewStat[];
+  /** All of the range, with the part of a point that the charts leave out. */
+  requests: number;
   /** Calls behind the token bars whose sender did not report all of their tokens; omitted when none. */
   callsWithoutTokens?: number;
   /** The last point, while its time runs. */
@@ -46,10 +48,11 @@ const RANGES: Record<OverviewRange, { hours: number; bucketMinutes: number }> = 
 };
 
 /**
- * One trace per row, merged per D7. `max_seen_date` prunes partitions before the
+ * One trace per row, merged per D7. The cards count back from this moment, and the charts
+ * from the start of a point, so `start` is theirs to say. `max_seen_date` prunes partitions before the
  * exact `min_start` cut is applied to the merged value.
  */
-const TRACES_IN_WINDOW = `
+const tracesSince = (start: string) => `
     SELECT
         min(min_start)                                                                     AS started,
         sum(error_count)                                                                   AS errors,
@@ -58,9 +61,9 @@ const TRACES_IN_WINDOW = `
         sum(total_cost_usd)                                                                AS cost
     FROM obstack.trace_summaries
     WHERE workspace_id = {workspace_id:String}
-      AND max_seen_date >= toDate(now() - toIntervalHour({window_hours:UInt32}))
+      AND max_seen_date >= toDate(${start})
     GROUP BY workspace_id, trace_id
-    HAVING started >= now() - toIntervalHour({window_hours:UInt32})`;
+    HAVING started >= ${start}`;
 
 const POINTS_SQL = `
 SELECT
@@ -71,7 +74,7 @@ SELECT
     toUInt32(ifNotFinite(quantile(0.95)(duration_ms), 0))    AS p95,
     toString(sum(tokens))                                    AS tokens,
     sum(cost)                                                AS cost_usd
-FROM (${TRACES_IN_WINDOW})
+FROM (${tracesSince("fromUnixTimestamp({since_s:UInt32})")})
 GROUP BY toStartOfInterval(started, INTERVAL {bucket_minutes:UInt32} MINUTE, 'UTC')
 ORDER BY toStartOfInterval(started, INTERVAL {bucket_minutes:UInt32} MINUTE, 'UTC')`;
 
@@ -88,10 +91,10 @@ SELECT
     sumIf(cost, NOT cur)                                              AS prev_cost_usd
 FROM (
     SELECT *, started >= now() - toIntervalHour({hours:UInt32}) AS cur
-    FROM (${TRACES_IN_WINDOW})
+    FROM (${tracesSince("now() - toIntervalHour({window_hours:UInt32})")})
 )`;
 
-const TRACES_IN_WINDOW_PG = `
+const tracesSincePg = (start: string) => `
     SELECT
         min_start                                                 AS started,
         error_count                                               AS errors,
@@ -100,7 +103,7 @@ const TRACES_IN_WINDOW_PG = `
         total_cost_usd                                            AS cost
     FROM telemetry.trace_summaries
     WHERE workspace_id = {workspace_id:String}
-      AND min_start >= telemetry.seconds_ago({window_hours:UInt32} * 3600)`;
+      AND min_start >= ${start}`;
 
 const POINTS_SQL_PG = `
 SELECT
@@ -113,7 +116,7 @@ SELECT
     sum(cost)                                                            AS cost_usd
 FROM (
     SELECT *, telemetry.interval_start(started, {bucket_minutes:UInt32}) AS bucket
-    FROM (${TRACES_IN_WINDOW_PG}) AS traces
+    FROM (${tracesSincePg("{since_s:UInt32} * 1000000000")}) AS traces
 ) AS bucketed
 GROUP BY bucket
 ORDER BY bucket`;
@@ -130,7 +133,7 @@ SELECT
     coalesce(sum(cost) FILTER (WHERE NOT cur), 0)                        AS prev_cost_usd
 FROM (
     SELECT *, started >= telemetry.seconds_ago({hours:UInt32} * 3600) AS cur
-    FROM (${TRACES_IN_WINDOW_PG}) AS traces
+    FROM (${tracesSincePg("telemetry.seconds_ago({window_hours:UInt32} * 3600)")}) AS traces
 ) AS windows`;
 
 interface PointRow {
@@ -229,9 +232,12 @@ export async function queryOverview(
   range: OverviewRange,
 ): Promise<Overview> {
   const { hours, bucketMinutes } = RANGES[range];
+  // The first point has all of its time, as in Explore: a part of one looks like a rise.
+  const bucketS = bucketMinutes * 60;
+  const sinceS = (Math.floor(Date.now() / 1000 / bucketS) + 1) * bucketS - hours * 3600;
   const [pointRows, statsRows, missing] = await Promise.all([
     ch.queryRows<PointRow>(forStore(POINTS_SQL, POINTS_SQL_PG), {
-      window_hours: hours,
+      since_s: sinceS,
       bucket_minutes: bucketMinutes,
     }),
     // the stats query compares the window with the one before it, so it reads twice as far back
@@ -254,6 +260,7 @@ export async function queryOverview(
       costUsd: row.cost_usd,
     })),
     stats: toStats(statsRows[0], missing, range),
+    requests: Number(statsRows[0].requests),
     ...(missing.callsWithoutTokens ? { callsWithoutTokens: missing.callsWithoutTokens } : {}),
     ...(unfinished && { unfinished }),
   };

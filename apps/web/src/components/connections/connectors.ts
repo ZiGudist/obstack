@@ -436,7 +436,7 @@ export OTEL_RESOURCE_ATTRIBUTES="service.name=orders-kafka,deployment.environmen
     connectSteps: [
       {
         title: "Add a variable and a secret",
-        body: "In your repository, open Settings → Secrets and variables → Actions. Add OBSTACK_INGEST_URL as a variable, with no slash at the end, and OBSTACK_API_KEY as a secret.",
+        body: "In your repository, open Settings → Secrets and variables → Actions. Add OBSTACK_INGEST_URL as a variable, and OBSTACK_API_KEY as a secret.",
         snippet: `OBSTACK_INGEST_URL=${OTLP_HTTP_PLACEHOLDER}
 OBSTACK_API_KEY=${API_KEY_PLACEHOLDER}`,
       },

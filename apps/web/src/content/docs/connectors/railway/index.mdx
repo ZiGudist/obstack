@@ -61,7 +61,7 @@ export OTEL_RESOURCE_ATTRIBUTES="$a"
 # Optional: record the deploy in obstack. Needs curl. It never stops the app.
 if [ -n "$OBSTACK_INGEST_URL" ] && [ -n "$RAILWAY_DEPLOYMENT_ID" ]; then
   quote() { printf %s "$1" | tr -d '\n' | sed 's/[\\"]/\\&/g'; }
-  curl -fsS --max-time 5 -o /dev/null "$OBSTACK_INGEST_URL/v1/changes" \
+  curl -fsS --max-time 5 -o /dev/null "${OBSTACK_INGEST_URL%/}/v1/changes" \
     -H "Authorization: Bearer $OBSTACK_API_KEY" \
     -H "Content-Type: application/json" \
     --data-binary @- <<JSON || echo "railway-start.sh: the deploy was not recorded" >&2

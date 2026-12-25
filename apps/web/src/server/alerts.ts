@@ -215,7 +215,7 @@ const LIST_FIRING_GROUPS_SQL = `
   SELECT r.id AS rule_id, r.condition -> 'groupBy' AS labels, g.named, g.firing
     FROM alert_rules r
    CROSS JOIN LATERAL (
-     SELECT (array_agg(labels ORDER BY since, group_hash))[1:$2::int] AS named, count(*)::int AS firing
+     SELECT (array_agg(labels ORDER BY since, labels::text))[1:$2::int] AS named, count(*)::int AS firing
        FROM alert_rule_groups WHERE rule_id = r.id
    ) g
    WHERE r.workspace_id = $1 AND r.state = 'firing' AND g.firing > 0`;
@@ -540,7 +540,7 @@ export async function listAlertEventsInWindow(
   return rows.map(toEvent);
 }
 
-/** What fired on one server since a time, by the rules that name it (`host.name` in their filter), newest first. */
+/** What fired on one server since a time, by the rules that name it (`host.name` in their filter, or among what changed), newest first. */
 export async function listServerAlertEvents(
   workspaceId: string,
   host: string,

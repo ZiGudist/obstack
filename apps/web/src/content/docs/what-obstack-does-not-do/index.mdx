@@ -168,7 +168,11 @@ never calls data missing that did not arrive at least twice in the last 24 hours
 or that usually comes less often than about every eight hours. It does alert on
 data that stops every night. A rule on a metric without a filter watches all its
 series together, so one queue or host that stops is not missing data while the
-others go on. A rule on log lines counts the lines that match a service, a lowest
+others go on. A rule on a metric can also watch each server, container or other
+attribute value on its own, with the same number for all. Such a rule knows no
+percentile and no "if no data arrives": when one that is firing stops sending, it says so
+after an hour, and it says nothing about the others. It names at most 500 at a time that
+are firing. A rule on log lines counts the lines that match a service, a lowest
 severity and a text, and alerts when there are more than you allow. It cannot alert on
 too few lines or on none, and it does not know "if no data arrives". The text is words
 that all have to be in the line, in any order, also as part of a longer word: no exact

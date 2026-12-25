@@ -111,15 +111,20 @@ In **Alerts**, choose **New rule** and pick the metric from the list:
 | | It takes too much memory | It keeps restarting | It is gone |
 |---|---|---|---|
 | Metric | `container.memory.usage.total` | `container.restarts` | `container.uptime` |
+| Watch | **each container** | **each container** | everything together |
 | Rule | max over 5 minutes above 1500000000 | sum over 30 minutes above 3 | min over 5 minutes below 60 |
 | If no data arrives | do nothing | do nothing | **alert me** |
-| Filter | `container.name` | `container.name`, or none for all of them together | `container.name` |
+| Filter | none, or `container.name` for one | none | `container.name` |
 
-- Memory is in bytes: 1500000000 is about 1.4 GiB.
+- The first two cover every container of every server. Each one fires and recovers on its
+  own, and the message names it with its server.
+- Memory is in bytes: 1500000000 is about 1.4 GiB. The number is the same for all
+  containers of a rule. For one that may use more, make a rule of its own.
 - The last one fires about 6 minutes after the container stopped, and also when it has
   just restarted. If the container already went away twice in the last day, it waits
   longer: that is then taken as usual for it.
-- If two servers have a container of the same name, add `host.name` to the filter.
+- Make the last one once for each container that must run. If two servers have one of the
+  same name, add `host.name` to the filter.
 
 ## Keep a container out
 
@@ -160,8 +165,8 @@ To take it away: `docker compose -p obstack-containers down -v`.
   containers. The page says how many there are.
 - **No network or disk traffic of each container.** The server's own row has the traffic of
   the machine.
-- **One alert for "near its limit" does not exist yet.** You write the number of bytes for
-  each container.
+- **One alert for "near its limit" does not exist yet.** You write a number of bytes, and
+  it does not follow the limit of each container.
 
 ## Next
 

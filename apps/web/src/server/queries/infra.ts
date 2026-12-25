@@ -39,6 +39,7 @@ import { CONTAINER_ATTR as DOCKER_CONTAINER_ATTR, HOST_ATTR } from "@/lib/metric
 import { ALWAYS_FULL } from "@/lib/server-history";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { forStore, ReadTimeout } from "@/server/telemetry-store";
+import { inTurn, turnsOf } from "@/server/turns";
 import { queryHostsWithLogs } from "./logs";
 
 /**
@@ -68,12 +69,16 @@ import { queryHostsWithLogs } from "./logs";
  * never 0: a node whose cluster leg is off has `ready: null`, not `false`.
  */
 
+/** How long a read of a whole day may take, in seconds, from when it starts. */
+const INFRA_DAY_TIMEOUT_S = 5;
 /**
- * How long a read of a whole day may take, in seconds. Longer than other reads that
- * are given up on: nothing on the page waits for it, and a first read with nothing
- * in memory gets every page from the disk.
+ * Two of them at a time in one process, whoever asked. They are the slowest reads
+ * there are, and the pool has four connections (`clickhouse.ts`): without this, four
+ * slow pages hold them all, and the next reader waits for the list itself. Whoever
+ * gets no turn within ten seconds is told that it was not read.
  */
-const INFRA_DAY_TIMEOUT_S = 10;
+const dayReads = turnsOf("reads of a whole day", 2);
+const DAY_READ_WAIT_MS = 10_000;
 
 /** The whole whitelist (D450), bound as one parameter — never spelled into the SQL (D11). */
 const CONTAINER_GAUGES = [CONTAINER_METRICS.memory, CONTAINER_METRICS.memoryLimit, CONTAINER_METRICS.cpu, CONTAINER_METRICS.uptime];
@@ -725,16 +730,18 @@ function capContainers(servers: InfraServer[]): InfraServer[] {
 async function restartsOf(ch: ScopedClickHouse, servers: InfraServer[]): Promise<RestartCounts> {
   const listed = servers.filter((s) => s.containers?.list.length);
   if (listed.length === 0) return new Map();
-  const rows = await ch.queryRows<RestartsRow>(
-    forStore(RESTARTS_SQL, RESTARTS_SQL_PG),
-    {
-      metric: CONTAINER_METRICS.restarts,
-      hosts: listed.map((s) => s.name),
-      containers: [...new Set(listed.flatMap((s) => s.containers?.list.map((c) => c.name) ?? []))],
-      window_hours: INFRA_CONTAINER_KEEP_HOURS,
-    },
-    INFRA_DAY_TIMEOUT_S,
-    "one pass",
+  const rows = await inTurn(dayReads, DAY_READ_WAIT_MS, () =>
+    ch.queryRows<RestartsRow>(
+      forStore(RESTARTS_SQL, RESTARTS_SQL_PG),
+      {
+        metric: CONTAINER_METRICS.restarts,
+        hosts: listed.map((s) => s.name),
+        containers: [...new Set(listed.flatMap((s) => s.containers?.list.map((c) => c.name) ?? []))],
+        window_hours: INFRA_CONTAINER_KEEP_HOURS,
+      },
+      INFRA_DAY_TIMEOUT_S,
+      "one pass",
+    ),
   );
   return new Map([...byHost(rows, (row) => row.host)].map(([host, of]) => [host, new Map(of.map((row) => [row.container, row.restarts]))]));
 }
@@ -743,11 +750,13 @@ async function restartsOf(ch: ScopedClickHouse, servers: InfraServer[]): Promise
 async function rightsizingOf(ch: ScopedClickHouse, containers: Map<string, ContainerDraft>): Promise<Rightsizing> {
   const limited = [...containers.values()].some((c) => (c.hasMemUsage && c.memLimit) || (c.hasCpuUsage && c.cpuLimit));
   if (!limited) return { recs: [], totalRecs: 0 };
-  const rows = await ch.queryRows<WindowRow>(
-    forStore(CONTAINER_WINDOW_SQL, CONTAINER_WINDOW_SQL_PG),
-    { names: WINDOW_NAMES, window_hours: INFRA_RECS_WINDOW_HOURS },
-    INFRA_DAY_TIMEOUT_S,
-    "one pass",
+  const rows = await inTurn(dayReads, DAY_READ_WAIT_MS, () =>
+    ch.queryRows<WindowRow>(
+      forStore(CONTAINER_WINDOW_SQL, CONTAINER_WINDOW_SQL_PG),
+      { names: WINDOW_NAMES, window_hours: INFRA_RECS_WINDOW_HOURS },
+      INFRA_DAY_TIMEOUT_S,
+      "one pass",
+    ),
   );
   const recs = buildRecs(rows, containers);
   return { recs: recs.slice(0, INFRA_RECS_CAP), totalRecs: recs.length };

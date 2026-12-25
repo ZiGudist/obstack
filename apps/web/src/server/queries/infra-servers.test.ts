@@ -382,10 +382,47 @@ test("the list is there before the two reads of a whole day are, and they start 
   });
   assert.deepEqual(snapshot.servers[0].containers?.list.map((c) => [c.name, c.memoryBytes, c.restarts]), [["db", GIB, null]]);
   assert.deepEqual([snapshot.totalPods, snapshot.recs], [1, []]);
-  assert.deepEqual(asked, [[5, 10, "one pass"], [5, 10, "one pass"]], "after the five others, for ten seconds at most");
+  assert.deepEqual(asked, [[5, 5, "one pass"], [5, 5, "one pass"]], "after the five others, for five seconds at most");
   goOn();
   assert.equal((await late.restarts)?.get("web-1")?.get("db"), 3);
   assert.deepEqual(await late.rightsizing, { recs: [], totalRecs: 0 });
+});
+
+test("four slow pages leave the fifth reader's list alone", { timeout: 5_000 }, async () => {
+  const ch = withBoth();
+  // As many connections as the Postgres pool has. A read without one waits for it.
+  let free = 4;
+  const queue: (() => void)[] = [];
+  let goOn = () => {};
+  const held = new Promise<void>((resolve) => (goOn = resolve));
+  let days = 0;
+  const pooled: ScopedClickHouse = {
+    async queryRows<Row>(sql: string, params?: Record<string, unknown>): Promise<Row[]> {
+      while (free === 0) await new Promise<void>((resolve) => queue.push(resolve));
+      free--;
+      try {
+        if (readsADay(sql)) {
+          days++;
+          await held;
+        }
+        return await ch.queryRows<Row>(sql, params);
+      } finally {
+        free++;
+        queue.shift()?.();
+      }
+    },
+  };
+  const slow = [];
+  for (let i = 0; i < 4; i++) slow.push(await readInfra(pooled));
+  assert.equal(days, 2, "two at a time, of the eight they need");
+  const fifth = await readInfra(pooled);
+  assert.equal(fifth.snapshot.servers[0].containers?.list.length, 1);
+  goOn();
+  for (const { late } of [...slow, fifth]) {
+    assert.equal((await late.restarts)?.get("web-1")?.get("db"), 3);
+    assert.notEqual(await late.rightsizing, null);
+  }
+  assert.equal(days, 10);
 });
 
 test("what took too long is named, and takes nothing else with it", async (t) => {

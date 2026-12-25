@@ -389,3 +389,39 @@ test("queryMetricSeries: groupBy keeps the top 10 groups by point count, tie-bro
     "groupBy must never fall back to an ungrouped/synthetic entry",
   );
 });
+
+test("queryMetricSeries: of groups that were there equally long the highest ones are kept, and they are listed by name", async () => {
+  // Fourteen containers that ran all hour: of the first one by name the peak is a
+  // while ago, and the others are bigger the later their name. The fifteenth is the
+  // biggest of all and was there for a minute.
+  const rows = Array.from({ length: 15 }, (_, g) =>
+    (g === 14 ? [0] : [0, 1, 2]).map((i) => ({
+      grp: `c${String(g).padStart(2, "0")}`,
+      bucket_epoch_s: FIXED_NOW_MS / 1000 - i * 60,
+      sum_delta: 0,
+      gauge_min: 0,
+      gauge_max: g === 0 && i === 2 ? 900 : g,
+      gauge_avg: 0,
+      gauge_last: 0,
+      bounds: [],
+      hist_counts: [],
+      h_sum: 0,
+      h_count: 0,
+    })),
+  ).flat();
+  const { series, totalGroups } = await withFixedNow(() =>
+    queryMetricSeries(recorder(() => rows).ch, {
+      metric: "container.memory.usage.total",
+      type: "gauge",
+      range: "1h",
+      agg: "max",
+      groupBy: "container.name",
+      filters: {},
+    }),
+  );
+  assert.equal(totalGroups, 15);
+  assert.deepEqual(
+    series.map((s) => s.group),
+    ["c00", "c05", "c06", "c07", "c08", "c09", "c10", "c11", "c12", "c13"],
+  );
+});

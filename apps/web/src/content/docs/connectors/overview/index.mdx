@@ -6,24 +6,23 @@ export const frontmatter = {
 
 # Connectors
 
-Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions,
-Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog
-is listed as coming soon.
+Any Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka,
+GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest
+of the catalog has a guide to follow, not yet tried with a live account.
 
-The catalog in the product holds 23 cards: **11 available** and **12 coming
-soon**.
+The catalog in the product holds 24 cards: **12 available** and **12 with a guide**.
 
 - **Available** means that we ran it with the real software and read the stored
   data back. The card has the steps to connect.
-- **Coming soon** means that it is built and tested, but nobody has tried it with
-  a live account yet. The card has no steps, but it links to a guide you can
-  follow today.
+- **Guide** means that it is built and tested, but nobody has tried it with a live
+  account yet. The card has no steps, but it links to a guide you can follow today.
 
 ## Available
 
 | Connector | What it does |
 |---|---|
 | OpenTelemetry (OTLP) | Any OTel SDK or collector. Point your exporter at ingest: three `OTEL_*` variables and no code change. |
+| [Linux server](/docs/guides/linux-server) | One small collector on the server sends its processor, memory, disks, network and uptime every 30 seconds. |
 | [Kubernetes](/docs/guides/monitor-kubernetes) | One file for a cluster you already have. It sends nodes, pods, restarts, limits, events and container logs to the workspace you read the card in. |
 | Docker | One collector container that tails other containers' Docker logs and ships them as OTLP. |
 | [Syslog](/docs/guides/syslog) | One small container on your network takes the syslog of routers, firewalls, NAS boxes, hypervisors and servers, and makes it searchable. |
@@ -35,10 +34,9 @@ soon**.
 | [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
 | [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
 
-Three more guides are for machines without Kubernetes: [a Linux
-server](/docs/guides/linux-server), [what each Docker container on it
-uses](/docs/guides/docker-containers) and [the containers'
-logs](/docs/guides/docker-logs). A fourth brings in what you already measure: [your Prometheus
+Two more guides are for the Docker containers on such a server: [what each of them
+uses](/docs/guides/docker-containers) and [their logs](/docs/guides/docker-logs). A third
+brings in what you already measure: [your Prometheus
 exporters](/docs/guides/prometheus-exporters).
 
 The OTLP card is the one that matters most: anything that speaks OTLP is already
@@ -60,9 +58,9 @@ reason.
 
 ## Guide ready, not yet tried with a live account
 
-You can follow these today, with the hosted service or your own obstack. They stay
-marked coming soon until each has been checked with a live account. Each guide says
-what was tested instead. If you try one, please
+You can follow these today, with the hosted service or your own obstack. A card gets
+its own steps once somebody has checked it with a live account. Until then each guide
+says what was tested instead. If you try one, please
 [tell us how it went](https://github.com/ZiGudist/obstack/issues).
 
 | Connector | What it does |

@@ -1,6 +1,7 @@
 import "server-only";
 import { NAME_MAX } from "@/lib/account-types";
 import { getAuth } from "@/server/auth";
+import { plansApply } from "@/server/plan-limits";
 import type { QueryRows } from "@/server/postgres";
 
 /**
@@ -314,4 +315,17 @@ export async function listMemberships(userId: string, query: QueryRows): Promise
     role: row.role,
     joinedAt: new Date(row.joined_at),
   }));
+}
+
+/**
+ * Has nobody signed up on this install yet? Only an install of one's own asks: on the
+ * hosted service there is always somebody. When it cannot be read the answer is no, so
+ * the sign-in page is then the one that everybody knows.
+ */
+export async function noAccountYet(query: QueryRows): Promise<boolean> {
+  if (plansApply()) return false;
+  return query('SELECT 1 FROM "user" LIMIT 1').then(
+    (rows) => rows.length === 0,
+    () => false,
+  );
 }

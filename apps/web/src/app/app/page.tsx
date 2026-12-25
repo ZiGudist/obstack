@@ -34,7 +34,6 @@ import { LayerChip } from "@/components/ui/LayerChip";
 import type { HomeHealth } from "@/lib/home-health";
 import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
-import { INFRA_SERVER_KEEP_DAYS } from "@/lib/infra-types";
 import { demoHomeHealth } from "@/mock/home";
 import { infraSnapshot } from "@/mock/infra";
 import { WINDOW_HOURS } from "@/lib/issues-types";
@@ -221,7 +220,7 @@ export default async function OverviewPage() {
   // The page has two halves and shows the ones that this workspace uses: those that sent
   // something within a week. An app without a request since last night keeps its zeros,
   // and nobody sees any for a half they do not have.
-  const app = ch === null || requests > 0 || (!nothingYet && (await sentTraces(ch, INFRA_SERVER_KEEP_DAYS)));
+  const app = ch === null || requests > 0 || (!nothingYet && (await sentTraces(ch)));
   // Not awaited: it takes seconds for a big fleet, and comes into the page when it is there.
   // When it is not known who reports, this is tried all the same, and says so if it fails too.
   const hasInfra = !nothingYet && (reporting?.any ?? true);

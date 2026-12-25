@@ -205,7 +205,7 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
     ["queryLogLine", 1, (ch) => queryLogLine(ch, `1-t1-${"0".repeat(32)}-0`)],
     ["queryOverview", 3, (ch) => queryOverview(ch, "6h")],
     // whether the Overview has an app's half and an infrastructure's, and the latter's numbers
-    ["sentTraces", 1, (ch) => sentTraces(ch, 7)],
+    ["sentTraces", 1, sentTraces],
     ["whoReports", 1, whoReports],
     ["readInfraBrief", 4, readInfraBrief],
   ];

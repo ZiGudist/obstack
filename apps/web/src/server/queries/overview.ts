@@ -1,5 +1,6 @@
 import "server-only";
 import { fmtMs } from "@/lib/format";
+import { INFRA_SERVER_KEEP_DAYS } from "@/lib/infra-types";
 import { knownCost } from "@/lib/llm-labels";
 import { arrivedUntil, type Unfinished } from "@/lib/metrics-types";
 import type { MissingCalls } from "@/lib/types";
@@ -240,9 +241,12 @@ WHERE workspace_id = {workspace_id:String}
   AND min_start >= telemetry.seconds_ago({days:UInt32} * 86400)
 LIMIT 1`;
 
-/** Is there an app behind the zeros of a quiet window, or has this workspace none? */
-export async function sentTraces(ch: ScopedClickHouse, days: number): Promise<boolean> {
-  return (await ch.queryRows(forStore(SENT_TRACES_SQL, SENT_TRACES_SQL_PG), { days })).length > 0;
+/**
+ * Is there an app behind the zeros of a quiet window, or has this workspace none? An app
+ * is remembered for as long as a server that went quiet.
+ */
+export async function sentTraces(ch: ScopedClickHouse): Promise<boolean> {
+  return (await ch.queryRows(forStore(SENT_TRACES_SQL, SENT_TRACES_SQL_PG), { days: INFRA_SERVER_KEEP_DAYS })).length > 0;
 }
 
 /** The scope is the first parameter (D113): both reads bind the workspace it carries. */

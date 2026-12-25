@@ -373,8 +373,8 @@ test("the connector counts and names are the catalog's", () => {
     `/docs/connectors/overview does not say ${available.length} available`,
   );
   assert.ok(
-    flatPage.includes(`**${soon.length} coming soon**`),
-    `/docs/connectors/overview does not say ${soon.length} coming soon`,
+    flatPage.includes(`**${soon.length} with a guide**`),
+    `/docs/connectors/overview does not say ${soon.length} with a guide`,
   );
   assert.ok(
     flatPage.includes(`holds ${entries.length} cards`),
@@ -401,7 +401,7 @@ test("the connector counts and names are the catalog's", () => {
   assert.equal(/names? on (?:a )?cards?|nothing has been built/i.test(flatPage), false, "the overview says a card has nothing behind it");
 
   // The absences page makes the same claim in one sentence.
-  const [, count, names] = /\*\*(\w+) connectors have not been tried with a live account\*\*, so their cards say coming soon: ([^:]+?)\. Each has/.exec(flat(pages.absences)) ?? [];
+  const [, count, names] = /\*\*(\w+) connectors have not been tried with a live account\*\*, so their cards have a guide and no steps: ([^:]+?)\. Each has/.exec(flat(pages.absences)) ?? [];
   assert.equal(count?.toLowerCase(), numberWord(soon.length), "the absences page counts other coming-soon cards");
   assert.deepEqual(names.split(/, | and /), soon.map((e) => e.name), "the absences page names other coming-soon cards");
 });

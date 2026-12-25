@@ -390,7 +390,7 @@ export function ConnectionsHub({
                         </span>
                       ) : (
                         <span className="rounded-[3px] bg-overlay px-1 py-px font-mono text-[9px] tracking-wide text-faint">
-                          SOON
+                          {c.guide ? "GUIDE" : "SOON"}
                         </span>
                       )}
                       {c.status === "coming-soon" && c.guide && (

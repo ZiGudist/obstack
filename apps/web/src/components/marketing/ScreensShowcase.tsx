@@ -46,9 +46,9 @@ const tour = [
   {
     id: "connections",
     label: "Connections",
-    // D325 class 4, the same sentence the connections wall carries: eleven of
-    // the 23 connectors are available and the catalog says so on its face.
-    blurb: "Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog is listed as coming soon.",
+    // D325 class 4, the same sentence the connections wall carries: twelve of
+    // the 24 connectors are available and the catalog says so on its face.
+    blurb: "Any Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account.",
     src: {
       dark: "/shots/connections.png",
       light: "/shots/connections-light.png",

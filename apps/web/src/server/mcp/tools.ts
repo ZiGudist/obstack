@@ -16,6 +16,7 @@ import {
   type McpSetupTarget,
   type McpToolName,
 } from "@/lib/mcp-types";
+import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
@@ -30,6 +31,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
+import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
 import { readSloSilence } from "@/server/slo-silence";
 import { listSlos } from "@/server/slos";
@@ -141,18 +143,24 @@ const getServiceMap: ToolDefinition<Record<string, never>> = {
   handler: (_args, ctx) => guard("get_service_map", "the trace store", async () => ok(asObject(await queryTopology(ctx.ch)))),
 };
 
-const getInfrastructure: ToolDefinition<Record<string, never>> = {
+const getInfrastructure: ToolDefinition<{ server?: string }> = {
   name: "get_infrastructure",
-  inputSchema: z.object({}),
+  inputSchema: z.object({
+    server: z.string().max(253).optional().describe("exact server name, its host.name: that server's last 24 hours instead of the list"),
+  }),
   // The page shows more pods and containers than a list here holds, so the rest is
   // counted. The containers of all servers are one list: the biggest anywhere first.
-  handler: (_args, ctx) =>
+  handler: ({ server }, ctx) =>
     guard("get_infrastructure", "the metrics store", async () => {
+      if (server) {
+        const page = await queryServerPage(ctx.ch, server, "24h");
+        return page ? ok(serverInNumbers(page)) : refusal("no server reports under this name in your workspace; get_infrastructure({}) lists them");
+      }
       const snapshot = await queryInfraSnapshot(ctx.ch);
       const { nodes, recs } = snapshot;
       const pods = snapshot.pods.slice(0, LIST_MAX);
-      const servers = snapshot.servers.map(({ containers, ...server }) => ({
-        ...server,
+      const servers = snapshot.servers.map(({ containers, ...row }) => ({
+        ...row,
         containers: containers && { total: containers.total, stopped: containers.stopped, quietSince: containers.quietSince },
       }));
       const containers = snapshot.servers

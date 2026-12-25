@@ -21,6 +21,8 @@ import { count, minuteUtc } from "@/lib/infra-words";
 import type { IssuesResult } from "@/lib/issues-types";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
 import type { MetricSeriesQuery, MetricSeriesResult } from "@/lib/metrics-types";
+import { serverHref, type ServerNumbers } from "@/lib/server-history";
+import { historyValue, type HistoryUnit } from "@/lib/server-words";
 import type { SloRow } from "@/lib/slo-types";
 import { peerLabel, peerSystem, type Topology } from "@/lib/topology-types";
 import type { Layer, Trace } from "@/lib/types";
@@ -46,6 +48,43 @@ export interface ToolOutcome {
   refused: boolean;
   panel?: AgentPanel;
   proposal?: AgentProposalInput;
+}
+
+/** One server's day: a row for each line of its page. */
+function serverPanel(s: ServerNumbers): AgentPanel {
+  const row = (name: string, line: ServerNumbers["processorUsed"], unit: HistoryUnit) =>
+    line === null
+      ? []
+      : [
+          {
+            cells: [
+              name,
+              historyValue(line.now, unit),
+              historyValue(line.lowest, unit),
+              historyValue(line.highest, unit),
+              line.highestAt === null ? "" : minuteUtc(line.highestAt),
+            ],
+            bad: false,
+          },
+        ];
+  return table(
+    `server:${s.server.name}`,
+    s.server.quiet ? `${s.server.name}, quiet since ${minuteUtc(s.server.lastSeen)}` : `${s.server.name}, the last 24 hours`,
+    serverHref(s.server.name),
+    ["Reading", s.server.quiet ? "Last" : "Now", "Lowest", "Highest", "Highest at"],
+    [
+      ...row("processor", s.processorUsed, "share"),
+      ...row("memory", s.memoryUsed, "share"),
+      ...row("load over 5 minutes", s.load5m, "load"),
+      ...s.disksUsed.flatMap((disk) => row(`disk ${disk.name}`, disk, "share")),
+      ...row("read from disks", s.diskReadBytesPerSecond, "rate"),
+      ...row("written to disks", s.diskWrittenBytesPerSecond, "rate"),
+      ...row("network in", s.networkInBytesPerSecond, "rate"),
+      ...row("network out", s.networkOutBytesPerSecond, "rate"),
+      ...(s.containers?.memoryBytes ?? []).flatMap((c) => row(`memory of ${c.name}`, c, "bytes")),
+      ...(s.containers?.cpuPercent ?? []).flatMap((c) => row(`processor of ${c.name}`, c, "percent")),
+    ],
+  );
 }
 
 /** Rows a list keeps, both for the model and on the page, so an answer can only cite what the page holds. */
@@ -178,8 +217,9 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
   get_infrastructure: {
     label: "Read servers and the cluster",
     layer: "infra",
-    detail: () => "",
-    panel: (result) => {
+    detail: (a) => words(a.server),
+    panel: (result, a) => {
+      if (a.server) return serverPanel(result as ServerNumbers);
       const s = result as InfraSnapshot & { containers: (InfraContainer & { server: string })[] };
       const share = (part: number | null, whole: number | null = 1) => (part === null || !whole ? "not measured" : `${Math.round((part / whole) * 100)}%`);
       return table(

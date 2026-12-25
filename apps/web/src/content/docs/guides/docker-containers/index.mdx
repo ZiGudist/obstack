@@ -1,0 +1,165 @@
+export const frontmatter = {
+  title: "See what each Docker container uses",
+  searchTitle: "Monitor Docker containers: memory, CPU and restarts",
+  description: "Which container takes the memory of your server, which one keeps restarting, and an alert for both, without giving a collector the Docker socket.",
+};
+
+# How to monitor the memory, CPU and restarts of Docker containers
+
+`docker stats` shows what your containers use right now, on one server, while you look.
+This keeps the same numbers for every server: memory, processor, restarts and uptime of
+each container, in one list, with charts and alerts.
+
+**Status.** Tested on Linux with Docker 29, against `docker stats` on the same machine, and
+with Docker 25 and 27.
+
+## What you need
+
+- A Linux server with Docker 25 or newer, and Docker Compose.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## Read this first
+
+**The Docker socket is root on the machine.** Whoever can write to it can start a
+container that owns every file. Docker gives these numbers through that socket and
+nowhere else, so something has to hold it. That is why this is a step of its own, and not
+part of the [Linux server guide](/docs/guides/linux-server).
+
+The file starts two containers, so that the one with a network never has the socket:
+
+| | Has the Docker socket | Has a network |
+|---|---|---|
+| `docker-read` | yes | no |
+| `collector` | no | yes |
+
+`docker-read` passes on four requests and refuses the rest: the list of containers, the
+details of one, the numbers of one, and Docker's events. We sent it more than 140 others
+from the collector's side, such as start, stop, exec, attach, logs, build, pull and
+copying files, also with odd spellings of the address. It refused every one.
+
+You still trust the program in `docker-read` with root on your server. It is
+[socket-proxy](https://github.com/wollomatic/socket-proxy) 1.14.0, which we did not write.
+The file names it by its content, so another version cannot take its place.
+
+**The collector can see your environment variables.** Docker's details of a container
+include its environment, its labels and its command, and its events include the commands
+of `docker exec`. The file sends none of them. The container's name and five numbers are
+all that leaves the server. We put marked passwords, labels and commands into containers
+and then searched everything that was stored: they were not in it.
+
+## 1. Start it
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+export SERVER_NAME="$(hostname)"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/docker-containers.yaml
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/docker-containers.compose.yaml
+
+docker compose -f docker-containers.compose.yaml up -d
+```
+
+Run it once on each server. If the server also has the collector of the
+[Linux server guide](/docs/guides/linux-server), use the same name for both, and the
+containers are under that server's row.
+
+## 2. Check that it worked
+
+After a minute, open **Infrastructure**. Under the server is a line such as
+"14 containers, 1 stopped", with the three biggest. Click it for the list.
+
+If it is not there, read `docker compose -p obstack-containers logs`:
+
+- `HTTP Status Code 401` means that the API key is wrong.
+- `client version 1.44 is too new` means that Docker is older than 25.
+
+## What you see
+
+One line for each container, the biggest by memory first:
+
+- **Memory**, the number that `docker stats` shows: without the page cache, which Linux
+  gives back when it is needed. If the container has a limit, you see how much of it is
+  used.
+- **Processor**, where 100% is one core, as in `docker stats`. This one is an average over
+  30 seconds, and `docker stats` looks at one second.
+- **Restarts** in the last 24 hours, by the container's restart policy. A restart that you
+  do by hand is not in it.
+- **Uptime**, or since when it is stopped.
+- **Logs**, if you also [collect the containers' logs](/docs/guides/docker-logs) under the
+  same server name.
+
+Each number leads to its chart in **Explore**, for that container only. The link under the
+list draws the memory of all of them over the last day, which is the one to open when the
+server ran out of memory last night.
+
+| Question | Metric | Look at |
+|---|---|---|
+| Which container takes the memory? | `container.memory.usage.total` | one line for each `container.name` |
+| Which one keeps the processor busy? | `container.cpu.utilization` | 100 is one core |
+| Which one keeps restarting? | `container.restarts` | the sum |
+| Did it restart? | `container.uptime` | it falls to zero |
+| How much may it use? | `container.memory.usage.limit` | **without a limit, Docker says the memory of the whole server** |
+
+## 3. Make the alerts
+
+In **Alerts**, choose **New rule** and pick the metric from the list:
+
+| | It takes too much memory | It keeps restarting | It is gone |
+|---|---|---|---|
+| Metric | `container.memory.usage.total` | `container.restarts` | `container.uptime` |
+| Rule | max over 5 minutes above 1500000000 | sum over 30 minutes above 3 | min over 5 minutes below 60 |
+| If no data arrives | do nothing | do nothing | **alert me** |
+| Filter | `container.name` | `container.name`, or none for all of them together | `container.name` |
+
+- Memory is in bytes: 1500000000 is about 1.4 GiB.
+- The last one fires about 6 minutes after the container stopped, and also when it has
+  just restarted.
+- If two servers have a container of the same name, add `host.name` to the filter.
+
+## Keep a container out
+
+Every container makes five series, and a workspace holds 25,000 active ones: thirty
+containers are 150. What counts is the **name**. A new version of the same container goes on
+in the same five, and a container without a name of its own gets a new one from Docker each
+time. A server that builds software can make thousands in a day.
+
+Leave those out by their image, in `docker-containers.yaml` under `docker_stats`:
+
+```yaml
+    excluded_images: ["my-builder:*"]
+```
+
+Then `docker compose -p obstack-containers restart collector`.
+
+## Before you do this in production
+
+- **It lists itself**: two of the containers are `obstack-containers-docker-read-1` and
+  `obstack-containers-collector-1`. On our test machines they took 50 to 95 MiB of memory
+  together.
+- **When Docker restarts**, `docker-read` notices within a minute and connects again.
+- **We did not try** rootless Docker, Docker Desktop, Podman, or a server with SELinux.
+
+To take it away: `docker compose -p obstack-containers down -v`.
+
+## What it does not do
+
+- **No line for a short job.** A container that ran for less than ten minutes and is gone is
+  not in the list. Its numbers are in Explore.
+- **A stopped container stays for a day**, and you cannot see why it stopped: no exit code,
+  and no mark for one that ran out of memory. Its last lines are in the logs, if you
+  collect them.
+- **A container that was already stopped when you started this is not there.** Docker is
+  asked about running ones.
+- **The 50 biggest of each server** are listed, and the page says how many there are.
+- **No network or disk traffic of each container.** The server's own row has the traffic of
+  the machine.
+- **One alert for "near its limit" does not exist yet.** You write the number of bytes for
+  each container.
+
+## Next
+
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Collect Docker container logs](/docs/guides/docker-logs)
+- [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes)

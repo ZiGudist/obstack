@@ -26,6 +26,9 @@ It imports as `obstack`, and needs Node 20 or newer. Install it from this addres
 its name. The [quickstart](/docs/quickstart#send-your-first-trace) has
 the settings to go with it.
 
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
+
 ## The two lines
 
 ```ts

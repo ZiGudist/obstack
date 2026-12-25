@@ -15,12 +15,15 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 ## Install
 
 ```bash
-npm install https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
 ```
 
 It imports as `obstack`, and needs Node 20 or newer. Install it from this address,
 not by its name. A version that is not released yet can be installed
 [from the repository](#from-a-copy-of-the-repository).
+
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
 
 ## The two lines
 

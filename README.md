@@ -141,11 +141,14 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-npm install https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
 ```
 
 It needs Node 20 or newer, and imports as `obstack`. Install both SDKs from these
 addresses, not by their names.
+
+npm 12 installs from an address only if you allow it, and `--allow-remote=root` does that for
+this one command. Put `allow-remote=root` in your project's `.npmrc` too, or `npm ci` refuses it.
 
 ```ts
 // telemetry.ts

@@ -318,6 +318,8 @@ type serverOptions struct {
 	changes changes.Store
 	// remoteWrite turns remote write on; nil leaves it off.
 	remoteWrite *receive.RemoteWrite
+	// lokiPush turns the route for Loki's agents on; nil leaves it off.
+	lokiPush receive.LogStore
 	// extraKeys are additional token → workspace resolutions beside testKey,
 	// for tests that need a second workspace on the same listener.
 	extraKeys map[string]string
@@ -361,6 +363,7 @@ func start(t *testing.T, opts serverOptions) *receive.Server {
 		Changes:   opts.changes,
 
 		RemoteWrite:       opts.remoteWrite,
+		LokiPush:          opts.lokiPush,
 		VercelDrainSecret: opts.vercelDrainSecret,
 	})
 	if err := srv.Start(); err != nil {

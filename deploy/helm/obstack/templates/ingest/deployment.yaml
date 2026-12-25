@@ -135,6 +135,7 @@ spec:
                   key: postgres-password
             - name: OBSTACK_PG_MIGRATE_ON_BOOT
               value: "false"
+            {{- include "obstack.plansEnv" . | nindent 12 }}
             # D287 — the Vercel drain's OPTIONAL signature secret. Rendered
             # only when the operator set one (values.yaml, `ingest`), because
             # an env var referencing a Secret key that was never written keeps

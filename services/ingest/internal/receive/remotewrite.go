@@ -15,6 +15,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite"
+	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
 // RemoteWritePath is where Prometheus sends to with `remote_write`. It is the path
@@ -110,7 +111,7 @@ func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, err := remotewrite.Decode(body, maxRequestBytes)
-	if errors.Is(err, remotewrite.ErrTooLarge) {
+	if errors.Is(err, snappyproto.ErrTooLarge) {
 		s.countDrop(identity, dropBody(errInflatedTooLarge), 1)
 		http.Error(w, errInflatedTooLarge.Error(), http.StatusRequestEntityTooLarge)
 		return

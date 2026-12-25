@@ -65,15 +65,24 @@ type Consumer interface {
 // once it is stored, so a sender's retry is counted once.
 type DurableConsumer interface {
 	StoreTraces(ctx context.Context, workspaceID string, td ptrace.Traces, usage metering.Usage) (mapping.Rejected, error)
-	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (mapping.Rejected, error)
+	LogStore
 	MetricStore
+}
+
+// LogStore is the part of a DurableConsumer that stores log records.
+type LogStore interface {
+	StoreLogs(ctx context.Context, workspaceID string, ld plog.Logs, usage metering.Usage) (mapping.Rejected, error)
+	usageCounter
 }
 
 // MetricStore is the part of a DurableConsumer that stores metrics.
 type MetricStore interface {
 	StoreMetrics(ctx context.Context, workspaceID string, md pmetric.Metrics, usage metering.Usage) (mapping.Rejected, error)
+	usageCounter
+}
 
-	// CountsUsage reports whether the calls above also write the usage they are handed,
+type usageCounter interface {
+	// CountsUsage reports whether the calls that store also write the usage they are handed,
 	// in the transaction that stores the rows. If so the receivers must not record
 	// it in the Meter, which would write it a second time.
 	CountsUsage() bool
@@ -155,6 +164,12 @@ type Config struct {
 	// RemoteWrite turns on Prometheus remote write. Nil answers it with a 404 that says
 	// what to use instead.
 	RemoteWrite *RemoteWrite
+
+	// LokiPush stores the lines of a push to LokiPushPath, before the answer, also where
+	// the other exports are only queued (Consumer): the agent keeps what was not stored
+	// and sends it again, if it is told. Nil answers with a 404 that says what to use
+	// instead.
+	LokiPush LogStore
 
 	// Rand draws the sampling verdict for a log record that carries no trace id
 	// — the one record class with no trace to be whole with. Nil uses the
@@ -320,7 +335,7 @@ func (s *Server) consumeLogs(ctx context.Context, workspaceID string, req plogot
 // sent again and must not count twice.
 func (s *Server) consumeLogRecords(ctx context.Context, identity auth.Identity, ld plog.Logs, unread unreadEntries) (rejected mapping.Rejected, err error) {
 	if s.cfg.Durable != nil {
-		return s.storeLogs(ctx, identity, ld, unread)
+		return s.storeLogs(ctx, s.cfg.Durable, identity, ld, unread)
 	}
 
 	if s.overQuota(identity.WorkspaceID) {

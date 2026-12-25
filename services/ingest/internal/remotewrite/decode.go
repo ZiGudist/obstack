@@ -9,12 +9,10 @@ package remotewrite
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 
-	"github.com/klauspost/compress/snappy"
-	"google.golang.org/protobuf/encoding/protowire"
+	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
 // Request is one write request. Prometheus sends samples or types, never both in
@@ -64,9 +62,6 @@ func (r Request) Names() []string {
 	return slices.Compact(names)
 }
 
-// ErrTooLarge is a request that is over the limit once decompressed.
-var ErrTooLarge = errors.New("the request is too large once decompressed")
-
 // What the family types are called in the protocol and in exporters' own pages, by
 // their number in it. "unknown" is what an exporter calls untyped.
 var typeNames = []string{"unknown", "counter", "gauge", "histogram", "gaugehistogram", "summary", "info", "stateset"}
@@ -78,50 +73,36 @@ const (
 	typeSummary   = "summary"
 )
 
-// The fields that are read, from prompb/remote.proto and prompb/types.proto: a
-// field's number and wire type, as they are on the wire. One with another wire type
-// is not that field.
+// The fields that are read, from prompb/remote.proto and prompb/types.proto.
 const (
-	asVarint  = uint64(protowire.VarintType)
-	asFixed64 = uint64(protowire.Fixed64Type)
-	asBytes   = uint64(protowire.BytesType)
+	requestSeries   = 1<<3 | snappyproto.Bytes
+	requestMetadata = 3<<3 | snappyproto.Bytes
 
-	requestSeries   = 1<<3 | asBytes
-	requestMetadata = 3<<3 | asBytes
+	seriesLabel     = 1<<3 | snappyproto.Bytes
+	seriesSample    = 2<<3 | snappyproto.Bytes
+	seriesHistogram = 4<<3 | snappyproto.Bytes
 
-	seriesLabel     = 1<<3 | asBytes
-	seriesSample    = 2<<3 | asBytes
-	seriesHistogram = 4<<3 | asBytes
+	labelName  = 1<<3 | snappyproto.Bytes
+	labelValue = 2<<3 | snappyproto.Bytes
 
-	labelName  = 1<<3 | asBytes
-	labelValue = 2<<3 | asBytes
+	sampleValue = 1<<3 | snappyproto.Fixed64
+	sampleTime  = 2<<3 | snappyproto.Varint
 
-	sampleValue = 1<<3 | asFixed64
-	sampleTime  = 2<<3 | asVarint
+	histogramTime = 15<<3 | snappyproto.Varint
 
-	histogramTime = 15<<3 | asVarint
-
-	metadataType   = 1<<3 | asVarint
-	metadataFamily = 2<<3 | asBytes
+	metadataType   = 1<<3 | snappyproto.Varint
+	metadataFamily = 2<<3 | snappyproto.Bytes
 )
 
 // Decode reads a request's body. limit is the most bytes it may have once
-// decompressed: the body begins with that size, which is checked before memory is
-// set aside for it.
+// decompressed.
 func Decode(body []byte, limit int) (Request, error) {
 	req := Request{Types: map[string]string{}}
-	size, err := snappy.DecodedLen(body)
+	raw, err := snappyproto.Unpack(body, limit)
 	if err != nil {
-		return req, fmt.Errorf("not a snappy block: %w", err)
+		return req, err
 	}
-	if size > limit {
-		return req, ErrTooLarge
-	}
-	raw, err := snappy.Decode(nil, body)
-	if err != nil {
-		return req, fmt.Errorf("not a snappy block: %w", err)
-	}
-	return req, eachField(raw, func(tag, _ uint64, value []byte) error {
+	return req, snappyproto.EachField(raw, func(tag, _ uint64, value []byte) error {
 		switch tag {
 		case requestSeries:
 			series, err := decodeSeries(value)
@@ -137,17 +118,17 @@ func Decode(body []byte, limit int) (Request, error) {
 }
 
 func decodeSeries(msg []byte) (s Series, err error) {
-	err = eachField(msg, func(tag, _ uint64, value []byte) error {
+	err = snappyproto.EachField(msg, func(tag, _ uint64, value []byte) error {
 		switch tag {
 		case seriesLabel:
 			return s.decodeLabel(value)
 		case seriesSample:
 			var sample Sample
 			s.Samples = append(s.Samples, sample)
-			return eachField(value, s.Samples[len(s.Samples)-1].field)
+			return snappyproto.EachField(value, s.Samples[len(s.Samples)-1].field)
 		case seriesHistogram:
 			var at int64
-			err := eachField(value, func(tag, number uint64, _ []byte) error {
+			err := snappyproto.EachField(value, func(tag, number uint64, _ []byte) error {
 				if tag == histogramTime {
 					at = int64(number)
 				}
@@ -166,7 +147,7 @@ func decodeSeries(msg []byte) (s Series, err error) {
 
 func (s *Series) decodeLabel(msg []byte) error {
 	var l Label
-	err := eachField(msg, func(tag, _ uint64, value []byte) error {
+	err := snappyproto.EachField(msg, func(tag, _ uint64, value []byte) error {
 		switch tag {
 		case labelName:
 			l.Name = string(value)
@@ -203,7 +184,7 @@ func (s *Sample) field(tag, number uint64, _ []byte) error {
 // first in typeNames is taken, and "unknown" only if it is the only one.
 func (r *Request) decodeType(msg []byte) error {
 	number, family := 0, ""
-	err := eachField(msg, func(tag, n uint64, value []byte) error {
+	err := snappyproto.EachField(msg, func(tag, n uint64, value []byte) error {
 		switch tag {
 		case metadataType:
 			if n < uint64(len(typeNames)) {
@@ -221,41 +202,5 @@ func (r *Request) decodeType(msg []byte) error {
 		return nil
 	}
 	r.Types[family] = typeNames[number]
-	return nil
-}
-
-// eachField calls read with each field of a protobuf message: its tag, and its
-// value as a number or as bytes, whichever it is. Fields of groups are left out.
-func eachField(msg []byte, read func(tag, number uint64, value []byte) error) error {
-	for len(msg) > 0 {
-		tag, n := protowire.ConsumeVarint(msg)
-		if n < 0 {
-			return protowire.ParseError(n)
-		}
-		msg = msg[n:]
-		field, wire := protowire.DecodeTag(tag)
-		if field < protowire.MinValidNumber {
-			return errors.New("invalid field number")
-		}
-		var number uint64
-		var value []byte
-		switch wire {
-		case protowire.VarintType:
-			number, n = protowire.ConsumeVarint(msg)
-		case protowire.Fixed64Type:
-			number, n = protowire.ConsumeFixed64(msg)
-		case protowire.BytesType:
-			value, n = protowire.ConsumeBytes(msg)
-		default:
-			n = protowire.ConsumeFieldValue(field, wire, msg)
-		}
-		if n < 0 {
-			return protowire.ParseError(n)
-		}
-		msg = msg[n:]
-		if err := read(tag, number, value); err != nil {
-			return err
-		}
-	}
 	return nil
 }

@@ -413,11 +413,11 @@ test("the portal's own query: the owner of THIS workspace, and nobody else's", {
       return { url: "https://portal.invalid" };
     },
   };
-  await db(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'p', $1, now()), ($2, 'o', $2, now())`, [org, `${org}_o`]);
+  await db(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'bill-it-p', $1, now()), ($2, 'bill-it-o', $2, now())`, [org, `${org}_o`]);
   await db(`INSERT INTO workspaces (id, org_id) VALUES ($1, $2), ($3, $4)`, [ws, org, other, `${org}_o`]);
   try {
     for (const [user, role, at] of [[owner, "owner", org], [member, "member", org], [stranger, "owner", `${org}_o`]]) {
-      await db(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1, $1, $1 || '@example.com', true, now(), now())`, [user]);
+      await db(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1, $1, 'bill-it-' || $1 || '@example.com', true, now(), now())`, [user]);
       await db(`INSERT INTO "member" (id, "userId", "organizationId", role, "createdAt") VALUES ($1, $1, $2, $3, now())`, [user, at, role]);
     }
     await db(`INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id) VALUES ($1, 'pro', 'cus_ws'), ($2, 'pro', 'cus_other')

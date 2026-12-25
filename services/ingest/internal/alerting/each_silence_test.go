@@ -59,6 +59,7 @@ func TestWhichGroupIsExpectedToSend(t *testing.T) {
 		{"was restarted yesterday at this hour, for twenty minutes", [][]int64{sending(6, day-60, 1), sending(day-40, long, 1)}, 5 * time.Minute, true},
 
 		{"now and then", [][]int64{{6, 9, 11, 30, 34, 90, 92, 200, 201, 420, 423, 900, 1100, 1380, 1400, 1490}}, 5 * time.Minute, false},
+		{"now and then, and nothing for most of a day", [][]int64{{1006, 1009, 1011, 1030, 1034, 1090, 1092, 1200, 1201, 1420, 1423, 1900, 2100, 2380, 2400, 2490}}, 5 * time.Minute, false},
 		{"half an hour every hour, and one did not come", [][]int64{
 			sending(36, 66, 1), slices.Concat(func() (runs [][]int64) {
 				for h := int64(1); h < 48; h++ {

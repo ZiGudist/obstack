@@ -1,6 +1,7 @@
 import "server-only";
 import { fmtMs } from "@/lib/format";
 import { knownCost } from "@/lib/llm-labels";
+import { arrivedUntil, type Unfinished } from "@/lib/metrics-types";
 import type { MissingCalls } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { missingInWindow } from "@/server/queries/missing-calls";
@@ -34,6 +35,8 @@ export interface Overview {
   stats: OverviewStat[];
   /** Calls behind the token bars whose sender did not report all of their tokens; omitted when none. */
   callsWithoutTokens?: number;
+  /** The last point, while its time runs. */
+  unfinished?: Unfinished;
 }
 
 const RANGES: Record<OverviewRange, { hours: number; bucketMinutes: number }> = {
@@ -210,6 +213,16 @@ function toStats(row: StatsRow, missing: MissingCalls, range: OverviewRange): Ov
   ];
 }
 
+/** Points are there only where traces are, so the last one can be of a time that is over. */
+function unfinishedPoint(last: PointRow | undefined, bucketMinutes: number): Unfinished | undefined {
+  const nowMs = Date.now();
+  const untilS = arrivedUntil(nowMs);
+  const start = [nowMs / 1000, untilS]
+    .map((s) => Math.floor(s / 60 / bucketMinutes) * bucketMinutes * 60)
+    .find((s) => new Date(s * 1000).toISOString().slice(11, 16) === last?.t);
+  return start === undefined ? undefined : { minutes: Math.max(1, (untilS - start) / 60), of: bucketMinutes };
+}
+
 /** The scope is the first parameter (D113): both reads bind the workspace it carries. */
 export async function queryOverview(
   ch: ScopedClickHouse,
@@ -228,6 +241,7 @@ export async function queryOverview(
     }),
     missingInWindow(ch, hours),
   ]);
+  const unfinished = unfinishedPoint(pointRows.at(-1), bucketMinutes);
 
   return {
     points: pointRows.map((row) => ({
@@ -241,5 +255,6 @@ export async function queryOverview(
     })),
     stats: toStats(statsRows[0], missing, range),
     ...(missing.callsWithoutTokens ? { callsWithoutTokens: missing.callsWithoutTokens } : {}),
+    ...(unfinished && { unfinished }),
   };
 }

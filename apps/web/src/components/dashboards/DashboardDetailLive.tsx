@@ -21,7 +21,8 @@ export function DashboardDetailLive({
   loads,
 }: {
   dashboard: Dashboard | null;
-  catalog: MetricCatalogEntry[];
+  /** `null` when the list took too long. */
+  catalog: MetricCatalogEntry[] | null;
   /** Index-aligned with `dashboard.widgets` — one metrics read per widget (D428). */
   loads: WidgetLoad[];
 }) {

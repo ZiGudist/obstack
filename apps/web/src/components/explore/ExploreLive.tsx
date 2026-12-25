@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
@@ -17,9 +17,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { EXPLORE_FILTERS, exploreHref, withoutFilter } from "@/lib/explore-query";
+import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
+import { EXPLORE_FILTERS, exploreHref, openMetric, withoutFilter } from "@/lib/explore-query";
 import {
   HOST_ATTR,
+  LIST_TOO_LATE,
   tooMuchData,
   VALID_AGGS,
   type MetricCatalogEntry,
@@ -28,8 +30,10 @@ import {
   type MetricSeriesResult,
 } from "@/lib/metrics-types";
 import type { Dashboard } from "@/lib/dashboard-types";
+import { metricNotes } from "@/lib/metric-notes";
 import { fmtTick, seriesUnit, unitLabel } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
+import { EndBar } from "@/components/dash/EndBar";
 import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
 
 /**
@@ -133,6 +137,7 @@ function ChipGroup<T extends string>({
 
 export function ExploreLive({
   catalog,
+  listTooLate = false,
   query,
   result,
   seriesCap,
@@ -140,7 +145,9 @@ export function ExploreLive({
   dashboards,
 }: {
   catalog: MetricCatalogEntry[];
-  /** Resolved and deep-link-safe by `explore/page.tsx`; `null` only when the workspace has no metrics yet. */
+  /** The list took too long: `catalog` has the metric of the address, or nothing. */
+  listTooLate?: boolean;
+  /** Resolved and deep-link-safe by `explore/page.tsx`; `null` when the workspace has no metrics yet, or when the list is late and the address names none. */
   query: MetricSeriesQuery | null;
   /** `null` when the store stopped the read for taking too long. */
   result: MetricSeriesResult | null;
@@ -175,16 +182,8 @@ export function ExploreLive({
 
   const navigate = (next: MetricSeriesQuery) => router.replace(exploreHref(next), { scroll: false });
 
-  const data = useMemo(
-    () =>
-      result?.series[0]?.points.map((p, i) => ({
-        t: p.t,
-        ...Object.fromEntries(
-          result.series.map((s) => [s.group ?? (selected?.name ?? "value"), s.points[i]?.v ?? null]),
-        ),
-      })) ?? [],
-    [result, selected],
-  );
+  const data = useMemo(() => chartRows(result?.series ?? [], result?.unfinished), [result]);
+  const notes = query && result ? metricNotes(query, result) : [];
 
   const palette = Object.values(layerColor);
   const seriesNames = (result?.series ?? []).map((s) => s.group ?? (selected?.name ?? "value"));
@@ -199,6 +198,27 @@ export function ExploreLive({
       </p>
     </div>
   );
+
+  if (!query && listTooLate) {
+    return (
+      <main className="h-full overflow-y-auto px-5 py-4">
+        <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
+          <p className="text-[13px] text-ink">{LIST_TOO_LATE}</p>
+          <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+            Reload the page to try again. The charts under{" "}
+            <Link href="/app/infra" className="text-ink underline underline-offset-2">
+              Infrastructure
+            </Link>{" "}
+            and on your{" "}
+            <Link href="/app/dashboards" className="text-ink underline underline-offset-2">
+              dashboards
+            </Link>{" "}
+            do not need the list.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   if (catalog.length === 0 || !query) {
     return (
@@ -236,7 +256,7 @@ export function ExploreLive({
             <button
               key={`${m.name}:${m.type}`}
               type="button"
-              onClick={() => navigate({ ...query, metric: m.name, type: m.type, agg: VALID_AGGS[m.type][0], groupBy: null })}
+              onClick={() => navigate(openMetric(query, m))}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] ${
                 m.name === query.metric && m.type === query.type
                   ? "bg-raised text-ink"
@@ -248,6 +268,9 @@ export function ExploreLive({
             </button>
           ))}
         </div>
+        {listTooLate && (
+          <p className="mt-2 px-2 text-[12px] leading-relaxed text-mid">{LIST_TOO_LATE} Reload the page to try again.</p>
+        )}
       </aside>
 
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
@@ -257,7 +280,8 @@ export function ExploreLive({
           <div>
             <h1 className="font-display text-[19px] font-semibold text-ink">{query.metric}</h1>
             <p className="mt-0.5 font-mono text-[11px] text-faint">
-              {unitLabel(selected.unit) || selected.type} · last seen {selected.lastSeen}
+              {unitLabel(selected.unit) || selected.type}
+              {selected.lastSeen && ` · last seen ${selected.lastSeen}`}
             </p>
           </div>
           {dashboards && (
@@ -359,42 +383,30 @@ export function ExploreLive({
                 <Tooltip
                   content={<MiniTooltip />}
                   cursor={chartType === "bar" ? { fill: "var(--chart-cursor)" } : { stroke: GRID_COLOR }}
+                  payloadUniqBy={onceByName}
                 />
                 {seriesNames.map((name, i) => {
                   const color = palette[i % palette.length];
-                  // dataKey as a function (not the raw name string) avoids recharts/lodash
-                  // treating dots in series names as nested-path separators.
-                  const dataKey = (d: Record<string, number | null>) => d[name];
-                  if (chartType === "area") {
+                  if (chartType === "bar") {
                     return (
-                      <Area
-                        key={name}
-                        type="monotone"
-                        name={name}
-                        dataKey={dataKey}
-                        stroke={color}
-                        fill={color}
-                        fillOpacity={0.14}
-                        strokeWidth={1.5}
-                        dot={false}
-                        connectNulls={false}
-                      />
+                      <Bar key={name} name={name} dataKey={(row: ChartRow) => row.values[i]} fill={color} radius={[3, 3, 0, 0]} shape={EndBar} />
                     );
                   }
-                  if (chartType === "bar") {
-                    return <Bar key={name} name={name} dataKey={dataKey} fill={color} radius={[3, 3, 0, 0]} />;
-                  }
+                  const line = { type: "monotone", name, stroke: color, strokeWidth: 1.5, dot: false, connectNulls: false } as const;
                   return (
-                    <Line
-                      key={name}
-                      type="monotone"
-                      name={name}
-                      dataKey={dataKey}
-                      stroke={color}
-                      dot={false}
-                      strokeWidth={1.5}
-                      connectNulls={false}
-                    />
+                    <Fragment key={name}>
+                      {chartType === "area" ? (
+                        <Area {...line} dataKey={wholePart(i)} fill={color} fillOpacity={0.14} />
+                      ) : (
+                        <Line {...line} dataKey={wholePart(i)} />
+                      )}
+                      {result.unfinished &&
+                        (chartType === "area" ? (
+                          <Area {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} fill={color} fillOpacity={0.06} isAnimationActive={false} />
+                        ) : (
+                          <Line {...line} dataKey={openPart(i)} strokeDasharray={OPEN_DASH} isAnimationActive={false} />
+                        ))}
+                    </Fragment>
                   );
                 })}
               </ChartComp>
@@ -408,6 +420,11 @@ export function ExploreLive({
                 </span>
               ))}
             </div>
+            {notes.map((note) => (
+              <p key={note} className="mt-2 text-[12px] leading-relaxed text-mid">
+                {note}
+              </p>
+            ))}
           </div>
         )}
       </main>

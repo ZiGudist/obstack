@@ -158,6 +158,14 @@ test("a rule can watch each server, and the form offers what the metric can tell
   assert.equal(groupHint(gone, catalog), "jobs has no attribute host.name, so this rule matches nothing.");
 });
 
+test("the form says what last is where there are several disks, and what to take instead", () => {
+  const last = { ...draftFrom(metric), agg: "last" };
+  for (const draft of [last, withGroups(last, ["host.name"])]) {
+    assert.match(groupHint(draft, []), /^\S.*\. last is the average of what each series read last\. To catch one full disk among several, take max, or watch each disk on its own\.$/);
+  }
+  assert.doesNotMatch(groupHint(draftFrom(metric), []), /last is/);
+});
+
 test("a rule on each server gives up a percentile and keeps the watch for silence, and the form says what that is", () => {
   const p95 = { ...withMetric(draftFrom(metric), "latency", "histogram"), agg: "p95", onNoData: "alert me" as const, threshold: "5" };
   const each = withGroups(p95, ["host.name"]);

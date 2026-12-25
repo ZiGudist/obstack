@@ -9,7 +9,7 @@ import { dataMode } from "@/server/data";
 import { getDashboard as readDashboard } from "@/server/dashboards";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
-import { listMetricCatalog } from "@/server/queries/metrics";
+import { metricListInTime } from "@/server/queries/metrics";
 import { loadWidgetResults } from "@/server/widget-results";
 import { titleOf } from "@/lib/page-title";
 import { seedDashboards } from "@/mock/dashboards";
@@ -49,7 +49,7 @@ export default async function DashboardDetailPage({
   const row = getDashboard(session.workspaceId, id, queryRows);
   const [dashboard, catalog, loads] = await Promise.all([
     row,
-    listMetricCatalog(ch),
+    metricListInTime(ch),
     row.then((d) => loadWidgetResults(ch, d?.widgets ?? [])),
   ]);
 

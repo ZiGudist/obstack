@@ -1,0 +1,56 @@
+[
+  {
+    "name": "one series alone is its newest reading",
+    "series": [{ "host": "web-1", "disk": "/", "readings": [[0, 0.2], [70, 0.9], [130, 0.6], [190, 0.4]] }],
+    "last": 0.4,
+    "hosts": { "web-1": 0.4 }
+  },
+  {
+    "name": "servers that sent at the same instant",
+    "series": [
+      { "host": "web-1", "disk": "/", "readings": [[60, 0.1], [180, 0.95]] },
+      { "host": "web-2", "disk": "/", "readings": [[60, 0.1], [180, 0.97]] },
+      { "host": "web-3", "disk": "/", "readings": [[60, 0.1], [180, 0.5]] }
+    ],
+    "last": 0.8066666666666666,
+    "hosts": { "web-1": 0.95, "web-2": 0.97, "web-3": 0.5 }
+  },
+  {
+    "name": "the same servers, stored in another order",
+    "series": [
+      { "host": "web-3", "disk": "/", "readings": [[60, 0.1], [180, 0.5]] },
+      { "host": "web-2", "disk": "/", "readings": [[60, 0.1], [180, 0.97]] },
+      { "host": "web-1", "disk": "/", "readings": [[60, 0.1], [180, 0.95]] }
+    ],
+    "last": 0.8066666666666666,
+    "hosts": { "web-1": 0.95, "web-2": 0.97, "web-3": 0.5 }
+  },
+  {
+    "name": "a newest minute in which only one has sent yet",
+    "series": [
+      { "host": "web-1", "disk": "/", "readings": [[130, 0.9], [185, 0.9]] },
+      { "host": "web-2", "disk": "/", "readings": [[150, 0.1]] }
+    ],
+    "last": 0.5,
+    "hosts": { "web-1": 0.9, "web-2": 0.1 }
+  },
+  {
+    "name": "a series that sends more often does not count for more",
+    "series": [
+      { "host": "web-1", "disk": "/", "readings": [[0, 0.8], [60, 0.8], [120, 0.8], [180, 0.8]] },
+      { "host": "web-2", "disk": "/", "readings": [[150, 0.2]] }
+    ],
+    "last": 0.5,
+    "hosts": { "web-1": 0.8, "web-2": 0.2 }
+  },
+  {
+    "name": "a server with several disks",
+    "series": [
+      { "host": "web-1", "disk": "/", "readings": [[180, 0.98]] },
+      { "host": "web-1", "disk": "/data", "readings": [[180, 0.1]] },
+      { "host": "web-2", "disk": "/", "readings": [[180, 0.3]] }
+    ],
+    "last": 0.46,
+    "hosts": { "web-1": 0.54, "web-2": 0.3 }
+  }
+]

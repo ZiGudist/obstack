@@ -738,8 +738,9 @@ func TestPostgresLooksPointsUpByTheirSeries(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		"the rule":                           {pgMetricSQL(0, false), []any{unknown, "cpu", "gauge", int64(900)}},
-		"a rule on a percentile":             {pgMetricSQL(0, true), []any{unknown, "cpu", "gauge", int64(900)}},
+		"the rule":                           {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}), []any{unknown, "cpu", "gauge", int64(900)}},
+		"a rule on the last reading":         {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}), []any{unknown, "cpu", "gauge", int64(900)}},
+		"a rule on a percentile":             {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}), []any{unknown, "cpu", "gauge", int64(900)}},
 		"the minutes of the silence check":   {pgArrivalMinutesSQL, []any{unknown, series, int64(0)}},
 		"the open gaps of the silence check": {pgSendersSQL, []any{unknown, series, []int64{0}, []int64{10}}},
 	} {

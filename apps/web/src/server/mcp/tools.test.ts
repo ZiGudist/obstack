@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { z } from "zod";
 import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
+import { runTool } from "@/server/agent/tools";
 import { KEY_NAME_MAX } from "@/server/api-keys";
 import type { McpContext } from "@/server/mcp/context";
 import { ReadTimeout } from "@/server/telemetry-store";
@@ -71,6 +72,45 @@ test("get_metric_series says that a chart was too much for one read, and what ma
   } finally {
     console.error = log;
   }
+});
+
+test("get_metric_series and the agent say that a sum's last point is not finished, and call it neither the last value nor the lowest", async () => {
+  const query = { metric: "http.requests", type: "sum", range: "24h", agg: "sum" };
+  const quarterS = Math.floor(Date.now() / 900_000) * 900;
+  const rows = [[-900, 900], [0, 360]].map(([ago, sum_delta]) => ({ grp: "", bucket_epoch_s: quarterS + ago, sum_delta }));
+  const ctx = { ch: { queryRows: async () => rows } } as unknown as McpContext;
+  const real = Date.now;
+  Date.now = () => (quarterS + 440) * 1000;
+  try {
+    const note = "The last point is not finished: it has 6 of its 15 minutes.";
+    const read = async (agg: string) =>
+      (await TOOL_DEFINITIONS.get_metric_series.handler({ ...query, agg, groupBy: null, filters: {} } as never, ctx)).structuredContent!;
+    assert.deepEqual((await read("sum")).notes, [note]);
+    assert.equal("notes" in (await read("rate")), false);
+
+    const { text, panel } = await runTool("get_metric_series", query, ctx);
+    const answer = JSON.parse(text) as { notes: string[]; series: { min: number; max: number; last: { v: number }; points: [string, number | null][] }[] };
+    const [series] = answer.series;
+    assert.deepEqual([answer.notes, series.min, series.max, series.last.v, series.points.at(-1)![1]], [[note], 900, 900, 900, 360]);
+    assert.deepEqual(panel?.kind === "metric" && panel.unfinished, { minutes: 6, of: 15 });
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("get_metric_series says that disk traffic over every device has partitions in it twice", async () => {
+  const ctx = { ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const read = async (groupBy: string | null) =>
+    (await TOOL_DEFINITIONS.get_metric_series.handler({ metric: "system.disk.io", type: "sum", range: "1h", agg: "rate", groupBy, filters: {} } as never, ctx)).structuredContent!;
+  assert.match(String((await read(null)).notes), /counted on its disk too/);
+  assert.equal("notes" in (await read("device")), false);
+});
+
+test("list_metrics says that the list took too long, and never that there is nothing", async () => {
+  const ctx = { ch: { queryRows: () => Promise.reject(new ReadTimeout("stopped")) } } as unknown as McpContext;
+  const result = await TOOL_DEFINITIONS.list_metrics.handler({} as never, ctx);
+  assert.equal(result.isError, true);
+  assert.match((result.content as { text: string }[])[0].text, /the list of metrics took too long to read/);
 });
 
 test("check_arrival says what was refused last on a key, when and why, in the words of Connections", async () => {

@@ -15,11 +15,16 @@ package alerting
 //     reading unmerged parts and UNDER-REPORTING.
 //
 //   - the two-level shape. The inner query merges each series over the window;
-//     the outer folds the series together. `avg` and `argMax` and `sumForEach`
-//     are re-emitted as -MergeState in the inner and finalized exactly once in
-//     the outer, because an avg-of-avgs across the outer regroup is arithmetic
-//     nobody wants under an alert. `sum`/`min`/`max`/`anyLast` are associative
-//     and safe to apply at both levels.
+//     the outer folds the series together. `avg` and `sumForEach` are re-emitted
+//     as -MergeState in the inner and finalized exactly once in the outer,
+//     because an avg-of-avgs across the outer regroup is arithmetic nobody wants
+//     under an alert. `sum`/`min`/`max`/`anyLast` are associative and safe to
+//     apply at both levels.
+//
+//   - `last` is the last reading of each series in the window, and the average of
+//     those where there are several. The newest reading of all would be the one of
+//     whichever server sent last, and among equals any of them. testdata/
+//     last-fixtures.json has what both tiers have to answer.
 //
 //   - histograms with another number of bounds cannot be added up. For a percentile
 //     they are kept apart by it, and the kind with the most values in the window is
@@ -81,7 +86,7 @@ SELECT
     min(gauge_min)                                                  AS gauge_min,
     max(gauge_max)                                                  AS gauge_max,
     avgMerge(gauge_avg_state)                                       AS gauge_avg,
-    argMaxMerge(gauge_last_state)                                   AS gauge_last,
+    avg(series_last)                                                AS gauge_last,
     anyLast(any_bounds)                                             AS bounds,
     arrayMap(x -> toFloat64(x), sumForEachMerge(hist_counts_state)) AS hist_counts,
     sum(h_sum)                                                      AS h_sum,
@@ -96,7 +101,7 @@ FROM (
         min(gauge_min)                    AS gauge_min,
         max(gauge_max)                    AS gauge_max,
         avgMergeState(gauge_avg)          AS gauge_avg_state,
-        argMaxMergeState(gauge_last)      AS gauge_last_state,
+        argMaxMerge(gauge_last)           AS series_last,
         anyLast(bounds)                   AS any_bounds,
         sumForEachMergeState(hist_counts) AS hist_counts_state,
         sum(h_sum)                        AS h_sum,

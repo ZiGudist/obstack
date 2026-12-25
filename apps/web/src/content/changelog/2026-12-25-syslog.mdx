@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-25",
+  kind: "new",
+  title: "Routers, firewalls, NAS boxes and old servers can send their syslog",
+};
+
+Many devices can send their log only as syslog. One small collector on your own network now takes it, over UDP, TCP or TLS, and sends it on to obstack: the name of the device is the server, the program is the service, and the severity is the level. A line that is not proper syslog is kept as it came. The ports open on the private address that you name and nowhere else, and you can leave out what a loud firewall writes before it counts against your plan. Tested with rsyslog and syslog-ng; the guide also has the settings of eight usual devices, from their makers' documentation. The card is in Connections.

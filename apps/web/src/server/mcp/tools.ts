@@ -20,6 +20,7 @@ import {
 import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
+import { metricNotes } from "@/lib/metric-notes";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
 import { listAlertEvents, listAlertRules } from "@/server/alerts";
 import { KEY_NAME_MAX, issueApiKey, parseKeyName } from "@/server/api-keys";
@@ -33,7 +34,7 @@ import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
-import { ReadTimeout } from "@/server/telemetry-store";
+import { ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
 import { readSloSilence } from "@/server/slo-silence";
@@ -199,8 +200,14 @@ const listMetrics: ToolDefinition<Record<string, never>> = {
   name: "list_metrics",
   inputSchema: z.object({}),
   handler: (_args, ctx) =>
-    guard("list_metrics", "the metrics store", async () => ok({ metrics: await listMetricCatalog(ctx.ch) })),
+    guard("list_metrics", "the metrics store", async () => {
+      const metrics = await unlessLate(listMetricCatalog(ctx.ch));
+      return metrics ? ok({ metrics }) : refusal(LIST_TOO_LONG);
+    }),
 };
+
+const LIST_TOO_LONG =
+  "the list of metrics took too long to read; try again, or ask get_metric_series for a metric whose name and type you know";
 
 const METRIC_AGGS = ["avg", "min", "max", "last", "sum", "rate", "p50", "p90", "p95", "p99"] as const satisfies readonly MetricAgg[];
 
@@ -225,7 +232,10 @@ const getMetricSeries: ToolDefinition<MetricSeriesQuery> = {
     }
     return guard("get_metric_series", "the metrics store", () =>
       queryMetricSeries(ctx.ch, q).then(
-        (result) => ok(asObject(result)),
+        (result) => {
+          const notes = metricNotes(q, result);
+          return ok(asObject(notes.length ? { ...result, notes } : result));
+        },
         (error: unknown) => {
           if (error instanceof ReadTimeout) return refusal(TOO_MUCH_DATA);
           throw error;

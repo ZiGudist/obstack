@@ -298,7 +298,8 @@ test("sum + histogram temperaments against a seeded ClickHouse", async (t) => {
   const suffix = randomBytes(6).toString("hex");
   const sumMetric = `it.sum.${suffix}`;
   const histMetric = `it.hist.${suffix}`;
-  const bucketStartS = Math.floor(Date.now() / 1000 / 60) * 60;
+  // Three minutes ago: a chart of a sum ends with the last minute that has arrived.
+  const bucketStartS = (Math.floor(Date.now() / 1000 / 60) - 3) * 60;
   const at = (second: number) => chTimestamp(BigInt(bucketStartS + second) * NS_PER_SECOND);
 
   // Two deltas of 30 in ONE 1-minute bucket: sum = 60, rate = 60/60s = 1.
@@ -371,6 +372,45 @@ test("sum + histogram temperaments against a seeded ClickHouse", async (t) => {
       /invalid aggregation "last"/,
     );
   });
+});
+
+test("a counter that adds one a second does not fall at the end of its chart", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryMetricSeries } = await import("./metrics");
+  const metric = `it.steady.${randomBytes(6).toString("hex")}`;
+  // The clock stands at 7:20 past a quarter of an hour. The minute that runs has half
+  // of its data, and the one before it has all of it.
+  const quarterS = (Math.floor(Date.now() / 1000 / 900) - 1) * 900;
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: Array.from({ length: 48 }, (_, i) =>
+      point({
+        workspace_id: WORKSPACE_ID,
+        name: metric,
+        type: "sum",
+        series_hash: 75,
+        timestamp: chTimestamp(BigInt(quarterS + (i - 40) * 60) * NS_PER_SECOND),
+        value: i === 47 ? 30 : 60,
+      }),
+    ),
+  });
+  const real = Date.now;
+  Date.now = () => (quarterS + 440) * 1000;
+  try {
+    const read = async (range: "1h" | "6h" | "24h", agg: "rate" | "sum") => {
+      const { series, unfinished } = await queryMetricSeries(forWorkspace(WORKSPACE_ID), { metric, type: "sum", range, agg, groupBy: null, filters: {} });
+      return { last: series[0].points.slice(-2).map((p) => p.v), unfinished };
+    };
+    for (const range of ["1h", "6h", "24h"] as const) assert.deepEqual(await read(range, "rate"), { last: [1, 1], unfinished: undefined }, range);
+    assert.deepEqual(await read("1h", "sum"), { last: [60, 60], unfinished: undefined });
+    assert.deepEqual(await read("6h", "sum"), { last: [300, 60], unfinished: { minutes: 1, of: 5 } });
+    assert.deepEqual(await read("24h", "sum"), { last: [900, 360], unfinished: { minutes: 6, of: 15 } });
+  } finally {
+    Date.now = real;
+  }
 });
 
 test("histograms with many bounds are added up over minutes and series, and never with ones of another size", async (t) => {

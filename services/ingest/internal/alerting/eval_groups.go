@@ -96,7 +96,7 @@ func chGroupColumns(c Condition) (ofSeries, value string) {
 	case "gauge max":
 		return "max(gauge_max) AS highest", "max(highest)"
 	case "gauge last":
-		return "argMaxMergeState(gauge_last) AS last", "argMaxMerge(last)"
+		return "argMaxMerge(gauge_last) AS last", "avg(last)"
 	case "gauge avg":
 		return "avgMergeState(gauge_avg) AS average", "avgMerge(average)"
 	default: // the average of a histogram
@@ -115,8 +115,7 @@ func pgGroupColumns(c Condition) (ofSeries, value string) {
 	case "gauge max":
 		return "max(gauge_max) AS highest", "max(highest)"
 	case "gauge last":
-		return "(array_agg(gauge_last ORDER BY gauge_last_at DESC))[1] AS last, max(gauge_last_at) AS last_at",
-			"(array_agg(last ORDER BY last_at DESC))[1]"
+		return "(array_agg(gauge_last ORDER BY bucket DESC))[1] AS last", "avg(last)"
 	case "gauge avg":
 		return "sum(sum_delta) AS delta, sum(points) AS points", "sum(delta) / sum(points)"
 	default:

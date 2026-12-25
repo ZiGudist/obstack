@@ -190,13 +190,17 @@ export function groupChoices(draft: ConditionDraft, catalog: MetricCatalogEntry[
 
 /** What the choice means, in the form, for the draft as it stands. */
 export function groupHint(draft: ConditionDraft, catalog: MetricCatalogEntry[] | null): string {
-  if (draft.groupBy.length === 0) return "One alert for all the data that matches.";
+  const last =
+    draft.agg === "last"
+      ? " last is the average of what each series read last. To catch one full disk among several, take max, or watch each disk on its own."
+      : "";
+  if (draft.groupBy.length === 0) return `One alert for all the data that matches.${last}`;
   const metric = draft.metric.trim();
   const entry = catalog?.find((m) => m.name === metric && m.type === draft.metricType);
   const missing = draft.groupBy.find((label) => entry && !entry.attrKeys.includes(label));
   if (missing) return `${metric} has no attribute ${missing}, so this rule matches nothing.`;
   const average = draft.metricType === "histogram" ? " It can watch the average, and no percentile." : "";
-  return `Each one fires and recovers on its own. All that changes within 5 minutes is one message.${average}`;
+  return `Each one fires and recovers on its own. All that changes within 5 minutes is one message.${average}${last}`;
 }
 
 /** The filters that are complete, as a condition holds them. */

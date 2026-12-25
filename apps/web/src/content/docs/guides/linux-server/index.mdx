@@ -115,6 +115,10 @@ own, and the message names it. Servers that change within 5 minutes of a message
 together in the next one, so ten full disks are not ten messages. The second one fires
 after about 6 minutes without data, and also when a server has just restarted.
 
+**Keep max in the first rule.** `last` is the average of what each disk read last, so an
+empty disk would hide a full one. For an alert on each disk of one server, filter by its
+`host.name` and watch each value of `mountpoint`.
+
 **A server counts as gone only if it had sent regularly for a day.** So one that you
 started for some hours is no alert, and neither is one that is off every night. The other
 side of it:
@@ -149,8 +153,9 @@ side of it:
   which program took it. For the containers there is a second collector, which needs the
   Docker socket: [See what each Docker container uses](/docs/guides/docker-containers).
 - **No log files** of the server itself. If you run obstack yourself,
-  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. For
-  the hosted version, use a collector with the
+  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. On
+  every obstack, rsyslog or syslog-ng on the server can send its system log to
+  [a collector for syslog](/docs/guides/syslog). For other files, use the
   [`filelog` receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver).
 - **node_exporter does not put a server in the list.** Its metrics have other names. They
   are charts in Explore, and this collector can run beside it.

@@ -82,6 +82,13 @@ export class ReadTimeout extends Error {
   }
 }
 
+/** For what a page can open without: null when the store stopped the read for taking too long. */
+export const unlessLate = <T>(read: Promise<T>): Promise<T | null> =>
+  read.catch((error: unknown) => {
+    if (error instanceof ReadTimeout) return null;
+    throw error;
+  });
+
 /** By either store's code: ClickHouse's TIMEOUT_EXCEEDED or Postgres's query_canceled. */
 export function isTimeout(error: unknown): boolean {
   return ["159", "57014"].includes((error as { code?: string }).code ?? "");

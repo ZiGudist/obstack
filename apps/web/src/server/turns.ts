@@ -16,6 +16,15 @@ export function turnsOf(name: string, atOnce: number): Turns {
 }
 
 /**
+ * Two of them at a time in one process, whoever asked. They are the slowest reads
+ * there are, and the pool has four connections (`clickhouse.ts`): without this, four
+ * slow pages hold them all, and the next reader waits for the list itself. Whoever
+ * gets no turn within ten seconds is told that it was not read.
+ */
+export const dayReads = turnsOf("reads of a whole day", 2);
+export const DAY_READ_WAIT_MS = 10_000;
+
+/**
  * Runs a read when it has its turn. One that has waited for `waitMs` gives up with a
  * `ReadTimeout`: to whoever asked, that is the same as a read that took too long.
  */

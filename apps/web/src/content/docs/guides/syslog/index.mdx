@@ -145,8 +145,14 @@ arrive whole, under the address of the device, and with the right level.
 
 **A line that is not proper syslog is kept as it came**, whole.
 
-**The lines of one device** are at **Logs** with `?host=` and its name in the address, such
-as `/app/logs?host=fw01`. There is no list of devices to choose from yet.
+**For the lines of one device**, open **Logs** and choose its name in the **server** list, at
+the end of the search field. The list has the devices that wrote a line in the chosen time, so
+take 24 hours for a quiet one. The address keeps the choice, such as `/app/logs?host=fw01`, and
+you can save it as a view.
+
+The list comes a moment after the lines. With millions of lines it can take too long. It then
+has only the devices whose lines you see, or is not there. Choose a shorter time, or write the
+name in the address, which works at any time.
 
 **The name has to be the same on both sides** for a server's page. rsyslog and syslog-ng
 send the short name, `web01`. If the server's collector was started with

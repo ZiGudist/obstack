@@ -33,6 +33,7 @@ import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/c
 import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
+import type { LogSearchResult } from "@/server/queries/logs";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
 import { ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
@@ -121,12 +122,25 @@ const getTrace: ToolDefinition<{ id: string }> = {
     }),
 };
 
+/** How long the lines wait for the names of the servers. */
+const SERVERS_WAIT_MS = 2_000;
+
+/** The answer with the servers, and with the services and pods of the chosen one. `hosts` is null when they took too long. */
+async function withServers({ servers, late, ...found }: LogSearchResult) {
+  let timer: NodeJS.Timeout | undefined;
+  const waited = new Promise<null>((resolve) => (timer = setTimeout(resolve, SERVERS_WAIT_MS, null)));
+  const known = late ? await Promise.race([late, waited]) : servers;
+  clearTimeout(timer);
+  return { ...found, hosts: null, ...known };
+}
+
 const searchLogs: ToolDefinition<{
   q?: string;
   minSeverity?: (typeof SEVERITY_ORDER)[number];
   namespace?: string;
-  pod?: string;
   host?: string;
+  service?: string;
+  pod?: string;
   onTraceOnly?: boolean;
   rangeMs?: number;
 }> = {
@@ -135,12 +149,13 @@ const searchLogs: ToolDefinition<{
     q: z.string().max(200).optional().describe("free text over the log body"),
     minSeverity: z.enum(SEVERITY_ORDER as unknown as [string, ...string[]]).optional().describe("severity floor"),
     namespace: z.string().max(253).optional().describe("exact Kubernetes namespace"),
+    host: z.string().max(253).optional().describe("exact name of a server or a device, the host.name its lines carry"),
+    service: z.string().max(200).optional().describe("exact service name"),
     pod: z.string().max(253).optional().describe("exact pod name; two namespaces can have a pod of the same name"),
-    host: z.string().max(253).optional().describe("exact server name, the host.name its lines carry"),
     onTraceOnly: z.boolean().optional().describe("only lines carrying a trace id"),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional(),
   }),
-  handler: (filter, ctx) => guard("search_logs", "the log store", async () => ok(asObject(await ctx.data.searchLogs(filter)))),
+  handler: (filter, ctx) => guard("search_logs", "the log store", async () => ok(asObject(await withServers(await ctx.data.searchLogs(filter))))),
 };
 
 const getServiceMap: ToolDefinition<Record<string, never>> = {

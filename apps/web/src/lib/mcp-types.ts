@@ -121,7 +121,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "search_logs",
     kind: "read",
     description:
-      "Log lines with a severity floor, an exact namespace, an exact pod, an exact server, trace-only and a window — capped at 200, with the truncation stated. namespaces, services and pods list who wrote a line in the window; with a namespace, the services and pods are its own",
+      "Log lines with a severity floor, an exact namespace, server, service or pod, trace-only and a window — capped at 200, with the truncation stated. namespaces, hosts (the servers and devices), services and pods list who wrote a line in the window; with a namespace or a server, the services and pods are its own. hosts is null when listing them took too long: a shorter window lists them",
     example: 'search_logs({ minSeverity: "error", pod: "agent-worker-7d9f", rangeMs: 21600000 })',
   },
   {

@@ -44,7 +44,7 @@ export type {
 } from "@/server/queries/overview";
 export type { TraceFilter, TraceSearchResult } from "@/server/queries/traces";
 export { DEFAULT_TRACE_RANGE_MS, TRACE_PAGE_SIZE } from "@/server/queries/traces";
-export type { LogFilter, LogLine, LogLineMatches, LogSearchResult } from "@/server/queries/logs";
+export type { LogFilter, LogLine, LogLineMatches, LogSearchResult, LogServers } from "@/server/queries/logs";
 export { DEFAULT_LOG_RANGE_MS, LOG_SEARCH_CAP } from "@/server/queries/logs";
 // The logs URL vocabulary is NOT re-exported: it lives in `@/lib/logs-filter`
 // (D65), which the page and the bar import directly — a facade passthrough
@@ -203,14 +203,18 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
       (!filter.service || line.service === filter.service) &&
       (!filter.namespace || line.namespace === filter.namespace) &&
       (!filter.pod || line.pod === filter.pod) &&
-      // The sample lines come from the sample cluster's pods, and none names a host.
-      !filter.host &&
+      (!filter.host || line.host === filter.host) &&
       (!filter.onTraceOnly || Boolean(line.traceId)) &&
       mockLogMatches(line, filter.q ?? ""),
   );
+  const { namespaces, services, pods } = logOptions(inWindow, { namespace: filter.namespace });
+  const { hosts, ...own } = logOptions(inWindow, filter);
   return {
     ...capLogRows(matched),
-    ...logOptions(inWindow, filter.namespace),
+    namespaces,
+    services,
+    pods,
+    servers: { hosts, services: own.services, pods: own.pods },
     nowMs: NOW,
   };
 }

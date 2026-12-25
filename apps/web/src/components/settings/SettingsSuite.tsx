@@ -886,11 +886,8 @@ function BillingTab() {
 /* ---------------- Data & ingest ---------------- */
 
 /**
- * One key's health row (D100), as the tab lists it. `errors` is decode plus
- * unsupported — receive-path errors — and `sampled` is the quota drops, kept a
- * separate number on purpose: a sampled-out trace is the degradation the plan
- * bought, and adding it to an error count would tell an operator their exporter
- * is broken while it is working exactly as designed.
+ * One key's health row (D100), as the tab lists it. What was refused on a key is not
+ * in it: Connections says how many, when and why, and this tab links there.
  */
 export interface LiveKeyHealth {
   keyId: string;
@@ -898,7 +895,6 @@ export interface LiveKeyHealth {
   prefix: string;
   revoked: boolean;
   accepted: number;
-  errors: number;
   sampled: number;
   /** Formatted on the server, like every other timestamp on this page. */
   lastEvent: string | null;
@@ -924,7 +920,6 @@ export interface LiveOverride {
 export interface LiveIngest {
   keys: LiveKeyHealth[];
   accepted: number;
-  receiveErrors: number;
   droppedQuota: number;
   asOf: string | null;
   overrides: LiveOverride[];
@@ -954,7 +949,7 @@ export interface OverrideResult {
 const INGEST_UNREACHABLE =
   "Couldn't reach the server just now. Nothing changed — reload and try again.";
 
-/** A number with its label, the shape the health summary repeats three times. */
+/** A number with its label, the shape the health summary repeats. */
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
   return (
     <div>
@@ -970,8 +965,8 @@ function Stat({ label, value, warn }: { label: string; value: number; warn?: boo
 }
 
 /**
- * The real ingest surface: what each key has carried, what was refused, what
- * was sampled away, and the prices this workspace overrides.
+ * The real ingest surface: what each key has carried, what was sampled away, and
+ * the prices this workspace overrides.
  *
  * Prop-fed like every sibling (D182). Reads are the page's — opening this tab
  * fetches nothing — and the two writes revalidate, so the list under the form is
@@ -1011,20 +1006,23 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
   return (
     <>
       <Section title={`ingest health · ${ingest.keys.length} ${ingest.keys.length === 1 ? "key" : "keys"}`}>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Stat label="events accepted" value={ingest.accepted} />
-          <Stat label="receive-path errors" value={ingest.receiveErrors} warn />
           {limited && <Stat label="sampled out (quota)" value={ingest.droppedQuota} warn />}
         </div>
-        {/* The basis and the staleness in one sentence (D162): these are requests
-            that could not be read and records that cannot be stored, both refused
-            in the answer to the sender, so a failure further in — a write that
-            could not be enqueued — is not among them, and the whole row set is as
-            old as the last metering flush. */}
+        {/* The basis and the staleness in one sentence (D162): the whole row set is
+            as old as the last metering flush. */}
         <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
           {ingest.asOf
-            ? `receive-path errors, as of ${ingest.asOf} — requests obstack could not read and records it cannot store; write-path failures are not counted here`
+            ? `counted since each key was made, as of ${ingest.asOf}`
             : "no events on any key yet — these counts start with the first accepted record"}
+        </p>
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
+          How many records were refused, when and why is on{" "}
+          <Link href="/app/connections" className="text-ink underline underline-offset-2">
+            Connections
+          </Link>
+          .
         </p>
 
         <div className="mt-3 rounded-md border border-line bg-raised">
@@ -1053,7 +1051,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
                   {key.lastEvent ? `last event ${key.lastEvent}` : "no events yet"}
                 </span>
                 <span className="w-[190px] text-right font-mono text-[11px] text-mid">
-                  {key.accepted.toLocaleString("en-US")} accepted · {key.errors.toLocaleString("en-US")} errors
+                  {key.accepted.toLocaleString("en-US")} accepted
                   {limited && ` · ${key.sampled.toLocaleString("en-US")} sampled`}
                 </span>
               </div>

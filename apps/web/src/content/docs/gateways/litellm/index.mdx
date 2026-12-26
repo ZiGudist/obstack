@@ -49,9 +49,11 @@ where LiteLLM runs.
    export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
    ```
 
-Do not leave out `USE_OTEL_LITELLM_REQUEST_SPAN`. Without it, LiteLLM can write its
-calls onto the span around them. When your app makes two calls inside one span,
-only the last one is left, and obstack never receives the first.
+Do not leave out `USE_OTEL_LITELLM_REQUEST_SPAN`. LiteLLM leaves it off to keep
+traces flat: a call made inside another span is written onto that span. That works
+for one call. When your app makes two calls inside one span, only the last one is
+left, and obstack never receives the first. If you build LiteLLM's
+`OpenTelemetryConfig` in code, `always_create_request_span=True` does the same.
 
 ## What you see
 

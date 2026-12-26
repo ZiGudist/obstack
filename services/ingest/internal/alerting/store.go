@@ -75,7 +75,11 @@ func (s postgresStore) read(ctx context.Context, limit time.Duration, do func(tx
 // pgMetricSQL is metricSQL. The rollup is always merged here, so one level is
 // enough: a gauge's average is its sum over its count, whatever the grouping. For
 // `last` the points are the newest one of each series, and nothing else is read.
-func pgMetricSQL(c Condition) string {
+//
+// The points are looked up series by series, and OFFSET 0 (or a LIMIT) is what keeps
+// Postgres from making a plain join of it: metrics.ts says what that join did in a new
+// workspace.
+func pgMetricSQL(c Condition, fromHistory bool) string {
 	mostValues, points := "", "OFFSET 0"
 	if c.Agg == "last" {
 		points = "ORDER BY bucket DESC LIMIT 1"
@@ -87,7 +91,8 @@ func pgMetricSQL(c Condition) string {
  ORDER BY cardinality(p.hist_counts) > 0 DESC, sum(p.h_count) DESC, cardinality(p.hist_counts)
  LIMIT 1`
 	}
-	return `
+	history, ofSeries := pgWindowSQL("s", "telemetry.interval_start(telemetry.seconds_ago($4), 1)", fromHistory)
+	return history + `
 SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(min(p.gauge_min), 0),
        coalesce(max(p.gauge_max), 0),
@@ -99,13 +104,36 @@ SELECT coalesce(sum(p.sum_delta), 0),
        coalesce(sum(p.h_count), 0),
        coalesce((array_agg(s.unit ORDER BY s.last_seen DESC))[1], ''),
        count(DISTINCT p.series_hash)
-` + pgPointsSQL("telemetry.interval_start(telemetry.seconds_ago($4), 1)", points, len(c.Filters)) + mostValues
+  FROM telemetry.metric_series s
+ CROSS JOIN LATERAL (` + ofSeries + `
+	` + points + `) p
+ WHERE s.workspace_id = $1
+   AND s.name = $2
+   AND s.type = $3::text::telemetry.metric_type` + pgFilterSQL(len(c.Filters)) + mostValues
 }
 
-// pgPointsSQL is the points of a condition's series, p and s, from a time on. They
-// are looked up series by series, and OFFSET 0 (or a LIMIT) is what keeps Postgres
-// from making a plain join of it: metrics.ts says what that join did in a new
-// workspace.
+// historyFrom is the shortest window, in seconds, of which the whole intervals of five
+// minutes are read from the history that ingest makes of the minutes (metric_points_5m).
+//
+// Both ends stay minutes: up to four before the first whole interval, and those of the
+// last ten or so that are not in the history yet. So an hour is about 20 rows of a series
+// and not 60, and half an hour is 15 and not 30, for two more looks into an index. A
+// quarter of an hour has one or two whole intervals: those few rows less are more pages
+// to read than its minutes alone.
+const historyFrom = 30 * 60
+
+// readsHistory leaves out the rules on the last reading. They need one row of each series.
+func readsHistory(c Condition, window uint32) bool { return window >= historyFrom && c.Agg != "last" }
+
+// pgWindowSQL is the points of a window that starts at since, of the one series that the
+// statement around it calls ofSeries. With them comes what goes in front of that statement:
+// where the history begins and ends, read once, so that no interval is missing or counted
+// twice when the job that fills it ends meanwhile. Without a history yet, or with one that
+// is behind the window, all of it is minutes.
+//
+// The answers are those of the minutes, with one exception. A row of the history has the
+// counts of one kind of histogram. A series that sends another kind for the first time has
+// both in one interval, and a percentile then goes without the fewer ones.
 //
 // A read of a series' points ends at its last_seen, here and in the other statements
 // that start at some time and go on to the newest. A point can be up to 7 days ahead of
@@ -113,16 +141,26 @@ SELECT coalesce(sum(p.sum_delta), 0),
 // end every series is looked up in all of them: on an hour of 4,320 series that was a
 // quarter of the pages read. No answer changes, because no point of a series is newer
 // than its last_seen: the writer sets both in one statement (pgtelemetry/metrics.sql).
-func pgPointsSQL(since, points string, filterCount int) string {
-	return `  FROM telemetry.metric_series s
- CROSS JOIN LATERAL (
-	SELECT * FROM telemetry.metric_points_1m
-	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
-	   AND bucket >= ` + since + ` AND bucket <= s.last_seen
-	` + points + `) p
- WHERE s.workspace_id = $1
-   AND s.name = $2
-   AND s.type = $3::text::telemetry.metric_type` + pgFilterSQL(filterCount)
+func pgWindowSQL(ofSeries, since string, fromHistory bool) (history, points string) {
+	// Each part says since when the window is, so that Postgres leaves out the days before.
+	part := func(table, bounds string) string {
+		return `
+	SELECT series_hash, bucket, sum_delta, points, gauge_min, gauge_max, gauge_last, h_sum, h_count, bounds, hist_counts
+	  FROM telemetry.` + table + `
+	 WHERE workspace_id = ` + ofSeries + `.workspace_id AND series_hash = ` + ofSeries + `.series_hash
+	   AND bucket >= ` + since + bounds
+	}
+	newest := " AND bucket <= " + ofSeries + ".last_seen"
+	if !fromHistory {
+		return "", part("metric_points_1m", newest)
+	}
+	return `
+WITH history AS MATERIALIZED (
+	SELECT since, greatest(since, telemetry.history_until(5)) AS until
+	  FROM telemetry.interval_start(` + since + ` + 5 * 60000000000 - 1, 5) AS since
+)`, part("metric_points_1m", " AND bucket < (SELECT since FROM history)") + `
+	 UNION ALL` + part("metric_points_5m", " AND bucket >= (SELECT since FROM history) AND bucket < (SELECT until FROM history)") + `
+	 UNION ALL` + part("metric_points_1m", " AND bucket >= (SELECT until FROM history)"+newest)
 }
 
 // pgFilterSQL is filterSQL, for a statement whose own four parameters come first.
@@ -137,7 +175,7 @@ func pgFilterSQL(filterCount int) string {
 
 func (s postgresStore) metric(ctx context.Context, workspaceID string, c Condition, filterKeys []string, window uint32) (row metricRow, err error) {
 	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, pgMetricSQL(c), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
+		return tx.QueryRow(ctx, pgMetricSQL(c, readsHistory(c, window)), metricArgs(workspaceID, c, filterKeys, int64(window))...).Scan(
 			&row.SumDelta, &row.GaugeMin, &row.GaugeMax, &row.GaugeAvg, &row.GaugeLast,
 			&row.Bounds, &row.HistCounts, &row.HSum, &row.HCount, &row.Unit, &row.SeriesCount)
 	})

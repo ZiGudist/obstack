@@ -151,7 +151,7 @@ SELECT coalesce(array_agg(s.series_hash ORDER BY s.series_hash), '{}'),
 
 	// Only the bucket is read, which the key has, so that a series costs a few pages
 	// of the index where the rows would cost one page each. The series are read for
-	// where their points end (pgPointsSQL).
+	// where their points end (pgWindowSQL).
 	pgArrivalMinutesSQL = `
 SELECT coalesce(array_agg(DISTINCT p.bucket / 60000000000), '{}')
   FROM telemetry.metric_series s

@@ -255,6 +255,11 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   charts read the minutes and get slower, and no minute is deleted until it has caught
   up: watch the storage then. A point that comes late changes its quarter of an hour at
   the next run, up to 90 days back.
+- **An alert rule on 30 minutes or an hour of a metric sees a late point later.** It reads
+  values of five minutes, which the same job makes, and the minutes only at both ends. A
+  point that arrives 5 minutes late or more can miss the first of these, and counts from
+  the job's next run on. Rules on a shorter window, and those on the last value, count it
+  at once.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.

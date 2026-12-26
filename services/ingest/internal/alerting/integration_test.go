@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/history"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
@@ -739,9 +740,9 @@ func TestPostgresLooksPointsUpByTheirSeries(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		"the rule":                           {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}), []any{unknown, "cpu", "gauge", int64(900)}},
-		"a rule on the last reading":         {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}), []any{unknown, "cpu", "gauge", int64(900)}},
-		"a rule on a percentile":             {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}), []any{unknown, "cpu", "gauge", int64(900)}},
+		"the rule":                           {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}, false), []any{unknown, "cpu", "gauge", int64(900)}},
+		"a rule on the last reading":         {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}, false), []any{unknown, "cpu", "gauge", int64(900)}},
+		"a rule on a percentile":             {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}, false), []any{unknown, "cpu", "gauge", int64(900)}},
 		"the minutes of the silence check":   {pgArrivalMinutesSQL, []any{unknown, series, int64(0)}},
 		"the open gaps of the silence check": {pgSendersSQL, []any{unknown, series, []int64{0}, []int64{10}}},
 	} {
@@ -793,6 +794,9 @@ func TestPostgresLooksIntoNoDayAhead(t *testing.T) {
 	now := storeNow(ctx, t, store)
 	seedServersThatSent(ctx, t, store, ws, sending, 20, 1, now, 0, 10)
 	seedServersThatSent(ctx, t, store, stopped, sending, 20, 1, now, 30, 600)
+	if err := history.New(store.PG).Fill(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	var sofar []string
 	if err := store.PG.QueryRow(ctx, `
@@ -803,15 +807,18 @@ func TestPostgresLooksIntoNoDayAhead(t *testing.T) {
 
 	each := groupedCondition(t, "gauge", "max", ">", 1, nil, "host.name")
 	quiet := pgQuiet(stopped, each, 300, []string{})
-	groups, started := pgGroups(ws, each, 300, []string{}), pgNewGroups(ws, each, now/60-60)
+	hour := pgGroups(ws, each, 3600, true, []string{})
+	groups, started := pgGroups(ws, each, 300, false, []string{}), pgNewGroups(ws, each, now/60-60)
 	for name, read := range map[string]struct {
 		sql  string
 		args []any
 	}{
-		"a rule":                      {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}), []any{ws, sending, "gauge", int64(300)}},
-		"a rule on the last reading":  {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}), []any{ws, sending, "gauge", int64(300)}},
-		"a rule on a percentile":      {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}), []any{ws, sending, "gauge", int64(300)}},
+		"a rule":                      {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}, false), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on the last reading":  {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}, false), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on a percentile":      {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}, false), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on an hour":           {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}, true), []any{ws, sending, "gauge", int64(3600)}},
 		"a rule on groups":            {groups.String(), groups.args},
+		"a rule on an hour of groups": {hour.String(), hour.args},
 		"when a few series sent":      {pgArrivalMinutesSQL, []any{ws, []int64{1001, 2001}, now/60 - 1440}},
 		"who sent in a gap":           {pgSendersSQL, []any{ws, []int64{1001, 2001}, []int64{now/60 - 60}, []int64{now / 60}}},
 		"the quiet groups":            {quiet.String(), quiet.args},

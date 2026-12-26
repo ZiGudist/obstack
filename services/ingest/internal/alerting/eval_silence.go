@@ -303,7 +303,7 @@ func pgRuns(ctx context.Context, tx pgx.Tx, workspaceID string, of []look) (map[
 
 // pgNewGroups looks for the first point of a group only where none of its series has one
 // from before since, so that read begins there. It ends at the group's newest point
-// (pgPointsSQL).
+// (pgWindowSQL).
 func pgNewGroups(workspaceID string, c Condition, since int64) *statement {
 	s := &statement{numbered: true}
 	s.add(`

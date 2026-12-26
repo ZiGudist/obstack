@@ -305,7 +305,7 @@ func TestPostgresLooksThePointsOfGroupsUpByTheirSeries(t *testing.T) {
 	}
 	seedServers(ctx, t, store, unknown, "it.each.gauge", 200, 1)
 
-	read := pgGroups(unknown, groupedCondition(t, "gauge", "max", ">", 1, nil, "host.name"), 900, []string{"a"})
+	read := pgGroups(unknown, groupedCondition(t, "gauge", "max", ">", 1, nil, "host.name"), 900, false, []string{"a"})
 	rows, err := store.PG.Query(ctx, "EXPLAIN "+read.String(), read.args...)
 	if err != nil {
 		t.Fatal(err)

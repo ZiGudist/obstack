@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -81,6 +82,11 @@ func (s *statement) add(sql string, args ...any) {
 		sql = after
 	}
 	s.WriteString(sql)
+}
+
+// addTimes writes a piece in which each ? is the same value.
+func (s *statement) addTimes(sql string, arg any) {
+	s.add(sql, slices.Repeat([]any{arg}, strings.Count(sql, "?"))...)
 }
 
 // groupColumns is what the aggregation of a condition needs of one series, and then the
@@ -241,11 +247,13 @@ func (s clickhouseStore) groups(ctx context.Context, workspaceID string, c Condi
 }
 
 // pgGroups is chGroups. The points are looked up and added up series by series, which the
-// lateral aggregate makes sure of (pgPointsSQL); it has a row for a series without points
+// lateral aggregate makes sure of (pgMetricSQL); it has a row for a series without points
 // too, and that one is not there.
-func pgGroups(workspaceID string, c Condition, window uint32, told []string) *statement {
+func pgGroups(workspaceID string, c Condition, window uint32, fromHistory bool, told []string) *statement {
 	ofSeries, value := pgGroupColumns(c)
+	history, points := pgWindowSQL("series", "telemetry.interval_start(telemetry.seconds_ago(?), 1)", fromHistory)
 	s := &statement{numbered: true}
+	s.addTimes(history, int64(window))
 	s.add(`
 SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
   FROM (
@@ -260,12 +268,11 @@ SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
 	s.add(`
 		  ) AS series
 		 CROSS JOIN LATERAL (
-			SELECT `+ofSeries+`
-			  FROM telemetry.metric_points_1m
-			 WHERE workspace_id = series.workspace_id
-			   AND series_hash = series.series_hash
-			   AND bucket >= telemetry.interval_start(telemetry.seconds_ago(?), 1)
-			   AND bucket <= series.last_seen
+			SELECT ` + ofSeries + `
+			  FROM (`)
+	s.addTimes(points, int64(window))
+	s.add(`
+			  ) AS stored
 			HAVING count(*) > 0
 		 ) AS point
 		 GROUP BY labels
@@ -273,12 +280,12 @@ SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
   ) AS judged
  WHERE is_over OR is_told
  ORDER BY is_told DESC, value `+worstLast(c.Op)+` NULLS LAST
- LIMIT ?`, int64(window), int64(maxFiring+len(told)))
+ LIMIT ?`, int64(maxFiring+len(told)))
 	return s
 }
 
 func (s postgresStore) groups(ctx context.Context, workspaceID string, c Condition, window uint32, told []string) (groups []groupRow, err error) {
-	read := pgGroups(workspaceID, c, window, told)
+	read := pgGroups(workspaceID, c, window, readsHistory(c, window), told)
 	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, read.String(), read.args...)
 		if err != nil {

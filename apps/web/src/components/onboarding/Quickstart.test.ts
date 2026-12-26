@@ -472,6 +472,9 @@ test("the public quickstart sends hosted sign-ups to the snippets in their works
   try {
     delete process.env.OBSTACK_APP_ORIGIN;
     assert.ok(!said().includes("Did you sign up on"), "an install of one's own has no other host to name");
+    // The hosted app renders this arm: its reader has to hear it before the first command.
+    assert.ok(said().includes("Is yours anywhere else?"));
+    assert.ok(said().indexOf("Is yours anywhere else?") < said().indexOf("OTEL_EXPORTER_OTLP"), "it comes after the snippets");
     process.env.OBSTACK_APP_ORIGIN = "https://app.example.test";
     const page = said();
     assert.ok(page.includes("Did you sign up on") && page.includes("app.example.test"));

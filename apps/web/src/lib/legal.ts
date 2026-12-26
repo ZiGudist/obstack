@@ -4,8 +4,9 @@ import { CONTACT_EMAIL } from "./community";
 /**
  * The host of the app that we run. It is written here and is not a setting: `/terms` is
  * a contract with us, so an app at any other address may not show it as its own.
+ * `server/ingest-endpoint.ts` knows our own demo by it too.
  */
-const OUR_APP = "app.obstack.dev";
+export const OUR_APP = "app.obstack.dev";
 
 /**
  * Whether this build shows `/terms` and `/privacy`, and links to them. Two things decide:

@@ -64,7 +64,7 @@ function onClick(event: MouseEvent) {
   const place = /^\/app(\/|$)/.test(location.pathname) ? "demo" : PLACE_OF.find(([part]) => link.closest(part))?.[1];
   if (!place) return;
   const href = link.getAttribute("href");
-  if (href?.endsWith("/signup")) sendEvent("Sign-up clicked", { place });
+  if (href && /\/signup(\?|$)/.test(href)) sendEvent("Sign-up clicked", { place });
   if (href === GITHUB_URL) sendEvent("Community link clicked", { which: "GitHub", place });
   if (href === DISCORD_URL) sendEvent("Community link clicked", { which: "Discord", place });
 }

@@ -33,11 +33,14 @@ test("the mock trace link and its timer live in this component", () => {
 
 test("only the page's mock branch reaches this module", () => {
   assert.match(page, /import \{ DemoArrival \} from "@\/components\/onboarding\/DemoArrival";/);
-  const mockBranch = page.slice(page.indexOf('if (dataMode !== "live")'));
-  const live = mockBranch.slice(mockBranch.indexOf("\n"));
-  assert.ok(
-    mockBranch.startsWith('if (dataMode !== "live") return <Quickstart guideUrl={guideUrl} demoArrival={<DemoArrival />} />;'),
+  const mockStart = page.indexOf('if (dataMode !== "live") {');
+  const mockEnd = page.indexOf("\n  }\n", mockStart);
+  assert.ok(mockStart > 0 && mockEnd > mockStart, "the mock branch is not where it was");
+  assert.match(
+    page.slice(mockStart, mockEnd),
+    /return \(\s*<Quickstart[^;]*demoArrival=\{<DemoArrival /,
     "the demo panel is handed to Quickstart from the mock branch",
   );
+  const live = page.slice(mockEnd);
   assert.equal(live.includes("DemoArrival"), false, "the live render must not name the demo panel");
 });

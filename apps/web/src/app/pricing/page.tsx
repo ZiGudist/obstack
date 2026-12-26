@@ -112,12 +112,13 @@ export default function PricingPage() {
             </p>
           </Plan>
           <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" items={included(pro)}>
-            <Link href={appHref("/signup")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
+            <Link href={appHref("/signup?next=billing")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
               Sign up, then upgrade
             </Link>
             <p className={NOTE}>
               Signed up already? Open{" "}
-              <Link href={appHref("/app/settings")} className={LINK}>
+              {/* Not the settings page itself: signed out, it leads to a sign-in that forgets where to go. */}
+              <Link href={appHref("/login?next=billing")} className={LINK}>
                 Settings
               </Link>
               , then Billing &amp; usage, and press Upgrade to Pro.

@@ -51,16 +51,24 @@ export function QuickstartSnippets() {
     http: null,
     grpc: OTLP_GRPC_ENDPOINT,
   }).find((tab) => tab.absence !== null)?.absence;
-  // The website sends its sign-ups to another host, and that host has another address.
+  // The website sends its sign-ups to another host, and that host has another address. The app
+  // itself says it too, and before the commands: our hosted one is not on the reader's computer
+  // either, and this is the page it opens for a trace that did not arrive.
   const host = appHost();
 
   return (
     <>
-      {host && (
+      {host ? (
         <p className={P}>
           <strong className="text-ink">Did you sign up on {host}?</strong> Then take the snippets from
           the quickstart in your workspace. They have its address and your key. The ones below send to{" "}
           <code className={CODE}>{OTLP_HTTP_ENDPOINT}</code>, which is your own computer.
+        </p>
+      ) : (
+        <p className={P}>
+          The ones below send to <code className={CODE}>{OTLP_HTTP_ENDPOINT}</code>, for an obstack on
+          your own computer. <strong className="text-ink">Is yours anywhere else?</strong> Then take the
+          snippets from the quickstart in your workspace. They have its address and your key.
         </p>
       )}
       {tabs.map((tab) => (
@@ -73,11 +81,6 @@ export function QuickstartSnippets() {
           )}
         </section>
       ))}
-      <p className={P}>
-        Those addresses are the ones a compose install publishes on the machine it runs on; your
-        deployment&apos;s own endpoint is on the in-app quickstart, which fills the key slot in as
-        well.
-      </p>
       <h3 className={H3}>If your deployment publishes gRPC only</h3>
       <p className={P}>
         The two SDKs export OTLP over HTTP. Where an operator has published the gRPC port and not the

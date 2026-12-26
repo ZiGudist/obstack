@@ -1424,6 +1424,6 @@ test("(g') the built landing page calls /app what this build's /app is", (t) => 
     assert.equal(text.match(/creates your (own )?workspace here/g)?.length, 2, "the live page does not say a signup lands here");
     assert.deepEqual(foldedHits(text, [HOSTING_ARM_CLAIM]), [], "the live page sends the reader to an obstack of their own");
   }
-  if (mock) assert.match(visible, /No sign-up needed/, "the demo is linked and the page never says it needs no account");
+  if (mock) assert.match(visible, /The demo needs no sign-up/, "the demo is linked and the page never says it needs no account");
   else assert.doesNotMatch(visible, /\bdemo\b/i, "the live build's landing page talks about a demo it does not serve");
 });

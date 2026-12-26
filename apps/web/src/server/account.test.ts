@@ -493,5 +493,5 @@ test("/login has two states, and the one with the form is the one after the ques
   assert.ok(after, "the page no longer asks");
   assert.ok(before.includes('if (dataMode === "mock") {'), "the demo has no database to ask");
   const [first, form] = after.split("<form action={logIn}");
-  assert.ok(first.includes('<Link href="/signup"') && form.includes('name="password"'));
+  assert.ok(first.includes('<Link href={withNext("/signup", next)}') && form.includes('name="password"'));
 });

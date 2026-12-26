@@ -95,7 +95,11 @@ ANTHROPIC_API_KEY=... npx tsx --conditions react-server src/ee/fixes/setup.ts
 
 Run it again after a change to `fixes/setup.ts` or `fixes/prompt.ts`: it brings the same two up
 to date and makes no second pair. The key must belong to the same workspace as the one the app
-uses. Set a monthly spending limit for that workspace at the provider.
+uses.
+
+Make a workspace of its own for it at the provider, and set a monthly spending limit there. Do not
+use the default workspace: the provider says that a limit on that one may not count or stop what
+hosted agents use.
 
 ## 3. Set the environment variables
 

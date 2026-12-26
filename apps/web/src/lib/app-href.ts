@@ -23,11 +23,12 @@ import "server-only";
  * Unset — the default, and every deployment before S5 — yields the path
  * unchanged, so a single-host obstack links to itself exactly as it always did.
  *
- * Scope is the three "Create your workspace" buttons, deliberately (D329) —
- * the nav's, the hero's and the closing CTA's; `app-href.test.ts` counts them
+ * Scope is the four "Create your workspace" buttons, deliberately (D329) —
+ * the nav's, the hero's, the free plan's and the closing CTA's — and Pro's
+ * beside the free plan's; `app-href.test.ts` counts them
  * against the page so this sentence cannot drift again (it said "two" for a
  * sprint after the hero grew its own). Three other callers: `/pricing`, for its sign-up
- * and settings links, "Sign up" in the top bar of the other public pages, and the prompt for coding agents (`agent-prompt.ts`), whose guide
+ * and sign-in links, "Sign up" in the top bar of the other public pages, and the prompt for coding agents (`agent-prompt.ts`), whose guide
  * only the running app can serve. The auth pages' own LINKS stay same-host
  * because their prose is about THIS deployment ("there is nothing here to sign
  * in to"). The half of that prose which turned false the day obstack got a
@@ -41,7 +42,7 @@ import "server-only";
  * `https://app.obstack.dev//signup` (a protocol-relative-looking double slash
  * that some proxies rewrite and every reader mistrusts), and a scheme-less
  * `app.obstack.dev` yields `app.obstack.dev/signup` — a RELATIVE href, so the
- * three buttons below would resolve against the marketing host and land back on
+ * buttons below would resolve against the marketing host and land back on
  * the dead-end `/signup` this helper exists to route around. Neither is visible
  * in a diff or in a rendered smoke check; both are trivially visible to
  * `new URL()`. So the build refuses: a malformed origin throws while the page

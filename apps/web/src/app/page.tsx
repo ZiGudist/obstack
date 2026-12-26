@@ -93,7 +93,7 @@ const demo =
   dataMode === "mock"
     ? {
         link: "Try the demo",
-        note: `No sign-up needed. The demo is the real interface, filled with ${SAMPLE_COPY}.`,
+        note: `A workspace is free and needs no card. The demo needs no sign-up: it is the real interface, filled with ${SAMPLE_COPY}.`,
         trace: "Open this run in the demo",
         infra: "Open Infrastructure in the demo",
         screens: "Open in the demo:",
@@ -410,6 +410,8 @@ export default function Landing() {
                 price: "$0",
                 per: "",
                 items: ["50k events/mo", "3,000 active metric series", "7-day retention"],
+                button: "Create your workspace",
+                to: "/signup",
               },
               {
                 name: "Pro",
@@ -417,6 +419,9 @@ export default function Landing() {
                 per: "/mo",
                 hot: true,
                 items: ["1M events/mo", "25,000 active metric series", "30-day retention"],
+                // As on `/pricing`, and it ends on the page with the upgrade (`lib/after-sign-in.ts`).
+                button: "Sign up, then upgrade",
+                to: "/signup?next=billing",
               },
               {
                 name: "Scale",
@@ -463,6 +468,15 @@ export default function Landing() {
                       </li>
                     ))}
                   </ul>
+                  {t.to && (
+                    <Link
+                      href={appHref(t.to)}
+                      className="descent-button glass glass-press"
+                      data-size="small"
+                    >
+                      {t.button}
+                    </Link>
+                  )}
                 </div>
               ))}
             </div>

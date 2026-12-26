@@ -158,15 +158,23 @@ test("the scope the docblocks claim is the scope the page gives this helper", ()
 
   const wrapped = [...page.matchAll(/href=\{appHref\("([^"]+)"\)\}/g)].map((m) => m[1]);
   assert.deepEqual(wrapped, ["/signup", "/signup", "/signup"], "the set of cross-host links on / changed");
+  // The plans' buttons are one link in a loop, and each plan names its own.
+  assert.match(page, /href=\{appHref\(t\.to\)\}/, "a plan's button stays on the website, which has no accounts");
+  const plans = [...page.matchAll(/button: "([^"]+)",\s+to: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(plans, [
+    ["Create your workspace", "/signup"],
+    ["Sign up, then upgrade", "/signup?next=billing"],
+  ]);
+  const buttons = wrapped.length + 1;
   assert.equal(
     page.split("Create your workspace").length - 1,
-    wrapped.length,
+    buttons,
     "a `Create your workspace` button is not wrapped in appHref, or a wrapped link is not that button",
   );
 
   const WORDS = ["no", "one", "two", "three", "four", "five"];
-  const spelled = WORDS[wrapped.length];
-  assert.ok(spelled, `${wrapped.length} buttons — spell it in WORDS above and update both docblocks`);
+  const spelled = WORDS[buttons];
+  assert.ok(spelled, `${buttons} buttons — spell it in WORDS above and update both docblocks`);
   for (const [name, file] of [
     ["lib/app-href.ts", path.join(HERE, "app-href.ts")],
     ["apps/web/Dockerfile", path.join(HERE, "../../Dockerfile")],

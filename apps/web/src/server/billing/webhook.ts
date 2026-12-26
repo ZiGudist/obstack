@@ -1,5 +1,5 @@
 import "server-only";
-import { PLAN_FREE, PLAN_PRO, type WebhookEvent } from "./types";
+import type { WebhookEvent } from "./types";
 
 /**
  * D169's consumed set, as one table and one total function. Both
@@ -22,7 +22,11 @@ import { PLAN_FREE, PLAN_PRO, type WebhookEvent } from "./types";
  * bodies of the same shape.
  */
 
-/** A subscription in any of these states means the workspace is on `pro`. */
+/**
+ * After any of these somebody may be paying. WHAT for is not read from here: the
+ * delivery is a doorbell, and the plan is the product that Polar names when it is
+ * asked (`polar.ts`). A change of plan arrives as `subscription.updated`.
+ */
 const SUBSCRIPTION_ACTIVE = new Set([
   "subscription.created",
   "subscription.updated",
@@ -31,7 +35,7 @@ const SUBSCRIPTION_ACTIVE = new Set([
 ]);
 
 /**
- * And these two put it back on `free`. `subscription.past_due` is deliberately
+ * And these two can put a workspace back on `free`. `subscription.past_due` is deliberately
  * in NEITHER set: Polar is the merchant of record and owns dunning, so a past-due
  * subscription keeps its entitlements and the revocation that follows — if it
  * follows — is the cutoff (D169).
@@ -103,9 +107,6 @@ export function normalizeWebhook(payload: unknown): WebhookEvent {
         consumed: "plan",
         type,
         workspaceId,
-        planId: active ? PLAN_PRO : PLAN_FREE,
-        customerId: stringField(data, "customer_id"),
-        subscriptionId,
       };
     }
     // Somebody may have paid and got nothing: a subscription sold outside the

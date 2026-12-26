@@ -51,13 +51,15 @@ export const SETTINGS_ERRORS = {
   "override-price-invalid": `Each price is US dollars per million tokens: a number from 0 to ${PRICE_PER_MTOK_MAX.toLocaleString("en-US")}.`,
   "override-limit": `This workspace already has ${OVERRIDE_MAX} price overrides, which is the most it can hold. Remove one to add another.`,
   "override-not-found": "That override isn't one of this workspace's. The list below is the current one.",
-  "checkout-not-open": "Pro isn't open for payment yet. Nothing was charged.",
+  "checkout-not-open": "That plan isn't open for payment yet. Nothing was charged.",
   "checkout-failed": "We couldn't open the payment page. Nothing was charged. Please try again in a minute.",
   "checkout-unconfirmed":
     "We couldn't confirm that checkout, so your plan is unchanged for now. If you paid, it changes once Polar confirms it: reload this page in a minute.",
   "portal-failed":
     "We couldn't open your subscription page. Your plan hasn't changed. Try again in a minute, or use the link in the email Polar sent you.",
   "portal-not-owner": "Only the organization's owner can manage the subscription.",
+  "plan-unknown":
+    "This workspace already has a subscription at Polar, and we can't tell which plan it pays for. Nothing was charged now, and your plan hasn't changed.",
   "settings-failed": "That didn't work. Please try again.",
 } as const;
 
@@ -90,6 +92,7 @@ const BILLING_ERRORS: ReadonlySet<string> = new Set<SettingsErrorCode>([
   "checkout-unconfirmed",
   "portal-failed",
   "portal-not-owner",
+  "plan-unknown",
 ]);
 
 /**

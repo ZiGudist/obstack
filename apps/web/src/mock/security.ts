@@ -92,5 +92,5 @@ export const redactionRules = [
  * not do is left out here. The docs list it (`what-obstack-does-not-do`).
  */
 export const complianceItems = [
-  { control: "Retention", status: "ok", detail: "7 days on Free, 30 days on Pro, then deleted" },
+  { control: "Retention", status: "ok", detail: "7 days on Free, 30 days on Pro and Scale, then deleted" },
 ];

@@ -768,11 +768,6 @@
   line-height: 1.1;
   color: #fff;
 }
-.plans .plan-price[data-planned] {
-  font-variation-settings: "wdth" 60;
-  font-weight: 400;
-  color: #a3a9d6;
-}
 .plans .plan-price span {
   font-family: var(--font-sans);
   font-size: 1rem;

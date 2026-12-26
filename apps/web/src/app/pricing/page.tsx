@@ -5,7 +5,7 @@ import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
 import { legalPagesLive } from "@/lib/legal";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
-import { HOSTED_PLANS, type PlanNumbers } from "@/lib/plans";
+import { HOSTED_PLANS, shortNumber, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
 
@@ -18,13 +18,14 @@ import { SERIES_CAP } from "@/server/plan-limits";
  * the product has none of them to point at.
  */
 
-const { free, pro } = HOSTED_PLANS;
+const { free, pro, scale } = HOSTED_PLANS;
 const n = (value: number) => value.toLocaleString("en-US");
 
 export const metadata = pageMetadata({
   title: "Pricing — obstack",
   description:
-    `Hosted obstack is $${free.priceUsd} on Free and $${pro.priceUsd} a month on Pro. Running it yourself is free. ` +
+    `Hosted obstack is $${free.priceUsd} on Free, $${pro.priceUsd} a month on Pro and $${scale.priceUsd} on Scale. ` +
+    "Running it yourself is free. " +
     "What an event is, what happens at a limit, and how long data is kept.",
   path: "/pricing",
 });
@@ -35,24 +36,25 @@ const included = (plan: PlanNumbers) => [
   `${plan.retentionDays} days of data`,
 ];
 
-/** The plans line by line: Free, Pro and an install of your own. */
-const rows: [string, string, string, string][] = [
-  ["Price a month", `$${free.priceUsd}`, `$${pro.priceUsd}`, "$0"],
-  ["Events a month", n(free.events), n(pro.events), "no limit"],
-  ["Active metric series", n(free.series), n(pro.series), n(SERIES_CAP)],
-  ["Days of data", n(free.retentionDays), n(pro.retentionDays), "1 to 90"],
-  ["Explain runs a month", n(free.explainRuns), n(pro.explainRuns), "no limit"],
+/** The plans line by line: Free, Pro, Scale and an install of your own. */
+const rows: [string, ...(number | string)[]][] = [
+  ["Price a month", ...[free, pro, scale].map((plan) => `$${plan.priceUsd}`), "$0"],
+  ["Events a month", free.events, pro.events, scale.events, "no limit"],
+  ["Active metric series", free.series, pro.series, scale.series, SERIES_CAP],
+  ["Days of data", free.retentionDays, pro.retentionDays, scale.retentionDays, "1 to 90"],
+  ["Explain runs a month", free.explainRuns, pro.explainRuns, scale.explainRuns, "no limit"],
 ];
 
 const LINK = "text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current";
-const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium";
-/** Three lines high beside each other, so that the three buttons stand in one row. */
-const NOTE = "mt-2.5 text-[13px] leading-relaxed text-mid md:min-h-16";
+/** Four cards beside each other are narrow: the words of a button still fit in one line. */
+const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium lg:px-1";
+/** As high as the longest one beside it, so that the buttons of a row stand in one line. */
+const NOTE = "mt-2.5 text-[13px] leading-relaxed text-mid sm:min-h-16 lg:min-h-21";
 const HEADING = "font-display text-[19px] font-semibold text-ink";
 
 function Plan(props: { name: string; price: string; per: string; items: string[]; main?: boolean; children: ReactNode }) {
   return (
-    <section className={`flex flex-col rounded-lg border bg-surface p-5 ${props.main ? "border-mid" : "border-line"}`}>
+    <section className={`flex flex-col rounded-lg border bg-surface p-5 lg:px-4 ${props.main ? "border-mid" : "border-line"}`}>
       <h2 className="text-[16px] font-semibold text-ink">{props.name}</h2>
       <p className="mt-1 text-[13.5px] text-mid">
         <span className="font-display text-[34px] leading-tight font-bold text-ink">{props.price}</span> {props.per}
@@ -67,6 +69,36 @@ function Plan(props: { name: string; price: string; per: string; items: string[]
       </ul>
       <div className="mt-auto">{props.children}</div>
     </section>
+  );
+}
+
+/** The way to a paid plan. It is the same for each: nobody pays before there is a workspace. */
+function Upgrade({ name }: { name: string }) {
+  return (
+    <>
+      <Link href={appHref("/signup?next=billing")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
+        Sign up, then upgrade
+      </Link>
+      <p className={NOTE}>
+        Signed up already? Open{" "}
+        {/* Not the settings page itself: signed out, it leads to a sign-in that forgets where to go. */}
+        <Link href={appHref("/login?next=billing")} className={LINK}>
+          Settings
+        </Link>
+        , then Billing &amp; usage, and press Upgrade to {name}.
+      </p>
+    </>
+  );
+}
+
+/** A number of the table. Five columns have no room for "5,000,000" on a phone, so it reads "5M" there. */
+function Amount({ value }: { value: number | string }) {
+  if (typeof value === "string" || shortNumber(value) === n(value)) return value;
+  return (
+    <>
+      <span className="sm:hidden">{shortNumber(value)}</span>
+      <span className="max-sm:hidden">{n(value)}</span>
+    </>
   );
 }
 
@@ -95,11 +127,12 @@ export default function PricingPage() {
       <main id="pricing" className="mx-auto w-full max-w-4xl flex-1 px-5 py-12">
         <h1 className="font-display text-[28px] font-bold text-ink">Pricing</h1>
         <p className="mt-2 max-w-[65ch] text-[14.5px] leading-relaxed text-mid">
-          We host obstack for you on Free or on Pro. Or you run it yourself for nothing. A plan is for one workspace, and
-          there is no price per person.
+          We host obstack for you on Free, Pro or Scale. Or you run it yourself for nothing. A plan is for one workspace,
+          and there is no price per person. Scale is Pro for more events: it takes as many metric series and keeps data for
+          as long.
         </p>
 
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Plan name="Free" price={`$${free.priceUsd}`} per="a month" items={included(free)} main>
             <Link
               href={appHref("/signup")}
@@ -113,17 +146,10 @@ export default function PricingPage() {
             </p>
           </Plan>
           <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" items={included(pro)}>
-            <Link href={appHref("/signup?next=billing")} className={`${BUTTON} border-line-strong text-ink hover:bg-raised`}>
-              Sign up, then upgrade
-            </Link>
-            <p className={NOTE}>
-              Signed up already? Open{" "}
-              {/* Not the settings page itself: signed out, it leads to a sign-in that forgets where to go. */}
-              <Link href={appHref("/login?next=billing")} className={LINK}>
-                Settings
-              </Link>
-              , then Billing &amp; usage, and press Upgrade to Pro.
-            </p>
+            <Upgrade name="Pro" />
+          </Plan>
+          <Plan name="Scale" price={`$${scale.priceUsd}`} per="a month" items={included(scale)}>
+            <Upgrade name="Scale" />
           </Plan>
           <Plan
             name="Run it yourself"
@@ -150,7 +176,7 @@ export default function PricingPage() {
             <thead>
               <tr className="border-b border-line-strong text-right text-ink">
                 <td />
-                {["Free", "Pro", "Your own"].map((name) => (
+                {["Free", "Pro", "Scale", "Your own"].map((name) => (
                   <th key={name} scope="col" className="py-2 pl-2 text-right font-semibold">
                     {name}
                   </th>
@@ -165,7 +191,7 @@ export default function PricingPage() {
                   </th>
                   {cells.map((cell, i) => (
                     <td key={i} className="py-2.5 pl-2 text-ink tabular-nums">
-                      {cell}
+                      <Amount value={cell} />
                     </td>
                   ))}
                 </tr>
@@ -205,8 +231,8 @@ export default function PricingPage() {
 
         <Part id="retention" title="How long data is kept">
           <p>
-            Traces, logs and metrics stay for {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. What is
-            older is deleted once a day. The plan you have today decides: an upgrade also keeps what is already there for
+            Traces, logs and metrics stay for {free.retentionDays} days on Free and {pro.retentionDays} days on Pro and
+            on Scale. What is older is deleted once a day. The plan you have today decides: an upgrade also keeps what is already there for
             longer, and back on Free, what is older than {free.retentionDays} days goes.
           </p>
           <p>
@@ -217,8 +243,8 @@ export default function PricingPage() {
 
         <Part id="payment" title="Payment">
           <p>
-            Pro renews every month. You can cancel at any time, and you then keep Pro until the end of the month you paid
-            for.
+            Pro and Scale renew every month. You can cancel at any time, and you then keep the plan until the end of the
+            month you paid for.
           </p>
           <p>
             Polar (polar.sh) takes the payment as the seller, and handles the invoices. Tax may be added to the price,
@@ -238,10 +264,15 @@ export default function PricingPage() {
         </Part>
 
         <Part id="questions" title="Common questions">
-          <Question q="How do I cancel Pro?">
+          <Question q="How do I cancel?">
             In Settings, under Billing &amp; usage, with Manage subscription. Only the organization&apos;s owner has that
             button. It opens your page at Polar, and you cancel there. When the month you paid for is over, the workspace
             is on Free.
+          </Question>
+          <Question q="How do I change between Pro and Scale?">
+            In Settings, under Billing &amp; usage. The button is for the organization&apos;s owner. It opens your page at
+            Polar, and you change the plan there. The new plan counts at once, and the difference for the rest of the month
+            is on your next invoice. If you have cancelled, take the cancellation back first.
           </Question>
           <Question q="Where is my data stored?">
             In Frankfurt, Germany, in a Postgres database that Neon runs on AWS. If you run obstack yourself, your data is
@@ -257,7 +288,7 @@ export default function PricingPage() {
             before you decide.
           </Question>
           <Question q="Is there an uptime guarantee or a support contract?">
-            No. obstack has one maintainer.{" "}
+            No, not on any plan. obstack has one maintainer.{" "}
             <Link href="/contact" className={LINK}>
               Contact
             </Link>{" "}
@@ -268,7 +299,8 @@ export default function PricingPage() {
             lists the incidents we have published.
           </Question>
           <Question q="What if Pro is too small?">
-            There is no larger plan today. Your own install has no limit on events. You can also{" "}
+            Scale takes {n(scale.events)} events a month. For more metric series, or for more than Scale has, there is no
+            plan today. Your own install has no limit on events. You can also{" "}
             <Link href="/contact" className={LINK}>
               tell us what you need
             </Link>

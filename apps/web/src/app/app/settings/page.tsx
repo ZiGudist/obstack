@@ -14,7 +14,7 @@ import { listAvatarEtags } from "@/server/avatars";
 import {
   CHECKOUT_RETURN_PARAM,
   PLAN_FREE,
-  paymentsOpen,
+  openPlans,
   reconcileCheckoutReturn,
   subscriptionDates,
 } from "@/server/billing";
@@ -35,6 +35,7 @@ import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
 import { getUsage, listPlans } from "@/server/usage";
 import { isBillingError, settingsErrorMessage } from "./errors";
+import { planChoices } from "./plan-choices";
 import { subscriptionNote } from "./subscription-note";
 
 export const metadata: Metadata = { title: "Settings — obstack" };
@@ -199,13 +200,7 @@ export default async function SettingsPage({
     ),
   ]);
 
-  // Which plans can be BOUGHT is decided here, on the server, and it is decided
-  // by price against the catalog rather than by a list of plan names: a plan
-  // costing more than the current one is an upgrade, and everything else is not
-  // offered, because a checkout is how you pay more and not how you pay less.
-  // Cancelling is Polar's own surface (D110 — merchant of record), and the
-  // subscription below is the way there.
-  const currentPrice = plans.find((plan) => plan.id === usage.planId)?.priceUsdMonth ?? 0;
+  const paid = subscription && { canManage: role === "owner", cancelled: subscription.endsAt !== null };
 
   const billing: LiveBilling = {
     planName: usage.planName,
@@ -218,20 +213,11 @@ export default async function SettingsPage({
     asOf: usage.asOf ? asMinute(usage.asOf) : null,
     explainUsed: explain.used,
     explainQuota: explain.quota,
-    plans: plans.map((plan) => ({
-      id: plan.id,
-      name: plan.name,
-      priceUsdMonth: plan.priceUsdMonth,
-      eventQuota: plan.eventQuota,
-      seriesLimit: plan.seriesLimit,
-      retentionDays: plan.retentionDays,
-      upgrade: plan.priceUsdMonth > currentPrice,
-    })),
+    // Which plans can be had, and how, is decided on the server.
+    plans: planChoices({ plans, planId: usage.planId, open: openPlans(), subscription: paid }),
     upgraded: upgradedFlag(params.upgraded),
-    paymentsOpen: paymentsOpen(),
-    subscription: subscription && {
-      canManage: role === "owner",
-      cancelled: subscription.endsAt !== null,
+    subscription: subscription && paid && {
+      ...paid,
       note: subscriptionNote({
         ...subscription,
         planName: usage.planName,

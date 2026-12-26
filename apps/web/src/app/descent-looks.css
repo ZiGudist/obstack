@@ -200,9 +200,6 @@
 :is([data-look="dark"], [data-look="light"]) .plans .plan-price {
   color: var(--color-ink);
 }
-:is([data-look="dark"], [data-look="light"]) .plans .plan-price:is([data-planned], span) {
-  color: var(--color-mid);
-}
 :is([data-look="dark"], [data-look="light"]) .plans .plan-price span {
   color: var(--color-mid);
 }

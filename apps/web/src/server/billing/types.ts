@@ -33,12 +33,15 @@ export type PolarMode = Exclude<BillingMode, "off" | "fake">;
 /**
  * The plan ids the billing rail names, and the ONLY plan facts that live in
  * TypeScript. Everything a plan IS — quota, retention, price — is a row in
- * `plans` (D163), read through `server/usage.ts`; these two are keys into that
- * table, needed here because D169 rules the subscription webhooks to a plan by
- * name rather than by a product lookup.
+ * `plans` (D163), read through `server/usage.ts`; these are keys into that table.
  */
 export const PLAN_FREE = "free";
 export const PLAN_PRO = "pro";
+export const PLAN_SCALE = "scale";
+
+/** The plans that a subscription pays for, the smaller one first. Each has a product at Polar (`products.ts`). */
+export const PAID_PLANS = [PLAN_PRO, PLAN_SCALE] as const;
+export type PaidPlan = (typeof PAID_PLANS)[number];
 
 /**
  * The query parameter a returning checkout carries. Exported because the
@@ -50,7 +53,7 @@ export const CHECKOUT_RETURN_PARAM = "checkout";
 /** What a plan change asks for. The workspace is the caller's session, never a form field (D148). */
 export interface CheckoutRequest {
   workspaceId: string;
-  planId: string;
+  planId: PaidPlan;
   /** An app-relative path — where the customer lands afterwards, carrying `?checkout=<id>`. */
   returnPath: string;
 }
@@ -84,11 +87,16 @@ export interface CheckoutState {
 
 /**
  * The customer's CURRENT subscription on the rail (D195/D168) — the one fact
- * convergence writes a plan from. `active` is the whole verdict: a live
- * subscription (Polar `active`/`trialing`, and `past_due` which keeps its
- * entitlements per D169) means the workspace is on `pro` and the two ids are
- * the ones to store; anything else — canceled, revoked, unpaid, or NO
- * subscription at all — means `free` with both ids nulled.
+ * convergence writes a plan from. `active` says whether one is live (Polar
+ * `active`/`trialing`, and `past_due` which keeps its entitlements per D169), and
+ * `planId` which plan its product is; the two ids are the ones to store. Anything
+ * else — canceled, revoked, unpaid, or NO subscription at all — means `free` with
+ * both ids nulled.
+ *
+ * LIVE WITH NO PLAN is the third answer: somebody pays for a product that is none
+ * of ours, or whose setting is missing. It is not `free`, because the customer
+ * pays, and no plan either, because nobody knows which. So it writes nothing and
+ * the log says so (`reconcile.ts`).
  *
  * This is what makes a spent checkout id and a re-delivered `active` event both
  * harmless: neither carries a plan, and re-reading THIS is what they trigger, so
@@ -100,6 +108,10 @@ export interface CheckoutState {
  */
 export interface SubscriptionState {
   active: boolean;
+  /** The plan that its product is. Null when nothing is live, and when we don't know the product. */
+  planId: PaidPlan | null;
+  /** The rail's id of the product, for the log. */
+  productId?: string | null;
   customerId: string | null;
   subscriptionId: string | null;
   /** When it renews next. */
@@ -173,6 +185,9 @@ export interface UsageIngestResult {
  * set is a fact about this type rather than a chain of field reads spread
  * across a handler.
  *
+ * `plan` says that a workspace's subscription changed, and not to what: the body of
+ * a delivery never decides a plan (D195).
+ *
  * `none` is the majority and is not a failure — a valid event we have no work
  * for still gets a 200, because an unACKed delivery costs ten retries.
  */
@@ -188,9 +203,6 @@ export type WebhookEvent =
       consumed: "plan";
       type: string;
       workspaceId: string;
-      planId: string;
-      customerId: string | null;
-      subscriptionId: string;
     }
   | { consumed: "none"; type: string };
 

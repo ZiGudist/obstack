@@ -107,9 +107,10 @@ export default function PrivacyPage() {
             <strong>Where:</strong> in a database in Frankfurt, Germany.
           </li>
           <li>
-            <strong>How long:</strong> {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. Metrics are
-            kept by the minute for {METRIC_MINUTES_KEPT_DAYS} days, and after that as one value for every{" "}
-            {METRIC_HISTORY_MINUTES} minutes. A clean-up once a day deletes what is older. If you leave Pro, the {free.retentionDays} days count from the next clean-up.
+            <strong>How long:</strong> {free.retentionDays} days on Free and {pro.retentionDays} days on Pro and
+            Scale. Metrics are kept by the minute for {METRIC_MINUTES_KEPT_DAYS} days, and after that as one value for
+            every {METRIC_HISTORY_MINUTES} minutes. A clean-up once a day deletes what is older. If you go back to Free,
+            the {free.retentionDays} days count from the next clean-up.
             If a clean-up fails, data can stay longer until the next one works.
           </li>
           <li>
@@ -141,7 +142,7 @@ export default function PrivacyPage() {
 
       <LegalPart id="payment" title="When you pay">
         <p>
-          Polar sells Pro to you and takes the payment. You give your card and billing details to Polar, never to us.
+          Polar sells Pro and Scale to you and takes the payment. You give your card and billing details to Polar, never to us.
           Polar&apos;s <a href={POLAR_PRIVACY_URL}>privacy policy</a> says what it does with them. We can see your orders and
           billing details there.
         </p>
@@ -158,7 +159,7 @@ export default function PrivacyPage() {
           rows={[
             ["Vercel (USA)", "runs the website, the app and the receiver, and counts visits"],
             ["Neon, part of Databricks (USA)", "runs the database, in Frankfurt"],
-            ["Polar (USA)", "sells Pro and takes payments"],
+            ["Polar (USA)", "sells Pro and Scale and takes payments"],
             ["Google (USA)", "runs the mailbox where your mail to us arrives"],
           ]}
         />

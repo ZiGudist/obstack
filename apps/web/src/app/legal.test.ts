@@ -39,7 +39,7 @@ afterEach(() => given(undefined, ""));
 
 type Element = { type?: unknown; props?: Record<string, unknown> };
 /** Our own parts of a page that hold words and links. None of them uses a hook. */
-const PARTS = new Set(["LegalPage", "LegalPart", "LegalTable", "WebsitePage", "FooterLinks", "Part", "Question", "Plan"]);
+const PARTS = new Set(["LegalPage", "LegalPart", "LegalTable", "WebsitePage", "FooterLinks", "Part", "Question", "Plan", "Upgrade"]);
 
 /** Every element and string of a page, with the parts above opened. */
 function flatten(node: unknown, out: (Element | string)[] = []): (Element | string)[] {
@@ -128,6 +128,7 @@ test("with an address, on our own app, everything leads to them", async () => {
   assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later months are not refunded/);
   assert.ok(price.links.includes("/terms#refunds"));
   assert.match(price.words, /then Billing & usage, and press Upgrade to Pro/);
+  assert.match(price.words, /then Billing & usage, and press Upgrade to Scale/);
 
   const { publicPaths } = await import("@/lib/public-pages");
   const { llmsTxt } = await import("@/lib/llms-txt");

@@ -62,7 +62,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "",
     link({
       title: "Pricing",
-      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free and $${HOSTED_PLANS.pro.priceUsd} a month on Pro. What each includes, and what happens at a limit.`,
+      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. What each includes, and what happens at a limit.`,
       path: "/pricing",
     }),
     link({ title: "Contact", description: "Questions, faults and security reports.", path: "/contact" }),

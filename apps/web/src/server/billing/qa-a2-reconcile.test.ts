@@ -38,6 +38,7 @@ function planWrites() {
   const query = async <Row>(sql: string, params: unknown[] = []): Promise<Row[]> => {
     if (sql.includes("workspace_plans")) {
       writes.push({ workspaceId: String(params[0]), planId: String(params[1]) });
+      return [{ plan_id: params[1] }] as Row[];
     }
     return [] as Row[];
   };
@@ -206,7 +207,7 @@ test(
       let releaseA!: () => void;
       const gateA = new Promise<void>((r) => (releaseA = r));
       const railA = railAnswering(
-        { active: true, customerId: "cus_a", subscriptionId: "sub_a" },
+        { active: true, planId: "pro", customerId: "cus_a", subscriptionId: "sub_a" },
         { onRead: aReading, gate: gateA },
       );
 
@@ -215,7 +216,7 @@ test(
       // commits, and only then reads — the LATER present (revoked ⇒ free).
       let bRead = false;
       const railB = railAnswering(
-        { active: false, customerId: null, subscriptionId: null },
+        { active: false, planId: null, customerId: null, subscriptionId: null },
         { onRead: () => (bRead = true) },
       );
 
@@ -305,14 +306,14 @@ test(
       const gateA = new Promise<void>((r) => (releaseA = r));
       const railA = returnRail(
         ws,
-        { active: true, customerId: "cus_a", subscriptionId: "sub_a" },
+        { active: true, planId: "pro", customerId: "cus_a", subscriptionId: "sub_a" },
         { onRead: aReading, gate: gateA },
       );
 
       // B: same workspace, its rail read observable; if it fires while A holds
       // the lock the return path did not serialize. Its later present is revoked.
       let bRead = false;
-      const railB = returnRail(ws, { active: false, customerId: null, subscriptionId: null }, {
+      const railB = returnRail(ws, { active: false, planId: null, customerId: null, subscriptionId: null }, {
         onRead: () => (bRead = true),
       });
 
@@ -352,7 +353,7 @@ test("a payment still on its way is waited for, for a moment and no longer", { s
   const tag = randomBytes(6).toString("hex");
   const ws = `ws_wait_${tag}`;
   await q(pool as Pool)(`INSERT INTO workspaces (id, org_id) VALUES ($1, $2)`, [ws, `org_wait_${tag}`]);
-  const paid: SubscriptionState = { active: true, customerId: "cus_w", subscriptionId: "sub_w" };
+  const paid: SubscriptionState = { active: true, planId: "pro", customerId: "cus_w", subscriptionId: "sub_w" };
   /** A checkout that is `confirming` for this many reads, then paid. */
   const rail = (reads: number) => {
     let asked = 0;
@@ -387,7 +388,7 @@ test("a workspace that is paid for but still says free heals without a checkout"
   try {
     const billing: BillingClient = {
       ...fakeBilling,
-      getSubscriptionState: async () => ({ active: true, customerId: "cus_h", subscriptionId: "sub_h" }),
+      getSubscriptionState: async () => ({ active: true, planId: "pro", customerId: "cus_h", subscriptionId: "sub_h" }),
     };
     assert.equal(await convergePlan(ws, billing), "pro");
     const [row] = await q(pool as Pool)<{ plan_id: string; polar_customer_id: string }>(

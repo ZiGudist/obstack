@@ -24,7 +24,11 @@ import type { BillingClient } from "./types";
 /** Of the five-minute ticks, those in the first five minutes of each half hour. One can be missed, and it is still hourly. */
 const due = (now: Date) => now.getUTCMinutes() % 30 < 5;
 
-/** So a run stays short whatever has happened. The next one goes on with the rest. */
+/**
+ * So a run stays short whatever has happened. The next one goes on with the rest,
+ * because a corrected workspace no longer differs. One without a clear answer still
+ * does, so fifty of those would hide the rest: the log names them each time.
+ */
 const MAX_WORKSPACES = 50;
 
 /** Polar or Postgres is having a bad time, and more of the same would only wait for more timeouts. */

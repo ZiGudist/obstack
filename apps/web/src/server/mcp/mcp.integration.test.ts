@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
 import { MCP_CANNOT_MINT_SENTENCE, MCP_KEY_NAME_PREFIX, MCP_TOOL_NAMES } from "@/lib/mcp-types";
+import { postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
 /**
@@ -27,6 +28,7 @@ process.env.OBSTACK_DATA_MODE = "live";
 const skip = DSN ? undefined : "OBSTACK_TEST_POSTGRES_DSN is unset — no Postgres to dial (deploy/compose/README.md)";
 
 const ENDPOINT = "http://obstack.test/mcp";
+const DAY_MS = 24 * 3_600_000;
 type Handle = (request: Request) => Promise<Response>;
 
 async function connectedClient(handle: Handle, token: string) {
@@ -113,6 +115,7 @@ test("S8.1: the real route against real stores — tenancy per tool, the setup m
       values: [
         spanRow(a, traceId, `${tag}0001`, startMs),
         spanRow(a, traceId, `${tag}0002`, startMs + 5, { parent_span_id: `${tag}0001`, name: "agent.run", kind: "internal", layer: "agent" }),
+        spanRow(a, `${traceId}old`, `${tag}0003`, startMs - 10 * DAY_MS),
       ],
     });
     const incident = await withTransaction((q) =>
@@ -146,6 +149,17 @@ test("S8.1: the real route against real stores — tenancy per tool, the setup m
 
       const traces = await ca.callTool({ name: "query_traces", arguments: { status: "all" } });
       assert.ok(structured<{ total: number; traces: { id: string }[] }>(traces).traces.some((x) => x.id === traceId));
+
+      // Of 30 days, a text covers the last 7 on Postgres, and the answer says so.
+      const month = async (args: object) => {
+        const { traces, notes } = structured<{ traces: { id: string }[]; notes?: string[] }>(
+          await ca.callTool({ name: "query_traces", arguments: { rangeMs: 30 * DAY_MS, ...args } }),
+        );
+        return { ids: traces.map((x) => x.id), notes: notes?.length ?? 0 };
+      };
+      const both = { ids: [traceId, `${traceId}old`], notes: 0 };
+      assert.deepEqual(await month({}), both);
+      assert.deepEqual(await month({ q: "/chat" }), postgresTelemetry() ? { ids: [traceId], notes: 1 } : both);
 
       const inc = await ca.callTool({ name: "get_incident", arguments: { id: incident.id } });
       assert.equal(inc.isError, undefined, text(inc));

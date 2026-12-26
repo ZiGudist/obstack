@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { z } from "zod";
 import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
-import { runTool } from "@/server/agent/tools";
+import { describeStep, runTool } from "@/server/agent/tools";
 import { KEY_NAME_MAX } from "@/server/api-keys";
 import type { McpContext } from "@/server/mcp/context";
 import type { LogSearchResult } from "@/server/queries/logs";
@@ -58,6 +58,62 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
   assert.equal(face("issue_ingest_key").safeParse({ name: "x".repeat(KEY_NAME_MAX - 3) }).success, false, "the mcp: prefix must fit inside the name bound");
   assert.equal(face("get_setup_recipe").safeParse({ target: MCP_SETUP_TARGETS[0] }).success, true);
   assert.equal(face("check_arrival").safeParse({}).success, true);
+});
+
+/** What `query_traces` asks the trace store for, and what it answers, on one of the two stores. */
+async function askTraces(store: "postgres" | "clickhouse", args: Record<string, unknown>) {
+  const asked: Record<string, unknown>[] = [];
+  const found = { traces: [], total: 0 };
+  const ctx = { data: { searchTraces: async (filter: Record<string, unknown>) => (asked.push(filter), found) } } as unknown as McpContext;
+  const [realStore, realNow] = [process.env.OBSTACK_TELEMETRY_STORE, Date.now];
+  process.env.OBSTACK_TELEMETRY_STORE = store;
+  Date.now = () => Date.parse("2026-12-26T10:26:40Z");
+  try {
+    const { inputSchema, handler } = TOOL_DEFINITIONS.query_traces;
+    const { structuredContent } = await handler(inputSchema.parse(args), ctx);
+    const agent = await runTool("query_traces", args, ctx);
+    assert.deepEqual(asked[1], asked[0], "the assistant and the MCP server ask the same");
+    return { asked: asked[0], answer: structuredContent, agent, step: describeStep("1", "query_traces", args).detail };
+  } finally {
+    Date.now = realNow;
+    if (realStore === undefined) delete process.env.OBSTACK_TELEMETRY_STORE;
+    else process.env.OBSTACK_TELEMETRY_STORE = realStore;
+  }
+}
+
+test("query_traces: on Postgres a text goes back 7 days at most, and the answer says from when to when, also when it found nothing", async () => {
+  const DAY = 24 * 3_600_000;
+  const { asked, answer, agent, step } = await askTraces("postgres", { q: "refund", service: "checkout", rangeMs: 30 * DAY, page: 2 });
+  assert.deepEqual(asked, { q: "refund", service: "checkout", rangeMs: 7 * DAY, page: 2 });
+  const note =
+    "The text was searched only in the last 7 days, from 2026-12-19 10:26 UTC to 2026-12-26 10:26 UTC, and not in the whole range asked for. Older traces were not searched, so it is not known whether one matches. Without q the other filters cover the whole range.";
+  assert.deepEqual(answer, { notes: [note], traces: [], total: 0 });
+  // The assistant keeps 300 characters of a string: all of the note has to be in them.
+  assert.deepEqual(JSON.parse(agent.text).notes, [note]);
+  assert.equal(agent.panel?.title, "Runs, the last 7 days");
+  assert.equal(step, 'runs on checkout matching "refund" in the last 168 hours');
+});
+
+test("query_traces: nothing else changes the window, and nothing else is said", async () => {
+  const DAY = 24 * 3_600_000;
+  for (const [store, args] of [
+    ["postgres", { q: "refund", rangeMs: 7 * DAY }],
+    ["postgres", { q: "refund" }],
+    ["postgres", { rangeMs: 30 * DAY, status: "error" }],
+    ["postgres", { q: "  ", rangeMs: 30 * DAY }],
+    ["clickhouse", { q: "refund", rangeMs: 30 * DAY }],
+  ] as const) {
+    const { asked, answer, agent } = await askTraces(store, args);
+    assert.deepEqual(asked, args);
+    assert.deepEqual(answer, { traces: [], total: 0 });
+    assert.doesNotMatch(agent.panel?.title ?? "", /7 days/);
+  }
+});
+
+test("query_traces has no argument for a range that ends before now, so none lies wholly before the 7 days", () => {
+  // Whoever adds one has to say what a text search answers for a range that is all older.
+  const args = Object.keys(TOOL_DEFINITIONS.query_traces.inputSchema.shape);
+  assert.deepEqual(args, ["q", "status", "service", "model", "minMs", "minCostUsd", "maxCostUsd", "rangeMs", "page"]);
 });
 
 test("get_metric_series says that a chart was too much for one read, and what makes it less", async () => {

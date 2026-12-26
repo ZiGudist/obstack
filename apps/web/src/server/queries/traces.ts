@@ -12,7 +12,7 @@ import {
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { missingByTrace } from "@/server/queries/missing-calls";
 import { withRoots } from "@/server/queries/trace-roots";
-import { forStore } from "@/server/telemetry-store";
+import { forStore, postgresTelemetry } from "@/server/telemetry-store";
 
 /**
  * D44: the traces list is offset/limit paginated with an exact filtered total
@@ -254,8 +254,14 @@ WHERE workspace_id = {workspace_id:String}
    AND ({service:String} = '' OR {service:String} = ANY (services))
    AND ({model:String} = '' OR {model:String} = ANY (models))${freeTextClausesPg(termCount)}`;
 
+/**
+ * With text, finding the traces is the slow part: every prompt and log line of the
+ * window is read for it. The page then counts them too, so that it is done once. On
+ * one CPU the page and a count of its own took twice as long.
+ */
 const searchPageSqlPg = (termCount: number): string => `
-SELECT ${SUMMARY_COLUMNS_PG}${filteredSummariesFromPg(termCount)}
+SELECT ${SUMMARY_COLUMNS_PG}${termCount > 0 ? `,
+    count(*) OVER ()            AS total` : ""}${filteredSummariesFromPg(termCount)}
 ORDER BY min_start DESC, trace_id
 LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
 
@@ -653,8 +659,8 @@ export async function queryTrace(
 
 /**
  * One traces-list request (D44): the page and its exact filtered total,
- * computed concurrently over the same predicate — the live half of the search
- * contract (../search-contract.md). The D50 reference clock is sampled ONCE
+ * computed over the same predicate, concurrently or in one statement — the live
+ * half of the search contract (../search-contract.md). The D50 reference clock is sampled ONCE
  * here and bound into both queries; two separate `now()` evaluations could
  * disagree across them and break "the total is the page's own predicate".
  */
@@ -679,10 +685,17 @@ export async function queryTraceSearch(
     params[`q${i}`] = term;
   });
   const n = terms.length;
-  const [rows, counts] = await Promise.all([
-    ch.queryRows<TraceSummaryRow>(forStore(searchPageSql(n), searchPageSqlPg(n)), params),
-    ch.queryRows<{ total: string }>(forStore(searchCountSql(n), searchCountSqlPg(n)), params),
-  ]);
+  const readPage = () =>
+    ch.queryRows<TraceSummaryRow & { total?: string }>(forStore(searchPageSql(n), searchPageSqlPg(n)), params);
+  const readTotal = () => ch.queryRows<{ total?: string }>(forStore(searchCountSql(n), searchCountSqlPg(n)), params);
+  let rows, counts;
+  if (n > 0 && postgresTelemetry()) {
+    rows = await readPage();
+    // The total is on every row, and a page past the last one has none.
+    counts = rows.length === 0 && page > 1 ? await readTotal() : rows;
+  } else {
+    [rows, counts] = await Promise.all([readPage(), readTotal()]);
+  }
   const [named, missing] = await Promise.all([withRoots(ch, rows), missingByTrace(ch, rows)]);
   return {
     traces: named.map((row) => ({ ...toTraceSummary(row), ...missing.get(row.trace_id) })),

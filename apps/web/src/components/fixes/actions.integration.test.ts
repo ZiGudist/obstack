@@ -127,7 +127,12 @@ test("an owner who installs the app on GitHub comes back connected", { skip }, (
     assert.ok(install.ok);
     assert.equal(await follow(install.url), "/app/fixes?github=connected#github");
     assert.deepEqual((await store.listConnections(a.workspaceId, queryRows)).map(({ account }) => account), ["demo"]);
+    // Back from there again, like after a change of the repositories: it is connected, and nothing is asked.
+    assert.equal(await follow(install.url), "/app/fixes?github=connected#github");
+    const [{ id }] = await store.listConnections(a.workspaceId, queryRows);
+    assert.ok((await actions.disconnectGitHub(id)).ok);
     assert.match(await follow(install.url), /^\/app\/fixes\?choose=/, "the second time nobody left from here");
+    assert.deepEqual(await store.listConnections(a.workspaceId, queryRows), []);
   }),
 );
 

@@ -94,11 +94,23 @@ export interface CheckoutState {
  * harmless: neither carries a plan, and re-reading THIS is what they trigger, so
  * a bookmark or a retry that lands after a revocation reads the revoked present
  * and converges to free rather than replaying a stale grant.
+ *
+ * The two dates are for the settings page and decide nothing. At most one is set,
+ * and none where the rail gives none.
  */
 export interface SubscriptionState {
   active: boolean;
   customerId: string | null;
   subscriptionId: string | null;
+  /** When it renews next. */
+  renewsAt?: Date | null;
+  /** When it ends, because it was cancelled. It stays `active` until then. */
+  endsAt?: Date | null;
+}
+
+/** A subscription that is live at the rail, and the workspace it pays for: null when it names none. */
+export interface LiveSubscription extends SubscriptionState {
+  workspaceId: string | null;
 }
 
 /**
@@ -183,7 +195,7 @@ export type WebhookEvent =
   | { consumed: "none"; type: string };
 
 /**
- * The six calls, and the whole of what billing can do. `verifyWebhook` verifies
+ * The eight calls, and the whole of what billing can do. `verifyWebhook` verifies
  * in-process on both implementations — the real one through the SDK's
  * `validateEvent`, which is async, the fake through an HMAC — and it REJECTS on
  * a bad signature rather than returning a verdict, so a caller cannot forget to
@@ -200,6 +212,13 @@ export interface BillingClient {
    * only makes this read happen.
    */
   getSubscriptionState(workspaceId: string): Promise<SubscriptionState>;
+  /** Every live subscription there is, for the plan check (`plan-check.ts`). One request per hundred. */
+  listLiveSubscriptions(): Promise<LiveSubscription[]>;
+  /**
+   * Is this very subscription over? True only where the rail knows it and says so.
+   * One that it doesn't know is false: that is what another account's token gets.
+   */
+  hasEnded(subscriptionId: string): Promise<boolean>;
   /**
    * A link to the customer's own page at the billing rail: cancel, change the
    * card, read invoices. It signs its holder in, so it is made on request, sent

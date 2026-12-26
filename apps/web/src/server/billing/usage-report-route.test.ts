@@ -20,7 +20,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const ledger = mock.method(Pool.prototype, "query", async () => ({ rows: [] as unknown[] }));
 const polar = mock.method(globalThis, "fetch", async () => Response.json({ inserted: 1, duplicates: 0 }));
 
+// The plans are checked in the first five minutes of each half hour, and most of the
+// tests below are about the other ticks.
+mock.timers.enable({ apis: ["Date"] });
+const USAGE_ONLY = new Date("2026-12-26T12:10:07Z");
+const PLANS_TOO = new Date("2026-12-26T12:30:07Z");
+
 beforeEach(() => {
+  mock.timers.setTime(USAGE_ONLY.getTime());
   process.env.OBSTACK_BILLING_MODE = "polar-sandbox";
   process.env.CRON_SECRET = SECRET;
   ledger.mock.resetCalls();
@@ -125,4 +132,77 @@ test("a failed run is a bare 500, with the cause in the log only", async () => {
     console.error = original;
   }
   assert.match(logged[0] ?? "", /\[billing\] usage report failed: connect ECONNREFUSED/);
+});
+
+/** Where Polar was called, in order. */
+const asked = () => polar.mock.calls.map(({ arguments: [input] }) => new URL(new Request(input as string).url).pathname);
+const answer = (at: string, response: () => Response | Promise<Response>) =>
+  polar.mock.mockImplementation(async (input: unknown) =>
+    new URL(new Request(input as string).url).pathname === at
+      ? response()
+      : at === "/v1/subscriptions/"
+        ? Response.json({ inserted: 1, duplicates: 0 })
+        : Response.json({ items: [], pagination: { total_count: 0, max_page: 1 } }),
+  );
+const oneClosedHour = (sql: unknown) => ({
+  rows: String(sql).includes("usage_ledger")
+    ? [{ workspace_id: "ws_cron", period_start: new Date("2026-12-26T09:00:00Z"), spans: "7", logs: "3" }]
+    : [],
+});
+
+test("of an hour's twelve calls, two check the plans as well, with one request to Polar", async () => {
+  answer("/v1/events/ingest", () => Response.json({ inserted: 0, duplicates: 0 }));
+  const checked: number[] = [];
+  for (let minute = 0; minute < 60; minute += 5) {
+    mock.timers.setTime(Date.parse("2026-12-26T12:00:07Z") + minute * 60_000);
+    const response = await get(`Bearer ${SECRET}`);
+    assert.equal(response.status, 200);
+    if ("plans" in ((await response.json()) as object)) checked.push(minute);
+  }
+  assert.deepEqual(checked, [0, 30]);
+  assert.deepEqual(asked(), ["/v1/subscriptions/", "/v1/subscriptions/"]);
+});
+
+test("the report and the plan check don't stop each other", async () => {
+  mock.timers.setTime(PLANS_TOO.getTime());
+  ledger.mock.mockImplementation((async (sql: unknown) => oneClosedHour(sql)) as never);
+  const logged = mock.method(console, "error", () => {});
+  try {
+    for (const [down, line] of [
+      ["/v1/events/ingest", /usage report failed/],
+      ["/v1/subscriptions/", /plan check could not reach Polar or Postgres, and changed no plan: ".*503.*"$/],
+    ] as const) {
+      polar.mock.resetCalls();
+      logged.mock.resetCalls();
+      answer(down, () => new Response("down\nfor now", { status: 503 }));
+      assert.equal((await get(`Bearer ${SECRET}`)).status, 500, down);
+      assert.deepEqual(asked(), ["/v1/events/ingest", "/v1/subscriptions/"], `${down} is down, and both were asked`);
+      assert.equal(logged.mock.callCount(), 1);
+      assert.match(String(logged.mock.calls[0].arguments[0]), line);
+    }
+  } finally {
+    logged.mock.restore();
+    ledger.mock.mockImplementation(async () => ({ rows: [] }));
+  }
+});
+
+test("no plan is checked without Polar, without its token, or for a stranger", async () => {
+  mock.timers.setTime(PLANS_TOO.getTime());
+  const token = process.env.POLAR_ACCESS_TOKEN;
+  try {
+    for (const mode of ["off", "fake"]) {
+      process.env.OBSTACK_BILLING_MODE = mode;
+      assert.equal((await get(`Bearer ${SECRET}`)).status, 200);
+    }
+    process.env.OBSTACK_BILLING_MODE = "polar";
+    assert.equal((await get("Bearer wrong")).status, 401);
+    untouched();
+
+    delete process.env.POLAR_ACCESS_TOKEN;
+    const quiet = await get(`Bearer ${SECRET}`);
+    assert.deepEqual(await quiet.json(), { reported: true, events: 0, inserted: 0, duplicates: 0 });
+    assert.equal(polar.mock.callCount(), 0);
+  } finally {
+    process.env.POLAR_ACCESS_TOKEN = token;
+  }
 });

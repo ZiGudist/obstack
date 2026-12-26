@@ -2,6 +2,7 @@ import "server-only";
 import { dataMode } from "@/server/data";
 import { queryRows, type QueryRows } from "@/server/postgres";
 import { billingMode, getBilling, isPolar } from "./client";
+import { checkPlansWhenDue } from "./plan-check";
 import type { BillingClient, UsageEvent } from "./types";
 
 /**
@@ -184,6 +185,8 @@ export function startUsageReporter(): NodeJS.Timeout | undefined {
         `[billing] usage report failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
+    // The same clock also checks the plans, twice an hour. It logs its own failures.
+    void checkPlansWhenDue();
   }, REPORTER_INTERVAL_MS);
   timer.unref();
   return timer;

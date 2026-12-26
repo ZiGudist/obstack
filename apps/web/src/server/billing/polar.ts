@@ -1,5 +1,5 @@
 import "server-only";
-import { createPolar, errors, webhooks } from "@polar-sh/sdk/2026-10";
+import { createPolar, errors, webhooks, type models } from "@polar-sh/sdk/2026-10";
 import { normalizeWebhook, workspaceOf } from "./webhook";
 import {
   BillingNotConfigured,
@@ -9,6 +9,7 @@ import {
   type CheckoutRequest,
   type CheckoutState,
   type CreatedCheckout,
+  type LiveSubscription,
   type PortalRequest,
   type SubscriptionState,
   type UsageEvent,
@@ -93,7 +94,46 @@ function checkoutStatus(status: string): CheckoutState["status"] {
  * dunning itself. Everything else — canceled, revoked, unpaid, incomplete,
  * paused — is over.
  */
-const ENTITLED_STATUS = new Set(["active", "trialing", "past_due"]);
+const ENTITLED_STATUS = new Set<models.SubscriptionStatus>(["active", "trialing", "past_due"]);
+
+/**
+ * And the ones that are over, by name and not as "all others": a status that this
+ * code has never heard of is no clear answer, and `hasEnded` needs a clear one.
+ */
+const ENDED_STATUS = new Set<models.SubscriptionStatus>([
+  "canceled",
+  "unpaid",
+  "incomplete",
+  "incomplete_expired",
+  "paused",
+  "trial_ended",
+]);
+
+/** A date of Polar's. One that can't be read is no date, because no date may cost a customer the plan. */
+function dateOf(raw: string | null): Date | null {
+  const at = new Date(raw ?? NaN);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
+/**
+ * An entitled subscription, as the plan row keeps it.
+ *
+ * Polar sets `ends_at` when somebody cancels, and the subscription stays `active`
+ * until that day. A `past_due` one has no date to name: its renewal is the payment
+ * that failed, and Polar is still trying the card.
+ */
+function entitled(subscription: models.Subscription): SubscriptionState {
+  const { status, cancel_at_period_end: cancelled, current_period_end: periodEnd } = subscription;
+  const endsAt = dateOf(subscription.ends_at ?? (cancelled ? periodEnd : null));
+  const renews = !endsAt && !cancelled && !subscription.pause_at_period_end && status !== "past_due";
+  return {
+    active: true,
+    customerId: subscription.customer_id ?? null,
+    subscriptionId: subscription.id ?? null,
+    renewsAt: renews ? dateOf(periodEnd) : null,
+    endsAt,
+  };
+}
 
 /** The setting that names a plan's product in Polar's catalog, e.g. `POLAR_PRODUCT_PRO`. */
 export const productSetting = (planId: string) => `POLAR_PRODUCT_${planId.toUpperCase()}`;
@@ -169,16 +209,28 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
       for (const search of searches) {
         for await (const subscription of client.subscriptions.iterList({ ...search, limit: 100 })) {
           if (workspaceOf(subscription) !== workspaceId) continue;
-          if (ENTITLED_STATUS.has(String(subscription.status))) {
-            return {
-              active: true,
-              customerId: subscription.customer_id ?? null,
-              subscriptionId: subscription.id ?? null,
-            };
-          }
+          if (ENTITLED_STATUS.has(subscription.status)) return entitled(subscription);
         }
       }
       return { active: false, customerId: null, subscriptionId: null };
+    },
+
+    async listLiveSubscriptions(): Promise<LiveSubscription[]> {
+      const live: LiveSubscription[] = [];
+      for await (const subscription of client.subscriptions.iterList({ status: [...ENTITLED_STATUS], limit: 100 })) {
+        if (!ENTITLED_STATUS.has(subscription.status)) continue;
+        live.push({ ...entitled(subscription), workspaceId: workspaceOf(subscription) });
+      }
+      return live;
+    },
+
+    async hasEnded(subscriptionId: string): Promise<boolean> {
+      try {
+        return ENDED_STATUS.has((await client.subscriptions.get(subscriptionId)).status);
+      } catch (error) {
+        if (error instanceof errors.ResourceNotFound || error instanceof errors.HTTPValidationError) return false;
+        throw error;
+      }
     },
 
     async createPortalSession(request: PortalRequest): Promise<{ url: string }> {

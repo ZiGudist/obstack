@@ -12,12 +12,23 @@ import type { BillingClient } from "./types";
  * live subscription. Whose page to open is the rail's question, asked by workspace
  * (`createPortalSession`), and never answered from a request.
  */
-const CUSTOMER_SQL = `SELECT polar_customer_id FROM workspace_plans WHERE workspace_id = $1`;
+const SUBSCRIPTION_SQL = `
+  SELECT renews_at, ends_at FROM workspace_plans WHERE workspace_id = $1 AND polar_customer_id IS NOT NULL`;
 
-/** The workspace's customer at the rail, or null when it has no live subscription. */
-export async function polarCustomerId(workspaceId: string, query: QueryRows): Promise<string | null> {
-  const rows = await query<{ polar_customer_id: string | null }>(CUSTOMER_SQL, [workspaceId]);
-  return rows[0]?.polar_customer_id ?? null;
+/** When the subscription renews or ends, both null where that isn't known. */
+export interface SubscriptionDates {
+  renewsAt: Date | null;
+  endsAt: Date | null;
+}
+
+/**
+ * The dates of the workspace's live subscription, or null when it has none. From
+ * our own row and never from the rail, so the settings page is as fast without
+ * Polar, and as whole.
+ */
+export async function subscriptionDates(workspaceId: string, query: QueryRows): Promise<SubscriptionDates | null> {
+  const [row] = await query<{ renews_at: Date | null; ends_at: Date | null }>(SUBSCRIPTION_SQL, [workspaceId]);
+  return row ? { renewsAt: row.renews_at, endsAt: row.ends_at } : null;
 }
 
 /** The asker's role in the organization that owns the workspace, beside its customer. */

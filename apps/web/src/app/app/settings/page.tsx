@@ -15,8 +15,8 @@ import {
   CHECKOUT_RETURN_PARAM,
   PLAN_FREE,
   paymentsOpen,
-  polarCustomerId,
   reconcileCheckoutReturn,
+  subscriptionDates,
 } from "@/server/billing";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
@@ -35,6 +35,7 @@ import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
 import { getUsage, listPlans } from "@/server/usage";
 import { isBillingError, settingsErrorMessage } from "./errors";
+import { subscriptionNote } from "./subscription-note";
 
 export const metadata: Metadata = { title: "Settings — obstack" };
 
@@ -156,7 +157,7 @@ export default async function SettingsPage({
   await applyCheckoutReturn(params[CHECKOUT_RETURN_PARAM], session.workspaceId);
 
   const requestHeaders = await headers();
-  const [orgName, members, keys, usage, series, explain, plans, health, overrides, customer] = await Promise.all([
+  const [orgName, members, keys, usage, series, explain, plans, health, overrides, subscription] = await Promise.all([
     getOrgName(session.orgId, queryRows),
     listOrgMembers(session.orgId, queryRows),
     listApiKeys(session.workspaceId, queryRows),
@@ -173,7 +174,7 @@ export default async function SettingsPage({
     plansApply() ? listPlans(queryRows) : [],
     getIngestHealth(session.workspaceId, queryRows),
     listPricingOverrides(session.workspaceId, queryRows),
-    plansApply() ? polarCustomerId(session.workspaceId, queryRows) : null,
+    plansApply() ? subscriptionDates(session.workspaceId, queryRows) : null,
   ]);
 
   // A member row pointing at an organization that does not exist is the same
@@ -228,12 +229,16 @@ export default async function SettingsPage({
     })),
     upgraded: upgradedFlag(params.upgraded),
     paymentsOpen: paymentsOpen(),
-    subscription: customer
-      ? {
-          canManage: role === "owner",
-          retentionAfterDays: plans.find((plan) => plan.id === PLAN_FREE)?.retentionDays ?? null,
-        }
-      : null,
+    subscription: subscription && {
+      canManage: role === "owner",
+      cancelled: subscription.endsAt !== null,
+      note: subscriptionNote({
+        ...subscription,
+        planName: usage.planName,
+        retentionAfterDays: plans.find((plan) => plan.id === PLAN_FREE)?.retentionDays ?? null,
+        now: new Date(),
+      }),
+    },
   };
 
   // The Data & ingest tab, read HERE like every other tab's rows (D182): a tab

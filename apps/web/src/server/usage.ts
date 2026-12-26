@@ -194,16 +194,18 @@ export const periodEnd = (periodStart: Date): Date =>
   new Date(Date.UTC(periodStart.getUTCFullYear(), periodStart.getUTCMonth() + 1, 1));
 
 /**
- * That moment as a date. Formatted on the server, in UTC, because a date formatted in a
+ * A moment as a date. Formatted on the server, in UTC, because a date formatted in a
  * client component is formatted in two timezones across hydration.
  */
-export const resetsOn = (periodStart: Date): string =>
-  periodEnd(periodStart).toLocaleDateString("en-US", {
+export const utcDate = (at: Date): string =>
+  at.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
     timeZone: "UTC",
   });
+
+export const resetsOn = (periodStart: Date): string => utcDate(periodEnd(periodStart));
 
 /**
  * Every plan we sell, read from the catalog rather than restated in TypeScript.

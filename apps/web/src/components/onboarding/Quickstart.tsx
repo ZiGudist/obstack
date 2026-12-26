@@ -196,8 +196,8 @@ export function Quickstart(props: QuickstartProps) {
 
       <h2 className="mt-6 text-[14px] font-semibold text-ink">Or set it up by hand</h2>
 
-      {/* tabs */}
-      <div className="mt-2 flex gap-1 overflow-x-auto border-b border-line">
+      {/* tabs: in two rows on a phone, so that none of them is out of sight */}
+      <div className="mt-2 flex flex-wrap gap-x-1 border-b border-line">
         {tabs.map((t) => (
           <button
             key={t.id}

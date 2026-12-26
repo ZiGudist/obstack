@@ -5,7 +5,7 @@ import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { FooterLinks } from "@/components/marketing/FooterLinks";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
-import { appHref } from "@/lib/app-href";
+import { appHost, appHref } from "@/lib/app-href";
 
 /**
  * The top bar and the footer around a page of the website, with the look of `/changelog`
@@ -27,6 +27,11 @@ export function WebsitePage({ children }: { children: ReactNode }) {
             </Link>
             <CommunityLinks className="text-mid max-sm:hidden" />
             <LookSwitch className="rounded-full p-2 text-mid opacity-85 hover:opacity-100 max-sm:p-1.5 [&>svg]:h-5 [&>svg]:w-5" />
+            {appHost() && (
+              <Link href={appHref("/login")} className="whitespace-nowrap px-2 text-[13px] font-medium text-mid hover:text-ink max-md:hidden">
+                Sign in
+              </Link>
+            )}
             <Link href={appHref("/signup")} className="whitespace-nowrap px-2 text-[13px] font-medium text-mid hover:text-ink">
               Sign up
             </Link>

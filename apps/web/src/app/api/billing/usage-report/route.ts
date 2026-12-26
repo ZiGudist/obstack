@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { metersUsage, runReporterOnce } from "@/server/billing";
+import { checkPlansWhenDue, metersUsage, runReporterOnce } from "@/server/billing";
 import { queryRows } from "@/server/postgres";
 
 /**
@@ -9,6 +9,10 @@ import { queryRows } from "@/server/postgres";
  * `Authorization: Bearer $CRON_SECRET`. A missed or doubled call is harmless
  * for the reason a missed or doubled tick is: each run re-sends 24 hours and
  * Polar deduplicates.
+ *
+ * Twice an hour the same call also checks that every plan is what its subscription
+ * says (`plan-check.ts`), for the webhooks that never came. The two jobs share a
+ * clock and nothing else: neither is skipped because the other failed.
  *
  * "Nothing to report" is answered BEFORE the secret is asked for. The marketing
  * project builds from this directory with the same `vercel.json`, so its cron
@@ -21,16 +25,16 @@ export async function GET(request: Request): Promise<Response> {
   }
   if (!isCron(request.headers.get("authorization"))) return new Response(null, { status: 401 });
 
-  try {
-    const run = await runReporterOnce({ query: queryRows });
-    return Response.json({ reported: true, ...run });
-  } catch (error) {
+  const run = await runReporterOnce({ query: queryRows }).catch((error: unknown) => {
     // Logged for us, bare for the caller — the next call re-sends the same 24 hours.
     console.error(
       `[billing] usage report failed: ${error instanceof Error ? error.message : String(error)}`,
     );
-    return new Response(null, { status: 500 });
-  }
+    return null;
+  });
+  const plans = await checkPlansWhenDue();
+  if (!run || plans === "failed") return new Response(null, { status: 500 });
+  return Response.json({ reported: true, ...run, plans });
 }
 
 /** Digests, so the comparison is constant-time whatever length the caller sent. An unset secret admits nobody. */

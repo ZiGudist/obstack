@@ -64,14 +64,18 @@ const organisation = (subscriptions: ReturnType<typeof subscription>[]) =>
     );
   });
 
-/** Every plan row written, and no database. */
+/** Every plan row written, its two dates apart, and no database. */
 function plans() {
   const written: unknown[][] = [];
+  const dates: unknown[][] = [];
   const query = async (sql: string, params: unknown[] = []) => {
-    if (sql.includes("INSERT INTO workspace_plans")) written.push(params);
+    if (sql.includes("INSERT INTO workspace_plans")) {
+      written.push(params.slice(0, 4));
+      dates.push(params.slice(4));
+    }
     return [];
   };
-  return { written, query: query as never };
+  return { written, dates, query: query as never };
 }
 
 /** One delivery, signed with this key. `today` is how Polar signs since 8 September 2026. */
@@ -147,6 +151,30 @@ test("which statuses keep Pro: cancelled-but-paid and past due do, ended does no
   }
 });
 
+test("the date a subscription renews or ends is Polar's, and none is made up", async () => {
+  const [end, sooner] = ["2027-01-25T21:14:03.123456Z", "2027-01-10T00:00:00Z"];
+  const paid = { current_period_end: end, cancel_at_period_end: false, ends_at: null, pause_at_period_end: false };
+  const at = (raw: string) => new Date(raw);
+  for (const [what, status, fields, dates] of [
+    ["paid", "active", paid, [at(end), null]],
+    ["cancelled", "active", { ...paid, cancel_at_period_end: true, ends_at: end }, [null, at(end)]],
+    ["cancelled, without ends_at", "active", { ...paid, cancel_at_period_end: true }, [null, at(end)]],
+    ["ending on another day", "active", { ...paid, cancel_at_period_end: true, ends_at: sooner }, [null, at(sooner)]],
+    ["pausing instead of renewing", "active", { ...paid, pause_at_period_end: true }, [null, null]],
+    ["the renewal failed", "past_due", paid, [null, null]],
+    ["cancelled after a renewal failed", "past_due", { ...paid, cancel_at_period_end: true, ends_at: end }, [null, at(end)]],
+    ["no dates", "active", {}, [null, null]],
+    ["a date that is none", "active", { ...paid, current_period_end: "soon" }, [null, null]],
+    ["over", "canceled", { ...paid, cancel_at_period_end: true, ends_at: end }, [null, null]],
+  ] as const) {
+    const { billing } = organisation([{ ...subscription(status, "ws_a"), ...fields }]);
+    const { written, dates: kept, query } = plans();
+    await syncPlanFromRail("ws_a", query, billing);
+    assert.deepEqual(kept, [dates], what);
+    assert.equal(written[0][1], status === "canceled" ? "free" : "pro", `${what}: the dates decide no plan`);
+  }
+});
+
 test("a payment belongs to the workspace it was made for, not to the email's first one", async () => {
   // One person, two workspaces, one address: Polar keeps them as one customer,
   // whose external id is the first workspace.
@@ -162,6 +190,50 @@ test("a payment belongs to the workspace it was made for, not to the email's fir
 test("a subscription made by hand in Polar is found by the customer's external id", async () => {
   const { billing } = organisation([subscription("active", null, "ws_a")]);
   assert.equal((await billing.getSubscriptionState("ws_a")).active, true);
+});
+
+test("the live subscriptions come a hundred at a time, each with its workspace and its date", async () => {
+  const end = "2027-01-25T21:14:03Z";
+  const pages = [
+    [{ ...subscription("active", "ws_a"), current_period_end: end }, subscription("past_due", "ws_second", "ws_first")],
+    // The last is one that Polar should have filtered out itself.
+    [subscription("trialing", null, "ws_by_hand"), subscription("active", null), subscription("canceled", "ws_over")],
+  ];
+  const { sent, billing } = polar(({ url }) =>
+    Response.json({
+      items: pages[Number(url.searchParams.get("page")) - 1],
+      pagination: { total_count: 5, max_page: pages.length },
+    }),
+  );
+  const live = await billing.listLiveSubscriptions();
+  assert.deepEqual(
+    live.map(({ workspaceId, subscriptionId, renewsAt }) => [workspaceId, subscriptionId, renewsAt]),
+    [
+      ["ws_a", "sub_ws_a", new Date(end)],
+      ["ws_second", "sub_ws_second", null],
+      ["ws_by_hand", "sub_none", null],
+      [null, "sub_none", null],
+    ],
+  );
+  assert.equal(sent.length, 2);
+  assert.equal(`${sent[0].method} ${sent[0].url.pathname}`, "GET /v1/subscriptions/");
+  assert.equal(sent[0].url.searchParams.get("limit"), "100");
+  assert.deepEqual(sent[0].url.searchParams.getAll("status"), ["active", "trialing", "past_due"]);
+});
+
+test("a subscription has ended when Polar says so of that one, and in no other case", async () => {
+  const answered = (response: () => Response) => polar(response).billing.hasEnded("sub_1");
+  for (const status of ["canceled", "unpaid", "incomplete", "incomplete_expired", "paused", "trial_ended"]) {
+    assert.equal(await answered(() => Response.json(subscription(status, "ws_a"))), true, status);
+  }
+  for (const status of ["active", "trialing", "past_due", "something_new"]) {
+    assert.equal(await answered(() => Response.json(subscription(status, "ws_a"))), false, status);
+  }
+  // What the token of another Polar account gets.
+  assert.equal(await answered(() => Response.json({ error: "x", detail: "x" }, { status: 404 })), false);
+  for (const status of [401, 403, 429, 500, 503]) {
+    await assert.rejects(answered(() => new Response("no", { status })), String(status));
+  }
 });
 
 test("a delivery is accepted however its secret was made, and refused when it is not signed by it", async () => {

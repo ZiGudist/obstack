@@ -150,18 +150,26 @@ test("both tabs say what happens to message text", () => {
 
 // It is pasted into a shell, so it is read by one here: `curl` is a function that prints
 // what it was given.
-test("the curl tab sends one valid trace with the key", () => {
+test("the curl tab sends one valid trace and one log line in it, both with the key", () => {
   const code = tabCode("curl", DEFAULT_ENDPOINTS);
   const sent = execFileSync("sh", ["-c", `curl() { printf '%s\\0' "$@"; }\n${code}`], { encoding: "utf8" }).split("\0");
-  assert.equal(sent[0], `${OTLP_HTTP_ENDPOINT}/v1/traces`);
-  assert.ok(sent.includes(`Authorization: Bearer ${API_KEY_PLACEHOLDER}`));
-  const body = JSON.parse(sent[sent.indexOf("-d") + 1]) as {
-    resourceSpans: { scopeSpans: { spans: Record<string, string>[] }[] }[];
-  };
-  const [span] = body.resourceSpans[0].scopeSpans[0].spans;
+  const [traces, logs] = [sent.slice(0, 7), sent.slice(7)];
+  for (const [call, address] of [[traces, "/v1/traces"], [logs, "/v1/logs"]] as const) {
+    assert.equal(call[0], `${OTLP_HTTP_ENDPOINT}${address}`);
+    assert.ok(call.includes(`Authorization: Bearer ${API_KEY_PLACEHOLDER}`), address);
+  }
+  const body = (call: string[]) => JSON.parse(call[call.indexOf("-d") + 1]);
+  const { resource, scopeSpans } = body(traces).resourceSpans[0];
+  const [span] = scopeSpans[0].spans;
   assert.match(span.traceId, /^[0-9a-f]{32}$/);
   assert.match(span.spanId, /^[0-9a-f]{16}$/);
   assert.ok(BigInt(span.endTimeUnixNano) > BigInt(span.startTimeUnixNano));
+
+  const { resource: sender, scopeLogs } = body(logs).resourceLogs[0];
+  const [line] = scopeLogs[0].logRecords;
+  assert.deepEqual([line.traceId, line.spanId, sender], [span.traceId, span.spanId, resource], "the line is not in the trace");
+  assert.ok(line.timeUnixNano > span.startTimeUnixNano && line.timeUnixNano < span.endTimeUnixNano);
+  assert.deepEqual([line.severityNumber, line.severityText], [9, "INFO"]);
 });
 
 test("the key comes before the snippets that carry it, and can be copied by itself", () => {
@@ -275,6 +283,11 @@ test("the issued token never leaves client state", () => {
 
 test("the copy button does not cover the snippet on a narrow screen", () => {
   assert.match(source, /<pre className="overflow-x-auto p-4 pt-12 [^"]*md:pt-4/);
+});
+
+// "send one with the curl tab above": at 375 wide that tab began at the edge of the screen.
+test("every tab is in sight on a phone", () => {
+  assert.match(source, /<div className="mt-2 flex flex-wrap [^"]*">\s*\{tabs\.map/);
 });
 
 test("the page says which libraries the two SDKs record, in the packages' own versions", () => {

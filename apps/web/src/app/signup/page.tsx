@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { KeptInput } from "@/components/ui/KeptInput";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-types";
 import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext } from "@/lib/after-sign-in";
 import { appHost } from "@/lib/app-href";
@@ -121,13 +122,13 @@ export default async function SignupPage({
             <label className={LABEL} htmlFor="name">
               Name
             </label>
-            <input id="name" name="name" autoComplete="name" required className={FIELD} />
+            <KeptInput id="name" name="name" autoComplete="name" required className={FIELD} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className={LABEL} htmlFor="email">
               Email
             </label>
-            <input
+            <KeptInput
               id="email"
               name="email"
               type="email"

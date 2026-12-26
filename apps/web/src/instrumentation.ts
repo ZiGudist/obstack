@@ -11,7 +11,8 @@
  *    process exit on refusal — see `@/server/mode-stamp` for the five
  *    outcomes and why exiting there, not just throwing, is what "refuse
  *    loudly" requires against this Next version's runtime.
- * 2. The periodic usage report to Polar (D170). Everything about whether it
+ * 2. The periodic usage report to Polar (D170), and on the same clock the check
+ *    that every plan is what its subscription says. Everything about whether it
  *    should actually run lives in `startUsageReporter` — mock mode and
  *    `fake` billing start nothing, which is why CI, local dev and a
  *    mock-mode deployment all execute this file and none of them meter. On

@@ -76,8 +76,8 @@ stale gets refreshed by a button, not by waiting.
 ## If nothing arrives
 
 - **Send one by hand.** Copy the curl command from the quickstart in your workspace: it has
-  the right address and needs no app. If its trace arrives, the key and the address are
-  right, and the rest is about your app.
+  the right address and needs no app. It sends one trace and one log line. If they arrive,
+  the key and the address are right, and the rest is about your app.
 - **Read your app's output.** When telemetry can't be delivered, the SDKs say why in one
   line that starts with `obstack: telemetry is not arriving`.
 - **Check the key.** A wrong or revoked key is refused at ingest, and the

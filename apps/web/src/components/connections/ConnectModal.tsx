@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { X, Copy, Check, Plus } from "lucide-react";
 import { API_KEY_PLACEHOLDER, guideHref, type Connector } from "./connectors";
@@ -56,6 +56,11 @@ export function ConnectModal({
   onClose: () => void;
 }) {
   const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const available = connector.status === "available";
 
   return (

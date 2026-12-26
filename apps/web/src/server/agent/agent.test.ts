@@ -349,6 +349,9 @@ test("without a model there is no agent, in Explain's fake mode too, and the scr
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.OBSTACK_EXPLAIN_API_KEY;
   assert.equal(getAgentModel().available(), false, "a missing key is never answered by the script");
+  process.env.OBSTACK_FIX_API_KEY = "test-value";
+  assert.equal(getAgentModel().available(), false, "the key of Horus is for Horus alone");
+  delete process.env.OBSTACK_FIX_API_KEY;
 });
 
 test("a scripted answer says no AI model wrote it", async () => {

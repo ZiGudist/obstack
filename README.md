@@ -30,6 +30,11 @@ You can use either half without the other:
 | **Service map** with the databases, queues and APIs your services call, and service pages, all drawn from your traces | **Issues**: failed runs with the same shape, grouped |
 | **Alerts** to Slack or a webhook, on a threshold or when data stops | **MCP**: your coding agent reads the same data |
 
+When something new breaks, [Horus](https://obstack.dev/docs/horus) opens a request with the
+evidence. You can copy it for your own coding agent. On a server where Horus is connected,
+you can also say yes, and it prepares a draft pull request for you to review. obstack never
+merges it.
+
 To start with infrastructure, follow the guide for
 [a Kubernetes cluster](https://obstack.dev/docs/guides/monitor-kubernetes),
 [Docker container logs](https://obstack.dev/docs/guides/docker-logs),
@@ -233,7 +238,8 @@ obstack is open core:
   for companies too.
 - The SDKs and the sample apps are under Apache-2.0, so you can use them in a
   closed app.
-- Any folder named `ee` is under a commercial licence. None of the code in it
-  is switched on today.
+- Any folder named `ee` is under a commercial licence. Today that is
+  [`apps/web/src/ee`](apps/web/src/ee): the GitHub connection and the agent behind
+  Horus. The rest of the product works without it.
 
 [LICENSING.md](LICENSING.md) has the details.

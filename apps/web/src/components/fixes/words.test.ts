@@ -77,10 +77,10 @@ test("ages and counts read as sentences", () => {
   assert.equal(howOften(request("a", { occurrences: 1, lastSeenAt: "2026-08-09T12:00:00.000Z" })), "once, at 2026-08-09 12:00 UTC");
 });
 
-test("the agent's state is said as it is", () => {
+test("what Horus can do here is said as it is", () => {
   const allowance = { monthly: 5, used: 5 };
-  assert.equal(fixerInWords("not_connected", allowance), "No agent is connected on this server yet. Requests still work, and you can give one to your own coding agent.");
-  assert.equal(fixerInWords("scripted", allowance), "A stand-in agent: it changes nothing on GitHub.");
+  assert.equal(fixerInWords("not_connected", allowance), "Horus can't prepare fixes on this server yet. It still opens requests, and you can give one to your own coding agent.");
+  assert.equal(fixerInWords("scripted", allowance), "A stand-in for Horus: it changes nothing on GitHub.");
   assert.match(fixerInWords("used_up", allowance) ?? "", /This month's 5 fixes are used/);
   assert.match(fixerInWords("used_up", { monthly: 1, used: 1 }) ?? "", /This month's one fix is used/);
   assert.equal(fixerInWords("ready", allowance), null);

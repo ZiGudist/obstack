@@ -51,7 +51,7 @@ const requireHere = createRequire(__filename);
 const actions = requireHere("./actions") as typeof import("./actions");
 const { loadFixesPage } = requireHere("@/server/fixes/page-data") as typeof import("@/server/fixes/page-data");
 const connected = requireHere("@/app/api/fixes/connected/route") as typeof import("@/app/api/fixes/connected/route");
-const { default: FixesPageRoute } = requireHere("@/app/app/fixes/page") as { default: (props: object) => Promise<{ props: Record<"notice" | "choice", unknown> & { notice: string | null } }> };
+const { default: FixesPageRoute } = requireHere("@/app/app/horus/page") as { default: (props: object) => Promise<{ props: Record<"notice" | "choice", unknown> & { notice: string | null } }> };
 const ticks = requireHere("@/app/api/fixes/tick/route") as typeof import("@/app/api/fixes/tick/route");
 const { sealChoice } = requireHere("@/server/fixes/seal") as typeof import("@/server/fixes/seal");
 const store = requireHere("@/server/fixes/store") as typeof import("@/server/fixes/store");
@@ -125,13 +125,13 @@ test("an owner who installs the app on GitHub comes back connected", { skip }, (
     session = a.owner;
     const install = await actions.installOnGitHub();
     assert.ok(install.ok);
-    assert.equal(await follow(install.url), "/app/fixes?github=connected#github");
+    assert.equal(await follow(install.url), "/app/horus?github=connected#github");
     assert.deepEqual((await store.listConnections(a.workspaceId, queryRows)).map(({ account }) => account), ["demo"]);
     // Back from there again, like after a change of the repositories: it is connected, and nothing is asked.
-    assert.equal(await follow(install.url), "/app/fixes?github=connected#github");
+    assert.equal(await follow(install.url), "/app/horus?github=connected#github");
     const [{ id }] = await store.listConnections(a.workspaceId, queryRows);
     assert.ok((await actions.disconnectGitHub(id)).ok);
-    assert.match(await follow(install.url), /^\/app\/fixes\?choose=/, "the second time nobody left from here");
+    assert.match(await follow(install.url), /^\/app\/horus\?choose=/, "the second time nobody left from here");
     assert.deepEqual(await store.listConnections(a.workspaceId, queryRows), []);
   }),
 );

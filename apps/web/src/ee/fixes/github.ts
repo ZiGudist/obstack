@@ -635,7 +635,7 @@ export function createGitHub(hosts: Hosts = GITHUB): CodeHost {
     if (limited(exchanged) || exchanged.status >= 500) throw refusal(exchanged);
     // A code that is used, old or made up is answered with status 200 and an `error` in place of the key.
     const user = UserKeyAnswer.safeParse(exchanged.json);
-    if (!ok(exchanged) || !user.success) throw new FixRefusal("GitHub did not confirm who you are. Start again from the Fixes page.");
+    if (!ok(exchanged) || !user.success) throw new FixRefusal("GitHub did not confirm who you are. Start again from the Horus page.");
     const key = user.data.access_token;
     try {
       return await work(key);

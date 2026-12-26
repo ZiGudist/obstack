@@ -6,14 +6,18 @@ production needs a paid subscription or a written agreement.
 
 ## What is here
 
-`fixes/` is the part of Fixes that talks to the outside: it connects GitHub, and it runs the
-agent that prepares a change. Everything else about Fixes is in the open core: finding
+`fixes/` is the part of Horus that talks to the outside: it connects GitHub, and it runs the
+agent that prepares a change. Everything else about Horus is in the open core: finding
 problems, asking, the yes and the no, the record, and the checks on a change. The core works
 without this folder's settings. It then opens requests with their evidence, and has no agent
 to work on them.
 
-**Fixes is not released.** It is off on every server unless `OBSTACK_FIXES` is `on`. While it is
-off, no page or button shows it, nothing looks for problems and nothing new is sent anywhere.
+**One thing, two names:** people read "Horus". The settings, the tables, the folders and
+`/api/fixes` say "fixes", and the agent at the provider is called "obstack fixes". Do not change
+those: servers, databases and the setup script look for them.
+
+**Horus is off on every server unless `OBSTACK_FIXES` is `on`.** While it is off, no page or button
+shows it, nothing looks for problems and nothing new is sent anywhere.
 
 **To turn it off again,** set `OBSTACK_FIXES` to `off` and leave the other settings of step 3 in
 place. Within five minutes obstack then stops every agent that is still at work, cancels its key
@@ -96,7 +100,7 @@ throws away. From `apps/web`:
 npx tsx --conditions react-server src/ee/fixes/setup.ts --dry-run
 
 # Makes the agent and its environment, and prints their ids.
-ANTHROPIC_API_KEY=... npx tsx --conditions react-server src/ee/fixes/setup.ts
+OBSTACK_FIX_API_KEY=... npx tsx --conditions react-server src/ee/fixes/setup.ts
 ```
 
 Run it again after a change to `fixes/setup.ts` or `fixes/prompt.ts`: it brings the same two up
@@ -117,20 +121,18 @@ hosted agents use.
 | `OBSTACK_GITHUB_APP_CLIENT_ID` | "Client ID" on the app's page |
 | `OBSTACK_GITHUB_APP_CLIENT_SECRET` | The client secret |
 | `OBSTACK_GITHUB_APP_PRIVATE_KEY` | The whole `.pem` file. On one line, write its line ends as `\n` |
-| `ANTHROPIC_API_KEY` | A key of the agent's own workspace at the provider, see step 2. Give Explain its own key, see below |
+| `OBSTACK_FIX_API_KEY` | A key of the agent's own workspace at the provider, see step 2. Only Horus uses it. Where it is empty, Horus uses `ANTHROPIC_API_KEY` |
 | `OBSTACK_FIX_AGENT_ID` | From the set-up script |
 | `OBSTACK_FIX_ENVIRONMENT_ID` | From the set-up script |
 
 GitHub needs all of its five, and the agent all of its three. With one missing, obstack says
 that this server has no agent. The private key, the client secret and the API key are secrets.
 
-The agent always uses `ANTHROPIC_API_KEY` and the provider's own address. It does not use
-`OBSTACK_EXPLAIN_API_KEY` or `OBSTACK_EXPLAIN_BASE_URL`, because those can belong to another
-company.
+The agent always uses the provider's own address. It does not use `OBSTACK_EXPLAIN_API_KEY` or
+`OBSTACK_EXPLAIN_BASE_URL`, because those can belong to another company.
 
-**If this server also has Explain or the assistant,** set `OBSTACK_EXPLAIN_API_KEY` to a key of
-another workspace at the provider. Without it they use `ANTHROPIC_API_KEY` too, and stop working
-when the agent's workspace has reached its spending limit.
+Explain and the assistant never use `OBSTACK_FIX_API_KEY`, so a server with only that key has
+neither.
 
 **How many runs a workspace gets:** as many as it likes where plans are off
 (`OBSTACK_BILLING_MODE=off`). Everywhere else none, until somebody gives it a number for each
@@ -172,7 +174,8 @@ the model, so a run can end a little above the limit.
 - a cached copy of the repository. The provider says that it caches repositories, so that the next
   run starts faster. It does not say for how long, or that deleting a run empties the cache. So do
   not promise anybody that the code is gone after a run
-- what goes to and from the model, for up to 30 days with the model the agent uses
+- what goes to and from the model, for up to 30 days with the model the agent uses, and for up to
+  2 years if its checks for misuse flag it. The provider stores data in the USA
 
 Hosted agents are not covered by the provider's zero data retention or HIPAA agreements.
 

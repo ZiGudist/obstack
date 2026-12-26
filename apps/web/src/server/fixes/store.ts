@@ -470,7 +470,7 @@ export async function announce(
   await query(
     `INSERT INTO alert_events (id, workspace_id, rule_id, slo_id, channel_id, severity, title, detail, link, delivery)
      SELECT $1, $2, NULL, NULL, c.id, 'critical', $4, $5, $6, 'pending' FROM notification_channels c WHERE c.id = $3 AND c.workspace_id = $2`,
-    [newId("evt"), args.workspaceId, args.channelId, kept(args.title, 200), kept(args.detail, 500), `/app/fixes/${args.requestId}`],
+    [newId("evt"), args.workspaceId, args.channelId, kept(args.title, 200), kept(args.detail, 500), `/app/horus/${args.requestId}`],
   );
 }
 

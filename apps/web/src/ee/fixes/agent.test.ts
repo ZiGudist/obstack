@@ -25,7 +25,7 @@ const RESULT = {
 };
 
 function configure(changes: Record<string, string | undefined> = {}) {
-  const settings = { ANTHROPIC_API_KEY: API_KEY, OBSTACK_FIX_AGENT_ID: "agent_1", OBSTACK_FIX_ENVIRONMENT_ID: "env_1", ...changes };
+  const settings = { OBSTACK_FIX_API_KEY: API_KEY, ANTHROPIC_API_KEY: undefined, OBSTACK_FIX_AGENT_ID: "agent_1", OBSTACK_FIX_ENVIRONMENT_ID: "env_1", ...changes };
   for (const [name, value] of Object.entries(settings)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -281,13 +281,26 @@ async function problem(session: string): Promise<string | undefined> {
 
 test("it is available only when every setting is there", async () => {
   assert.equal(agent.available(), true);
-  for (const name of ["ANTHROPIC_API_KEY", "OBSTACK_FIX_AGENT_ID", "OBSTACK_FIX_ENVIRONMENT_ID"]) {
+  for (const name of ["OBSTACK_FIX_API_KEY", "OBSTACK_FIX_AGENT_ID", "OBSTACK_FIX_ENVIRONMENT_ID"]) {
     configure({ [name]: undefined });
     assert.equal(agent.available(), false, name);
-    assert.match(await sentence(() => agent.start(job())), /no agent set up/);
+    assert.match(await sentence(() => agent.start(job())), /Horus is not set up on this server/);
     configure({ [name]: " " });
     assert.equal(agent.available(), false, name);
   }
+});
+
+test("it works with its own key, and with the server's where it has none", async () => {
+  // The stand-in for the provider refuses every other key.
+  configure({ ANTHROPIC_API_KEY: "sk-of-explain" });
+  await agent.start(job());
+  for (const own of [undefined, "", " "]) {
+    configure({ OBSTACK_FIX_API_KEY: own, ANTHROPIC_API_KEY: API_KEY });
+    assert.equal(agent.available(), true);
+    await agent.start(job());
+  }
+  configure({ OBSTACK_FIX_API_KEY: "", ANTHROPIC_API_KEY: "" });
+  assert.equal(agent.available(), false);
 });
 
 test("a run starts at the commit, with the read key, the budget and the evidence in a file", async () => {
@@ -612,7 +625,7 @@ test("changing nothing is a result, with the reason and no patch", async () => {
   for (const [result, cause] of [
     [nothing, "The error comes from another service."],
     [{ ...nothing, cause: "", summary: "It is a full disk." }, "It is a full disk."],
-    [{ ...nothing, cause: "" }, "The agent found nothing to change and did not say why."],
+    [{ ...nothing, cause: "" }, "Horus found nothing to change and did not say why."],
   ] as const) {
     const run = provider.run();
     provider.handIn(run, result, result === nothing ? null : PATCH);
@@ -644,7 +657,7 @@ test("a result that is not what was asked for is refused", async () => {
     [{ ...RESULT, tests: [{ command: "npm test" }] }, PATCH, /cannot read/],
     [{ ...RESULT, title: " \n " }, PATCH, /cannot read/],
     [[RESULT], PATCH, /cannot read/],
-    [{ ...RESULT, summary: "x".repeat(70_000) }, PATCH, /report is too long/],
+    [{ ...RESULT, summary: "x".repeat(70_000) }, PATCH, /report from Horus is too long/],
     [RESULT, "x".repeat(4 * 1024 * 1024 + 1), /change is too large/],
     [RESULT, Buffer.from([0x64, 0xff, 0xfe]), /not plain text/],
     [RESULT, "\n", /handed in no change/],
@@ -684,7 +697,7 @@ test("the end of the budget is said, unless the result was in already", async ()
   provider.use(run, "bash", { command: "npm test" });
   provider.rest(run, { type: "budget_reached" }, long);
   const { state, steps, costUsd, problem: said } = await progress(run);
-  assert.deepEqual([state, costUsd, said], ["failed", 5.03, "The agent used up the $5 one fix may cost before it was done."]);
+  assert.deepEqual([state, costUsd, said], ["failed", 5.03, "Horus used up the $5 one fix may cost before it was done."]);
   assert.deepEqual(texts(steps), ["command: npm test"], "a command that never came back is told too");
 
   const inTime = provider.run();
@@ -711,7 +724,7 @@ test("an error at the provider ends the run with a sentence about it", async () 
   const lost = provider.run({ status: "terminated", updated_at: new Date(long).toISOString() });
   assert.match((await problem(lost))!, /because of an error/);
   const ended = provider.run({ status: "terminated", archived_at: new Date(long).toISOString(), updated_at: new Date(long).toISOString() });
-  assert.match((await problem(ended))!, /ended before it was done/);
+  assert.match((await problem(ended))!, /ended before Horus was done/);
   assert.match((await problem("sesn_404"))!, /not at the AI provider any more/);
   assert.equal((await progress(provider.run({ status: "rescheduling" }))).state, "running");
 });

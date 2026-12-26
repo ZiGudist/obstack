@@ -36,8 +36,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const { id } = await params;
   if (dataMode === "live") await connection();
   if (!fixesOn()) return {};
-  if (dataMode !== "live") return { title: titleOf(demoFixTitle(id) ?? "Fix") };
+  if (dataMode !== "live") return { title: titleOf(demoFixTitle(id) ?? "Request") };
   const session = await getSessionContext();
   const page = session && (await readFix(session, id));
-  return { title: titleOf(page?.request.title ?? "Fix") };
+  return { title: titleOf(page?.request.title ?? "Request") };
 }

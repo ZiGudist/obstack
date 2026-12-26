@@ -99,5 +99,6 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-26-text-search-says-how-far-it-went" },
   { slug: "2026-12-26-when-pro-ends" },
   { slug: "2026-12-26-yearly-prices" },
+  { slug: "2026-12-27-horus" },
   { slug: "2026-12-27-terms-and-privacy" },
 ];

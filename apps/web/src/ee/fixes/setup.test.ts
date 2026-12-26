@@ -93,10 +93,19 @@ test("the script makes one of each, and brings them up to date when it runs agai
   assert.deepEqual(asked.filter((entry) => entry.startsWith("DELETE")), []);
 });
 
+test("the pair keeps the name and the mark it was made with, so that a server that has one finds it", async () => {
+  // People know the agent as Horus. Another mark here would make a second pair, with other ids.
+  assert.deepEqual([AGENT.name, ENVIRONMENT.name], ["obstack fixes", "obstack fixes"]);
+  assert.deepEqual([AGENT.metadata, ENVIRONMENT.metadata], [{ obstack: "fixes" }, { obstack: "fixes" }]);
+  const printed: string[] = [];
+  await setUp(client, (line) => printed.push(line));
+  assert.ok(printed.some((line) => line.includes("next to OBSTACK_FIX_API_KEY")));
+});
+
 test("a dry run needs no key and prints everything that would be sent", async () => {
   const app = path.resolve(import.meta.dirname, "../../..");
   const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of Object.keys(env)) if (name.startsWith("ANTHROPIC_")) delete env[name];
+  for (const name of Object.keys(env)) if (name.startsWith("ANTHROPIC_") || name.startsWith("OBSTACK_FIX_")) delete env[name];
   const run = (...args: string[]) =>
     promisify(execFile)(process.execPath, [...process.execArgv.filter((arg) => arg !== "--test"), path.join(app, "src/ee/fixes/setup.ts"), ...args], { cwd: app, env });
   const { stdout } = await run("--dry-run");
@@ -104,7 +113,7 @@ test("a dry run needs no key and prints everything that would be sent", async ()
   assert.ok(stdout.includes(JSON.stringify(AGENT, null, 2)));
   assert.match(stdout, /Nothing is sent/);
   assert.deepEqual(asked, []);
-  await assert.rejects(run(), /Set ANTHROPIC_API_KEY/);
+  await assert.rejects(run(), /Set OBSTACK_FIX_API_KEY/);
 });
 
 test("no file here names a model, and each says which licence it is under", () => {

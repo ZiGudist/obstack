@@ -3,6 +3,7 @@ import "server-only";
 import { pathToFileURL } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_MODEL } from "@/server/explain/anthropic";
+import { readApiKey } from "./agent";
 import { SYSTEM_PROMPT } from "./prompt";
 
 /**
@@ -121,7 +122,7 @@ export async function setUp(client: Anthropic, print: (line: string) => void): P
     : await client.beta.agents.create(AGENT, { maxRetries: 0 });
   print(`# ${oldAgent ? "Brought the agent up to date" : "Made the agent"}, version ${agent.version}`);
 
-  print("# Set these where the web app runs, next to ANTHROPIC_API_KEY:");
+  print("# Set these where the web app runs, next to OBSTACK_FIX_API_KEY:");
   print(`OBSTACK_FIX_AGENT_ID=${agent.id}`);
   print(`OBSTACK_FIX_ENVIRONMENT_ID=${environment.id}`);
   return { agentId: agent.id, environmentId: environment.id };
@@ -136,8 +137,8 @@ export function dryRun(print: (line: string) => void): void {
 
 async function main(): Promise<void> {
   if (process.argv.includes("--dry-run")) return dryRun(console.log);
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
-  if (!apiKey) throw new Error("Set ANTHROPIC_API_KEY, or add --dry-run to see what would be sent.");
+  const apiKey = readApiKey();
+  if (!apiKey) throw new Error("Set OBSTACK_FIX_API_KEY, or add --dry-run to see what would be sent.");
   // Said in full for the same reason as in `agent.ts`: the environment must not choose the address.
   await setUp(new Anthropic({ apiKey, authToken: null, baseURL: "https://api.anthropic.com", logLevel: "off" }), console.log);
 }

@@ -47,9 +47,9 @@ test("the pages marked planned are the ones that are not built, here and in the 
 });
 
 test("a page that this server has turned off is on no list and in no menu", () => {
-  assert.deepEqual(pages.filter((page) => !pagesOf(false).includes(page)).map(({ href }) => href), ["/app/fixes"]);
+  assert.deepEqual(pages.filter((page) => !pagesOf(false).includes(page)).map(({ href }) => href), ["/app/horus"]);
   assert.deepEqual(pagesOf(true), pages);
-  for (const said of ["show me fixes", "open pull requests"]) assert.deepEqual([pageAsked(said, true)?.href, pageAsked(said, false)], ["/app/fixes", null], said);
+  for (const said of ["show me fixes", "open pull requests"]) assert.deepEqual([pageAsked(said, true)?.href, pageAsked(said, false)], ["/app/horus", null], said);
   // The menu does not load here. It hands out its pages through one function, which asks.
   const menu = readFileSync(path.join(APP, "../components/shell/nav-items.ts"), "utf8");
   assert.match(menu, /items: section\.items\.filter\(\(\{ href \}\) => hasPage\(href, fixes\)\)/);

@@ -27,15 +27,16 @@ function OnlyAnOwner({ children }: { children: string }) {
 // ------------------------------------------------------------------ waiting
 
 export function Answer({ page: { request, fixer, allowance, isOwner }, demo, repositories }: { page: FixPage; demo: boolean; repositories?: Repository[] }) {
+  const question = agentCanWork(fixer) ? "Should Horus prepare a fix?" : "Should this be fixed?";
   if (!isOwner) {
     return (
-      <Panel title="Should this be fixed?">
+      <Panel title={question}>
         <OnlyAnOwner>An owner of this workspace answers this.</OnlyAnOwner>
       </Panel>
     );
   }
   return (
-    <Panel title="Should this be fixed?">
+    <Panel title={question}>
       {agentCanWork(fixer) ? (
         <Agree request={request} scripted={fixer === "scripted"} demo={demo} repositories={repositories} />
       ) : (
@@ -45,7 +46,7 @@ export function Answer({ page: { request, fixer, allowance, isOwner }, demo, rep
   );
 }
 
-/** No agent can take it, so what is left is a no, or the person's own coding agent. */
+/** Horus cannot take it, so what is left is a no, or the person's own coding agent. */
 function WithoutAgent({ request, why, demo }: { request: FixRequest; why: string | null; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   return (
@@ -67,7 +68,7 @@ const No = ({ pending, say }: { pending: boolean; say: () => void }) => (
   </button>
 );
 
-const AfterNo = () => <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">After a no, obstack does not ask about this problem for 7 days.</p>;
+const AfterNo = () => <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">After a no, Horus does not ask about this problem for 7 days.</p>;
 
 type Choices = { state: "loading" } | { state: "failed"; problem: string } | { state: "here"; repositories: Repository[] };
 
@@ -123,7 +124,7 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
             >
               Try again
             </button>
-            <Link href="/app/fixes#github" className={`text-[13px] text-mid ${LINK}`}>
+            <Link href="/app/horus#github" className={`text-[13px] text-mid ${LINK}`}>
               See the connection to GitHub
             </Link>
           </div>
@@ -146,7 +147,7 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
           </select>
           <p className="mt-1.5 text-[12.5px] leading-relaxed text-faint">
             {request.suggestedRepository &&
-              (suggested ? `obstack suggests ${suggested.name}. Check that it is the right one. ` : `The evidence points to ${request.suggestedRepository}, which is not in this list. `)}
+              (suggested ? `Horus suggests ${suggested.name}. Check that it is the right one. ` : `The evidence points to ${request.suggestedRepository}, which is not in this list. `)}
             {!scripted && "The list has the repositories that the obstack app may use on GitHub and that the person who connected it can write to."}
           </p>
 
@@ -154,11 +155,11 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
             <p className="text-[13px] text-ink">With a yes you agree to this:</p>
             <ul className={`mt-1.5 list-disc space-y-1.5 pl-4 ${TEXT} marker:text-faint`}>
               {scripted ? (
-                <li>A stand-in agent plays the steps. It reads no code, sends nothing anywhere and changes nothing on GitHub.</li>
+                <li>A stand-in for Horus plays the steps. It reads no code, sends nothing anywhere and changes nothing on GitHub.</li>
               ) : (
                 <>
-                  <li>The agent may read {chosen ? <span className="font-mono text-[12px] wrap-anywhere text-ink">{chosen.name}</span> : "this one repository"} and no other, for this request only.</li>
-                  <li>The evidence on this page and the code go to Anthropic, which runs the agent. It keeps what the model reads for up to 30 days. It also keeps a cached copy of the repository, and does not say for how long.</li>
+                  <li>Horus may read {chosen ? <span className="font-mono text-[12px] wrap-anywhere text-ink">{chosen.name}</span> : "this one repository"} and no other, for this request only.</li>
+                  <li>The evidence on this page and the code go to Anthropic, which runs Horus. Anthropic keeps what the model reads for up to 30 days, or longer if its checks for misuse flag it. It also keeps a cached copy of the repository, and does not say for how long.</li>
                   <li>Nothing is written to the repository until you have read the change.</li>
                   <li>Stop ends it at any time.</li>
                 </>
@@ -203,7 +204,7 @@ const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
 export function Working({ request, demo }: { request: FixRequest; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   return (
-    <Panel title="The agent is working">
+    <Panel title="Horus is working">
       <p className={TEXT}>
         Its steps appear on this page as it takes them. When it is done, you read the change before anything is written to{" "}
         <span className="font-mono text-[12px] wrap-anywhere text-ink">{request.repository ?? "the repository"}</span>.
@@ -239,7 +240,7 @@ export function Reading({ page: { request, fixer, isOwner }, demo }: { page: Fix
         <li>It opens as a draft, on a branch of its own. obstack never merges.</li>
         {suspects && <li className="wrap-anywhere text-warn">{suspects}</li>}
         {request.repositoryPublic && <li className="text-warn">{request.repository} is public, so everyone can read the pull request.</li>}
-        {fixer === "scripted" && <li>The stand-in agent changes nothing on GitHub, so no real pull request is opened.</li>}
+        {fixer === "scripted" && <li>The stand-in for Horus changes nothing on GitHub, so no real pull request is opened.</li>}
       </ul>
       {!isOwner && (
         <div className="mt-3">

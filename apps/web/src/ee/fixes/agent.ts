@@ -63,21 +63,27 @@ const MAX_DETAIL = 4_000;
 
 const BUSY = "The AI provider is busy or cannot be reached. Try again in a minute.";
 const NO_CREDIT = "This server's account with the AI provider has no credit left. Whoever runs this server has to add some.";
-const REMOVED = "The agent or its environment is not at the AI provider any more. Whoever runs this server has to run the set-up script again.";
-const GONE = "The agent's run is not at the AI provider any more.";
+const REMOVED = "Horus is not at the AI provider any more. Whoever runs this server has to run the set-up script again.";
+const GONE = "This run is not at the AI provider any more.";
 
 // ----------------------------------------------------------------- settings
 
-/** Only the server's own key for the provider's own address. The one Explain may use instead can belong to somebody else's. */
+/**
+ * Its own key, or the server's `ANTHROPIC_API_KEY` where there is none. Explain and the assistant
+ * use that one too, so a server that wants only Horus to work names only this one. The key that
+ * Explain may use instead is never read here: it can belong to another company's address.
+ */
+export const readApiKey = (): string => process.env.OBSTACK_FIX_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim() || "";
+
 function readSettings() {
   const read = (name: string) => process.env[name]?.trim() ?? "";
-  const settings = { apiKey: read("ANTHROPIC_API_KEY"), agentId: read("OBSTACK_FIX_AGENT_ID"), environmentId: read("OBSTACK_FIX_ENVIRONMENT_ID") };
+  const settings = { apiKey: readApiKey(), agentId: read("OBSTACK_FIX_AGENT_ID"), environmentId: read("OBSTACK_FIX_ENVIRONMENT_ID") };
   return Object.values(settings).every(Boolean) ? settings : null;
 }
 
 function settingsOrRefuse() {
   const settings = readSettings();
-  if (!settings) throw new FixRefusal("This server has no agent set up.");
+  if (!settings) throw new FixRefusal("Horus is not set up on this server.");
   return settings;
 }
 
@@ -102,7 +108,7 @@ function refusal(what: string, error: unknown): FixRefusal {
     return new FixRefusal("This server has reached a limit of its account with the AI provider. Try again in a minute. If it stays like this, the monthly spending limit may be used up.");
   }
   if (status === undefined || status >= 500) return new FixRefusal(BUSY);
-  if (/repositor|github|checkout/i.test(message)) return new FixRefusal("The agent could not open the repository at that commit.");
+  if (/repositor|github|checkout/i.test(message)) return new FixRefusal("Horus could not open the repository at that commit.");
   return new FixRefusal("The AI provider did not accept the request. The server log has its request id.");
 }
 
@@ -282,7 +288,7 @@ const Result = z.object({
 /** Something is wrong with what was handed in, and it will not get better by asking again. */
 class BadResult extends FixRefusal {}
 
-const UNREADABLE = "The agent handed in a result that obstack cannot read.";
+const UNREADABLE = "Horus handed in a result that obstack cannot read.";
 
 async function download(client: Client, file: Anthropic.Beta.FileMetadata, limit: number, tooLarge: string): Promise<string> {
   if (file.size_bytes > limit) throw new BadResult(tooLarge);
@@ -291,7 +297,7 @@ async function download(client: Client, file: Anthropic.Beta.FileMetadata, limit
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new BadResult("The agent's change is in a file that is not plain text, and obstack only shows changes that people can read.");
+    throw new BadResult("The change is in a file that is not plain text, and obstack only shows changes that people can read.");
   }
 }
 
@@ -306,7 +312,7 @@ async function readOutput(client: Client, runRef: string): Promise<RunOutput | n
   if (!file) return null;
 
   let json: unknown;
-  const text = await download(client, file, MAX_RESULT_BYTES, "The agent's report is too long for obstack to read.");
+  const text = await download(client, file, MAX_RESULT_BYTES, "The report from Horus is too long for obstack to read.");
   try {
     json = JSON.parse(text);
   } catch {
@@ -315,13 +321,13 @@ async function readOutput(client: Client, runRef: string): Promise<RunOutput | n
   const read = Result.safeParse(json);
   if (!read.success) throw new BadResult(UNREADABLE);
   const { changed, ...said } = read.data;
-  if (!changed) return { ...said, cause: said.cause || said.summary || "The agent found nothing to change and did not say why.", patch: "" };
+  if (!changed) return { ...said, cause: said.cause || said.summary || "Horus found nothing to change and did not say why.", patch: "" };
 
   const patchFile = find(PATCH_NAME);
   // The report is written last, but the list may show it first.
   if (!patchFile) return null;
-  const patch = await download(client, patchFile, MAX_PATCH_BYTES, "The agent's change is too large for obstack to check.");
-  if (!patch.trim()) throw new BadResult("The agent says that it changed something, and handed in no change.");
+  const patch = await download(client, patchFile, MAX_PATCH_BYTES, "The change is too large for obstack to check.");
+  if (!patch.trim()) throw new BadResult("Horus says that it changed something, and handed in no change.");
   if (!said.title || !said.cause) throw new BadResult(UNREADABLE);
   return { ...said, patch };
 }
@@ -346,23 +352,23 @@ const isLive = ({ status }: Session) => status === "running" || status === "resc
 
 /** Why a run ended without a result. */
 async function whyNot(client: Client, session: Session, idle: IdleEvent | undefined): Promise<string> {
-  if (session.archived_at) return "The agent's run was ended before it was done.";
+  if (session.archived_at) return "The run was ended before Horus was done.";
   if (idle?.stop_reason.type === "budget_reached") {
     const limit = cents(session.budget?.max_list_cost);
-    return `The agent used up the ${limit ? dollars(limit) : "money"} one fix may cost before it was done.`;
+    return `Horus used up the ${limit ? dollars(limit) : "money"} one fix may cost before it was done.`;
   }
   const event = await newest(client, session.id, "session.error");
   if (idle?.stop_reason.type === "end_turn" || event?.type !== "session.error") {
-    return idle?.stop_reason.type === "end_turn" ? "The agent stopped without handing in a result." : "The agent stopped because of an error at the AI provider.";
+    return idle?.stop_reason.type === "end_turn" ? "Horus stopped without handing in a result." : "Horus stopped because of an error at the AI provider.";
   }
   switch (event.error.type) {
     case "billing_error":
       return NO_CREDIT;
     case "model_overloaded_error":
     case "model_rate_limited_error":
-      return "The AI provider was too busy for the agent to finish.";
+      return "The AI provider was too busy for Horus to finish.";
     default:
-      return "The agent stopped because of an error at the AI provider.";
+      return "Horus stopped because of an error at the AI provider.";
   }
 }
 
@@ -442,7 +448,7 @@ export function createFixAgent(at: Place = ANTHROPIC): FixAgent {
 
     async start(job: FixJob) {
       const { apiKey, agentId, environmentId } = settingsOrRefuse();
-      if (!/^[\w.-]+\/[\w.-]+$/.test(job.repository) || !/^[0-9a-f]{40,64}$/.test(job.baseSha)) throw new FixRefusal("The agent could not open the repository at that commit.");
+      if (!/^[\w.-]+\/[\w.-]+$/.test(job.repository) || !/^[0-9a-f]{40,64}$/.test(job.baseSha)) throw new FixRefusal("Horus could not open the repository at that commit.");
       const budget = Math.round(job.budgetUsd * 100);
       if (!(budget > 0)) throw new Error("a run needs a budget");
       const client = connect(apiKey);
@@ -543,7 +549,7 @@ export function createFixAgent(at: Place = ANTHROPIC): FixAgent {
       const client = connected();
       const session = await interrupt(client, runRef);
       if (!session) return;
-      if (isLive(session)) throw new FixRefusal("The agent's run is still ending. Try again in a minute.");
+      if (isLive(session)) throw new FixRefusal("This run is still ending. Try again in a minute.");
       // The session goes last: it is what says which files there are, so a call that broke off can be made again.
       const evidence = session.metadata[EVIDENCE_KEY];
       if (evidence) await askOrGone("deleting the evidence", () => client.beta.files.delete(evidence));

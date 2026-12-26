@@ -22,7 +22,7 @@ const MAX_PATCH_CHARACTERS = 500_000;
 /** Lines around the changed ones count here too: each is looked at alone when the page shows it. */
 const MAX_PATCH_LINES = 20_000;
 
-const NOT_A_DIFF = "The agent's change is not a complete git diff, so obstack cannot check it.";
+const NOT_A_DIFF = "The change is not a complete git diff, so obstack cannot check it.";
 const NOT_TEXT = "The change touches a file that is not text, and obstack only opens changes that people can read.";
 
 interface Line {

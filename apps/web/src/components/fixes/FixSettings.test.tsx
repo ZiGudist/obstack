@@ -101,7 +101,7 @@ test("each account is a button, or says why it cannot be one", async () => {
   assert.match(text, /Which GitHub account should this workspace use\?/);
   assert.match(text, /otherYou cannot write to all of it\./);
   await press("Connect demo");
-  assert.deepEqual(calls, [["chooseGitHub", "sealed", "1001"], ["to", "/app/fixes?github=connected#github"]]);
+  assert.deepEqual(calls, [["chooseGitHub", "sealed", "1001"], ["to", "/app/horus?github=connected#github"]]);
   calls = [];
   answer = { ok: false, problem: "This list of accounts is too old." };
   await press("Connect demo");

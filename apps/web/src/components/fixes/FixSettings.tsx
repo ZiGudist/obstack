@@ -17,7 +17,7 @@ export interface Choice {
   accounts: AccountChoice[];
 }
 
-/** Whether obstack looks for problems by itself, which is off until an owner says so. */
+/** Whether Horus looks for problems by itself, which is off until an owner says so. */
 export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; looked: string | null; late: boolean; isOwner: boolean; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   const turn = (to: boolean) => run(() => setWatching(to));
@@ -25,9 +25,9 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
   if (!on) {
     return (
       <section aria-label="Watching" className="rounded-lg border border-line-strong bg-surface p-4">
-        <h2 className="text-[15px] font-semibold text-ink">obstack is not watching yet</h2>
+        <h2 className="text-[15px] font-semibold text-ink">Horus is not watching yet</h2>
         <p className="mt-1.5 max-w-prose text-[13px] leading-relaxed text-mid">
-          When you turn this on, obstack looks at your errors, critical alerts and missed SLOs every {LOOKS_EVERY_MINUTES} minutes and opens a request here when one needs
+          When you turn this on, Horus looks at your errors, critical alerts and missed SLOs every {LOOKS_EVERY_MINUTES} minutes and opens a request here when one needs
           fixing. It only asks: nothing is read or changed before an owner says yes.
         </p>
         {isOwner ? (
@@ -49,7 +49,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
           <span aria-hidden className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full" style={{ background: late ? "var(--color-warn)" : "var(--color-ok)" }} />
           <span>
             <span className="text-ink">Watching is on.</span>{" "}
-            {looked ? `obstack last looked ${looked}.` : `obstack has not looked yet. It does within ${LOOKS_EVERY_MINUTES} minutes.`}
+            {looked ? `Horus last looked ${looked}.` : `Horus has not looked yet. It does within ${LOOKS_EVERY_MINUTES} minutes.`}
             {late && (
               <>
                 {" "}
@@ -99,7 +99,7 @@ export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; d
       {unnamedServices.length > 0 && (
         <Panel title="No environment named">
           <p className="text-[13px] leading-relaxed text-mid">
-            {unnamedServices.length === 1 ? "This service does" : "These services do"} not say where {unnamedServices.length === 1 ? "it runs" : "they run"}, so obstack is as
+            {unnamedServices.length === 1 ? "This service does" : "These services do"} not say where {unnamedServices.length === 1 ? "it runs" : "they run"}, so Horus is as
             careful as in staging:
           </p>
           <ul className="mt-2 flex flex-wrap gap-1.5">
@@ -127,7 +127,7 @@ function Channel({ page: { settings, channels, isOwner }, demo }: { page: FixesP
   return (
     <Panel title="Urgent requests">
       <label htmlFor={isOwner ? id : undefined} className="block text-[13px] leading-relaxed text-mid">
-        A new problem in production is also announced in this channel. All others wait on this page.
+        Horus also announces a new problem in production in this channel. All others wait on this page.
       </label>
       {isOwner ? (
         <select id={id} className={`${FIELD} mt-2.5`} disabled={pending} value={chosen?.id ?? ""} onChange={({ target }) => run(() => setChannel(target.value || null))}>
@@ -168,7 +168,7 @@ function GitHub({ page: { connections, fixer, isOwner }, demo, notice, choice }:
       )}
       <p className="text-[13px] leading-relaxed text-mid">
         {available
-          ? "On GitHub you choose the repositories that obstack may see. An agent only ever gets a key for one of them, and only after a yes."
+          ? "On GitHub you choose the repositories that obstack may see. Horus only ever gets a key for one of them, and only after a yes."
           : "This server has no GitHub App, so there is nothing to connect yet."}
       </p>
       {connections.length > 0 && (
@@ -218,7 +218,7 @@ function ChooseAccount({ choice: { token, accounts }, demo }: { choice: Choice; 
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => run(() => chooseGitHub(token, installationId), () => router.replace("/app/fixes?github=connected#github"))}
+                onClick={() => run(() => chooseGitHub(token, installationId), () => router.replace("/app/horus?github=connected#github"))}
                 className={`${PRIMARY} max-w-full wrap-anywhere`}
               >
                 Connect {account}

@@ -11,21 +11,21 @@ export const LOOKS_EVERY_MINUTES = 5;
 
 const STATE: Record<Exclude<FixStatus, "merged">, string> = {
   waiting: "waiting for a yes or a no",
-  working: "the agent is working on it",
+  working: "Horus is working on it",
   ready: "a change is ready to read",
   opened: "the pull request is open",
   closed: "the pull request was closed",
   declined: "an owner said no",
   expired: "closed by itself",
   stopped: "stopped",
-  failed: "the agent could not do it",
+  failed: "Horus could not do it",
 };
 
 const MERGED: Record<FixVerdict | "looking", string> = {
   stopped: "merged, and the problem stopped",
   continues: "merged, but the problem goes on",
   no_traffic: "merged, but nothing has run since",
-  looking: "merged, obstack is watching whether it stops",
+  looking: "merged, Horus is watching whether it stops",
 };
 
 export function stateInWords({ status, verdict }: Pick<FixRequestSummary, "status" | "verdict">): string {
@@ -106,13 +106,13 @@ export const agentCanWork = (fixer: FixerState): boolean => fixer === "ready" ||
 export function fixerInWords(fixer: FixerState, allowance: FixAllowance): string | null {
   switch (fixer) {
     case "not_connected":
-      return "No agent is connected on this server yet. Requests still work, and you can give one to your own coding agent.";
+      return "Horus can't prepare fixes on this server yet. It still opens requests, and you can give one to your own coding agent.";
     case "not_included":
-      return "The agent is not switched on for this workspace. Requests still work, and you can give one to your own coding agent.";
+      return "Horus can't prepare fixes in your workspace yet. It still opens requests, and you can give one to your own coding agent.";
     case "used_up":
       return `This month's ${allowance.monthly === 1 ? "one fix is" : `${allowance.monthly ?? allowance.used} fixes are`} used. The next month starts a new count. Until then you can give a request to your own coding agent.`;
     case "scripted":
-      return "A stand-in agent: it changes nothing on GitHub.";
+      return "A stand-in for Horus: it changes nothing on GitHub.";
     case "ready":
       return null;
   }
@@ -163,13 +163,13 @@ export function suspectsInWords(files: FixFile[]): string | null {
   return found.length === 0 ? null : `Some added lines look like they could be private: ${found.join("; ")}. Check that they hold nothing real.`;
 }
 
-const AGAIN = "If the problem goes on, obstack can ask about it again after 24 hours.";
+const AGAIN = "If the problem goes on, Horus can ask about it again after 24 hours.";
 
 /** What happened, in one or two sentences. `outcome` is the server's own sentence and wins where there is one. */
 export function endingOf({ status, verdict, outcome, decidedBy, result }: Pick<FixRequest, "status" | "verdict" | "outcome" | "decidedBy" | "result">): { title: string; text: string } {
   switch (status) {
     case "opened":
-      return { title: "The pull request is open", text: "It is a draft, and it is yours now: review it, change it and merge it as you like. obstack looks whether it was merged, and then whether the problem stopped." };
+      return { title: "The pull request is open", text: "It is a draft, and it is yours now: review it, change it and merge it as you like. Horus looks whether it was merged, and then whether the problem stopped." };
     case "merged":
       return {
         title: "Merged",
@@ -179,19 +179,19 @@ export function endingOf({ status, verdict, outcome, decidedBy, result }: Pick<F
             : verdict === "continues"
               ? "A day after the merge the problem still came up. The change may not be live yet, or it does not solve it."
               : verdict === "no_traffic"
-                ? "obstack cannot tell whether the problem stopped. The record says why."
-                : "obstack is watching whether the problem comes back, and says so here.",
+                ? "Horus cannot tell whether the problem stopped. The record says why."
+                : "Horus is watching whether the problem comes back, and says so here.",
       };
     case "closed":
       return { title: "Closed without merging", text: `${outcome || "The pull request was closed on GitHub."} ${AGAIN}` };
     case "declined":
-      return { title: "The answer was no", text: `${decidedBy ?? "An owner"} said no. obstack does not ask about this problem for 7 days after that.` };
+      return { title: "The answer was no", text: `${decidedBy ?? "An owner"} said no. Horus does not ask about this problem for 7 days after that.` };
     case "expired":
       return { title: "Closed by itself", text: `${outcome || "Nobody answered this request."} ${AGAIN}` };
     case "stopped":
       // A change that was ready may have got as far as a branch, and the record says so.
       return { title: "Stopped", text: `${outcome || "Somebody stopped it."} ${result ? "" : "Nothing was written to the repository. "}${AGAIN}` };
     default:
-      return { title: "It did not work out", text: `${outcome || "The agent could not finish."} ${AGAIN}` };
+      return { title: "It did not work out", text: `${outcome || "Horus could not finish."} ${AGAIN}` };
   }
 }

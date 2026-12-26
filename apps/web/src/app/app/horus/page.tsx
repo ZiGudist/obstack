@@ -11,7 +11,7 @@ import { fixesOn } from "@/server/fixes/switch";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
 
-export const metadata: Metadata = { title: "Fixes — obstack" };
+export const metadata: Metadata = { title: "Horus — obstack" };
 
 /** The demo's page asks nobody anything, so it is answered before anything is read. */
 export default async function FixesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

@@ -75,9 +75,9 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
   return (
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h1 className="font-display text-[19px] font-semibold text-ink">Fix</h1>
-        <Link href="/app/fixes" className="font-mono text-[11px] text-faint hover:text-ink">
-          ← all fixes
+        <h1 className="font-display text-[19px] font-semibold text-ink">Request</h1>
+        <Link href="/app/horus" className="font-mono text-[11px] text-faint hover:text-ink">
+          ← all requests
         </Link>
       </div>
 

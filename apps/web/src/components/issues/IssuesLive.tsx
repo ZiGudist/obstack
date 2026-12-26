@@ -7,7 +7,7 @@ import { RECENT_HOURS, WINDOW_HOURS, type Issue, type IssueStatus } from "@/lib/
 /**
  * The issues surface, live branch (D367/D392): a SERVER component fed entirely
  * by `server/queries/issues.ts` through `issues/page.tsx`. The only thing here
- * that runs in the browser is the "Fix this" button — and it imports no
+ * that runs in the browser is the "Ask Horus to fix this" button — and it imports no
  * `@/mock/*` (A2).
  *
  * What is deliberately ABSENT (D361, the stateless fence): assign, mute and

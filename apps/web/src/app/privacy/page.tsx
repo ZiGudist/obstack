@@ -66,11 +66,12 @@ export default function PrivacyPage() {
       </LegalPart>
 
       <LegalPart id="cookies" title="Cookies and what your browser keeps">
-        <p>There are no advertising cookies and no tracking across other sites. We use three cookies:</p>
+        <p>There are no advertising cookies and no tracking across other sites. We use four cookies:</p>
         <ul>
           <li>one keeps you signed in;</li>
           <li>one remembers the look you chose, for a year;</li>
-          <li>one remembers whether you use the agent view or the dashboard, for a year.</li>
+          <li>one remembers whether you use the agent view or the dashboard, for a year;</li>
+          <li>one remembers for 10 minutes that you left for GitHub, if you connect it for Horus.</li>
         </ul>
         <p>Your browser also keeps a few settings for itself, such as sound on or off.</p>
       </LegalPart>
@@ -127,7 +128,9 @@ export default function PrivacyPage() {
           </li>
           {/* As `/docs/explain` and `/docs/agent` say. It has to change on the day a model is connected. */}
           <li>
-            <strong>AI:</strong> the hosted app has no AI model connected, so no customer data goes to one.
+            <strong>AI:</strong> Explain and the agent have no AI model connected in the hosted app, so they send no
+            customer data to one. Horus does, once an owner of your workspace says yes:{" "}
+            <a href="#horus">When you use Horus</a> says what.
           </li>
           <li>
             <strong>Voice:</strong> if you talk to the agent, your browser turns your speech into words. Some browsers send
@@ -138,6 +141,59 @@ export default function PrivacyPage() {
           We never sell your data, use it for advertising, or train AI models with it. We look at it only if you ask us for
           help, to fix a fault, to stop abuse, or if the law requires it.
         </p>
+      </LegalPart>
+
+      {/* What is sent and kept is `server/fixes` and `ee/fixes`. What Anthropic keeps is from its own documentation, read on 26 December 2026. */}
+      <LegalPart id="horus" title="When you use Horus">
+        <p>
+          Horus collects evidence about a problem in your software. If an owner of your workspace says yes, an AI agent looks
+          for the cause in your code and prepares a change.
+        </p>
+        <ul>
+          <li>
+            <strong>Before a yes,</strong> nothing goes to an AI. The evidence is made of data you sent us: error messages, the
+            steps of failed runs, log lines, and recent changes with the names of the people who made them. It stays in our
+            database. If an owner chose a channel for urgent requests, a message there names the problem, the service and the
+            environment.
+          </li>
+          <li>
+            <strong>After a yes,</strong> the evidence and the code of the one repository that the owner chose go to Anthropic,
+            which runs the agent.
+          </li>
+          <li>
+            <strong>What we hide:</strong> before the evidence is stored, we look for passwords, keys, tokens, email addresses
+            and card numbers in it and take them out. This is not complete. For example, these can get through: a password that is
+            an ordinary word, a password that comes before the word &ldquo;password&rdquo;, PINs and one-time codes, and secrets
+            in text that is not in English. We also leave out the prompts and answers of your AI system where we recognize them.
+          </li>
+          <li>
+            <strong>What we don&apos;t hide:</strong> names of people stay in the evidence. We also don&apos;t look for secrets in
+            your code before the agent reads it: it can read everything in that repository.
+          </li>
+          <li>
+            <strong>What Anthropic keeps:</strong> when the agent is done, we delete its work there. If that fails, we
+            try again for a week. Anthropic still keeps
+            what its AI model read and wrote for up to 30 days. That can be up to 2 years if its checks for misuse flag it, and a
+            small team at Anthropic can then look at it. It also keeps a cached copy of the repository and doesn&apos;t say for
+            how long. We can&apos;t delete these sooner.
+          </li>
+          <li>
+            <strong>Where, and for what:</strong> Anthropic stores data in the USA and can process it in other countries. Its
+            terms don&apos;t allow it to train AI models with your data.
+          </li>
+          <li>
+            <strong>What we keep:</strong> the evidence, and what the agent&apos;s commands printed, for at most the days that
+            your plan keeps data. The plan you have when we collect the evidence counts. The request, the change with its lines
+            of your code, and the record of who agreed and what was done stay as long as your workspace exists. Everybody in your
+            workspace can see all of this.
+          </li>
+          <li>
+            <strong>GitHub:</strong> when an owner connects it, we keep the name of the GitHub account and two numbers from
+            GitHub, one for the connection and one for that owner, until it is disconnected. We write nothing to GitHub until an owner presses{" "}
+            <strong>Open pull request</strong>. Then the change and its description go there. If the repository is public,
+            everybody can read them.
+          </li>
+        </ul>
       </LegalPart>
 
       <LegalPart id="payment" title="When you pay">
@@ -161,10 +217,11 @@ export default function PrivacyPage() {
             ["Neon, part of Databricks (USA)", "runs the database, in Frankfurt"],
             ["Polar (USA)", "sells Pro and Scale and takes payments"],
             ["Google (USA)", "runs the mailbox where your mail to us arrives"],
+            ["Anthropic (USA)", "runs the agent that prepares a fix, after a yes in your workspace"],
           ]}
         />
         <p>
-          All four are American companies, so some data can be handled in the USA, even though the database is in Frankfurt.
+          All five are American companies, so some data can be handled in the USA, even though the database is in Frankfurt.
         </p>
       </LegalPart>
 
@@ -177,7 +234,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           We delete by hand, within 30 days of your request. Older copies of our database that still hold your data are gone
-          within those 30 days too. Polar keeps its own records of payments.
+          within those 30 days too. Polar keeps its own records of payments, and Anthropic keeps what{" "}
+          <a href="#horus">When you use Horus</a> says.
         </p>
         <p>
           If this page changes in a way that matters to you, we say so in the <Link href="/changelog">changelog</Link>.

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import test, { mock } from "node:test";
-import { createBillingClient, paymentsOpen } from "./client";
+import { changePlan } from "./change";
+import { createBillingClient, openPlans } from "./client";
 import { openPortal } from "./portal";
 import { applyWebhook, syncPlanFromRail } from "./reconcile";
 import { BillingNotConfigured, UnknownCheckout } from "./types";
@@ -16,6 +17,7 @@ const TOKEN = "test-token-not-a-credential";
 process.env.POLAR_ACCESS_TOKEN = TOKEN;
 process.env.POLAR_WEBHOOK_SECRET = `whsec_${SECRET_BYTES.toString("base64")}`;
 process.env.POLAR_PRODUCT_PRO = "prod_pro";
+process.env.POLAR_PRODUCT_SCALE = "prod_scale";
 process.env.OBSTACK_APP_URL = "https://app.invalid/";
 
 type Sent = { method: string; url: URL; headers: Headers; body: unknown };
@@ -41,10 +43,11 @@ function polar(answer: (sent: Sent) => Response) {
 const list = (items: unknown[]) =>
   Response.json({ items, pagination: { total_count: items.length, max_page: 1 } });
 
-/** A subscription as Polar lists it: whose metadata, whose customer, and its status. */
+/** A subscription as Polar lists it: whose metadata, whose customer, its status, and for Pro unless a test says otherwise. */
 const subscription = (status: string, workspace: string | null, customerExternalId: string | null = workspace) => ({
   id: `sub_${workspace ?? "none"}`,
   status,
+  product_id: "prod_pro",
   customer_id: "cus_1",
   metadata: workspace === null ? {} : { workspace_id: workspace, plan_id: "pro" },
   customer: { id: "cus_1", external_id: customerExternalId },
@@ -72,6 +75,7 @@ function plans() {
     if (sql.includes("INSERT INTO workspace_plans")) {
       written.push(params.slice(0, 4));
       dates.push(params.slice(4));
+      return [{ plan_id: params[1] }];
     }
     return [];
   };
@@ -151,6 +155,95 @@ test("which statuses keep Pro: cancelled-but-paid and past due do, ended does no
   }
 });
 
+/** What `console.error` got while `run` ran. */
+async function loggedBy(run: () => Promise<unknown>): Promise<string[]> {
+  const spy = mock.method(console, "error", () => {});
+  try {
+    await run();
+    return spy.mock.calls.map((call) => String(call.arguments[0]));
+  } finally {
+    spy.mock.restore();
+  }
+}
+
+test("the plan is the product's, in both directions, and not what the first checkout was for", async () => {
+  // `metadata.plan_id` says pro in every one of these: it stays what it was when
+  // somebody moves to Scale on Polar's page.
+  for (const [product, plan] of [["prod_pro", "pro"], ["prod_scale", "scale"]] as const) {
+    const { billing } = organisation([{ ...subscription("active", "ws_a"), product_id: product }]);
+    const { written, query } = plans();
+    assert.equal(await syncPlanFromRail("ws_a", query, billing), plan);
+    assert.deepEqual(written, [["ws_a", plan, "cus_1", "sub_ws_a"]]);
+
+    const selling = polar(() => Response.json({ id: "chk_1", url: "https://polar.sh/checkout/x" }));
+    await selling.billing.createCheckout({ workspaceId: "ws_a", planId: plan, returnPath: "/app/settings" });
+    assert.deepEqual((selling.sent[0].body as { products: string[] }).products, [product]);
+  }
+});
+
+test("a downgrade that Polar has only scheduled keeps Scale until it happens", async () => {
+  const scheduled = {
+    ...subscription("active", "ws_a"),
+    product_id: "prod_scale",
+    pending_update: { id: "upd_1", applies_at: "2027-01-25T21:14:03Z", product_id: "prod_pro", seats: null, units: null },
+  };
+  const planNow = async (one: ReturnType<typeof subscription>) => {
+    const { written, query } = plans();
+    await syncPlanFromRail("ws_a", query, organisation([one]).billing);
+    return written.map((row) => row[1]);
+  };
+  assert.deepEqual(await planNow(scheduled), ["scale"]);
+  assert.deepEqual(await planNow({ ...scheduled, product_id: "prod_pro" }), ["pro"], "and then it does");
+});
+
+test("a live subscription for a product we don't know writes no plan and says so, and a delivery about it is taken", async () => {
+  const stranger = { ...subscription("active", "ws_a"), product_id: "prod_else\nforged" };
+  const run = async (one: typeof stranger) => {
+    const { billing } = organisation([one]);
+    const { written, query } = plans();
+    const { body, headers } = delivery({ type: "subscription.updated", data: one });
+    const lines = await loggedBy(async () => applyWebhook(await billing.verifyWebhook(body, headers), query, billing));
+    return { written, lines };
+  };
+  const { written, lines } = await run(stranger);
+  assert.deepEqual(written, []);
+  assert.deepEqual(lines, [
+    '[billing] a live subscription changed no plan: "sub_ws_a" of "ws_a" is for the product "prod_else\\nforged", ' +
+      "which is in none of POLAR_PRODUCT_PRO, POLAR_PRODUCT_SCALE",
+  ]);
+
+  // Scale is one of those for as long as its setting is missing. Pro goes on as before.
+  delete process.env.POLAR_PRODUCT_SCALE;
+  try {
+    const scale = await run({ ...stranger, product_id: "prod_scale" });
+    assert.deepEqual([scale.written, scale.lines.length], [[], 1]);
+    assert.equal((await run({ ...stranger, product_id: "prod_pro" })).written[0][1], "pro");
+  } finally {
+    process.env.POLAR_PRODUCT_SCALE = "prod_scale";
+  }
+  // Once it is over there is nothing to be in doubt about.
+  assert.deepEqual((await run({ ...stranger, status: "canceled" })).written, [["ws_a", "free", null, null]]);
+});
+
+test("of several live subscriptions the larger plan counts, and an unknown product hides none", async () => {
+  const [pro, scale, unknown] = ["prod_pro", "prod_scale", "prod_else"].map((product_id) => ({
+    ...subscription("active", "ws_a"),
+    id: `sub_${product_id}`,
+    product_id,
+  }));
+  // Made by hand: found only by the customer, so in the second answer.
+  const byHand = { ...subscription("active", null, "ws_a"), id: "sub_by_hand", product_id: "prod_scale" };
+  for (const [held, plan, id] of [
+    [[pro, scale], "scale", "sub_prod_scale"],
+    [[scale, pro], "scale", "sub_prod_scale"],
+    [[unknown, pro], "pro", "sub_prod_pro"],
+    [[unknown, byHand], "scale", "sub_by_hand"],
+  ] as const) {
+    const state = await organisation([...held]).billing.getSubscriptionState("ws_a");
+    assert.deepEqual([state.planId, state.subscriptionId], [plan, id]);
+  }
+});
+
 test("the date a subscription renews or ends is Polar's, and none is made up", async () => {
   const [end, sooner] = ["2027-01-25T21:14:03.123456Z", "2027-01-10T00:00:00Z"];
   const paid = { current_period_end: end, cancel_at_period_end: false, ends_at: null, pause_at_period_end: false };
@@ -195,7 +288,7 @@ test("a subscription made by hand in Polar is found by the customer's external i
 test("the live subscriptions come a hundred at a time, each with its workspace and its date", async () => {
   const end = "2027-01-25T21:14:03Z";
   const pages = [
-    [{ ...subscription("active", "ws_a"), current_period_end: end }, subscription("past_due", "ws_second", "ws_first")],
+    [{ ...subscription("active", "ws_a"), product_id: "prod_scale", current_period_end: end }, subscription("past_due", "ws_second", "ws_first")],
     // The last is one that Polar should have filtered out itself.
     [subscription("trialing", null, "ws_by_hand"), subscription("active", null), subscription("canceled", "ws_over")],
   ];
@@ -207,12 +300,12 @@ test("the live subscriptions come a hundred at a time, each with its workspace a
   );
   const live = await billing.listLiveSubscriptions();
   assert.deepEqual(
-    live.map(({ workspaceId, subscriptionId, renewsAt }) => [workspaceId, subscriptionId, renewsAt]),
+    live.map(({ workspaceId, subscriptionId, planId, renewsAt }) => [workspaceId, subscriptionId, planId, renewsAt]),
     [
-      ["ws_a", "sub_ws_a", new Date(end)],
-      ["ws_second", "sub_ws_second", null],
-      ["ws_by_hand", "sub_none", null],
-      [null, "sub_none", null],
+      ["ws_a", "sub_ws_a", "scale", new Date(end)],
+      ["ws_second", "sub_ws_second", "pro", null],
+      ["ws_by_hand", "sub_none", "pro", null],
+      [null, "sub_none", "pro", null],
     ],
   );
   assert.equal(sent.length, 2);
@@ -247,9 +340,6 @@ test("a delivery is accepted however its secret was made, and refused when it is
         consumed: "plan",
         type: "subscription.active",
         workspaceId: "ws_a",
-        planId: "pro",
-        customerId: "cus_1",
-        subscriptionId: "sub_ws_a",
       },
       scheme,
     );
@@ -345,22 +435,58 @@ test("only an owner of a paying workspace gets a portal, and Polar is not asked 
   }
 });
 
-test("nobody can pay until the token, the webhook secret and the product are all set", () => {
-  assert.equal(paymentsOpen("polar"), true);
-  for (const name of ["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET", "POLAR_PRODUCT_PRO"]) {
+test("nobody can pay until the token and the webhook secret are set, and for a plan until its product is", () => {
+  assert.deepEqual(openPlans("polar"), ["pro", "scale"]);
+  for (const [name, open] of [
+    ["POLAR_ACCESS_TOKEN", []],
+    ["POLAR_WEBHOOK_SECRET", []],
+    ["POLAR_PRODUCT_PRO", ["scale"]],
+    ["POLAR_PRODUCT_SCALE", ["pro"]],
+  ] as const) {
     const value = process.env[name];
     for (const unset of [undefined, ""]) {
       if (unset === undefined) delete process.env[name];
       else process.env[name] = unset;
-      assert.equal(paymentsOpen("polar"), false, name);
-      assert.equal(paymentsOpen("polar-sandbox"), false, name);
+      assert.deepEqual(openPlans("polar"), open, name);
+      assert.deepEqual(openPlans("polar-sandbox"), open, name);
     }
     process.env[name] = value;
   }
   // It opens again by itself, with no restart of the module.
-  assert.equal(paymentsOpen("polar"), true);
-  assert.equal(paymentsOpen("fake"), true);
-  assert.equal(paymentsOpen("off"), false);
+  assert.deepEqual(openPlans("polar"), ["pro", "scale"]);
+  assert.deepEqual(openPlans("fake"), ["pro", "scale"]);
+  assert.deepEqual(openPlans("off"), []);
+});
+
+test("one product in both settings is Pro, so Scale is never sold at the price of Pro", async () => {
+  process.env.POLAR_PRODUCT_SCALE = "prod_pro";
+  try {
+    assert.deepEqual(openPlans("polar"), ["pro"]);
+    const { billing } = organisation([subscription("active", "ws_a")]);
+    assert.equal((await billing.getSubscriptionState("ws_a")).planId, "pro");
+  } finally {
+    process.env.POLAR_PRODUCT_SCALE = "prod_scale";
+  }
+});
+
+test("a workspace that pays nothing gets a checkout, for a plan whose product is set", async () => {
+  const asked = { workspaceId: "ws_a", userId: "user_1", returnPath: "/app/settings" };
+  for (const planId of ["pro", "scale"] as const) {
+    const { sent, billing } = polar(({ method }) =>
+      method === "POST" ? Response.json({ id: "chk_1", url: "https://polar.sh/checkout/x" }) : list([]),
+    );
+    assert.deepEqual(await changePlan({ ...asked, planId }, owner, billing), { url: "https://polar.sh/checkout/x" });
+    assert.deepEqual((sent.at(-1)?.body as { products: string[] }).products, [`prod_${planId}`]);
+  }
+
+  delete process.env.POLAR_PRODUCT_SCALE;
+  try {
+    const { sent, billing } = polar(() => list([]));
+    assert.deepEqual(await changePlan({ ...asked, planId: "scale" }, owner, billing), { refused: "not-open" });
+    assert.equal(sent.length, 0);
+  } finally {
+    process.env.POLAR_PRODUCT_SCALE = "prod_scale";
+  }
 });
 
 test("a missing setting is its own kind of failure, named and without a value", async () => {

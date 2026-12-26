@@ -27,8 +27,10 @@ import {
   saveOverride,
 } from "@/app/app/settings/actions";
 import { manageSubscription, startCheckout } from "@/app/app/settings/billing-actions";
+import type { PlanChoice, PlanWay } from "@/app/app/settings/plan-choices";
 import { CONTACT_URL } from "@/lib/contact-url";
 import { forgetOpener } from "@/lib/opened-by";
+import { HOSTED_PLANS } from "@/lib/plans";
 
 /**
  * One settings surface, two data sources. `live` is the signed-in session's real
@@ -106,24 +108,6 @@ export interface LiveKey {
 }
 
 /**
- * A row of the plan catalog. Every number in it is a `plans` column read through
- * `server/usage.ts` (D163) — quota, retention and price are defined in Postgres
- * and nowhere in TypeScript, so this interface carries values and never
- * defaults. `upgrade` is the server's answer to "can this workspace buy this
- * plan", not the client's: a plan id posted from here is validated against the
- * same catalog before a checkout exists (D148).
- */
-export interface LivePlan {
-  id: string;
-  name: string;
-  priceUsdMonth: number;
-  eventQuota: number;
-  seriesLimit: number;
-  retentionDays: number;
-  upgrade: boolean;
-}
-
-/**
  * The billing tab's whole state, from the one usage definition (D171): the same
  * `getUsage` call feeds the shell's usage banner, so the percentage up there and
  * the meter down here cannot drift apart.
@@ -149,10 +133,14 @@ export interface LiveBilling {
   /** This month's Explain runs against the plan's allowance, from the one quota reader (D226/D231.3). */
   explainUsed: number;
   explainQuota: number | null;
-  plans: LivePlan[];
+  /**
+   * The plans to change to, and how the reader gets each (`settings/plan-choices.ts`).
+   * Every number in a row is a `plans` column read through `server/usage.ts` (D163).
+   * The way is the server's answer, not the client's: a plan id posted from here is
+   * validated against the same catalog before a checkout exists (D148).
+   */
+  plans: PlanChoice[];
   upgraded: boolean;
-  /** False until payment is connected; then no Upgrade button is shown (`paymentsOpen`). */
-  paymentsOpen: boolean;
   /** The subscription that pays for this plan, or null where nothing is paid. */
   subscription: {
     /** The organization's owner; the server refuses anybody else as well. */
@@ -751,7 +739,6 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
   const { billing } = live;
   if (billing.eventQuota === null || billing.explainQuota === null) return <UsageTab billing={billing} />;
   const overQuota = billing.eventsUsed >= billing.eventQuota;
-  const upgrades = billing.plans.filter((plan) => plan.upgrade);
 
   return (
     <>
@@ -775,48 +762,28 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
       </Section>
 
       {/* Above the meters: below them it was off the first screen, and people come here to press it. */}
-      {upgrades.length > 0 && (
+      {billing.plans.length > 0 && (
         <Section title="change plan">
-          {upgrades.map((plan) => (
-            <div
-              key={plan.id}
-              className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] text-ink">{plan.name}</span>
-                <span className="block font-mono text-[10.5px] text-faint">
-                  {plan.eventQuota.toLocaleString("en-US")} events/mo · {plan.retentionDays}-day retention ·{" "}
-                  {plan.seriesLimit.toLocaleString("en-US")} active metric series
-                </span>
-              </span>
-              <span className="font-mono text-[12.5px] text-mid">${plan.priceUsdMonth}/mo</span>
-              {/* The form names a PLAN and nothing else: the workspace comes from
-                  the session on the server and the price comes from Polar's own
-                  checkout, so neither is forgeable from here (D148/D110). */}
-              {billing.paymentsOpen && (
-                <form action={startCheckout}>
-                  <input type="hidden" name="planId" value={plan.id} />
+          {billing.plans.map((plan) => (
+            <PlanRow key={plan.id} {...plan}>
+              {/* The form names a PLAN at most: the workspace comes from the session on
+                  the server and the price comes from Polar's own page, so neither is
+                  forgeable from here (D148/D110). */}
+              {(plan.way === "checkout" || plan.way === "polar") && (
+                <form action={plan.way === "checkout" ? startCheckout : manageSubscription}>
+                  {plan.way === "checkout" && <input type="hidden" name="planId" value={plan.id} />}
                   <button
                     type="submit"
                     className="rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
                     style={{ background: "var(--color-ink)" }}
                   >
-                    Upgrade to {plan.name}
+                    {plan.button}
                   </button>
                 </form>
               )}
-            </div>
+            </PlanRow>
           ))}
-          {billing.paymentsOpen ? (
-            <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
-              checkout, payment and invoices are handled by Polar — obstack stores which plan you are
-              on, never a card
-            </p>
-          ) : (
-            <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
-              Pro isn&apos;t open for payment yet. <ContactLink />
-            </p>
-          )}
+          <PlanNotes billing={billing} />
         </Section>
       )}
 
@@ -867,6 +834,71 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
   );
 }
 
+/** One plan of "change plan", the live one and the demo's. */
+function PlanRow({
+  name,
+  priceUsdMonth,
+  eventQuota,
+  retentionDays,
+  seriesLimit,
+  children,
+}: Pick<PlanChoice, "name" | "priceUsdMonth" | "eventQuota" | "retentionDays" | "seriesLimit"> & {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-ink">{name}</span>
+        <span className="block font-mono text-[10.5px] text-faint">
+          {eventQuota.toLocaleString("en-US")} events/mo · {retentionDays}-day retention ·{" "}
+          {seriesLimit.toLocaleString("en-US")} active metric series
+        </span>
+      </span>
+      <span className="font-mono text-[12.5px] text-mid">${priceUsdMonth}/mo</span>
+      {children}
+    </div>
+  );
+}
+
+const CHECKOUT_NOTE =
+  "checkout, payment and invoices are handled by Polar — obstack stores which plan you are on, never a card";
+
+/** What the buttons above do, and why a plan has none. */
+function PlanNotes({ billing: { planName, plans } }: { billing: LiveBilling }) {
+  const names = (way: PlanWay) => plans.filter((plan) => plan.way === way).map((plan) => plan.name);
+  const has = (way: PlanWay) => names(way).length > 0;
+  const closed = names("closed");
+  return (
+    <>
+      {has("checkout") && (
+        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
+      )}
+      {has("polar") && (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+          The button opens your page at Polar, where you change the plan. It counts from that moment, and the difference
+          for the rest of the month is on your next invoice.
+        </p>
+      )}
+      {has("owner") && (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+          Only the organization&apos;s owner can change the plan.
+        </p>
+      )}
+      {has("cancelled") && (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+          {planName} was cancelled, and a cancelled plan can&apos;t be changed. To have {names("cancelled").join(" or ")},
+          press Manage subscription, take the cancellation back at Polar, and change the plan there.
+        </p>
+      )}
+      {closed.length > 0 && (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+          {closed.join(" and ")} {closed.length > 1 ? "aren't" : "isn't"} open for payment yet. <ContactLink />
+        </p>
+      )}
+    </>
+  );
+}
+
 function ContactLink() {
   return (
     <a href={CONTACT_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -901,7 +933,7 @@ function Subscription({ subscription }: { subscription: NonNullable<LiveBilling[
   );
 }
 
-/** The demo's plan is made up; Pro's numbers are the catalog's own (`plans`: 0005, 0006, 0023). */
+/** The demo's usage is made up; the plans to change to are the ones on `/pricing`. */
 function BillingTab() {
   return (
     <>
@@ -923,20 +955,19 @@ function BillingTab() {
         </div>
       </Section>
       <Section title="change plan">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1">
-            <span className="block text-[13px] text-ink">Pro</span>
-            <span className="block font-mono text-[10.5px] text-faint">
-              1,000,000 events/mo · 30-day retention · 25,000 active metric series
-            </span>
-          </span>
-          <span className="font-mono text-[12.5px] text-mid">$49/mo</span>
-          <DemoSignUpLink>Sign up to upgrade</DemoSignUpLink>
-        </div>
-        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
-          checkout, payment and invoices are handled by Polar — obstack stores which plan you are on,
-          never a card
-        </p>
+        {([["Pro", HOSTED_PLANS.pro], ["Scale", HOSTED_PLANS.scale]] as const).map(([name, plan]) => (
+          <PlanRow
+            key={name}
+            name={name}
+            priceUsdMonth={plan.priceUsd}
+            eventQuota={plan.events}
+            retentionDays={plan.retentionDays}
+            seriesLimit={plan.series}
+          >
+            <DemoSignUpLink>Sign up to upgrade</DemoSignUpLink>
+          </PlanRow>
+        ))}
+        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
       </Section>
     </>
   );

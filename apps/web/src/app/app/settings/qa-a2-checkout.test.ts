@@ -127,6 +127,7 @@ test("every refusal about paying is told apart, and nothing hostile is", () => {
     "checkout-unconfirmed",
     "portal-failed",
     "portal-not-owner",
+    "plan-unknown",
   ]);
   assert.equal(isBillingError(["checkout-failed", "settings-failed"]), true);
   for (const other of [undefined, "", "settings-failed", "toString", "__proto__", ["settings-failed", "checkout-failed"]]) {

@@ -349,9 +349,9 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      Nobody can buy a draft.
   2. Set `POLAR_PRODUCT_PRO_YEARLY` and `POLAR_PRODUCT_SCALE_YEARLY` on the web app
      project. A build made before that doesn't have them: redeploy.
-  3. Put the web app live. Its settings offer **Pay yearly** from now on, and the button
-     fails until the next step.
-  4. Make both products `private` in Polar. Never `public`, see **Payment**.
+  3. Make both products `private` in Polar. Never `public`, see **Payment**. Only the
+     app's checkout sells a private product, so nobody can buy one yet.
+  4. Put the web app live. Its settings offer **Pay yearly** from now on.
   5. Put the website live. Its pages tell people to press **Pay yearly**.
 
   To go back, make both products `draft` first. If somebody pays yearly already, keep an

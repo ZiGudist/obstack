@@ -150,15 +150,18 @@ SELECT coalesce(array_agg(s.series_hash ORDER BY s.series_hash), '{}'),
    AND telemetry.interval_start(s.last_seen, 1) >= telemetry.seconds_ago($4)`
 
 	// Only the bucket is read, which the key has, so that a series costs a few pages
-	// of the index where the rows would cost one page each.
+	// of the index where the rows would cost one page each. The series are read for
+	// where their points end (pgPointsSQL).
 	pgArrivalMinutesSQL = `
 SELECT coalesce(array_agg(DISTINCT p.bucket / 60000000000), '{}')
-  FROM unnest($2::bigint[]) AS s (series_hash)
+  FROM telemetry.metric_series s
  CROSS JOIN LATERAL (
 	SELECT bucket FROM telemetry.metric_points_1m
-	 WHERE workspace_id = $1 AND series_hash = s.series_hash
-	   AND bucket >= $3::bigint * 60000000000
-	OFFSET 0) p`
+	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
+	   AND bucket >= $3::bigint * 60000000000 AND bucket <= s.last_seen
+	OFFSET 0) p
+ WHERE s.workspace_id = $1
+   AND s.series_hash = ANY ($2::bigint[])`
 
 	pgSendersSQL = `
 SELECT g.after, g.before, sender.series_hash

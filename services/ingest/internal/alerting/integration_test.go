@@ -25,6 +25,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
+	"github.com/ZiGudist/obstack/services/ingest/telemetrymigrations"
 )
 
 // The evaluator's proof lives here rather than against fakes because the two
@@ -754,6 +755,107 @@ func TestPostgresLooksPointsUpByTheirSeries(t *testing.T) {
 		}
 		if text := strings.Join(plan, "\n"); !regexp.MustCompile(`on metric_points_1m.*\n.*Index Cond: .*series_hash = `).MatchString(text) {
 			t.Errorf("%s does not look points up by their series:\n%s", name, text)
+		}
+	}
+}
+
+// daysRead runs a read and names the days whose minutes it looked into. The plan has a line
+// for each, and says of one that Postgres left out while it ran that it was never executed.
+func daysRead(ctx context.Context, t *testing.T, pool *pgxpool.Pool, sql string, args ...any) (days []string, plan string) {
+	t.Helper()
+	rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "+sql, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan = strings.Join(lines, "\n")
+	for _, m := range regexp.MustCompile(` on (metric_points_1m_\w+).* \(actual `).FindAllStringSubmatch(plan, -1) {
+		days = append(days, m[1])
+	}
+	slices.Sort(days)
+	return slices.Compact(days), plan
+}
+
+// The minutes have a table for each of the next ten days, and one for every other time.
+// Nothing is in them, and a series that is looked up in all of them costs more pages there
+// than its own minutes do.
+func TestPostgresLooksIntoNoDayAhead(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if !telemetrytest.Postgres() {
+		return
+	}
+	store := &telemetrytest.Store{PG: telemetrytest.OwnPostgres(t, telemetrymigrations.FS)}
+	const ws, stopped, sending = "ws", "ws_stopped", "it.each.gauge"
+	now := storeNow(ctx, t, store)
+	seedServersThatSent(ctx, t, store, ws, sending, 20, 1, now, 0, 10)
+	seedServersThatSent(ctx, t, store, stopped, sending, 20, 1, now, 30, 600)
+
+	var sofar []string
+	if err := store.PG.QueryRow(ctx, `
+		SELECT array_agg(name) FROM telemetry.metric_days d
+		 WHERE d.of = 'metric_points_1m' AND since <= telemetry.seconds_ago(0)`).Scan(&sofar); err != nil {
+		t.Fatal(err)
+	}
+
+	each := groupedCondition(t, "gauge", "max", ">", 1, nil, "host.name")
+	quiet := pgQuiet(stopped, each, 300, []string{})
+	groups, started := pgGroups(ws, each, 300, []string{}), pgNewGroups(ws, each, now/60-60)
+	for name, read := range map[string]struct {
+		sql  string
+		args []any
+	}{
+		"a rule":                      {pgMetricSQL(Condition{Type: "gauge", Agg: "avg"}), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on the last reading":  {pgMetricSQL(Condition{Type: "gauge", Agg: "last"}), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on a percentile":      {pgMetricSQL(Condition{Type: "histogram", Agg: "p95"}), []any{ws, sending, "gauge", int64(300)}},
+		"a rule on groups":            {groups.String(), groups.args},
+		"when a few series sent":      {pgArrivalMinutesSQL, []any{ws, []int64{1001, 2001}, now/60 - 1440}},
+		"who sent in a gap":           {pgSendersSQL, []any{ws, []int64{1001, 2001}, []int64{now/60 - 60}, []int64{now / 60}}},
+		"the quiet groups":            {quiet.String(), quiet.args},
+		"when the quiet groups sent":  {pgRunsSQL, []any{stopped, []int64{0}, []int64{1001}, []int64{now/60 - 600}, []int64{now / 60}}},
+		"the groups that started now": {started.String(), started.args},
+	} {
+		days, plan := daysRead(ctx, t, store.PG, read.sql, read.args...)
+		if len(days) == 0 {
+			t.Errorf("%s read no points at all:\n%s", name, plan)
+		}
+		for _, day := range days {
+			if !slices.Contains(sofar, day) {
+				t.Errorf("%s looks into %s, where nothing can be:\n%s", name, day, plan)
+			}
+		}
+	}
+}
+
+// A sender's clock can be ahead, and its points count as soon as they are there.
+func TestAPointAheadOfTheClockCounts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	store := telemetrytest.Open(t)
+	f := newFixture(ctx, t)
+	store.Forget(t, f.workspace)
+	name := fmt.Sprintf("it.ahead.%d", time.Now().UnixNano())
+	for _, p := range []struct {
+		ahead time.Duration
+		value float64
+	}{{72 * time.Hour, 99}, {-30 * time.Second, 1}} { // the one that is late does not take the other back
+		seedMetricPoint(t, store, f.workspace, metricPoint{
+			name: name, metricType: "gauge", seriesHash: 7, at: time.Now().UTC().Add(p.ahead), value: p.value,
+			attributes: map[string]string{"host.name": "a"},
+		})
+	}
+	ev := newEvaluatorAgainstStore(ctx, t, f.pool)
+	for _, agg := range []string{"max", "last"} {
+		c := Condition{Source: SourceMetric, Metric: name, Type: "gauge", Agg: agg, Window: "5m", Op: ">", Threshold: 1}
+		if obs, err := ev.evalMetric(ctx, f.workspace, c); err != nil || obs.value != 99 {
+			t.Errorf("%s = %v (%v), want 99", agg, obs.value, err)
+		}
+		c.GroupBy = []string{"host.name"}
+		if obs, err := ev.evaluateGroups(ctx, f.workspace, c, nil); err != nil || len(obs.groups) != 1 || obs.groups[0].value != 99 {
+			t.Errorf("%s by host = %+v (%v), want one host with 99", agg, obs.groups, err)
 		}
 	}
 }

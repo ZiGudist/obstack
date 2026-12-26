@@ -145,28 +145,44 @@ const HOURS_PG = `hours AS MATERIALIZED (
 )`;
 
 /**
- * Their rows, for the series that `ofSeries` names, with other columns from the history
- * than from a minute. Each part says since when the hours are as well, so that Postgres
- * leaves out the days before.
+ * Their rows, for the series that `of` names, with other columns from the history than
+ * from a minute. Each part says since when the hours are as well, so that Postgres leaves
+ * out the days before.
+ *
+ * And the part that goes on to the newest minute ends at `newest`, which is when the
+ * series sent last, here and below. A point can be up to 7 days ahead of the clock, so
+ * the minutes have a table for each of the days to come, and without an end every series
+ * is looked up in all of them. No point is newer than its series' `last_seen`: ingest
+ * writes both in one statement.
  */
-const hoursPg = (ofSeries: string, columns: { history: string; minute: string }): string => {
-  const rows = (of: string, table: string, from: string, to: string | null) => `
+const hoursPg = ({ of: ofSeries, newest }: { of: string; newest: string }, columns: { history: string; minute: string }): string => {
+  const rows = (of: string, table: string, from: string, until: string) => `
         SELECT ${of}
         FROM telemetry.${table}
         WHERE ${ofSeries}
           AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-          AND bucket >= (SELECT ${from} FROM hours)${to ? `
-          AND bucket < (SELECT ${to} FROM hours)` : ""}`;
+          AND bucket >= (SELECT ${from} FROM hours)
+          AND bucket ${until}`;
   return [
-    rows(columns.minute, "metric_points_1m", "until_ns", null),
-    rows(columns.history, "metric_points_15m", "from_ns", "until_ns"),
-    rows(columns.minute, "metric_points_1m", "since_ns", "from_ns"),
+    rows(columns.minute, "metric_points_1m", "until_ns", `<= ${newest}`),
+    rows(columns.history, "metric_points_15m", "from_ns", "< (SELECT until_ns FROM hours)"),
+    rows(columns.minute, "metric_points_1m", "since_ns", "< (SELECT from_ns FROM hours)"),
   ].join("\n        UNION ALL");
 };
 
 /** For a statement that reads in one pass: all of its `series` at once. */
-const ALL_SERIES_PG = `workspace_id = {workspace_id:String}
-          AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))`;
+const ALL_SERIES_PG = {
+  of: `workspace_id = {workspace_id:String}
+          AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))`,
+  newest: "(SELECT max(last_seen) FROM series)",
+};
+
+/** For one that looks its series up one by one. */
+const ONE_SERIES_PG = {
+  of: `workspace_id = series.workspace_id
+          AND series_hash = series.series_hash`,
+  newest: "series.last_seen",
+};
 
 /**
  * On Postgres the newest minute of each series is one step into the primary key.
@@ -186,6 +202,7 @@ CROSS JOIN LATERAL (
     WHERE workspace_id = series.workspace_id
       AND series_hash = series.series_hash
       AND bucket >= telemetry.seconds_ago({stale_minutes:UInt32} * 60)
+      AND bucket <= series.last_seen
     ORDER BY bucket DESC
     LIMIT 1
 ) AS newest
@@ -198,7 +215,7 @@ WHERE workspace_id = {workspace_id:String}
  */
 const CONTAINER_WINDOW_SQL_PG = `
 WITH ${HOURS_PG}, series AS (
-    SELECT series_hash, name, attributes
+    SELECT series_hash, name, attributes, last_seen
     FROM telemetry.metric_series
     WHERE workspace_id = {workspace_id:String}
       AND name = ANY ({names:Array(String)})
@@ -300,6 +317,7 @@ CROSS JOIN LATERAL (
         WHERE workspace_id = series.workspace_id
           AND series_hash = series.series_hash
           AND bucket >= telemetry.seconds_ago({stale_minutes:UInt32} * 60)
+          AND bucket <= series.last_seen
         ORDER BY bucket DESC
         LIMIT 5 OFFSET 1
     ) AS minutes
@@ -358,7 +376,7 @@ FROM (
     FROM telemetry.metric_series AS series
     CROSS JOIN LATERAL (
         SELECT least(coalesce(sum(minutes), 0), {min_minutes:UInt32}) AS present
-        FROM (${hoursPg("workspace_id = series.workspace_id\n          AND series_hash = series.series_hash", {
+        FROM (${hoursPg(ONE_SERIES_PG, {
           history: "minutes",
           minute: "1 AS minutes",
         })}
@@ -396,6 +414,7 @@ const RESTARTS_SQL_PG = `
 WITH ${HOURS_PG}, series AS (
     SELECT
         series_hash,
+        last_seen,
         attributes ->> 'host.name'      AS host,
         attributes ->> 'container.name' AS container
     FROM telemetry.metric_series

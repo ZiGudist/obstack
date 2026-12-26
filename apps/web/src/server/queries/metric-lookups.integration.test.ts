@@ -11,34 +11,47 @@ import { seed } from "@/server/testing/telemetry";
 // (`metric-history.ts`). Rows of either have to be looked up by their series: by the
 // workspace alone, each series reads all of them again.
 
-test("Postgres looks points up by their series, also in a workspace its statistics do not know", async () => {
-  if (!postgresTelemetry()) return;
+interface Sent {
+  sql: string;
+  params: Record<string, unknown>;
+  plan?: ReadPlan;
+}
 
+const recordingTo = (sent: Sent[], answer: (sql: string) => object[]): ScopedClickHouse => ({
+  async queryRows(sql, params = {}, _seconds, plan) {
+    sent.push({ sql, params, plan });
+    return answer(sql) as never[];
+  },
+});
+
+/** The reads of the pages of Infrastructure, without a store. */
+async function infraReads(): Promise<Sent[]> {
   const { queryInfraSnapshot } = await import("./infra");
-  const { queryMetricSeries } = await import("./metrics");
   const { queryServerPage } = await import("./server-history");
-  const sent: { sql: string; params: Record<string, unknown>; plan?: ReadPlan }[] = [];
+  const sent: Sent[] = [];
   const last_seen_iso = `${new Date().toISOString().slice(0, 16)}Z`;
   const container = { "k8s.pod.name": "a", "k8s.container.name": "a" };
-  const recording = (answer: (sql: string) => object[]): ScopedClickHouse => ({
-    async queryRows(sql, params = {}, _seconds, plan) {
-      sent.push({ sql, params, plan });
-      return answer(sql) as never[];
-    },
-  });
   // The day of a container and of a pod is read only when there is one, and a
   // server's points only when it has been seen.
   await queryInfraSnapshot(
-    recording((sql) => {
+    recordingTo(sent, (sql) => {
       if (sql.includes("min_minutes")) return [{ host: "a", container: "a", last_seen_iso, minutes: 60 }];
       if (sql.includes("k8s.node.name")) return [{ host: "a", node: "", last_seen_iso }];
       if (!sql.includes("ORDER BY bucket DESC")) return [];
       return ["container.cpu.usage", "k8s.container.cpu_limit"].map((name) => ({ name, value: 1, attributes: container, last_seen_iso }));
     }),
   );
-  const recorder = recording((sql) => (sql.includes("AS last_seen_s") ? [{ last_seen_s: Date.now() / 1000 }] : []));
-  await queryServerPage(recorder, "a", "24h");
+  await queryServerPage(recordingTo(sent, (sql) => (sql.includes("AS last_seen_s") ? [{ last_seen_s: Date.now() / 1000 }] : [])), "a", "24h");
+  return sent;
+}
+
+test("Postgres looks points up by their series, also in a workspace its statistics do not know", async () => {
+  if (!postgresTelemetry()) return;
+
+  const { queryMetricSeries } = await import("./metrics");
+  const sent = await infraReads();
   const pages = sent.length;
+  const recorder = recordingTo(sent, () => []);
   for (const range of ["1h", "6h", "24h"] as const) {
     for (const type of ["gauge", "sum", "histogram"] as const) {
       for (const agg of VALID_AGGS[type]) {
@@ -113,6 +126,54 @@ test("Postgres looks points up by their series, also in a workspace its statisti
       }
     }
     assert.equal(sent.length - pages, 66, "every aggregation on every range, over the whole metric and as a filtered group");
+  } finally {
+    await client.end();
+  }
+});
+
+// The minutes have a table for each of the next ten days, and one for every other time. A
+// point can be ahead of the clock, so no read may stop at now, but the tables have nothing.
+test("Postgres looks into none of the days ahead for the pages of Infrastructure", async () => {
+  if (!postgresTelemetry()) return;
+
+  const sent = await infraReads();
+  const names = [...new Set(sent.flatMap(({ params }) => [params.names, params.metric].flat()).filter((name) => typeof name === "string"))];
+  const workspace_id = `ws_itahead_${randomBytes(4).toString("hex")}`;
+  const host = { "host.name": "a", "container.name": "a" };
+  await seed.insert({
+    table: "metric_points",
+    format: "JSONEachRow",
+    values: names.flatMap((name, i) =>
+      [host, { ...host, "k8s.pod.name": "a" }].flatMap((attributes, k) =>
+        [0, 1, 2].map((ago) => ({
+          workspace_id,
+          name,
+          type: "sum",
+          series_hash: i * 2 + k,
+          timestamp: new Date(Date.now() - ago * 60_000).toISOString().slice(0, 19).replace("T", " "),
+          attributes,
+        })),
+      ),
+    ),
+  });
+  const client = new Client({ connectionString: process.env.OBSTACK_POSTGRES_DSN });
+  await client.connect();
+  try {
+    const sofar = await client.query<{ name: string }>("SELECT name FROM telemetry.metric_days WHERE since <= telemetry.seconds_ago(0)");
+    const known = new Set(sofar.rows.map((row) => row.name));
+    let reads = 0;
+    for (const { sql, params, plan: asked } of sent) {
+      const { text, values } = bindForPostgres(sql, { ...params, workspace_id });
+      await client.query(asked ? `BEGIN; ${ONE_PASS}` : "BEGIN");
+      const rows = (await client.query(`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ${text}`, values)).rows;
+      await client.query("ROLLBACK");
+      const plan = rows.map((row) => row["QUERY PLAN"] as string).join("\n");
+      // A day that was left out while the statement ran says "never executed".
+      const days = [...plan.matchAll(/ on (metric_points_1m_\w+?)(_pkey)? .*\(actual /g)].map((match) => match[1]);
+      assert.deepEqual(days.filter((day) => !known.has(day)), [], `${sql}\n${plan}`);
+      if (days.length > 0) reads++;
+    }
+    assert.equal(reads, 8, "every read of the points found some to look at");
   } finally {
     await client.end();
   }

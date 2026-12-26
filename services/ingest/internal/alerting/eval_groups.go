@@ -265,6 +265,7 @@ SELECT labels, value, unit, count(*) FILTER (WHERE is_over) OVER ()
 			 WHERE workspace_id = series.workspace_id
 			   AND series_hash = series.series_hash
 			   AND bucket >= telemetry.interval_start(telemetry.seconds_ago(?), 1)
+			   AND bucket <= series.last_seen
 			HAVING count(*) > 0
 		 ) AS point
 		 GROUP BY labels

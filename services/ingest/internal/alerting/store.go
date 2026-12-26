@@ -106,12 +106,19 @@ SELECT coalesce(sum(p.sum_delta), 0),
 // are looked up series by series, and OFFSET 0 (or a LIMIT) is what keeps Postgres
 // from making a plain join of it: metrics.ts says what that join did in a new
 // workspace.
+//
+// A read of a series' points ends at its last_seen, here and in the other statements
+// that start at some time and go on to the newest. A point can be up to 7 days ahead of
+// the clock, so the minutes have a table for each of the days to come, and without an
+// end every series is looked up in all of them: on an hour of 4,320 series that was a
+// quarter of the pages read. No answer changes, because no point of a series is newer
+// than its last_seen: the writer sets both in one statement (pgtelemetry/metrics.sql).
 func pgPointsSQL(since, points string, filterCount int) string {
 	return `  FROM telemetry.metric_series s
  CROSS JOIN LATERAL (
 	SELECT * FROM telemetry.metric_points_1m
 	 WHERE workspace_id = s.workspace_id AND series_hash = s.series_hash
-	   AND bucket >= ` + since + `
+	   AND bucket >= ` + since + ` AND bucket <= s.last_seen
 	` + points + `) p
  WHERE s.workspace_id = $1
    AND s.name = $2

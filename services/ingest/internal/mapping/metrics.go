@@ -492,9 +492,13 @@ func numberValue(dp pmetric.NumberDataPoint) float64 {
 // DefaultSeriesCap is the D363 §2 cardinality cap: 25,000 active series per workspace,
 // sized to cover a mid-size k8s cluster's metrics volume with headroom while still
 // catching a label-explosion bug within minutes. It is what a workspace has where no
-// plan applies, and what every plan takes until its row says less (`plans.series_limit`,
-// 0023), as the hosted free plan's does.
+// plan applies, and what a plan takes until its row says otherwise (`plans.series_limit`,
+// 0023): the hosted free plan's says less, and Scale's says more.
 const DefaultSeriesCap = 25_000
+
+// LargestPlanCap is what the largest plan takes, which is Scale (0027). It stands in for
+// a plan that could not be read, and bounds what is kept for a workspace on any plan.
+const LargestPlanCap = 50_000
 
 // SeriesCache knows the series that each workspace has sent lately, and is where the
 // cap on them is admitted (D376). See the package doc's "Cardinality and

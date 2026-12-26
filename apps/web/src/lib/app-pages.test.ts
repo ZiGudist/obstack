@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { pageAsked, pages } from "./app-pages";
+import { pageAsked, pages, pagesOf } from "./app-pages";
 import { isLiveWiredRoute, isProductChromeRoute } from "./live-routes";
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "../app");
@@ -20,12 +20,12 @@ test("a page asked for by name is found, however it is said", () => {
     ["pull up slow traces", "/app/traces?minMs=5000"],
     ["Costs", "/app/costs"],
   ];
-  for (const [said, href] of wants) assert.equal(pageAsked(said)?.href, href, said);
+  for (const [said, href] of wants) assert.equal(pageAsked(said, true)?.href, href, said);
 });
 
 test("a question goes to the agent, even when it names a page", () => {
   for (const said of ["show me what costs the most", "why are the logs empty", "costs last week", "show me the last failed trace", "open an incident for this", ""])
-    assert.equal(pageAsked(said), null, said);
+    assert.equal(pageAsked(said, true), null, said);
 });
 
 test("every page on the list exists, and no name means two of them", () => {
@@ -44,4 +44,14 @@ test("the pages marked planned are the ones that are not built, here and in the 
   const menu = readFileSync(path.join(APP, "../components/shell/nav-items.ts"), "utf8");
   const planned = menu.slice(menu.indexOf('label: "Planned"'), menu.indexOf("export const pinned"));
   assert.deepEqual([...planned.matchAll(/href: "([^"]+)"/g)].map((m) => m[1]).toSorted(), notBuilt.toSorted());
+});
+
+test("a page that this server has turned off is on no list and in no menu", () => {
+  assert.deepEqual(pages.filter((page) => !pagesOf(false).includes(page)).map(({ href }) => href), ["/app/fixes"]);
+  assert.deepEqual(pagesOf(true), pages);
+  for (const said of ["show me fixes", "open pull requests"]) assert.deepEqual([pageAsked(said, true)?.href, pageAsked(said, false)], ["/app/fixes", null], said);
+  // The menu does not load here. It hands out its pages through one function, which asks.
+  const menu = readFileSync(path.join(APP, "../components/shell/nav-items.ts"), "utf8");
+  assert.match(menu, /items: section\.items\.filter\(\(\{ href \}\) => hasPage\(href, fixes\)\)/);
+  assert.deepEqual([...menu.matchAll(/^export const (\w+)/gm)].map(([, name]) => name), ["menuOf", "pinned"]);
 });

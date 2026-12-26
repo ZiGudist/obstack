@@ -3,7 +3,7 @@
  * before the first request) — this app's one place for work that belongs to the
  * PROCESS rather than to a request.
  *
- * Two things run here now:
+ * Three things run here now:
  *
  * 1. The mode-stamp boot check (D251(b)/D265(a2)/D267): a mismatched or
  *    under-configured artifact must refuse to start before it ever answers a
@@ -17,10 +17,12 @@
  *    `fake` billing start nothing, which is why CI, local dev and a
  *    mock-mode deployment all execute this file and none of them meter. On
  *    Vercel it starts nothing either: a cron route runs the report there.
+ * 3. The clock of the fixes, which looks for problems every five minutes, by the
+ *    same rule about Vercel: `startFixesClock`.
  *
- * Both imports are dynamic and inside the guard for the reason the Next guide
- * gives: `register` is called in every runtime, and both the boot check (it
- * reads a file) and the reporter (it opens a Postgres pool) are Node-only.
+ * The imports are dynamic and inside the guard for the reason the Next guide
+ * gives: `register` is called in every runtime, and the boot check (it reads a
+ * file), the reporter and the clock (they open a Postgres pool) are Node-only.
  * `NEXT_RUNTIME` is how a runtime names itself.
  */
 export async function register() {
@@ -34,4 +36,7 @@ export async function register() {
   // path into it and nothing here learns what a Polar object is.
   const { startUsageReporter } = await import("@/server/billing");
   startUsageReporter();
+
+  const { startFixesClock } = await import("@/server/fixes/clock");
+  startFixesClock();
 }

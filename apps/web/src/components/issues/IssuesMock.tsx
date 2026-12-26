@@ -2,13 +2,16 @@
  * The issues surface, mock branch (D367): today's `app/app/issues/page.tsx`
  * body moved here VERBATIM — same imports, same `statusStyle`, same inline
  * `Spark`, same markup — so the rendered DOM in mock mode is byte-identical to
- * what it was before the page learned to branch. It takes no props and reads
- * `@/mock/issues` itself, exactly as the page did.
+ * what it was before the page learned to branch. It reads
+ * `@/mock/issues` itself, exactly as the page did. Where the server has Fixes,
+ * each row also has the "Fix this" button of the live page.
  */
 
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { demoFixFor } from "@/mock/fixes";
 import { issues } from "@/mock/issues";
+import { FixThis } from "@/components/fixes/FixThis";
 import { LayerChip } from "@/components/ui/LayerChip";
 
 const statusStyle = {
@@ -35,7 +38,7 @@ function Spark({ data, hot }: { data: number[]; hot: boolean }) {
   );
 }
 
-export function IssuesMock() {
+export function IssuesMock({ fixes }: { fixes: boolean }) {
   const open = issues.filter((i) => i.status !== "resolved");
   const resolved = issues.filter((i) => i.status === "resolved");
 
@@ -82,6 +85,7 @@ export function IssuesMock() {
                 >
                   {issue.exampleTraceId ? "example trace" : "matching traces"} <ArrowUpRight className="h-3 w-3" />
                 </Link>
+                {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} demo={{ request: demoFixFor(issue.fingerprint) }} />}
               </div>
             </section>
           );

@@ -43,7 +43,7 @@ const HOUR_SECONDS = 3600;
  * `\\b` (a literal backslash-b reaching RE2) is written `\\\\b` here because a
  * ClickHouse string literal reads `\b` as a backspace character.
  */
-const NORMALIZED_MESSAGE = `
+export const NORMALIZED_MESSAGE = `
         replaceRegexpAll(
             replaceRegexpAll(
                 replaceRegexpAll(
@@ -119,7 +119,7 @@ LIMIT {cap:UInt32}`;
  * ASCII word boundary that RE2's `\b` is; under any other, a letter like é would
  * be part of the word.
  */
-const NORMALIZED_MESSAGE_PG = `
+export const NORMALIZED_MESSAGE_PG = `
         regexp_replace(
             regexp_replace(
                 regexp_replace(

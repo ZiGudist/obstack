@@ -5,30 +5,37 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUp, Ellipsis, House, ListTree, Maximize2, MessageSquareText, Mic, Search, Share2, Siren, Square, SquarePen, Volume2, VolumeX, X } from "lucide-react";
 import { ModeNotice, Turns } from "@/components/agent/AgentChat";
-import { pinned, sections, type NavItem } from "@/components/shell/nav-items";
+import { menuOf, pinned, type NavItem } from "@/components/shell/nav-items";
 import { useView, ViewSwitch } from "@/components/shell/View";
 import { switchWorkspace } from "@/app/app/workspace-actions";
 import { MAX_QUESTION } from "@/lib/agent-types";
 import type { WorkspaceChoiceView } from "@/lib/workspace-types";
 import { useLead } from "./Lead";
 
-const group = (label: string) => sections.find((section) => section.label === label)!.items;
 const grouped = new Set(["Runs", "Response", "System", "Planned"]);
-const PLANNED = group("Planned");
-const GROUPS: { label: string; icon: typeof House; items: NavItem[] }[] = [
-  { label: "Runs", icon: ListTree, items: group("Runs") },
-  { label: "Response", icon: Siren, items: group("Response") },
-  { label: "System", icon: Share2, items: group("System") },
-  // Whatever has no group of its own, so a page added to the menu cannot go missing here.
-  { label: "More", icon: Ellipsis, items: [...sections.filter(({ label }) => !label || !grouped.has(label)).flatMap(({ items }) => items), ...pinned].map((item) => (item.exact ? { ...item, href: "/app#numbers" } : item)) },
-];
 
-/** The one bar of the agent-led view: talk, type, or go somewhere. */
-export function AgentBar({ workspaceId, choices }: { workspaceId: string | null; choices: WorkspaceChoiceView[] }) {
-  return useView() === "agent" ? <Bar workspaceId={workspaceId} choices={choices} /> : null;
+function groupsOf(fixes: boolean): { planned: NavItem[]; groups: { label: string; icon: typeof House; items: NavItem[] }[] } {
+  const menu = menuOf(fixes);
+  const group = (label: string) => menu.find((section) => section.label === label)!.items;
+  return {
+    planned: group("Planned"),
+    groups: [
+      { label: "Runs", icon: ListTree, items: group("Runs") },
+      { label: "Response", icon: Siren, items: group("Response") },
+      { label: "System", icon: Share2, items: group("System") },
+      // Whatever has no group of its own, so a page added to the menu cannot go missing here.
+      { label: "More", icon: Ellipsis, items: [...menu.filter(({ label }) => !label || !grouped.has(label)).flatMap(({ items }) => items), ...pinned].map((item) => (item.exact ? { ...item, href: "/app#numbers" } : item)) },
+    ],
+  };
 }
 
-function Bar({ workspaceId, choices }: { workspaceId: string | null; choices: WorkspaceChoiceView[] }) {
+/** The one bar of the agent-led view: talk, type, or go somewhere. */
+export function AgentBar(props: { workspaceId: string | null; choices: WorkspaceChoiceView[]; fixes: boolean }) {
+  return useView() === "agent" ? <Bar {...props} /> : null;
+}
+
+function Bar({ workspaceId, choices, fixes }: { workspaceId: string | null; choices: WorkspaceChoiceView[]; fixes: boolean }) {
+  const { planned, groups } = groupsOf(fixes);
   const lead = useLead();
   const pathname = usePathname();
   const [menu, setMenu] = useState<string | null>(null);
@@ -57,8 +64,8 @@ function Bar({ workspaceId, choices }: { workspaceId: string | null; choices: Wo
       {name}
     </Link>
   );
-  const nav = ({ label, icon: Icon, items }: (typeof GROUPS)[number]) => {
-    const here = (label === "More" ? [...items, ...PLANNED] : items).some(({ href }) => pathname.startsWith(href));
+  const nav = ({ label, icon: Icon, items }: (typeof groups)[number]) => {
+    const here = (label === "More" ? [...items, ...planned] : items).some(({ href }) => pathname.startsWith(href));
     return (
       <div key={label} className="bar-group">
         <button type="button" aria-expanded={menu === label} aria-label={label} title={label} onClick={() => setMenu((now) => (now === label ? null : label))} className="bar-key" data-here={here || undefined}>
@@ -73,7 +80,7 @@ function Bar({ workspaceId, choices }: { workspaceId: string | null; choices: Wo
             {label === "More" && (
               <nav aria-label="Planned" className="mt-1.5 grid grid-cols-2">
                 <h3 className="col-span-2 px-3 pt-1 pb-1 text-[12.5px] text-mid">Planned, not built yet</h3>
-                {PLANNED.map(link)}
+                {planned.map(link)}
               </nav>
             )}
             {label === "More" && (
@@ -120,7 +127,7 @@ function Bar({ workspaceId, choices }: { workspaceId: string | null; choices: Wo
             <Link href="/app" aria-label="Home" title="Home" className="bar-key" data-here={home || undefined} onClick={() => setMenu(null)}>
               <House aria-hidden className="h-[18px] w-[18px]" />
             </Link>
-            {GROUPS.slice(0, 2).map(nav)}
+            {groups.slice(0, 2).map(nav)}
           </div>
           <Ask onAsk={() => setMenu(null)} />
           <div className="bar-side">
@@ -129,7 +136,7 @@ function Bar({ workspaceId, choices }: { workspaceId: string | null; choices: Wo
                 <MessageSquareText aria-hidden className="h-[18px] w-[18px]" />
               </button>
             )}
-            {GROUPS.slice(2).map(nav)}
+            {groups.slice(2).map(nav)}
             <button type="button" onClick={() => lead.setSound(!lead.sound)} aria-pressed={lead.sound} aria-label="Speak answers aloud" title={lead.sound ? "Mute the agent" : "Let the agent speak"} className="bar-key">
               {lead.sound ? <Volume2 aria-hidden className="h-[18px] w-[18px]" /> : <VolumeX aria-hidden className="h-[18px] w-[18px]" />}
             </button>

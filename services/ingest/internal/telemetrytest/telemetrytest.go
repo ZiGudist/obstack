@@ -271,9 +271,9 @@ func (s *Store) SeedSpan(t *testing.T, r mapping.SpanRow) {
 		err = pgtelemetry.StoreSpans(ctx, s.PG, []mapping.SpanRow{r})
 	} else {
 		err = s.CH.Exec(ctx, `INSERT INTO obstack.spans
-			(workspace_id, trace_id, span_id, parent_span_id, name, service, start_time, duration_ns, status_code, layer, peer_system, peer_name)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.WorkspaceID, r.TraceID, r.SpanID, r.ParentSpanID, r.Name, r.Service, r.StartTime, r.DurationNS, r.StatusCode, r.Layer, r.PeerSystem, r.PeerName)
+			(workspace_id, trace_id, span_id, parent_span_id, name, service, start_time, duration_ns, status_code, layer, peer_system, peer_name, environment)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.WorkspaceID, r.TraceID, r.SpanID, r.ParentSpanID, r.Name, r.Service, r.StartTime, r.DurationNS, r.StatusCode, r.Layer, r.PeerSystem, r.PeerName, r.Environment)
 	}
 	if err != nil {
 		t.Fatalf("seed span %s/%s: %v", r.WorkspaceID, r.TraceID, err)

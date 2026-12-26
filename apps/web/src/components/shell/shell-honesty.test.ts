@@ -118,7 +118,7 @@ test("D228/D717: the workspace line is a label with the drive's id, and the swit
 test("the palette never offers the demo's traces to a live workspace", () => {
   // The three story ids exist in the mock corpus and nowhere else: in live mode
   // every one of them was a jump into a 404 (D60 as widened by D63).
-  assert.ok(PALETTE.includes("live ? pages :"), "the palette builds one list for both modes again");
+  assert.ok(PALETTE.includes("live ? pagesOf(fixes) :"), "the palette builds one list for both modes again");
   const traceItemsUse = PALETTE.match(/traceItems/g) ?? [];
   assert.equal(traceItemsUse.length, 2, "traceItems is defined once and used on exactly the mock branch");
   // Unwired destinations still open — they just say what they render, one step
@@ -165,7 +165,7 @@ test("D134/D228: the demo says it is a demo, from the shell, on every screen", (
     "the demo footer's sentence changed",
   );
   assert.ok(DEMO_FOOTER.includes("DEMO WORKSPACE"), "the demo footer lost its label");
-  assert.ok(LAYOUT.includes("<CommandPalette live={live} />"), "the palette lost the mode it needs to stay honest");
+  assert.ok(LAYOUT.includes("<CommandPalette live={live} fixes={fixes} />"), "the palette lost the mode it needs to stay honest");
 });
 
 test("the demo has a way to sign up on every page, and a signed-in person never sees it", () => {

@@ -60,6 +60,13 @@ test("/app/incidents and one incident under it are live-wired", () => {
   assert.equal(isLiveWiredRoute("/app/incidents/inc_0123456789abcdef"), true);
 });
 
+// Both read this workspace's own requests. A page left out here would call a real change
+// that waits for an answer "SAMPLE DATA".
+test("/app/fixes and one request under it are live-wired", () => {
+  assert.equal(isLiveWiredRoute("/app/fixes"), true);
+  assert.equal(isLiveWiredRoute("/app/fixes/fix_0123456789abcdef"), true);
+});
+
 // S7.1 (D21/D367): alerts reads the workspace's own rules, evaluated events
 // and channels in live mode — wired exactly, not as a subtree.
 test("/app/alerts is live-wired, exactly and not as a subtree", () => {

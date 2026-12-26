@@ -307,7 +307,9 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   1. If the change adds a file to `services/ingest/pgmigrations` or
      `telemetrymigrations`, run step 2 from the merged commit. When in doubt, run it:
      it applies only what is missing. Ingest doesn't check the schema here, so
-     nothing else would stop you.
+     nothing else would stop you. **This goes first.** Ingest writes the column that
+     `telemetrymigrations/0006_span_environment.sql` adds, for example, and answers
+     every export of spans with `503` until that has run.
 
      `0026_scale_plan` is the exception, and `0027_scale_series` with it: see **Adding
      Scale** below.

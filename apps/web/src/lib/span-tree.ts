@@ -87,16 +87,22 @@ export function shownRows(rows: readonly SpanRow[], max: number): ShownRow[] {
   const shown = new Set<number>();
   const show = (row: number) => {
     const path: number[] = [];
-    for (let at = row; at >= 0 && !shown.has(at); at = above[at]) path.push(at);
-    if (shown.size + path.length <= max) for (const at of path) shown.add(at);
+    for (let at = row; at >= 0 && !shown.has(at); at = above[at]) {
+      // It does not fit. A trace can be thousands of spans deep, so the way up is not walked for nothing.
+      if (shown.size + path.length >= max) return;
+      path.push(at);
+    }
+    for (const at of path) shown.add(at);
   };
   rows.forEach(({ span }, i) => span.status === "error" && show(i));
   for (let i = 0; i < rows.length && shown.size < max; i++) show(i);
 
   const hidden = new Map<number, number>();
+  /** For each row the shown one it is, or is somewhere under. The row above comes first, so its answer is there. */
+  const under: number[] = [];
   rows.forEach((_, i) => {
-    let at = i;
-    while (at >= 0 && !shown.has(at)) at = above[at];
+    const at = shown.has(i) ? i : above[i] < 0 ? -1 : under[above[i]];
+    under.push(at);
     if (at !== i) hidden.set(at, (hidden.get(at) ?? 0) + 1);
   });
   return [...shown].sort((a, b) => a - b).map((i) => ({ ...rows[i], hidden: hidden.get(i) ?? 0 }));

@@ -23,6 +23,7 @@ import { dataMode } from "@/server/data";
 import { getAuth } from "@/server/auth";
 import { listAvatarEtags } from "@/server/avatars";
 import { forWorkspace } from "@/server/clickhouse";
+import { fixesOn } from "@/server/fixes/switch";
 import { queryRows } from "@/server/postgres";
 import { sentTraces } from "@/server/queries/overview";
 import { getSessionContext } from "@/server/session";
@@ -124,6 +125,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }
       : null;
   const mode = live ? agentMode() : "demo";
+  const fixes = fixesOn();
   const suggestions = live ? LIVE_SUGGESTIONS : demoSuggestions;
   const places = choices.map(({ workspaceId, orgName, role }) => ({ workspaceId, orgName, role }));
   // The demo is prerendered, so its choice is applied in the browser (`ViewShell`).
@@ -131,9 +133,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <WorkspaceProvider>
       <ViewShell initial={view}>
-      <LeadProvider mode={mode} suggestions={suggestions}>
+      <LeadProvider mode={mode} suggestions={suggestions} fixes={fixes}>
         <div className="classic-only">
-          <SideNav workspaceId={session?.workspaceId ?? null} choices={places} />
+          <SideNav workspaceId={session?.workspaceId ?? null} choices={places} fixes={fixes} />
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Real Postgres usage rows in live mode, the demo's numbers in mock —
@@ -147,11 +149,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="relative min-h-0 flex-1">
             <main className="app-main h-full min-w-0 overflow-x-hidden overflow-y-auto pt-12">{children}</main>
             <TopBar live={live} account={account} tour={tour} />
-            <AgentBar workspaceId={session?.workspaceId ?? null} choices={places} />
+            <AgentBar workspaceId={session?.workspaceId ?? null} choices={places} fixes={fixes} />
           </div>
           {!live && <DemoFooter />}
         </div>
-        <CommandPalette live={live} />
+        <CommandPalette live={live} fixes={fixes} />
         <TourGuide live={live} />
         <FloatingAgent mode={mode} suggestions={suggestions} />
       </LeadProvider>

@@ -330,6 +330,14 @@
 //
 // peer_system and peer_name name the database, queue, outside API or model provider
 // that a span calls. Their rules are at the top of peers.go.
+//
+// # Where a span ran
+//
+// environment is the resource's deployment.environment.name, or the older
+// deployment.environment when the first is missing or empty. It is kept as it was sent,
+// without the spaces around it and up to 200 characters. What a name means (is "live"
+// production?) is for the reader to say: apps/web, lib/environments.ts. Only spans have
+// the column. Logs and metrics keep the attributes themselves.
 package mapping
 
 import (
@@ -456,7 +464,14 @@ const (
 	attrK8sPod       = "k8s.pod.name"
 	attrK8sContainer = "k8s.container.name"
 	attrK8sNode      = "k8s.node.name"
+
+	attrEnvironment    = "deployment.environment.name"
+	attrOldEnvironment = "deployment.environment"
 )
+
+// maxEnvironment is the longest name that an owner can say the meaning of
+// (environment_groups in pgmigrations/0028_fixes.sql).
+const maxEnvironment = 200
 
 // SpanRow is one row of obstack.spans. Field order is the writer's business;
 // this struct is addressed by name.
@@ -468,6 +483,7 @@ type SpanRow struct {
 	Name          string
 	Kind          string
 	Service       string
+	Environment   string // "" when the sender does not say
 	StartTime     time.Time
 	DurationNS    uint64
 	StatusCode    string
@@ -528,6 +544,7 @@ type LogRow struct {
 // once per resource rather than once per record.
 type resource struct {
 	service      string
+	environment  string
 	k8sNamespace string
 	k8sPod       string
 	k8sContainer string
@@ -538,12 +555,22 @@ type resource struct {
 func mapResource(attrs pcommon.Map) resource {
 	return resource{
 		service:      attrStr(attrs, attrServiceName),
+		environment:  environmentOf(attrs),
 		k8sNamespace: attrStr(attrs, attrK8sNamespace),
 		k8sPod:       attrStr(attrs, attrK8sPod),
 		k8sContainer: attrStr(attrs, attrK8sContainer),
 		k8sNode:      attrStr(attrs, attrK8sNode),
 		attributes:   flattenAttributes(attrs),
 	}
+}
+
+func environmentOf(attrs pcommon.Map) string {
+	for _, key := range []string{attrEnvironment, attrOldEnvironment} {
+		if name := clipTo(attrStr(attrs, key), maxEnvironment); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // flattenAttributes renders an attribute map as the Map(String, String) column.

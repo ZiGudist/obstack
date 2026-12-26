@@ -175,7 +175,7 @@ func TestQAA6InheritedFilesAreUndriftedByS33(t *testing.T) {
 
 	// The versions, in the order Run applies them.
 	got := queryText(ctx, t, dsn, "SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")
-	const want = "0001_workspaces,0002_saved_views,0003_auth,0004_api_keys,0005_metering,0006_explain_quota,0007_health_windows,0008_metrics_health,0009_dashboards,0010_alerts,0011_change_events,0012_slos,0013_incidents,0014_api_key_scope,0015_active_workspaces,0016_user_avatars,0017_rate_limits,0018_agent,0019_account_issuer_default,0020_counter_baselines,0021_metric_types,0022_last_refusal,0023_series_limit,0024_alert_rule_groups,0025_subscription_dates,0026_scale_plan,0027_scale_series"
+	const want = "0001_workspaces,0002_saved_views,0003_auth,0004_api_keys,0005_metering,0006_explain_quota,0007_health_windows,0008_metrics_health,0009_dashboards,0010_alerts,0011_change_events,0012_slos,0013_incidents,0014_api_key_scope,0015_active_workspaces,0016_user_avatars,0017_rate_limits,0018_agent,0019_account_issuer_default,0020_counter_baselines,0021_metric_types,0022_last_refusal,0023_series_limit,0024_alert_rule_groups,0025_subscription_dates,0026_scale_plan,0027_scale_series,0028_fixes"
 	if got != want {
 		t.Errorf("applied set = %q, want %q", got, want)
 	}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { storyTraces } from "@/mock/stories";
-import { pages, type AppPage } from "@/lib/app-pages";
+import { pagesOf, type AppPage } from "@/lib/app-pages";
 import { isLiveWiredRoute, isProductChromeRoute } from "@/lib/live-routes";
 
 type Item = Pick<AppPage, "label" | "hint" | "href">;
@@ -42,7 +42,7 @@ function hintFor(item: Item, live: boolean): string {
   return isLiveWiredRoute(path) ? item.hint : "sample data";
 }
 
-export function CommandPalette({ live }: { live: boolean }) {
+export function CommandPalette({ live, fixes }: { live: boolean; fixes: boolean }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const router = useRouter();
@@ -61,12 +61,12 @@ export function CommandPalette({ live }: { live: boolean }) {
   }, []);
 
   const results = useMemo(() => {
-    const all: Item[] = live ? pages : [...pages, ...traceItems];
+    const all: Item[] = live ? pagesOf(fixes) : [...pagesOf(fixes), ...traceItems];
     return all
       .filter((i) => i.label.toLowerCase().includes(q.toLowerCase()))
       .slice(0, 9)
       .map((i) => ({ ...i, hint: hintFor(i, live) }));
-  }, [q, live]);
+  }, [q, live, fixes]);
 
   const go = (href: string) => {
     setOpen(false);

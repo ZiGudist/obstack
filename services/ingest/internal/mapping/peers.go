@@ -309,10 +309,13 @@ func withoutIDs(s string) string {
 	})
 }
 
-func clip(s string) string {
+func clip(s string) string { return clipTo(s, maxPeerName) }
+
+// clipTo trims s and cuts it after max characters, never inside one.
+func clipTo(s string, max int) string {
 	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > maxPeerName {
-		return string(r[:maxPeerName])
+	if r := []rune(s); len(r) > max {
+		return strings.TrimSpace(string(r[:max]))
 	}
 	return s
 }

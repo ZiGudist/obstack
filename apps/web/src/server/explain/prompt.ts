@@ -110,9 +110,9 @@ const URGENCY: Record<Severity, number> = { fatal: 0, error: 0, warn: 1, info: 2
  * the ones closest in time to where the trace failed, and to the end of that, which
  * is when it was known. They are shown in the order of time.
  */
-function shownLogs(trace: Trace, rows: readonly SpanRow[]): LogRecord[] {
+export function shownLogs(trace: Trace, rows: readonly SpanRow[], max = MAX_LOGS): LogRecord[] {
   const byTime = [...trace.logs].sort((a, b) => a.atMs - b.atMs);
-  if (byTime.length <= MAX_LOGS) return byTime;
+  if (byTime.length <= max) return byTime;
   const failed = failedAtTheBottom(rows).slice(0, MAX_SPANS);
   const ranked = byTime.map((log, i) => {
     let gap = failed.length ? Infinity : Math.max(0, -log.atMs, log.atMs - trace.durationMs);
@@ -125,7 +125,7 @@ function shownLogs(trace: Trace, rows: readonly SpanRow[]): LogRecord[] {
     return { i, urgency: URGENCY[log.severity], nearby: log.traceId ? 0 : 1, gap, toEnd };
   });
   ranked.sort((a, b) => a.urgency - b.urgency || a.nearby - b.nearby || a.gap - b.gap || a.toEnd - b.toEnd || a.i - b.i);
-  return ranked.slice(0, MAX_LOGS).sort((a, b) => a.i - b.i).map(({ i }) => byTime[i]);
+  return ranked.slice(0, max).sort((a, b) => a.i - b.i).map(({ i }) => byTime[i]);
 }
 
 /**
@@ -137,9 +137,9 @@ function shownLogs(trace: Trace, rows: readonly SpanRow[]): LogRecord[] {
  * spans and logs without a word. Long values are cut first, and then spans are
  * left out, and the text says both.
  */
-export function describeTrace(trace: Trace, maxChars: number): string {
+export function describeTrace(trace: Trace, maxChars: number, maxLogs = MAX_LOGS): string {
   const rows = spanTree(trace.spans);
-  const logs = shownLogs(trace, rows);
+  const logs = shownLogs(trace, rows, maxLogs);
   let text = describe(trace, rows, logs, MAX_SPANS, false);
   for (let spans = MAX_SPANS; text.length > maxChars && spans > 0; spans = Math.floor(spans * 0.75)) {
     text = describe(trace, rows, logs, spans, true);

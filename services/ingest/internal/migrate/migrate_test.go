@@ -39,6 +39,7 @@ func TestEmbeddedMigrationsSplitAsExpected(t *testing.T) {
 		"0004_retention_outer_ttl.sql": 3,
 		"0005_metrics.sql":             7,
 		"0006_span_peers.sql":          1,
+		"0007_span_environment.sql":    1,
 	}
 	names, err := migrations.FS.ReadDir(".")
 	if err != nil {

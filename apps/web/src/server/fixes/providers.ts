@@ -1,0 +1,79 @@
+import "server-only";
+import type { FixAllowance, FixerState } from "@/lib/fix-types";
+import { codeHost, fixAgent } from "@/ee/fixes";
+import { forWorkspace } from "@/server/clickhouse";
+import { dataForWorkspace, referenceNowMs } from "@/server/data";
+import { queryRows, type QueryRows } from "@/server/postgres";
+import { decide } from "./decide";
+import { gatherEvidence } from "./evidence";
+import { fakeCodeHost, fakeFixAgent } from "./fake";
+import { findProblem, readProblems, stillHappening, type FixContext } from "./problems";
+import { readAllowance } from "./store";
+import type { CodeHost, FixAgent } from "./types";
+
+/** The code host and the agent: the real ones, or the stand-ins that a developer or a test asks for. */
+export interface Providers {
+  host: CodeHost;
+  agent: FixAgent;
+}
+
+/** What a fix is made with, handed in so that a test can bring its own. */
+export interface Deps extends Providers {
+  problems: {
+    context(workspaceId: string): FixContext;
+    read: typeof readProblems;
+    find: typeof findProblem;
+    decide: typeof decide;
+    gather: typeof gatherEvidence;
+    stillHappening: typeof stillHappening;
+  };
+}
+
+/**
+ * `OBSTACK_FIXES_SCRIPTED=1` is the only way to the stand-ins. A server without an agent has
+ * none, rather than one that plays: a made-up fix in a customer's list would be a lie.
+ */
+export function providers(): Providers {
+  if (process.env.OBSTACK_FIXES_SCRIPTED === "1") return { host: fakeCodeHost, agent: fakeFixAgent };
+  return { host: codeHost, agent: fixAgent };
+}
+
+export function fixContext(workspaceId: string): FixContext {
+  return { workspaceId, ch: forWorkspace(workspaceId), query: queryRows, data: dataForWorkspace(workspaceId), nowMs: referenceNowMs() };
+}
+
+export function realDeps(): Deps {
+  return {
+    ...providers(),
+    problems: { context: fixContext, read: readProblems, find: findProblem, decide, gather: gatherEvidence, stillHappening },
+  };
+}
+
+/** Whether work costs one of the month's fixes. The stand-ins do not. */
+export const isScripted = ({ host, agent }: Providers): boolean => host.mode === "fake" && agent.mode === "fake";
+
+/**
+ * Whether the agent can work for this workspace, with what is left of the month. A setting that
+ * is wrong reads as no agent here and is named in the log, so that the page still opens.
+ */
+export async function fixerState(
+  workspaceId: string,
+  query: QueryRows = queryRows,
+  from: Providers = providers(),
+): Promise<{ fixer: FixerState; allowance: FixAllowance }> {
+  const allowance = await readAllowance(workspaceId, query);
+  return { fixer: stateOf(allowance, from), allowance };
+}
+
+function stateOf({ monthly, used }: FixAllowance, from: Providers): FixerState {
+  try {
+    if (!from.host.available() || !from.agent.available()) return "not_connected";
+  } catch (error) {
+    console.error("[fixes] the agent or the code host is not set up correctly:", error);
+    return "not_connected";
+  }
+  if (isScripted(from)) return "scripted";
+  if (monthly === null) return "ready";
+  if (monthly === 0) return "not_included";
+  return used < monthly ? "ready" : "used_up";
+}

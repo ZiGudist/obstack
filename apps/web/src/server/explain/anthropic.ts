@@ -33,7 +33,7 @@ import { ExplainFormatError, type ExplainProvider } from "./types";
  */
 
 /** Anthropic's own endpoint is the SDK's default; only the model needs naming. Explain and the agent share it. */
-const DEFAULT_MODEL = "claude-opus-5-6";
+export const DEFAULT_MODEL = "claude-opus-5-6";
 
 /** The default model always thinks first and that counts here, so this is far above the length of any answer. */
 const MAX_TOKENS = 16_000;

@@ -81,6 +81,7 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		Name:          span.Name(),
 		Kind:          kindOf(span.Kind()),
 		Service:       res.service,
+		Environment:   res.environment,
 		StartTime:     span.StartTimestamp().AsTime(),
 		DurationNS:    durationNS(span),
 		StatusCode:    statusOf(span.Status().Code()),

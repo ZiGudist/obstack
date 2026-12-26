@@ -95,6 +95,11 @@ and impact are the only copy there is. The evidence an incident's timeline
 stitches — alert events, change events, error traces — still ages out on your
 plan's window, and the incident page says so when it does.
 
+A request under [Fixes](/docs/fixes) is kept too, with the record of who said yes
+and what was done. Its evidence, and what the agent's commands printed, are not:
+they can quote your telemetry, so they are emptied once your plan's window has
+passed.
+
 ## Operational notes
 
 Every ingest replica runs the sweep. The deletes are idempotent by construction —

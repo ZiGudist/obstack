@@ -54,8 +54,13 @@ export default function TermsPage() {
         </p>
         {/* As `/docs/explain` and `/docs/agent` say. It goes when the hosted version has a model. */}
         <p>
-          The hosted app has no AI model connected. <em>Explain</em> restates what your trace recorded, and the agent
-          doesn&apos;t answer questions yet.
+          <em>Explain</em> and the agent have no AI model connected in the hosted app. <em>Explain</em> restates what your
+          trace recorded, and the agent doesn&apos;t answer questions yet.
+        </p>
+        <p>
+          <em>Fixes</em> can prepare a change to your code, with an AI agent that Anthropic runs. An owner of your workspace
+          decides about each one, and obstack never merges or deploys it. The agent can be wrong, also about what caused a
+          problem. Read and test a change before you use it.
         </p>
         <p>
           <Link href="/docs/what-obstack-does-not-do">What obstack does not do</Link> lists the known gaps. Please read it

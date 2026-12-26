@@ -172,7 +172,8 @@ the model, so a run can end a little above the limit.
 - a cached copy of the repository. The provider says that it caches repositories, so that the next
   run starts faster. It does not say for how long, or that deleting a run empties the cache. So do
   not promise anybody that the code is gone after a run
-- what goes to and from the model, for up to 30 days with the model the agent uses
+- what goes to and from the model, for up to 30 days with the model the agent uses, and for up to
+  2 years if its checks for misuse flag it. The provider stores data in the USA
 
 Hosted agents are not covered by the provider's zero data retention or HIPAA agreements.
 

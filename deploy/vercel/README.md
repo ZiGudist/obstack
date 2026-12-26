@@ -130,7 +130,7 @@ in its string must own the tables: take the one that ran the migrations.
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar, see **Payment** below |
 | `POLAR_PRODUCT_PRO`, `POLAR_PRODUCT_SCALE` | the ids of the two plans' monthly products in Polar. They are not secret |
 | `POLAR_PRODUCT_PRO_YEARLY`, `POLAR_PRODUCT_SCALE_YEARLY` | the same for the products that are paid by the year. Without one, its plan is sold by the month only. The four ids are all different |
-| `CRON_SECRET` | another new value, for the job that reports usage and checks the plans |
+| `CRON_SECRET` | another new value, for the jobs that report usage, check the plans and look for problems to fix |
 | `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
 | `OBSTACK_PUBLIC_MCP_ENDPOINT` | `https://app.obstack.dev/mcp`, with the `/mcp`. Without it the app tells people to connect to `http://localhost:3000/mcp` |
 

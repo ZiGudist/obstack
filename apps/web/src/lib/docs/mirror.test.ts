@@ -250,6 +250,9 @@ test("every OBSTACK_* variable the docs name is a variable this repo defines", (
     "apps/web/src/server/ingest-endpoint.ts",
     "apps/web/src/server/mcp-endpoint.ts",
     "apps/web/src/server/mode-stamp.ts",
+    "apps/web/src/server/fixes/providers.ts",
+    "apps/web/src/ee/fixes/github.ts",
+    "apps/web/src/ee/fixes/agent.ts",
     "apps/web/src/lib/status-monitor.ts",
     // The connector guides name what each connector's own config reads.
     ...readdirSync(path.join(REPO_ROOT, "deploy/collector/connectors")).map((f) => `deploy/collector/connectors/${f}`),
@@ -855,7 +858,7 @@ test("every page is registered, and every registered page is written", () => {
   // `docs.test.ts` owns the manifest↔tree mirror. This is the other half: a
   // page that is still the placeholder T1 left behind is registered, walked,
   // built and served, and says nothing.
-  assert.equal(corpus.length, 54, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +14 under /docs/connectors; +10 under /docs/guides; +5 under /docs/compare
+  assert.equal(corpus.length, 55, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +14 under /docs/connectors; +10 under /docs/guides; +5 under /docs/compare; +/docs/fixes
   for (const p of corpus) {
     assert.equal(
       p.source.includes("This page is written in T2"),

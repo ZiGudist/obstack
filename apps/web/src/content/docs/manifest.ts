@@ -67,6 +67,7 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["coding-agents"], section: "Agents" },
   { slug: ["mcp"], section: "Agents" },
   { slug: ["agent"], section: "Features" },
+  { slug: ["fixes"], section: "Features" },
   { slug: ["explain"], section: "Features" },
   { slug: ["retention"], section: "Features" },
   { slug: ["guides", "trace-ai-agents"], section: "Guides" },

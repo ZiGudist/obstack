@@ -71,6 +71,10 @@ data lives.
   mock clock `NOW` (`mock/generate.ts`) in mock mode — mock traces are
   generated inside ~6h behind `NOW`, so a wall-clock reference would empty
   every mock surface (F6/F7).
+- **Text from the assistant or an MCP client, on Postgres**: at most the last 7
+  days. `query_traces` (`mcp/tools.ts`) shortens a longer `rangeMs` before it asks,
+  and its answer says so in `notes`. The traces page does not go through it, and
+  offers 24 hours at most.
 - The reference clock is sampled **once per request** and bound into both the
   page and the count query, so the two always evaluate the same predicate.
 

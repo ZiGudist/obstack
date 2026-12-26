@@ -109,6 +109,8 @@ export default function Landing() {
   // one. The live app has its own, and "here" is true of ours and of anybody's.
   const elsewhere = host ? `on ${host}` : "on an obstack you run yourself";
   const hostingClause = dataMode === "live" ? "here" : elsewhere;
+  // A demo without a host has no accounts, and nowhere to send somebody who has one.
+  const signsIn = dataMode === "live" || host !== null;
   return (
     <div className="descent" data-descent data-stratum="surface">
       <StructuredData data={homeStructuredData(DESCRIPTION)} />
@@ -138,6 +140,11 @@ export default function Landing() {
           <Link href="/app" className="descent-quiet">
             {appLink}
           </Link>
+          {signsIn && (
+            <Link href={appHref("/login")} className="descent-quiet">
+              Sign in
+            </Link>
+          )}
           {/* D329/K13 — the links that must reach the RUNNING app rather than
               this deployment. `appHref` is empty by default, so this is the same
               relative path everywhere until the origin is set. */}
@@ -172,6 +179,12 @@ export default function Landing() {
               <Link href="/docs" className="descent-docs sm:hidden">
                 Docs
               </Link>
+              {/* Where the bar has it, this one is gone. */}
+              {signsIn && (
+                <Link href={appHref("/login")} className="descent-docs md:hidden">
+                  Sign in
+                </Link>
+              )}
             </div>
             {demo && (
               <p className="demo-note">

@@ -27,9 +27,13 @@ import "server-only";
  * the nav's, the hero's, the free plan's and the closing CTA's — and Pro's
  * beside the free plan's; `app-href.test.ts` counts them
  * against the page so this sentence cannot drift again (it said "two" for a
- * sprint after the hero grew its own). Three other callers: `/pricing`, for its sign-up
- * and sign-in links, "Sign up" in the top bar of the other public pages, and the prompt for coding agents (`agent-prompt.ts`), whose guide
- * only the running app can serve. The auth pages' own LINKS stay same-host
+ * sprint after the hero grew its own). Four other callers: `/pricing`, for its sign-up
+ * and sign-in links, "Sign up" in the top bar of the other public pages, "Sign in" on
+ * every public page, and the prompt for coding agents (`agent-prompt.ts`), whose guide
+ * only the running app can serve. "Sign in" is not shown where it would lead to a
+ * deployment without accounts. `/` knows its mode and asks for that. The other pages are
+ * the same in both images, so they show it when there is a host to sign in on; without
+ * one, "Open the app" beside it asks for the sign-in wherever there are accounts. The auth pages' own LINKS stay same-host
  * because their prose is about THIS deployment ("there is nothing here to sign
  * in to"). The half of that prose which turned false the day obstack got a
  * hosted home — the S5-GATE item this docblock used to defer — is now taken,

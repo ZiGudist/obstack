@@ -156,8 +156,10 @@ test("the scope the docblocks claim is the scope the page gives this helper", ()
   const HERE = import.meta.dirname;
   const page = readFileSync(path.join(HERE, "../app/page.tsx"), "utf8");
 
-  const wrapped = [...page.matchAll(/href=\{appHref\("([^"]+)"\)\}/g)].map((m) => m[1]);
-  assert.deepEqual(wrapped, ["/signup", "/signup", "/signup"], "the set of cross-host links on / changed");
+  const links = [...page.matchAll(/href=\{appHref\("([^"]+)"\)\}/g)].map((m) => m[1]);
+  // The sign-in is there twice, in the bar and for phones beside the first buttons.
+  assert.deepEqual(links, ["/login", "/signup", "/signup", "/login", "/signup"], "the set of cross-host links on / changed");
+  const wrapped = links.filter((to) => to === "/signup");
   // The plans' buttons are one link in a loop, and each plan names its own.
   assert.match(page, /href=\{appHref\(t\.to\)\}/, "a plan's button stays on the website, which has no accounts");
   const plans = [...page.matchAll(/button: "([^"]+)",\s+to: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
@@ -185,5 +187,22 @@ test("the scope the docblocks claim is the scope the page gives this helper", ()
       new RegExp(`${spelled} "Create your workspace" buttons`),
       `${name} does not say there are ${spelled} "Create your workspace" buttons, and the page renders ${spelled}`,
     );
+  }
+});
+
+test("every public page has a sign-in link, and only where there are accounts", () => {
+  const read = (file: string) => readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
+  const page = read("app/page.tsx");
+  assert.match(page, /const signsIn = dataMode === "live" \|\| host !== null;/);
+  assert.equal(page.match(/\{signsIn && \(\s*<Link href=\{appHref\("\/login"\)\}/g)?.length, 2);
+  // These do not know their mode (`landing-fence.test.ts` (g)). The host alone decides.
+  for (const file of [
+    "components/marketing/WebsitePage.tsx",
+    "components/marketing/FooterLinks.tsx",
+    "app/docs/[[...slug]]/page.tsx",
+    "app/changelog/page.tsx",
+    "app/status/page.tsx",
+  ]) {
+    assert.equal(read(file).match(/\{appHost\(\) && \(\s*<Link href=\{appHref\("\/login"\)\}/g)?.length, 1, file);
   }
 });

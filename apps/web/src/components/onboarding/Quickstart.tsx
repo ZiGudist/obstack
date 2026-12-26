@@ -33,9 +33,9 @@ const STATUS_PATH = "/app/onboarding/status";
  * — a status with no way to issue a key would render a waiting panel above
  * snippets nobody can fill. Which arm arrived is therefore the live/mock
  * signal in this file, and it is the same signal the page branches `dataMode`
- * on one level up. The demo arm carries no `endpoints` of its own: the demo
- * deployment has no configurable ingest to override, so its snippets fall back
- * to the loopback defaults below (D266: "mock/demo copy byte-identical").
+ * on one level up. The demo arm carries `endpoints` on our own website alone,
+ * where they are the hosted ones (`demoIngestEndpoints`); any other demo falls
+ * back to the loopback defaults below (D266).
  *
  * The demo arm is a NODE rather than an import (D217): `DemoArrival` reaches the
  * demo's trace rows, so this file must not name that module — the mock-mode
@@ -50,7 +50,7 @@ export type QuickstartLive = {
 
 export type QuickstartProps = (
   | QuickstartLive
-  | { demoArrival: ReactNode; initialStatus?: never; issueKey?: never; endpoints?: never }
+  | { demoArrival: ReactNode; initialStatus?: never; issueKey?: never; endpoints?: ResolvedEndpoints }
 ) & {
   /** Where the agent's guide is: `appHref(INTEGRATE_PATH)`, which only the server can resolve. */
   guideUrl: string;
@@ -60,11 +60,11 @@ export function Quickstart(props: QuickstartProps) {
   const live: QuickstartLive | null = props.initialStatus === undefined ? null : props;
   const isLive = live !== null;
 
-  // No `endpoints` prop (the demo arm) falls back to the same two client-safe
+  // No `endpoints` prop (a demo that is not ours) falls back to the same two client-safe
   // constants the rest of this module always imported — byte-identical to
   // every checkout before D266/D277 (the mirror test on `resolveIngestEndpoints`
   // asserts the live arm's no-override case matches these too).
-  const endpoints: ResolvedEndpoints = live?.endpoints ?? {
+  const endpoints: ResolvedEndpoints = props.endpoints ?? {
     http: OTLP_HTTP_ENDPOINT,
     grpc: OTLP_GRPC_ENDPOINT,
   };

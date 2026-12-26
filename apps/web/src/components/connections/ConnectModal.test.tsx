@@ -130,6 +130,8 @@ test("endpoint placeholders: HTTP-only override — the gRPC step goes absent na
   const codes = results.filter((r) => "code" in r) as Array<{ code: string }>;
   const absences = results.filter((r) => "absence" in r) as Array<{ absence: string }>;
   assert.equal(absences.length, 1, "exactly the gRPC step goes absent");
+  // On the hosted app the reader set nothing up and can set nothing: what they can do comes first.
+  assert.match(absences[0].absence, /^There is no gRPC address here\. Send over HTTP, as in the step above\./);
   assert.ok(absences[0].absence.includes("OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT"), "the absence names its remedy");
   for (const { code } of codes) {
     assert.equal(code.includes(OTLP_GRPC_ENDPOINT), false, "never a loopback beside a public endpoint");

@@ -108,7 +108,7 @@ export function resolveStepSnippet(
   if (snippet.includes(OTLP_GRPC_PLACEHOLDER) && !endpoints.grpc) {
     return {
       absence:
-        "This deployment does not publish a gRPC OTLP endpoint — set OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT on the web workload to render this step.",
+        "There is no gRPC address here. Send over HTTP, as in the step above. If you run obstack yourself, set OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT on the web app and this step shows it.",
     };
   }
   return {
@@ -135,7 +135,7 @@ export const connectors: Connector[] = [
     connectSteps: [
       {
         title: "Point your exporter at ingest",
-        body: "Works with any language's OTel SDK or an existing collector. The header is URL-encoded — a raw space drops it (D4 wire contract: Authorization: Bearer).",
+        body: "Works with any language's OTel SDK or an existing collector. Keep the %20 in the last line: with a plain space there, the header is dropped.",
         snippet: `OTEL_EXPORTER_OTLP_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"\nOTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"\nOTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${API_KEY_PLACEHOLDER}"`,
       },
       {
@@ -143,7 +143,7 @@ export const connectors: Connector[] = [
         // claim, wrong the moment an override names another address — the
         // step stays protocol-named, the address lives in the snippet.
         title: "Or gRPC",
-        body: "ingest listens for OTLP traces and logs over both protocols — gRPC and HTTP. No SDK swap, no re-instrumentation.",
+        body: "The same data over the other protocol, for an exporter that already uses gRPC.",
         snippet: `OTEL_EXPORTER_OTLP_ENDPOINT="${OTLP_GRPC_PLACEHOLDER}"\nOTEL_EXPORTER_OTLP_PROTOCOL="grpc"\nOTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${API_KEY_PLACEHOLDER}"`,
       },
     ],

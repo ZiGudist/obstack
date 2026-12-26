@@ -1,5 +1,7 @@
 import "server-only";
+import { appHost } from "@/lib/app-href";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
+import { OUR_APP } from "@/lib/legal";
 
 /**
  * The M4 self-hosted escape hatch (D266), split out of `lib/ingest-endpoint.ts`
@@ -40,4 +42,17 @@ export function resolveIngestEndpoints(): { http: string | null; grpc: string | 
   const grpc = process.env.OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT || null;
   if (!http && !grpc) return { http: OTLP_HTTP_ENDPOINT, grpc: OTLP_GRPC_ENDPOINT };
   return { http, grpc };
+}
+
+/**
+ * What the demo on our own website shows in its setup commands: where the app it leads to
+ * takes data, which is over HTTP alone. Its readers run no obstack, so the loopback default
+ * was an address that could never work for them.
+ *
+ * The website knows which app it leads to by `OBSTACK_APP_ORIGIN`, as in `lib/legal.ts`, and
+ * that is read while `next build` renders the demo. Nothing says where any other app takes
+ * data, so anybody else's demo answers `undefined` and keeps the defaults.
+ */
+export function demoIngestEndpoints(): { http: string; grpc: null } | undefined {
+  return appHost() === OUR_APP ? { http: "https://ingest.obstack.dev", grpc: null } : undefined;
 }

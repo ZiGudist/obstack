@@ -22,7 +22,7 @@ import { OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
  * The demo has no ingest to wait for, so the flip plays on a timer, exactly as
  * it always has (D125 protects the demo's DATA, and this is that data).
  */
-export function DemoArrival() {
+export function DemoArrival({ listening = OTLP_HTTP_ENDPOINT }: { listening?: string }) {
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -38,7 +38,7 @@ export function DemoArrival() {
           waiting for data<span className="pulse-dot">…</span>
         </span>
         <span className="ml-auto font-mono text-[11px] text-faint">
-          listening on {OTLP_HTTP_ENDPOINT}
+          listening on {listening}
         </span>
       </div>
     );

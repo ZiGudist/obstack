@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
-import { resolveIngestEndpoints } from "./ingest-endpoint";
+import { demoIngestEndpoints, resolveIngestEndpoints } from "./ingest-endpoint";
 
 // run with: npm test --workspace apps/web
 //
@@ -63,4 +64,28 @@ test("both overridden: both come back as the overrides", () => {
     grpc: "https://ingest.example.com:4317",
   });
   resetEnv();
+});
+
+// The website's demo told strangers to send to a port on their own machine. It has to
+// be right without a setting, and must not send the data of somebody else's demo to us.
+test("our own demo shows the hosted address, and nobody else's does", () => {
+  const before = process.env.OBSTACK_APP_ORIGIN;
+  try {
+    process.env.OBSTACK_APP_ORIGIN = "https://app.obstack.dev";
+    assert.deepEqual(demoIngestEndpoints(), { http: "https://ingest.obstack.dev", grpc: null });
+    for (const other of ["https://obstack.example.com", "http://localhost:3000", ""]) {
+      process.env.OBSTACK_APP_ORIGIN = other;
+      assert.equal(demoIngestEndpoints(), undefined, other || "unset");
+    }
+  } finally {
+    if (before === undefined) delete process.env.OBSTACK_APP_ORIGIN;
+    else process.env.OBSTACK_APP_ORIGIN = before;
+  }
+});
+
+// Each place in the demo that names an address, so that none of them stays behind.
+test("every setup step in the demo takes that address", () => {
+  const page = (name: string) => readFileSync(new URL(`../app/app/${name}/page.tsx`, import.meta.url), "utf8");
+  assert.match(page("onboarding"), /endpoints=\{endpoints\}\s+demoArrival=\{<DemoArrival listening=\{endpoints\?\.http\} \/>\}/);
+  assert.match(page("connections"), /mode: "demo", sources: connectedSources \}\} endpoints=\{demoIngestEndpoints\(\)\}/);
 });

@@ -138,10 +138,10 @@ export function ConnectionsHub({
   endpoints,
 }: {
   data: ConnectedPanel;
-  // D281: the server-resolved OTLP pair, passed by the live page. The demo
-  // deployment has no configurable ingest to override, so its absent prop
-  // falls back to the same client-safe loopback constants this surface always
-  // rendered — byte-identical mock/demo copy (D208/D266).
+  // D281: the server-resolved OTLP pair, passed by the live page. Our own demo
+  // passes the hosted address (`demoIngestEndpoints`). Any other demo passes
+  // nothing and falls back to the same client-safe loopback constants this
+  // surface always rendered (D208/D266).
   endpoints?: ModalEndpoints;
 }) {
   const [q, setQ] = useState("");

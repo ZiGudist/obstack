@@ -6,7 +6,7 @@ import { Quickstart } from "@/components/onboarding/Quickstart";
 import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref } from "@/lib/app-href";
 import { dataForSessionContext, dataMode } from "@/server/data";
-import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
+import { demoIngestEndpoints, resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
@@ -31,7 +31,16 @@ export default async function OnboardingPage() {
   // the mock rows are reached from this branch alone, so the live render below
   // has no path to `@/mock/*` — in the bundle, not only in the JSX.
   const guideUrl = appHref(INTEGRATE_PATH);
-  if (dataMode !== "live") return <Quickstart guideUrl={guideUrl} demoArrival={<DemoArrival />} />;
+  if (dataMode !== "live") {
+    const endpoints = demoIngestEndpoints();
+    return (
+      <Quickstart
+        guideUrl={guideUrl}
+        endpoints={endpoints}
+        demoArrival={<DemoArrival listening={endpoints?.http} />}
+      />
+    );
+  }
   await connection();
 
   const session = await getSessionContext();

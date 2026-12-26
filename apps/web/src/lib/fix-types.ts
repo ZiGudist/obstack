@@ -3,7 +3,7 @@ import type { EnvironmentKind, NamedKind } from "./environments";
 /**
  * Fixes, as the pages see them: obstack sees a problem, asks to work on it, and an agent
  * prepares a change that a person reviews. Client-safe, types and constants only. The
- * tables are `services/ingest/pgmigrations/0027_fixes.sql`, whose header draws the states.
+ * tables are `services/ingest/pgmigrations/0028_fixes.sql`, whose header draws the states.
  */
 export type FixStatus = "waiting" | "working" | "ready" | "opened" | "merged" | "closed" | "declined" | "expired" | "stopped" | "failed";
 

@@ -470,7 +470,7 @@ const (
 )
 
 // maxEnvironment is the longest name that an owner can say the meaning of
-// (environment_groups in pgmigrations/0027_fixes.sql).
+// (environment_groups in pgmigrations/0028_fixes.sql).
 const maxEnvironment = 200
 
 // SpanRow is one row of obstack.spans. Field order is the writer's business;

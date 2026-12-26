@@ -23,4 +23,4 @@ export const LICENSING_URL = `${GITHUB_URL}/blob/master/LICENSING.md`;
  * It also switches on `/terms` and `/privacy` with every link to them, because both
  * pages name it as the place to write to (`lib/legal.ts`).
  */
-export const CONTACT_EMAIL: string = "";
+export const CONTACT_EMAIL: string = "hi@obstack.dev";

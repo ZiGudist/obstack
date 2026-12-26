@@ -35,8 +35,9 @@ data, use [ClickHouse Cloud](#optional-clickhouse-cloud).
 
 Keep the order. Ingest must not be reachable before step 3 is done.
 
-**1. Neon.** In the compute settings, set autoscaling from **0.25 to 1 CU**. One CU
-is the size the pages were measured on, and the limit caps what a busy day can
+**1. Neon.** In the compute settings, set autoscaling from **0.25 to 2 CU**. The
+pages were measured on one CU, and so was a workspace with the 25,000 active metric
+series of Pro. The 50,000 of Scale need two. The limit also caps what a busy day can
 cost.
 
 The compute runs day and night: the scheduled jobs ask Postgres for due alert
@@ -303,7 +304,8 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      `telemetrymigrations/0006_span_environment.sql` adds, for example, and answers
      every export of spans with `503` until that has run.
 
-     `0026_scale_plan` is the exception, see **Adding Scale** below.
+     `0026_scale_plan` is the exception, and `0027_scale_series` with it: see **Adding
+     Scale** below.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
 
@@ -321,19 +323,20 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      app takes any subscription for Pro.
   2. Set `POLAR_PRODUCT_SCALE` on the web app project. A build made before that doesn't
      have it: redeploy.
-  3. Put the web app live. It shows no Scale yet, because the plan isn't in the database.
+  3. Put ingest and the web app live. The app shows no Scale yet, because the plan isn't
+     in the database.
   4. Make the product `public` in Polar.
-  5. Apply `0026_scale_plan`: step 2 above, from the merged commit. An older web app
-     would show "Upgrade to Scale" from the row alone and could not sell it, so this
-     comes after step 3. Then look at the row:
+  5. Apply `0026_scale_plan` and `0027_scale_series`: step 2 above, from the merged
+     commit. An older web app would show "Upgrade to Scale" from the row alone and could
+     not sell it, so this comes after step 3. Then look at the row:
 
      ```bash
      docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
        'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
      ```
 
-     It must print three plans, and `free` still with a `series_limit` of 3000. From now
-     on the settings offer Scale.
+     It must print three plans, `scale` with a `series_limit` of 50000 and `free` still
+     with 3000. From now on the settings offer Scale.
   6. Put the website live. Its pages tell people to press "Upgrade to Scale".
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in

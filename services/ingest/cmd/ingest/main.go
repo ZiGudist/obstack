@@ -496,9 +496,18 @@ func overQuota(cfg config.Config, keys *keystore.Store) func(workspaceID string)
 	return func(workspaceID string) bool { return cfg.PlansApply() && keys.State(workspaceID).OverQuota }
 }
 
-// seriesCap is how many active series a workspace may have: what its plan takes, and
-// the default where no plan applies, whatever the table says, or where the plan was
-// never read. That is the largest there is: an outage of ours refuses nobody's series.
+// largestCap is how many active series a workspace can have here at most: what the largest
+// plan takes, and the default where no plan applies, whatever the table says.
+func largestCap(cfg config.Config) int {
+	if cfg.PlansApply() {
+		return mapping.LargestPlanCap
+	}
+	return mapping.DefaultSeriesCap
+}
+
+// seriesCap is how many active series a workspace may have: what its plan takes. Where no
+// plan applies, or where the plan was never read, that is the largest there is here: an
+// outage of ours refuses nobody's series.
 func seriesCap(cfg config.Config, keys *keystore.Store) func(workspaceID string) int {
 	return func(workspaceID string) int {
 		if cfg.PlansApply() {
@@ -506,7 +515,7 @@ func seriesCap(cfg config.Config, keys *keystore.Store) func(workspaceID string)
 				return limit
 			}
 		}
-		return mapping.DefaultSeriesCap
+		return largestCap(cfg)
 	}
 }
 
@@ -517,7 +526,7 @@ func remoteWrite(cfg config.Config, pool *pgxpool.Pool, store receive.MetricStor
 	if !cfg.RemoteWrite {
 		return nil
 	}
-	return &receive.RemoteWrite{Types: remotewrite.NewTypes(pool, mapping.DefaultSeriesCap), Store: store}
+	return &receive.RemoteWrite{Types: remotewrite.NewTypes(pool, largestCap(cfg)), Store: store}
 }
 
 // lokiPush is the store of the route for Loki's agents, or nil to leave it off.

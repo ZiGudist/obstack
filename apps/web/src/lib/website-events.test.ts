@@ -76,7 +76,7 @@ const copyFrom = (around: string[], isCollapsed = false) => {
 const cameFrom = ["x", "x-reply", "hn", "reddit", "linkedin", "facebook", "whatsapp", "telegram", "discord", "slack", "github", "dev", "newsletter", "message"];
 
 test("the events and their values are exactly these", () => {
-  const places = ["top bar", "headline", "page end", "demo", "pricing", "contact"];
+  const places = ["top bar", "headline", "page end", "demo", "pricing", "contact", "guide end"];
   assert.deepEqual(WEBSITE_EVENTS, {
     "Sign-up clicked": { place: places },
     "Setup copied": { what: ["agent prompt", "docs code"] },
@@ -128,6 +128,9 @@ test("a sign-up link says where it was, once for each click", () => {
   click(["#pricing"], "https://app.example.com/signup");
   click(["#pricing"], "https://app.example.com/signup?next=billing");
   click(["#pricing"], "https://app.example.com/login?next=billing");
+  open("/docs/gateways/litellm");
+  click(["[data-next-step]"], "https://app.example.com/signup");
+  click(["[data-next-step]"], "/app");
   assert.deepEqual(sent.map(({ name, data }) => [name, data]), [
     ["Sign-up clicked", { place: "top bar" }],
     ["Sign-up clicked", { place: "headline" }],
@@ -135,10 +138,11 @@ test("a sign-up link says where it was, once for each click", () => {
     ["Sign-up clicked", { place: "demo" }],
     ["Sign-up clicked", { place: "pricing" }],
     ["Sign-up clicked", { place: "pricing" }],
+    ["Sign-up clicked", { place: "guide end" }],
   ]);
   stop();
   click(["header"], "/signup");
-  assert.equal(sent.length, 6);
+  assert.equal(sent.length, 7);
 });
 
 test("GitHub and Discord count, other links and the right button do not", () => {
@@ -203,7 +207,8 @@ test("the pages have the parts that the events are named after", () => {
     selector.startsWith("#") ? `id="${selector.slice(1)}"` : selector.startsWith(".") ? `className="${selector.slice(1)}"` : selector.replace(/^\[(.*)\]$/, "$1");
   for (const [selector] of SECTIONS) assert.ok(landing.includes(has(selector)), `the landing page has no ${selector}`);
   for (const [parts, place] of PLACE_OF) {
-    const page = place === "pricing" || place === "contact" ? read(`app/${place}/page.tsx`) : landing;
+    const page =
+      place === "guide end" ? read("components/docs/NextStep.tsx") : place === "pricing" || place === "contact" ? read(`app/${place}/page.tsx`) : landing;
     for (const part of parts.split(", ")) assert.ok(page.includes(has(part)), `the page of "${place}" has no ${part}`);
   }
   for (const page of ["app/changelog/page.tsx", "app/status/page.tsx", "app/docs/[[...slug]]/page.tsx", "components/marketing/WebsitePage.tsx"]) {

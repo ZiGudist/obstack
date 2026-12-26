@@ -7,6 +7,7 @@ import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { StructuredData } from "@/components/shell/StructuredData";
 import { DocsPage } from "@/components/docs/DocsPage";
+import { NextStep } from "@/components/docs/NextStep";
 import { appHost, appHref } from "@/lib/app-href";
 import { docsStaticParams, hrefFor } from "@/lib/docs/docs";
 import { docsMetadata, loadDoc } from "@/lib/docs/load";
@@ -109,7 +110,7 @@ export default async function PublicDocsPage({
       </header>
 
       <main className="flex-1">
-        <DocsPage slug={slug ?? []} basePath="/docs" />
+        <DocsPage slug={slug ?? []} basePath="/docs" end={<NextStep section={entry.section} />} />
       </main>
 
       <footer className="border-t border-line">

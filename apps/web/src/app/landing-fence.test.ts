@@ -109,18 +109,20 @@ function seedPlans(): Record<keyof typeof HOSTED_PLANS, PlanNumbers> {
   );
   assert.ok(hosted, "deploy/vercel/README.md no longer sets the hosted free plan's series limit");
 
-  // Scale came later, in a file of its own. It names no series limit, so it has 0023's.
+  // Scale came later, in a file of its own, and its series in the one after.
   const scale =
     /\(id, name, event_quota, retention_days, price_usd_month, explain_quota\)\s*VALUES \('scale', 'Scale', (\d+), (\d+), (\d+), (\d+)\)/.exec(
       migration("0026_scale_plan.sql"),
     );
   assert.ok(scale, "0026 no longer adds Scale in the shape this test reads");
   const [events, retentionDays, priceUsd, explainRuns] = scale.slice(1).map(Number);
+  const raised = /UPDATE plans SET series_limit = (\d+) WHERE id = 'scale'/.exec(migration("0027_scale_series.sql"));
+  assert.ok(raised, "0027 no longer sets Scale's series limit in the shape this test reads");
 
   return {
     free: { ...row("free", "Free"), series: Number(hosted[1]), explainRuns: Number(explain[1]) },
     pro: { ...row("pro", "Pro"), series: Number(series[1]), explainRuns: Number(explain[2]) },
-    scale: { events, retentionDays, priceUsd, series: Number(series[1]), explainRuns },
+    scale: { events, retentionDays, priceUsd, series: Number(raised[1]), explainRuns },
   };
 }
 
@@ -138,8 +140,9 @@ test("(a) lib/plans.ts restates the plans seed, number for number", () => {
   assert.deepEqual(HOSTED_PLANS, seed, "lib/plans.ts no longer matches the plans seed");
   // The falsification: with either side unread, both would be empty and equal.
   assert.ok(seed.free.events > 0 && seed.pro.events > seed.free.events && seed.scale.events > seed.pro.events);
-  // What every page says of Scale: Pro for more events, and the same in the other two.
-  assert.equal(seed.scale.series, seed.pro.series);
+  // What `/`, `/pricing`, the docs and the changelog say of Scale in words: twice the
+  // metric series, and data for as long.
+  assert.equal(seed.scale.series, 2 * seed.pro.series);
   assert.equal(seed.scale.retentionDays, seed.pro.retentionDays);
 });
 

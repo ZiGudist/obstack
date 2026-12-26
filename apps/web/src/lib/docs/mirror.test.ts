@@ -464,10 +464,12 @@ function plans() {
   const quota = repo("services/ingest/pgmigrations/0006_explain_quota.sql").match(
     /WHEN 'free' THEN (\d+) WHEN 'pro' THEN (\d+)/,
   );
-  // Scale has a file of its own, which names no series limit: it has 0023's.
+  // Scale has a file of its own, and its series are in the one after.
   const scale = repo("services/ingest/pgmigrations/0026_scale_plan.sql").match(/\('scale', 'Scale', (\d+), (\d+), (\d+), (\d+)\)/);
   assert.ok(scale, "0026_scale_plan.sql no longer adds the scale plan");
   const [events, retention, price, explain] = scale.slice(1).map(Number);
+  const raised = repo("services/ingest/pgmigrations/0027_scale_series.sql").match(/UPDATE plans SET series_limit = (\d+) WHERE id = 'scale'/);
+  assert.ok(raised, "0027_scale_series.sql no longer sets Scale's series limit");
   assert.ok(quota, "0006_explain_quota.sql no longer sets both explain quotas");
   // Every plan has the migration's number, and the hosted free plan the lower one that
   // is set in the hosted database.
@@ -478,7 +480,7 @@ function plans() {
   return {
     free: { ...row("free"), series: Number(hosted[1]), explain: Number(quota[1]) },
     pro: { ...row("pro"), series: Number(series[1]), explain: Number(quota[2]) },
-    scale: { events, retention, price, series: Number(series[1]), explain },
+    scale: { events, retention, price, series: Number(raised[1]), explain },
   };
 }
 

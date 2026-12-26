@@ -14,7 +14,8 @@ import "server-only";
  * `runReporterOnce` are out for the same report's other trigger, the cron route.
  */
 export { billingMode, createBillingClient, getBilling, paymentsOpen } from "./client";
-export { openPortal, polarCustomerId } from "./portal";
+export { openPortal, subscriptionDates } from "./portal";
+export type { SubscriptionDates } from "./portal";
 export { applyWebhook, convergePlan, reconcileCheckout, reconcileCheckoutReturn, setWorkspacePlan } from "./reconcile";
 export type { ReconcileResult } from "./reconcile";
 export { metersUsage, runReporterOnce, startUsageReporter } from "./reporter";

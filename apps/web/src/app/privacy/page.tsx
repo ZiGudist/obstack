@@ -8,7 +8,7 @@ import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-25";
+const LAST_CHANGED = "2026-12-26";
 
 const { free, pro } = HOSTED_PLANS;
 
@@ -145,8 +145,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           We send Polar an ID for your workspace, the plan you chose, and how many spans and log records a paying workspace
-          sent each hour. We never send it their content. We keep the plan you are on, and Polar&apos;s IDs for you and your
-          subscription.
+          sent each hour. We never send it their content. We keep the plan you are on, the day it renews or ends, and
+          Polar&apos;s IDs for you and your subscription.
         </p>
       </LegalPart>
 

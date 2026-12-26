@@ -1,7 +1,14 @@
 import "server-only";
 import { lockWorkspace, withTransaction, type QueryRows, type TxQuery } from "@/server/postgres";
 import { getBilling } from "./client";
-import { PLAN_FREE, PLAN_PRO, UnknownCheckout, type BillingClient, type WebhookEvent } from "./types";
+import {
+  PLAN_FREE,
+  PLAN_PRO,
+  UnknownCheckout,
+  type BillingClient,
+  type SubscriptionState,
+  type WebhookEvent,
+} from "./types";
 
 /**
  * The two writes billing is allowed to make, and the ONE definition of what a
@@ -24,19 +31,25 @@ import { PLAN_FREE, PLAN_PRO, UnknownCheckout, type BillingClient, type WebhookE
 
 /**
  * The write is a CONVERGENCE, not an accumulation (D195): every column is set
- * to exactly what the present subscription state carries, ids included, with no
- * `coalesce`. A `free` convergence nulls both ids because the workspace has no
- * subscription to name — the whole point of reading the rail's present is that
+ * to exactly what the present subscription state carries, ids and dates included,
+ * with no `coalesce`. A `free` convergence nulls them all because the workspace has
+ * no subscription to name — the whole point of reading the rail's present is that
  * the row ends up equal to it, so a revoked customer keeps no stale ids that a
  * later `active` bookmark could look like a match against.
+ *
+ * A workspace that was deleted gets no row, and that is no failure. Its foreign key
+ * would refuse one, the webhook would answer 500 for as long as Polar retries, and
+ * after ten failures in a row Polar switches the endpoint off for every customer.
  */
 const UPSERT_PLAN_SQL = `
-  INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id, polar_subscription_id)
-       VALUES ($1, $2, $3, $4)
+  INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id, polar_subscription_id, renews_at, ends_at)
+       SELECT id, $2::text, $3::text, $4::text, $5::timestamptz, $6::timestamptz FROM workspaces WHERE id = $1
   ON CONFLICT (workspace_id) DO UPDATE
           SET plan_id = EXCLUDED.plan_id,
               polar_customer_id = EXCLUDED.polar_customer_id,
               polar_subscription_id = EXCLUDED.polar_subscription_id,
+              renews_at = EXCLUDED.renews_at,
+              ends_at = EXCLUDED.ends_at,
               updated_at = now()`;
 
 /**
@@ -49,15 +62,23 @@ const UPSERT_PLAN_SQL = `
  */
 export type ReconcileResult = { applied: true; planId: string } | { applied: false };
 
-/** The plan row, as convergence writes it. */
+/** The plan row, as convergence writes it. Answers the plan it is now on. */
 export async function setWorkspacePlan(
   workspaceId: string,
-  planId: string,
-  polarCustomerId: string | null,
-  polarSubscriptionId: string | null,
+  subscription: SubscriptionState,
   query: QueryRows,
-): Promise<void> {
-  await query(UPSERT_PLAN_SQL, [workspaceId, planId, polarCustomerId, polarSubscriptionId]);
+): Promise<string> {
+  const planId = subscription.active ? PLAN_PRO : PLAN_FREE;
+  const paid = subscription.active ? subscription : null;
+  await query(UPSERT_PLAN_SQL, [
+    workspaceId,
+    planId,
+    paid?.customerId ?? null,
+    paid?.subscriptionId ?? null,
+    paid?.renewsAt ?? null,
+    paid?.endsAt ?? null,
+  ]);
+  return planId;
 }
 
 /**
@@ -87,16 +108,7 @@ export async function syncPlanFromRail(
   billing: BillingClient = getBilling(),
 ): Promise<string> {
   await lockWorkspace(query, workspaceId);
-  const subscription = await billing.getSubscriptionState(workspaceId);
-  const planId = subscription.active ? PLAN_PRO : PLAN_FREE;
-  await setWorkspacePlan(
-    workspaceId,
-    planId,
-    subscription.active ? subscription.customerId : null,
-    subscription.active ? subscription.subscriptionId : null,
-    query,
-  );
-  return planId;
+  return setWorkspacePlan(workspaceId, await billing.getSubscriptionState(workspaceId), query);
 }
 
 /**

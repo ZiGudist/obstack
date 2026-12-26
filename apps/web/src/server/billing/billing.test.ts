@@ -430,7 +430,7 @@ test("reconcileCheckout converges to the rail's present, not the checkout (D195)
   // upgrade is NOT live (applied:false), not handed a false "upgraded".
   assert.deepEqual(result, { applied: false });
   const [call] = store.plans();
-  assert.deepEqual(call.params, ["ws_converge", "free", null, null], "free, both ids nulled");
+  assert.deepEqual(call.params, ["ws_converge", "free", null, null, null, null], "free, ids and dates nulled");
 });
 
 test("a checkout still open is a warning, not an alert, and writes nothing (D193)", async () => {
@@ -484,17 +484,23 @@ test("syncPlanFromRail takes the workspace lock BEFORE it writes, and converges 
   assert.equal(plan, "pro");
   assert.match(store.calls[0].sql, /pg_advisory_xact_lock\(hashtext\(\$1\)\)/, "lock is first");
   assert.equal(store.calls[0].params[0], "ws_lock", "and keyed on the workspace");
-  assert.deepEqual(store.plans()[0].params, ["ws_lock", "pro", "cus_x", "sub_x"]);
+  assert.deepEqual(store.plans()[0].params, ["ws_lock", "pro", "cus_x", "sub_x", null, null]);
 
-  // No active subscription ⇒ free, both ids nulled, whatever ids the rail
-  // reports on the inactive row.
+  // No active subscription ⇒ free, both ids and both dates nulled, whatever the
+  // rail reports on the inactive row.
   const gone: BillingClient = {
     ...fakeBilling,
-    getSubscriptionState: async () => ({ active: false, customerId: "cus_x", subscriptionId: "sub_x" }),
+    getSubscriptionState: async () => ({
+      active: false,
+      customerId: "cus_x",
+      subscriptionId: "sub_x",
+      renewsAt: new Date(),
+      endsAt: new Date(),
+    }),
   };
   const store2 = recorder();
   assert.equal(await syncPlanFromRail("ws_lock", store2.query, gone), "free");
-  assert.deepEqual(store2.plans()[0].params, ["ws_lock", "free", null, null]);
+  assert.deepEqual(store2.plans()[0].params, ["ws_lock", "free", null, null, null, null]);
 });
 
 test("applyWebhook is the same convergence the return path uses (one definition)", async () => {
@@ -539,7 +545,7 @@ test("applyWebhook is a DOORBELL: it converges to the rail, never the payload (D
     },
     store.query,
   );
-  assert.deepEqual(store.plans()[0].params, ["ws_doorbell", "free", null, null]);
+  assert.deepEqual(store.plans()[0].params, ["ws_doorbell", "free", null, null, null, null]);
 
   // Everything outside the consumed set writes nothing, and a checkout event
   // that did not succeed is nothing to converge on.

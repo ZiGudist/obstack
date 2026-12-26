@@ -157,8 +157,9 @@ export interface LiveBilling {
   subscription: {
     /** The organization's owner; the server refuses anybody else as well. */
     canManage: boolean;
-    /** What the plan after it keeps, from the catalog. */
-    retentionAfterDays: number | null;
+    cancelled: boolean;
+    /** When it renews or ends and what happens then, written by the page (`settings/subscription-note.ts`). */
+    note: string;
   } | null;
 }
 
@@ -768,9 +769,7 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
             billing period {billing.periodStart} · UTC calendar month
           </p>
         </div>
-        {billing.subscription && (
-          <Subscription planName={billing.planName} subscription={billing.subscription} />
-        )}
+        {billing.subscription && <Subscription subscription={billing.subscription} />}
       </Section>
 
       <Section title="usage this period">
@@ -873,22 +872,14 @@ function ContactLink() {
   );
 }
 
-/** The way to Polar's page for this subscription, and what cancelling there does here. */
-function Subscription({
-  planName,
-  subscription,
-}: {
-  planName: string;
-  subscription: NonNullable<LiveBilling["subscription"]>;
-}) {
+/** How long this subscription goes on, and the way to Polar's page for it. */
+function Subscription({ subscription }: { subscription: NonNullable<LiveBilling["subscription"]> }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line/60 pt-3">
       <p className="min-w-0 flex-1 basis-72 text-[12.5px] leading-relaxed text-mid">
-        {planName} renews every month until you cancel. After you cancel, it stays until the end of the
-        month you paid for.
-        {subscription.retentionAfterDays !== null &&
-          ` Then the daily clean-up deletes data older than ${subscription.retentionAfterDays} days.`}
-        {!subscription.canManage && " Only the organization's owner can change or cancel it."}
+        {subscription.note}
+        {!subscription.canManage &&
+          ` Only the organization's owner can ${subscription.cancelled ? "change" : "change or cancel"} it.`}
       </p>
       {subscription.canManage && (
         <form action={manageSubscription}>
@@ -898,7 +889,9 @@ function Subscription({
           >
             Manage subscription
           </button>
-          <p className="mt-1 font-mono text-[10.5px] text-faint">cancel, card, invoices · opens Polar</p>
+          <p className="mt-1 font-mono text-[10.5px] text-faint">
+            {subscription.cancelled ? "" : "cancel, "}card, invoices · opens Polar
+          </p>
         </form>
       )}
     </div>

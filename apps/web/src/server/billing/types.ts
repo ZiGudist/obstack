@@ -94,11 +94,18 @@ export interface CheckoutState {
  * harmless: neither carries a plan, and re-reading THIS is what they trigger, so
  * a bookmark or a retry that lands after a revocation reads the revoked present
  * and converges to free rather than replaying a stale grant.
+ *
+ * The two dates are for the settings page and decide nothing. At most one is set,
+ * and none where the rail gives none.
  */
 export interface SubscriptionState {
   active: boolean;
   customerId: string | null;
   subscriptionId: string | null;
+  /** When it renews next. */
+  renewsAt?: Date | null;
+  /** When it ends, because it was cancelled. It stays `active` until then. */
+  endsAt?: Date | null;
 }
 
 /**

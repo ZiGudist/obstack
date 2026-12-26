@@ -113,10 +113,13 @@ export const fakeBilling: BillingClient = {
     // The subscription id lives HERE and only here (D194): the checkout never
     // carries one, so CI and the drive cannot assert a value production yields
     // only on the subscription.
+    const renewsAt = new Date();
+    renewsAt.setUTCMonth(renewsAt.getUTCMonth() + 1);
     subscriptions.set(request.workspaceId, {
       active: true,
       customerId: `cus_${request.workspaceId}`,
       subscriptionId: fakeId("sub"),
+      renewsAt,
     });
     const separator = request.returnPath.includes("?") ? "&" : "?";
     return {

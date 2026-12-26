@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { LegalPage, LegalPart, LegalTable } from "@/components/marketing/LegalPage";
 import { CONTACT_EMAIL, POLAR_PRIVACY_URL, STOP_COUNTING_URL } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
+import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
@@ -106,8 +107,9 @@ export default function PrivacyPage() {
             <strong>Where:</strong> in a database in Frankfurt, Germany.
           </li>
           <li>
-            <strong>How long:</strong> {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. A clean-up
-            once a day deletes what is older. If you leave Pro, the {free.retentionDays} days count from the next clean-up.
+            <strong>How long:</strong> {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. Metrics are
+            kept by the minute for {METRIC_MINUTES_KEPT_DAYS} days, and after that as one value for every{" "}
+            {METRIC_HISTORY_MINUTES} minutes. A clean-up once a day deletes what is older. If you leave Pro, the {free.retentionDays} days count from the next clean-up.
             If a clean-up fails, data can stay longer until the next one works.
           </li>
           <li>

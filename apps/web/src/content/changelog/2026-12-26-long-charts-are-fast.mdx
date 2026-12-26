@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "improved",
+  title: "Charts of a day are fast with many metrics",
+};
+
+Charts of 6 and 24 hours now open much faster when a workspace has many metrics. This is for the hosted obstack, and for your own install with telemetry in Postgres. With tens of thousands of active series, such a chart could take half a minute or fail, because it read every minute of every series. obstack now adds the minutes up to values for 5 and 15 minutes, and the chart reads those. What is kept changes too: metrics stay by the minute for 7 days, and after that as one value for every 15 minutes, for the rest of your plan's retention. Explore and dashboards show up to 24 hours, so nothing goes missing there. A server that has been quiet for more than 7 days keeps its page, with a point for every 15 minutes. With telemetry in ClickHouse, everything is as it was.

@@ -10,11 +10,12 @@ import {
   SECURITY_POLICY_URL,
 } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
+import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-25";
+const LAST_CHANGED = "2026-12-26";
 
 const { free, pro } = HOSTED_PLANS;
 const n = (value: number) => value.toLocaleString("en-US");
@@ -111,6 +112,10 @@ export default function TermsPage() {
             ["Explain runs a month", n(free.explainRuns), n(pro.explainRuns)],
           ]}
         />
+        <p>
+          Metrics are kept by the minute for {METRIC_MINUTES_KEPT_DAYS} days. After that, one value for every{" "}
+          {METRIC_HISTORY_MINUTES} minutes stays, until the time in the table is over.
+        </p>
         <p>
           An event is one span or one log record. The monthly numbers start again on the first day of each month (UTC),
           which can be a different day from your payment.

@@ -75,6 +75,9 @@ in UTC. From then on it has the limit of the free plan.
 [Retention](/docs/retention) is enforced separately, by a daily sweep against
 the same plan column.
 
+Metrics are kept by the minute for 7 days. After that, one value for every 15 minutes
+remains, for the rest of the plan's retention.
+
 ## Payment
 
 **Polar is the merchant of record.** Checkout, payment and invoices are handled

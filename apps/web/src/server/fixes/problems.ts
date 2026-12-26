@@ -54,7 +54,7 @@ export async function readProblems(ctx: FixContext): Promise<SeenProblem[]> {
   return [...errors, ...alerts];
 }
 
-/** For "Fix this" on the Issues page, whose rows do not tell environments apart: the one where it hurts most. */
+/** For "Ask Horus to fix this" on the Issues page, whose rows do not tell environments apart: the one where it hurts most. */
 export async function findProblem(ctx: FixContext, fingerprint: string): Promise<SeenProblem | null> {
   if (!/^[0-9a-f]{1,16}$/.test(fingerprint)) return null;
   const answers = await readEnvironmentAnswers(ctx.workspaceId, ctx.query);

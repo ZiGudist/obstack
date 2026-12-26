@@ -397,7 +397,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
               from the workspace switcher. Two things stay with you, the owner: inviting people, and what
-              obstack may do with your code, under Fixes. A member can do everything else here.
+              Horus may do with your code. A member can do everything else here.
             </p>
           </>
         )}

@@ -3,7 +3,7 @@ import { FixNotFound } from "./FixNotFound";
 import { FixesLive } from "./FixesLive";
 import { FixView } from "./FixView";
 
-/** The demo's fixes: the product's own pages over sample rows, with buttons that say that this is the demo. */
+/** Horus in the demo: the product's own pages over sample rows, with buttons that say that this is the demo. */
 export function FixesMock() {
   return <FixesLive page={demoFixes} nowMs={demoNowMs} demo />;
 }

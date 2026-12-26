@@ -25,7 +25,7 @@ const MOCK = read("../../../components/issues/IssuesMock.tsx");
 const LIVE_PATH = resolve("../../../components/issues/IssuesLive.tsx");
 const LIVE = read("../../../components/issues/IssuesLive.tsx");
 
-test("the mock branch renders IssuesMock, told only whether the server has Fixes, before any live-only read runs", () => {
+test("the mock branch renders IssuesMock, told only whether the server has Horus, before any live-only read runs", () => {
   assert.ok(
     PAGE.includes('import { IssuesMock } from "@/components/issues/IssuesMock";'),
     "page.tsx must import the moved mock component",

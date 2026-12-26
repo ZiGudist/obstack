@@ -9,14 +9,14 @@ const LINE = "text-[13px] leading-relaxed text-mid";
 const HEADING = "text-[13px] font-medium text-ink";
 
 /**
- * Why obstack asked. `folded` is for a request that has its answer: there the evidence is
+ * Why Horus asked. `folded` is for a request that has its answer: there the evidence is
  * looked up and not read. `copy` leaves the button out where the same one is beside the answer.
  */
 export function Evidence({ evidence, beside, folded, copy }: { evidence: FixEvidence | null; beside: FixProblem[]; folded: boolean; copy: boolean }) {
   if (!evidence) {
     return (
       <Panel title="Evidence">
-        <p className={LINE}>The evidence and what the agent’s commands printed are no longer here. They can quote your telemetry, so they go when your workspace no longer keeps that. The rest of the record stays.</p>
+        <p className={LINE}>The evidence and what Horus’s commands printed are no longer here. They can quote your telemetry, so they go when your workspace no longer keeps that. The rest of the record stays.</p>
         {beside.length > 0 && (
           <div className="mt-4">
             <Beside problems={beside} />
@@ -28,7 +28,7 @@ export function Evidence({ evidence, beside, folded, copy }: { evidence: FixEvid
   const all = <Everything evidence={evidence} beside={beside} />;
   return (
     <Panel title="Evidence" action={copy ? <CopyButton text={evidenceText(evidence)} label="Copy for your coding agent" className={`inline-flex items-center gap-1.5 text-[12.5px] text-mid ${LINK}`} /> : undefined}>
-      {folded ? <Fold label="Show what obstack saw">{all}</Fold> : all}
+      {folded ? <Fold label="Show what Horus saw">{all}</Fold> : all}
     </Panel>
   );
 }
@@ -124,7 +124,7 @@ function Everything({ evidence: { facts, runs, logs, changes, missing }, beside 
 
       {missing.length > 0 && (
         <section>
-          <h3 className={HEADING}>What obstack could not read</h3>
+          <h3 className={HEADING}>What Horus could not read</h3>
           <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-mid marker:text-faint">
             {missing.map((one, i) => (
               <li key={i} className="wrap-anywhere">

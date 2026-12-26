@@ -151,7 +151,7 @@ test("an urgent problem beside a quiet request makes it urgent, and is announced
     assert.deepEqual(requests.map(({ id, urgency }) => [id, urgency]), [[quiet.id, "now"]]);
     const events = await told(a);
     assert.equal(events.length, 1);
-    assert.match(events[0].title, /^Can obstack fix this\? a database is gone$/);
+    assert.match(events[0].title, /^Horus saw a new error in production: a database is gone$/);
     assert.deepEqual((await load(a, quiet.id)).steps.slice(1).map(({ text }) => text), ["Also seen here: a database is gone", "Urgent from now on, because of this one: a database is gone"]);
   }),
 );
@@ -171,8 +171,9 @@ test("a new urgent problem beside an urgent request is told once, and its repeat
     const seen = (one: ReturnType<typeof problem>, occurrences: number) => ({ ...one, occurrences });
 
     assert.deepEqual(await look(first, seen(rare, 1)), [
-      { title: "Can obstack fix this? first", detail: "In shop, production. Seen 12 times in the last 24 hours. 1 other problem was seen with it. An owner says yes or no." },
-    ]);
+      { title: "Horus saw a new error in production: first", detail: "In shop, production. Seen 12 times in the last 24 hours. 1 other problem was seen with it. The request shows what Horus saw." },
+    ], "nobody is asked for a yes that could start nothing");
+    const connectionId = await readyToFix(a);
     assert.deepEqual(await look(seen(first, 900), rare), [], "the first message spoke for this one too");
     assert.deepEqual(await look(first, second), [
       { title: "New beside a request that waits for an answer: second", detail: "In shop, production. Seen 12 times in the last 24 hours. It was added to that request. An owner says yes or no." },
@@ -185,7 +186,7 @@ test("a new urgent problem beside an urgent request is told once, and its repeat
     const [{ id }, ...more] = await store.listRequests(a.workspaceId, queryRows);
     assert.deepEqual([more, (await load(a, id)).problems.length], [[], 6]);
 
-    await lifecycle.approve(a.owner, id, { connectionId: await readyToFix(a), repositoryId: "101" }, world);
+    await lifecycle.approve(a.owner, id, { connectionId, repositoryId: "101" }, world);
     assert.deepEqual((await look(first, problem({ title: "while it works" }))).map(({ title }) => title), ["New beside a fix that is under way: while it works"]);
   }),
 );
@@ -200,7 +201,9 @@ test("an urgent problem that begins once the pull request is open gets a request
   await lifecycle.watchWorkspace(a.workspaceId, world);
   const [next, ...others] = (await store.listRequests(a.workspaceId, queryRows)).filter((one) => one.id !== id);
   assert.deepEqual([next.title, next.status, next.urgency, others], ["second", "waiting", "now", []]);
-  assert.deepEqual((await told(a)).map(({ title }) => title), ["Can obstack fix this? second"]);
+  const [message, ...more] = await told(a);
+  assert.deepEqual([message.title, more], ["Horus saw a new error in production: second", []]);
+  assert.match(message.detail, /Should it prepare a fix\? An owner says yes or no\.$/);
   assert.equal((await load(a, id)).problems.length, 1);
 
   // A click on the Issues page does not lead to the change that is written already.
@@ -226,7 +229,7 @@ test("an urgent problem that comes while the agent is at work is announced as on
     const [event, ...more] = await told(a);
     assert.deepEqual(more, []);
     assert.equal(event.title, "New beside a fix that is under way: An error in shop", "the alarm is not lost with its title");
-    assert.match(event.detail, /the agent may have begun before it was seen/);
+    assert.match(event.detail, /Horus may have begun before it was seen/);
   }),
 );
 
@@ -254,8 +257,8 @@ test("two watchers at once open one request and announce it once", { skip }, () 
     const events = await queryRows(`SELECT rule_id, slo_id, channel_id, severity, title, link, delivery FROM alert_events WHERE workspace_id = ANY($1)`, [[a.workspaceId, b.workspaceId]]);
     assert.deepEqual(events, [
       {
-        rule_id: null, slo_id: null, channel_id: a.workspaceId, severity: "critical", title: "Can obstack fix this? Cannot read <cents>", delivery: "pending",
-        link: `/app/fixes/${requests.find((request) => request.urgency === "now")!.id}`,
+        rule_id: null, slo_id: null, channel_id: a.workspaceId, severity: "critical", title: "Horus saw a new error in production: Cannot read <cents>", delivery: "pending",
+        link: `/app/horus/${requests.find((request) => request.urgency === "now")!.id}`,
       },
     ]);
   }),
@@ -360,14 +363,14 @@ test("a yes to a repository that is not on the list, or without an agent or a pl
   await waits(/cannot open that repository/);
   world.host.repositoriesNow = repositoriesNow;
   world.agent.available = () => false;
-  await waits(/has no agent/);
+  await waits(/can't prepare fixes on this server/);
   world.agent.available = () => {
     throw new Error("a setting is wrong");
   };
-  await waits(/has no agent/);
+  await waits(/can't prepare fixes on this server/);
   world.agent.available = () => true;
   await queryRows(`DELETE FROM fix_allowances WHERE workspace_id = $1`, [a.workspaceId]);
-  await waits(/not switched on for this workspace/);
+  await waits(/can't prepare fixes in this workspace/);
   assert.equal(count(world, "readKey") + count(world, "start") + (await used(a)), 0);
 }));
 
@@ -457,7 +460,7 @@ test("a crash before there was a key ends honestly and costs nothing", { skip },
   await lifecycle.advance(a.workspaceId, id, world);
   const request = await load(a, id);
   assert.equal(request.status, "failed");
-  assert.match(request.outcome, /interrupted before the agent started/);
+  assert.match(request.outcome, /interrupted before Horus started/);
   assert.equal(await used(a), 0);
 }));
 
@@ -578,7 +581,7 @@ test("past the time limit no agent is started any more, and one that never was c
   world.agent.running.clear();
   await change(id, "run_ref = NULL, may_give_back = true, lease_until = NULL, run_deadline = now()");
   await lifecycle.advance(a.workspaceId, id, world);
-  assert.match((await load(a, id)).outcome, /interrupted before the agent started/);
+  assert.match((await load(a, id)).outcome, /interrupted before Horus started/);
   assert.deepEqual([count(world, "start"), await used(a)], [1, 0]);
   await nothingLeft(world, id);
 }));
@@ -801,7 +804,7 @@ test("an agent's host that does not answer is asked again, and not for ever", { 
   assert.equal((await load(a, id)).status, "working");
   await change(id, "run_deadline = now() - interval '16 minutes', lease_until = NULL");
   await lifecycle.advance(a.workspaceId, id, world);
-  assert.match((await load(a, id)).outcome, /lost the agent/);
+  assert.match((await load(a, id)).outcome, /lost contact with Horus/);
   await nothingLeft(world, id);
 }));
 
@@ -1146,9 +1149,9 @@ test("after 30 days nobody asks about a pull request any more, also when the hos
 
 for (const [seen, verdict, sentence] of [
   [{ problem: true, traffic: true }, "continues", /still seen/],
-  [{ problem: false, traffic: false }, "no_traffic", /sent nothing in the last 12 hours, so obstack cannot tell/],
+  [{ problem: false, traffic: false }, "no_traffic", /sent nothing in the last 12 hours, so Horus cannot tell/],
   // Its alert rule was deleted, for example. That is not the same as a service that is silent.
-  [null, "no_traffic", /^obstack could not look whether/],
+  [null, "no_traffic", /^Horus could not look whether/],
 ] as const) {
   test(`a day after the merge, "${verdict}" is said in words${seen ? "" : ", when nobody can look"}`, { skip }, pulled(async ({ a, world, id }) => {
     world.after = seen;
@@ -1205,7 +1208,7 @@ test("turned off while an agent works: it is ended, its key and its run too, and
   await change(id, "evidence_expires_at = now()");
   assert.deepEqual(await lifecycle.windDown(world, 5_000, both), { stopped: 1, cleaned: 0, failed: 0 });
   const request = await load(a, id);
-  assert.deepEqual([request.status, request.outcome], ["stopped", "Fixes was turned off on this server."]);
+  assert.deepEqual([request.status, request.outcome], ["stopped", "Horus was turned off on this server."]);
   assert.deepEqual([request.steps.at(-1)!.kind, request.steps.at(-1)!.actor], ["stopped", "obstack"]);
   await nothingLeft(world, id);
   assert.equal(count(world, "forget"), 1);

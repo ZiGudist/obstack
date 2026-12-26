@@ -13,8 +13,8 @@ const NO_STORE = { headers: { "cache-control": "no-store" } };
  * `Authorization: Bearer $CRON_SECRET`. A missed or a doubled call does no harm: everything it
  * does is claimed in the database first.
  *
- * On a server without Fixes this is an address that does not exist, for everybody but the
- * scheduler. Where Fixes was set up before, the scheduler's call ends what is still open.
+ * On a server without Horus this is an address that does not exist, for everybody but the
+ * scheduler. Where Horus was set up before, the scheduler's call ends what is still open.
  */
 export async function GET(request: Request): Promise<Response> {
   if (!fixesOn()) {

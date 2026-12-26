@@ -26,11 +26,14 @@ const ICON: Record<StepKind, LucideIcon> = {
 
 const ACTOR = {
   obstack: { name: "obstack", color: "var(--color-mid)" },
-  agent: { name: "the agent", color: "var(--color-agent)" },
+  agent: { name: "Horus", color: "var(--color-agent)" },
   person: { name: "a person", color: "var(--color-api)" },
 } as const;
 
-/** Everything that was asked, agreed and done, oldest first. While the agent works, new steps are read out. */
+/** Horus is who looks and who asks. That it takes no model to do so is nothing a reader has to sort out. What starts, checks and stops it is obstack. */
+const LOOKING: ReadonlySet<StepKind> = new Set(["opened", "seen", "merged", "closed", "checked", "expired"]);
+
+/** Everything that was asked, agreed and done, oldest first. While Horus works, new steps are read out. */
 export function Record({ steps, live }: { steps: FixStep[]; live: boolean }) {
   return (
     <Panel title={live ? "What it is doing" : "Record"}>
@@ -45,7 +48,7 @@ export function Record({ steps, live }: { steps: FixStep[]; live: boolean }) {
       {live && (
         <p className="mt-3 flex items-center gap-[17px] text-[13px] text-mid">
           <span aria-hidden className="pulse-dot ml-[6px] h-1.5 w-1.5 rounded-full" style={{ background: ACTOR.agent.color }} />
-          The agent is working
+          Horus is working
         </p>
       )}
     </Panel>
@@ -54,7 +57,7 @@ export function Record({ steps, live }: { steps: FixStep[]; live: boolean }) {
 
 function Step({ step: { at, actor, who, kind, text, detail } }: { step: FixStep }) {
   const Icon = ICON[kind];
-  const { name, color } = ACTOR[actor];
+  const { name, color } = ACTOR[actor === "obstack" && LOOKING.has(kind) ? "agent" : actor];
   return (
     <li className="relative pb-4 pl-8 before:absolute before:top-[18px] before:bottom-0 before:left-[9px] before:border-l before:border-line-strong last:pb-0 last:before:hidden">
       <span className="absolute left-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border bg-surface" style={{ borderColor: color }}>

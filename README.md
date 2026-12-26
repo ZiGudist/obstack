@@ -30,8 +30,8 @@ You can use either half without the other:
 | **Service map** with the databases, queues and APIs your services call, and service pages, all drawn from your traces | **Issues**: failed runs with the same shape, grouped |
 | **Alerts** to Slack or a webhook, on a threshold or when data stops | **MCP**: your coding agent reads the same data |
 
-When something new breaks, [Fixes](https://obstack.dev/docs/fixes) opens a request with the
-evidence. You can copy it for your own coding agent. On a server that has an agent connected,
+When something new breaks, [Horus](https://obstack.dev/docs/horus) opens a request with the
+evidence. You can copy it for your own coding agent. On a server where Horus is connected,
 you can also say yes, and it prepares a draft pull request for you to review. obstack never
 merges it.
 
@@ -240,6 +240,6 @@ obstack is open core:
   closed app.
 - Any folder named `ee` is under a commercial licence. Today that is
   [`apps/web/src/ee`](apps/web/src/ee): the GitHub connection and the agent behind
-  Fixes. The rest of the product works without it.
+  Horus. The rest of the product works without it.
 
 [LICENSING.md](LICENSING.md) has the details.

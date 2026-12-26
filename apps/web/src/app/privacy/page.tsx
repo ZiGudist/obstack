@@ -71,7 +71,7 @@ export default function PrivacyPage() {
           <li>one keeps you signed in;</li>
           <li>one remembers the look you chose, for a year;</li>
           <li>one remembers whether you use the agent view or the dashboard, for a year;</li>
-          <li>one remembers for 10 minutes that you left for GitHub, if you connect it for Fixes.</li>
+          <li>one remembers for 10 minutes that you left for GitHub, if you connect it for Horus.</li>
         </ul>
         <p>Your browser also keeps a few settings for itself, such as sound on or off.</p>
       </LegalPart>
@@ -129,8 +129,8 @@ export default function PrivacyPage() {
           {/* As `/docs/explain` and `/docs/agent` say. It has to change on the day a model is connected. */}
           <li>
             <strong>AI:</strong> Explain and the agent have no AI model connected in the hosted app, so they send no
-            customer data to one. Fixes does, once an owner of your workspace says yes:{" "}
-            <a href="#fixes">When you use Fixes</a> says what.
+            customer data to one. Horus does, once an owner of your workspace says yes:{" "}
+            <a href="#horus">When you use Horus</a> says what.
           </li>
           <li>
             <strong>Voice:</strong> if you talk to the agent, your browser turns your speech into words. Some browsers send
@@ -144,9 +144,9 @@ export default function PrivacyPage() {
       </LegalPart>
 
       {/* What is sent and kept is `server/fixes` and `ee/fixes`. What Anthropic keeps is from its own documentation, read on 26 December 2026. */}
-      <LegalPart id="fixes" title="When you use Fixes">
+      <LegalPart id="horus" title="When you use Horus">
         <p>
-          Fixes collects evidence about a problem in your software. If an owner of your workspace says yes, an AI agent looks
+          Horus collects evidence about a problem in your software. If an owner of your workspace says yes, an AI agent looks
           for the cause in your code and prepares a change.
         </p>
         <ul>
@@ -235,7 +235,7 @@ export default function PrivacyPage() {
         <p>
           We delete by hand, within 30 days of your request. Older copies of our database that still hold your data are gone
           within those 30 days too. Polar keeps its own records of payments, and Anthropic keeps what{" "}
-          <a href="#fixes">When you use Fixes</a> says.
+          <a href="#horus">When you use Horus</a> says.
         </p>
         <p>
           If this page changes in a way that matters to you, we say so in the <Link href="/changelog">changelog</Link>.

@@ -19,8 +19,8 @@ export const metadata: Metadata = { title: "Issues — obstack" };
  * `connections/page.tsx:36` idiom), never the `data.ts` facade — the live
  * branch reads `listIssues` directly and hands `IssuesLive` nothing but
  * resolved, server-fetched props. The mock branch renders `IssuesMock`
- * verbatim, so the rendered DOM there is unchanged. Both only have a "Fix this"
- * button where the server has Fixes.
+ * verbatim, so the rendered DOM there is unchanged. Both only have an "Ask
+ * Horus to fix this" button where the server has it.
  *
  * There is no query string to read: D394 fixes the window at 24h, and D361
  * leaves nothing to select, assign or filter by. One read, one workspace.

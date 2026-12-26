@@ -1,7 +1,0 @@
-export const frontmatter = {
-  date: "2026-12-27",
-  kind: "new",
-  title: "Fixes: obstack asks whether it should fix what broke",
-};
-
-The new page "Fixes" collects what needs fixing. When you turn on watching, obstack looks at your errors, critical alerts and missed SLOs every 5 minutes. A new error in production opens a request within minutes, one in staging has to keep coming back first, and in development only a person opens one. With "Fix this", beside each error on Issues, you open one yourself. A request shows the runs, the log lines and the changes behind it, and one button copies all of that for your own coding agent. An owner of the workspace says yes or no. After a yes, an agent reads one repository on GitHub and prepares a change, you read it, and only then does obstack open a draft pull request. It never merges and never deploys, and a day after a merge it says whether the problem stopped. On the hosted obstack, the agent does not come with every workspace yet, and the page says so where it is missing. The Privacy and Terms pages of the hosted obstack now say what goes to Anthropic after a yes, and what is kept. To tell production from staging, obstack reads `deployment.environment.name` from your traces: the page lists the services that do not send it, with the line that adds it.

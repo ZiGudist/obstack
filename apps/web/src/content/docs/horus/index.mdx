@@ -1,27 +1,30 @@
 export const frontmatter = {
-  title: "Fixes",
-  searchTitle: "Fixes: from an error to a pull request you review",
-  description: "When obstack asks to fix something, who can say yes, what the agent may and may not do, and where your code and data go.",
+  title: "Horus",
+  searchTitle: "Horus: from an error to a pull request you review",
+  description: "When Horus asks to fix something, who can say yes, what it may and may not do, and where your code and data go.",
 };
 
-# Fixes
+# Horus
 
-When something breaks, obstack opens a request with what it saw. An owner of the
-workspace says yes or no. After a yes, an agent looks for the cause in one repository
-and prepares a change. You read it, and if you want it, obstack opens a draft pull
-request. Everything after that is yours: obstack never merges and never deploys.
+Horus is the agent of obstack that prepares fixes. When something breaks, it opens a request
+with what it saw. An owner of the workspace says yes or no. After a yes, Horus looks for the
+cause in one repository and prepares a fix. You read it, and if you want it, obstack opens a
+draft pull request. Everything after that is yours: obstack never merges and never deploys.
 
-**On the hosted obstack, the agent does not come with every workspace yet.** Watching, the
-requests and their evidence work in all of them, and **Copy for your coding agent** gives a
-request to the coding agent you already use. The page says so where the agent is missing.
+Horus is not [the agent](/docs/agent) that answers questions about your data. That one reads no
+code. Looking for problems and asking take no AI model: Horus uses one only after a yes.
 
-Fixes can shorten the time between an error and its fix. That is no promise about your
+**On the hosted obstack, Horus can't prepare fixes in every workspace yet.** It watches and
+opens requests with their evidence in all of them, and **Copy for your coding agent** gives a
+request to the coding agent you already use. Where Horus can't prepare fixes, its page says so.
+
+Horus can shorten the time between an error and its fix. That is no promise about your
 uptime, and we name no number for it.
 
 ## When a request opens
 
-An owner turns on watching on the **Fixes** page. It is off until then. While it is on,
-obstack looks every 5 minutes. How soon it asks depends on
+An owner turns on watching on the **Horus** page. It is off until then. While it is on,
+Horus looks every 5 minutes. How soon it asks depends on
 [the environment](#name-your-environments):
 
 | Where | What opens a request |
@@ -33,24 +36,24 @@ obstack looks every 5 minutes. How soon it asks depends on
 | Development | nothing by itself |
 
 A new error is one that began in the last 6 hours. What begins in production is marked as
-urgent, and obstack can announce it in one of your alert channels. All others wait on the
+urgent, and Horus can announce it in one of your alert channels. All others wait on the
 page and send no message.
 
-**Fix this**, beside each error on **Issues**, opens a request in any environment, if the
-error was seen in the last 24 hours. Every member can press it.
+**Ask Horus to fix this**, beside each error on **Issues**, opens a request in any
+environment, if the error was seen in the last 24 hours. Every member can press it.
 
 One problem has one open request. Other problems in the same service and environment
 join it, so an outage is one question and not twenty. When something new and urgent begins
 in production beside an open request, it goes into that one and is announced once. What
-obstack finds in one look is one message. Repeats send none.
+Horus finds in one look is one message. Repeats send none.
 
 A request takes in new problems until its pull request is open, or until it holds 50. What
 begins after that gets a request of its own.
 
-After a no, obstack does not ask about that problem for 7 days. After a request that was
+After a no, Horus does not ask about that problem for 7 days. After a request that was
 stopped, failed or was closed, it waits 24 hours, and as long when the problem goes on a day
 after a merge. A request that nobody answers closes by itself when the problem has not been
-seen for 3 days. Of the requests that obstack opened itself, at most 10 urgent ones and 10
+seen for 3 days. Of the requests that Horus opened itself, at most 10 urgent ones and 10
 others wait at a time.
 
 ## Who can do what
@@ -58,13 +61,13 @@ others wait at a time.
 | | An owner | Every member |
 |---|---|---|
 | Read requests, evidence and the record | yes | yes |
-| Open one with **Fix this**, and stop the agent | yes | yes |
+| Open one with **Ask Horus to fix this**, and stop Horus | yes | yes |
 | Turn watching on or off, and change the settings | yes | no |
 | Connect and disconnect GitHub | yes | no |
 | Say yes or no | yes | no |
 | Open the pull request | yes | no |
 
-## What the agent can and cannot do
+## What Horus can and cannot do
 
 It gets a key that reads one repository, the one that the owner picked, for that one
 request. The key cannot write. It is cancelled when the work ends, and it runs out after
@@ -77,7 +80,7 @@ the public registries that packages come from, such as npm and PyPI. Some of tho
 uploads, so this makes it hard for code to leave that machine, and not impossible. One fix
 may cost about 5 US dollars and take 45 minutes. After that obstack stops it.
 
-The agent reads the instructions for coding agents in your repository, such as `CLAUDE.md`
+Horus reads the instructions for coding agents in your repository, such as `CLAUDE.md`
 and `AGENTS.md`. Whoever can change those files can influence it.
 
 When you connect GitHub, it first asks who you are, and then you choose the account. If obstack
@@ -88,7 +91,7 @@ yes and before it opens a pull request. If you cannot write to that repository a
 another owner has to connect.
 
 GitHub asks you to let obstack write to code and pull requests. obstack uses that for one
-thing, **Open pull request**, and the agent never gets it.
+thing, **Open pull request**, and Horus never gets it.
 
 What comes back is a change and not a pull request. obstack checks it first, and refuses
 one that
@@ -99,14 +102,14 @@ one that
   files, submodules or symbolic links,
 - is longer than 2,000 lines or touches more than 30 files.
 
-Then a person reads the change, its cause, the tests that ran, and what the agent is not
+Then a person reads the change, its cause, the tests that ran, and what Horus is not
 certain of. Every added line is shown in full. Where one could be private, such as a password in
 a test, the page names the file. **Open pull request** makes a branch that starts with `obstack/` and a draft
 pull request on it. Opening it can start your own tests and preview copies of your app,
 and those run the new code, so read it first.
 
-A day after a merge, obstack looks again and says whether the problem stopped, goes on, or
-cannot be judged because the service had no traffic. An agent can be wrong. Review its
+A day after a merge, Horus looks again and says whether the problem stopped, goes on, or
+cannot be judged because the service had no traffic. Horus can be wrong. Review its
 change as you would review a colleague's.
 
 ## What leaves your system
@@ -115,7 +118,7 @@ Before a yes, the evidence stays in obstack, where your data is already. The one
 is the message about an urgent request, if you chose a channel for it. It names the problem,
 the service, the environment and how often it was seen.
 
-After a yes, two things go to Anthropic, which runs the agent:
+After a yes, two things go to Anthropic, which runs Horus:
 
 - **the evidence on the page**: error messages, the steps of the failed runs, log lines as
   your apps wrote them, and recent changes with the names of the people who made them,
@@ -135,17 +138,17 @@ English can get through.
 If the repository is public, everybody can read the pull request, and it says what went
 wrong. The page warns you before you say yes.
 
-Evidence, and what the agent's commands printed, are kept no longer than
+Evidence, and what the commands of Horus printed, are kept no longer than
 [your plan keeps telemetry](/docs/retention#what-is-not-swept). The request and the record
 of who said yes, and of every step, stay.
 
 ## How to stop it
 
-- **One fix:** press **Stop** on its page. The agent ends and nothing is written to the
+- **One fix:** press **Stop** on its page. Horus ends its work and nothing is written to the
   repository.
-- **All requests:** turn off watching on the **Fixes** page. What is open stays open.
-- **Access to your code:** press **Disconnect** on the **Fixes** page. That also stops the
-  agents that work through that connection. On GitHub, you can remove the obstack app or
+- **All requests:** turn off watching on the **Horus** page. What is open stays open.
+- **Access to your code:** press **Disconnect** on the **Horus** page. That also stops the
+  work that goes through that connection. On GitHub, you can remove the obstack app or
   take single repositories away from it, under **Settings → Applications**.
 
 A pull request that is open stays on GitHub, where you can close it.
@@ -166,28 +169,28 @@ If that variable is set already, add to it with a comma:
 
 obstack knows the usual names, such as `prod`, `live`, `staging`, `preview`, `qa`, `dev`
 and `local`. It does not guess at others: `prod-replay` is treated with the care of
-staging until an owner says on the **Fixes** page what it means.
+staging until an owner says on the **Horus** page what it means.
 
 ## Run it yourself
 
 The whole feature is off until you set `OBSTACK_FIXES=on` for the web app. To turn it off
 again, set it to `off` and leave the other settings in place for a while: obstack then stops
-the agents that are still at work and deletes their runs. The requests are
+what Horus is still working on and deletes those runs. The requests are
 part of the open-source core and need no other settings: the web app looks
-every 5 minutes by itself, and an owner turns on watching on the **Fixes** page. That page
-says when obstack last looked, so you can see that it works.
+every 5 minutes by itself, and an owner turns on watching on the **Horus** page. That page
+says when Horus last looked, so you can see that it works.
 
 On Vercel, where a server sleeps between visits, Vercel's scheduler calls
 `/api/fixes/tick` instead. The web app then needs `CRON_SECRET`, a random value of 16
 characters or more, for example from `openssl rand -hex 32`. Vercel sends it along.
 
-To let an agent work on your own server, you also need a GitHub App and an account with
+To let Horus prepare fixes on your own server, you also need a GitHub App and an account with
 Anthropic:
 
 | Setting | What it is |
 |---|---|
 | `OBSTACK_GITHUB_APP_ID`, `OBSTACK_GITHUB_APP_SLUG`, `OBSTACK_GITHUB_APP_CLIENT_ID`, `OBSTACK_GITHUB_APP_CLIENT_SECRET`, `OBSTACK_GITHUB_APP_PRIVATE_KEY` | your GitHub App |
-| `ANTHROPIC_API_KEY`, `OBSTACK_FIX_AGENT_ID`, `OBSTACK_FIX_ENVIRONMENT_ID` | the agent, and the machine it works on. If you use Explain too, give that its own `OBSTACK_EXPLAIN_API_KEY` |
+| `OBSTACK_FIX_API_KEY`, `OBSTACK_FIX_AGENT_ID`, `OBSTACK_FIX_ENVIRONMENT_ID` | the key for Horus, the agent at Anthropic, and the machine it works on. Without a key of its own, Horus uses `ANTHROPIC_API_KEY` |
 
 In [an install with Docker](/docs/self-hosting/install#settings), each is a line in `.env`.
 The [Helm chart](/docs/self-hosting/helm-chart) has no place for them yet.

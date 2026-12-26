@@ -182,15 +182,15 @@ test("both pages say there is no AI model for as long as the docs do", async () 
   assert.match((await privacy()).words, /Explain and the agent have no AI model connected in the hosted app, so they send no customer data to one\./);
 });
 
-test("both pages say what Fixes sends and keeps, as the app, the docs and the code do", async () => {
+test("both pages say what Horus sends and keeps, as the app, the docs and the code do", async () => {
   given(OURS, ADDRESS);
   const read = (file: string) => readFileSync(path.join(process.cwd(), "src", file), "utf8").replace(/\s+/g, " ");
   const page = await privacy();
   // What is said before the yes, and in the docs, is said here too.
-  const docs = read("content/docs/fixes/index.mdx");
+  const docs = read("content/docs/horus/index.mdx");
   const form = read("components/fixes/Decision.tsx");
   for (const text of [page.words, docs, form]) {
-    assert.match(text, /go to Anthropic, which runs the agent/);
+    assert.match(text, /go to Anthropic, which runs (?:the agent|Horus)/);
     assert.match(text, /for up to 30 days/);
     assert.match(text, /its checks for misuse flag it/);
     assert.match(text, /cached copy of the repository/);
@@ -199,7 +199,7 @@ test("both pages say what Fixes sends and keeps, as the app, the docs and the co
     assert.match(text, /up to 2 years/);
     assert.match(text, /not complete\. For example/, "nobody may think that every secret is found");
   }
-  assert.match(page.words, /Fixes does, once an owner of your workspace says yes/);
+  assert.match(page.words, /Horus does, once an owner of your workspace says yes/);
   assert.match((await terms()).words, /with an AI agent that Anthropic runs.*obstack never merges or deploys it\. The agent can be wrong/);
 
   // The numbers are the code's.

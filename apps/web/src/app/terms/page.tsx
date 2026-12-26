@@ -58,7 +58,7 @@ export default function TermsPage() {
           trace recorded, and the agent doesn&apos;t answer questions yet.
         </p>
         <p>
-          <em>Fixes</em> can prepare a change to your code, with an AI agent that Anthropic runs. An owner of your workspace
+          <em>Horus</em> can prepare a change to your code, with an AI agent that Anthropic runs. An owner of your workspace
           decides about each one, and obstack never merges or deploys it. The agent can be wrong, also about what caused a
           problem. Read and test a change before you use it.
         </p>

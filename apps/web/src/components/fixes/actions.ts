@@ -28,7 +28,7 @@ async function acting<T extends object>(
   what: (session: SessionContext) => Promise<T | void>,
 ): Promise<({ ok: true } & T) | Refused> {
   try {
-    if (!fixesOn()) return { ok: false, problem: "Fixes is off on this server." };
+    if (!fixesOn()) return { ok: false, problem: "Horus is off on this server." };
     if (dataMode !== "live") return { ok: false, problem: "This is the demo, so nothing happens here." };
     const session = await getSessionContext();
     if (!session) return { ok: false, problem: "You are signed out. Sign in again first." };

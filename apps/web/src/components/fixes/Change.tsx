@@ -4,7 +4,7 @@ import { readDiff, type DiffFile, type DiffLine } from "./diff";
 import { Fold, Panel } from "./parts";
 import { pullRequestWords, showHidden } from "./words";
 
-/** What the agent hands back: the pull request as others will read it, why, how sure it is, and the code. */
+/** What Horus hands back: the pull request as others will read it, why, how sure it is, and the code. */
 export function Change({ result, folded }: { result: FixResult; folded: boolean }) {
   const { title, body, cause, tests, unsure, files, patch } = result;
   return (
@@ -14,7 +14,7 @@ export function Change({ result, folded }: { result: FixResult; folded: boolean 
         <Body text={pullRequestWords(body)} />
       </Panel>
 
-      <Panel title="What the agent found">
+      <Panel title="What Horus found">
         <h3 className="text-[13px] font-medium text-ink">The cause</h3>
         <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(cause)}</p>
 

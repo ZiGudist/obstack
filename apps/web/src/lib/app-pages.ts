@@ -22,7 +22,7 @@ export const pages: AppPage[] = [
   { label: "Alerts", hint: "page", href: "/app/alerts", also: ["alert rules"] },
   { label: "On-call", hint: "planned", href: "/app/oncall", also: ["on call schedule"] },
   { label: "Incidents", hint: "page", href: "/app/incidents" },
-  { label: "Fixes", hint: "page", href: "/app/fixes", also: ["fix requests", "pull requests"] },
+  { label: "Horus", hint: "page", href: "/app/horus", also: ["fixes", "fix requests", "pull requests"] },
   { label: "Changes", hint: "page", href: "/app/changes", also: ["deploys", "deployments"] },
   { label: "Infrastructure", hint: "page", href: "/app/infra", also: ["infra", "servers", "hosts", "pods", "nodes"] },
   { label: "Docs", hint: "page", href: "/app/docs", also: ["documentation"] },
@@ -48,8 +48,8 @@ const plain = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Whether this server has a page. Fixes is the only one that can be off (`server/fixes/switch.ts`). */
-export const hasPage = (href: string, fixes: boolean): boolean => fixes || href !== "/app/fixes";
+/** Whether this server has a page. Horus is the only one that can be off (`server/fixes/switch.ts`). */
+export const hasPage = (href: string, fixes: boolean): boolean => fixes || href !== "/app/horus";
 
 export const pagesOf = (fixes: boolean): AppPage[] => pages.filter(({ href }) => hasPage(href, fixes));
 

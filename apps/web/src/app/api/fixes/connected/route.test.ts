@@ -83,14 +83,14 @@ async function visit(query: Record<string, string | undefined>, cookie?: string)
   everywhere.push(location);
   return { location, cookie: response.headers.get("set-cookie") };
 }
-const said = (word: string) => `/app/fixes?github=${word}#github`;
+const said = (word: string) => `/app/horus?github=${word}#github`;
 const stateIn = (location: string) => {
   assert.ok(location.startsWith(`${AUTHORIZE}?`), location);
   return new URL(location).searchParams.get("state")!;
 };
 const choiceIn = (location: string) => {
   const url = new URL(location, "https://app.example.test");
-  assert.deepEqual([url.pathname, [...url.searchParams.keys()], url.hash], ["/app/fixes", ["choose"], "#github"]);
+  assert.deepEqual([url.pathname, [...url.searchParams.keys()], url.hash], ["/app/horus", ["choose"], "#github"]);
   return url.searchParams.get("choose")!;
 };
 const leftAs = (who: SessionContext, nowMs?: number) => `look=dark; ${LEFT}=${signState(who, nowMs)}`;
@@ -231,6 +231,6 @@ test("whatever the address asks for, the way leads to our own page or to one of 
   for (const query of [{}, { code: "fake", state: signState(ann) }, { installation_id: "1001" }]) await visit({ ...evil, ...query });
   assert.ok(everywhere.length > 40);
   for (const location of everywhere) {
-    assert.match(location, /^(\/login|\/app\/fixes\?(github=[a-z_]+|choose=[\w.-]+)#github|https:\/\/github\.example\.test\/(login\/oauth\/authorize\?state=[\w.-]+|apps\/obstack\/installations\/new))$/);
+    assert.match(location, /^(\/login|\/app\/horus\?(github=[a-z_]+|choose=[\w.-]+)#github|https:\/\/github\.example\.test\/(login\/oauth\/authorize\?state=[\w.-]+|apps\/obstack\/installations\/new))$/);
   }
 });

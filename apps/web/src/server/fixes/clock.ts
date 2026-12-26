@@ -9,7 +9,7 @@ export const CLOCK_MS = 5 * 60 * 1000;
  * Looks for problems every five minutes on a server that stays up, so that a self-hosted install
  * needs no scheduler. On Vercel an idle server is frozen and its timers with it, so Vercel's own
  * scheduler calls `/api/fixes/tick` there. Two servers do no harm: every turn claims its work in
- * the database first. A server that turned Fixes off again keeps the clock, to end what is left.
+ * the database first. A server that turned Horus off again keeps the clock, to end what is left.
  */
 export function startFixesClock(on: () => Promise<unknown> = tick, off: () => Promise<unknown> = windDown): NodeJS.Timeout | undefined {
   if (dataMode !== "live" || process.env.VERCEL) return undefined;

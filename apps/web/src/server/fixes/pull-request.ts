@@ -83,7 +83,7 @@ const inCode = (text: string) => {
 /** The app's own address, from the setting sign-in uses, as `server/integrate.ts` finds it. */
 function requestUrl(requestId: string): string | null {
   const url = process.env.BETTER_AUTH_URL;
-  return url && URL.canParse(url) ? `${new URL(url).origin}/app/fixes/${encodeURIComponent(requestId)}` : null;
+  return url && URL.canParse(url) ? `${new URL(url).origin}/app/horus/${encodeURIComponent(requestId)}` : null;
 }
 
 export function pullRequestText(args: { requestId: string; repository: string; service: string; output: RunOutput }): { title: string; body: string } {
@@ -96,18 +96,18 @@ export function pullRequestText(args: { requestId: string; repository: string; s
   const url = requestUrl(requestId);
   const body = [
     "### What was wrong",
-    words(output.cause, 4_000) || "The agent did not say.",
+    words(output.cause, 4_000) || "Horus did not say.",
     "### What changed",
-    words(output.summary, 6_000) || "The agent did not say.",
+    words(output.summary, 6_000) || "Horus did not say.",
     "### What was tested",
     list(
       output.tests.slice(0, 20).map((test) => `${inCode(line(test.command, 300) || "a command")}: ${test.passed ? "passed" : "failed"}`),
-      "The agent ran no tests.",
+      "Horus ran no tests.",
     ),
     "### What is not certain",
-    list(output.unsure.slice(0, 20).map((item) => line(item, 600)).filter(Boolean), "The agent named nothing."),
+    list(output.unsure.slice(0, 20).map((item) => line(item, 600)).filter(Boolean), "Horus named nothing."),
     "---",
-    "Prepared by obstack from a problem it saw. A person in your team approved the work and asked for this pull request. " +
+    "Prepared by Horus, an agent of obstack, from a problem it saw. A person in your team approved the work and asked for this pull request. " +
       `obstack does not merge it or deploy it: please review it like any other change.${url ? `\n\n[The request in obstack, with its evidence and every step](${url})` : ""}`,
   ].join("\n\n");
   return { title, body };

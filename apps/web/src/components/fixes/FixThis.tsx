@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Wrench } from "lucide-react";
+import { Eye } from "lucide-react";
 import { requestFix } from "./actions";
 import { Problem, useFixAction } from "./parts";
 
@@ -16,17 +16,17 @@ const BUTTON =
 export function FixThis({ fingerprint, title, demo }: { fingerprint: string; title: string; demo?: { request: string | null } }) {
   const router = useRouter();
   const { run, pending, problem } = useFixAction(demo !== undefined);
-  const open = (id: string) => `/app/fixes/${encodeURIComponent(id)}`;
+  const open = (id: string) => `/app/horus/${encodeURIComponent(id)}`;
   const inside = (
     <>
-      <Wrench aria-hidden className="h-3 w-3" />
-      Fix this
+      <Eye aria-hidden className="h-3 w-3" />
+      Ask Horus to fix this
     </>
   );
 
   if (demo?.request) {
     return (
-      <Link href={open(demo.request)} aria-label={`Fix this: ${title}`} className={BUTTON}>
+      <Link href={open(demo.request)} aria-label={`Ask Horus to fix this: ${title}`} className={BUTTON}>
         {inside}
       </Link>
     );
@@ -36,7 +36,7 @@ export function FixThis({ fingerprint, title, demo }: { fingerprint: string; tit
       <button
         type="button"
         disabled={pending}
-        aria-label={`Fix this: ${title}`}
+        aria-label={`Ask Horus to fix this: ${title}`}
         onClick={() => run(() => requestFix(fingerprint), ({ id }) => router.push(open(id)))}
         className={BUTTON}
       >

@@ -5,7 +5,7 @@ import { FixSettings, Watching, type Choice } from "./FixSettings";
 import { agoInWords, fixerInWords, groupRequests, howOften, isUrgent, LOOKS_EVERY_MINUTES } from "./words";
 
 /**
- * Everything obstack asked to fix, and how the asking is set up. The demo renders this same
+ * Everything Horus asked to fix, and how the asking is set up. The demo renders this same
  * page over sample rows. `nowMs` is the page's one clock, so every age
  * on it agrees. `notice` is the answer that a person brings back from GitHub, and `choice` the
  * accounts they can choose from.
@@ -31,9 +31,9 @@ export function FixesLive({
 
   return (
     <div className="px-5 py-4">
-      <h1 className="font-display text-[19px] font-semibold text-ink">Fixes</h1>
+      <h1 className="font-display text-[19px] font-semibold text-ink">Horus</h1>
       <p className="mt-1 mb-4 max-w-3xl text-[13px] leading-relaxed text-mid">
-        When something breaks, obstack asks here whether it should be fixed. After a yes, an agent prepares a change for you to read.
+        When something breaks, Horus asks here whether to fix it. After a yes, it prepares a fix for you to read.
       </p>
 
       {aboutAgent && (
@@ -59,7 +59,7 @@ export function FixesLive({
                 <Link href="/app/issues" className="underline decoration-line-strong underline-offset-2 hover:text-ink">
                   Issues
                 </Link>{" "}
-                has a button “Fix this”.
+                has a button “Ask Horus to fix this”.
               </p>
             </div>
           ) : (
@@ -115,7 +115,7 @@ function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) 
         </span>
       </div>
       <h3 className="mt-2 text-[14px] leading-snug font-medium wrap-anywhere text-ink">
-        <Link href={`/app/fixes/${encodeURIComponent(id)}`} className="after:absolute after:inset-0 after:rounded-lg">
+        <Link href={`/app/horus/${encodeURIComponent(id)}`} className="after:absolute after:inset-0 after:rounded-lg">
           {title}
         </Link>
       </h3>

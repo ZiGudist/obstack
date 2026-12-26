@@ -1,5 +1,5 @@
 /**
- * The demo's fixes: one request in each state that matters, about the errors its other
+ * Horus in the demo: one request in each state that matters, about the errors its other
  * screens show. The runs they quote are the ones a visitor can open.
  */
 
@@ -87,9 +87,9 @@ const pullRequest = ({ wrong, changed, tested, unsure }: { wrong: string; change
     "### What was tested",
     tested.map((line) => `- ${line}`).join("\n"),
     "### What is not certain",
-    unsure.map((line) => `- ${line}`).join("\n") || "The agent named nothing.",
+    unsure.map((line) => `- ${line}`).join("\n") || "Horus named nothing.",
     "---",
-    "Prepared by obstack from a problem it saw. A person in your team approved the work and asked for this pull request. obstack does not merge it or deploy it: please review it like any other change.",
+    "Prepared by Horus, an agent of obstack, from a problem it saw. A person in your team approved the work and asked for this pull request. obstack does not merge it or deploy it: please review it like any other change.",
   ].join("\n\n");
 
 const outOfMemory = request(
@@ -140,7 +140,7 @@ const outOfMemory = request(
       missing: [],
     },
     steps: record(
-      ["13:23", "obstack", "opened", "obstack opened this: a new error, seen 3 times so far."],
+      ["13:23", "obstack", "opened", "Opened this request: a new error, seen 3 times so far."],
       ["13:24", "obstack", "seen", "Also seen here: POST /v1/tickets/{id}/reply: 502 Bad Gateway"],
     ),
   },
@@ -169,7 +169,7 @@ const badTicketIds = request(
       changes: [{ at: at("09:52"), title: "deploy 2be90c4: search tickets by customer", who: "omar", ref: "2be90c4", href: null }],
       missing: ["The runs: this service sends its log lines and no traces."],
     },
-    steps: record(["13:20", "obstack", "opened", "obstack opened this: the alert rule “Import errors in staging” is firing."]),
+    steps: record(["13:20", "obstack", "opened", "Opened this request: the alert rule “Import errors in staging” is firing."]),
   },
 );
 
@@ -222,7 +222,7 @@ const knowledgeTimeouts = request(
     steps: record(
       ["13:34", "person", "opened", "Asked for a fix.", "", MEMBER],
       ["13:36", "person", "approved", "Said yes, in loopwork/tools."],
-      ["13:36", "obstack", "started", "The agent started on loopwork/tools, from main at 9c41d07. It can read that repository and nothing else."],
+      ["13:36", "obstack", "started", "Started Horus on loopwork/tools, from main at 9c41d07. It can read that repository and nothing else."],
       ["13:37", "agent", "read", "Read tools/search_kb.py and tools/http.py"],
       ["13:38", "agent", "note", "Every try waits the full 5 seconds, also while the knowledge base says that it is rebuilding its index."],
       [
@@ -365,10 +365,10 @@ const rateLimit = request(
       missing: [],
     },
     steps: record(
-      ["13:07", "obstack", "opened", "obstack opened this: the alert rule “Error rate” is firing."],
+      ["13:07", "obstack", "opened", "Opened this request: the alert rule “Error rate” is firing."],
       ["13:07", "obstack", "seen", "Also seen here: POST /v1/tickets/bulk: 504 deadline exceeded"],
       ["13:12", "person", "approved", "Said yes, in loopwork/agent-worker."],
-      ["13:12", "obstack", "started", "The agent started on loopwork/agent-worker, from main at f4a2c91. It can read that repository and nothing else."],
+      ["13:12", "obstack", "started", "Started Horus on loopwork/agent-worker, from main at f4a2c91. It can read that repository and nothing else."],
       ["13:14", "agent", "read", "Read agent_worker/llm/client.py and agent_worker/llm/retry.py"],
       ["13:16", "agent", "note", "The loop waits by its own clock and never looks at Retry-After, which was 21 seconds."],
       ["13:19", "agent", "edit", "Changed agent_worker/llm/retry.py and tests/llm/test_retry.py"],
@@ -435,14 +435,14 @@ const oldSecret = request(
       files: [{ path: "src/webhooks/verify.ts", change: "changed", added: 2, removed: 1 }],
     },
     steps: record(
-      ["2026-08-04T08:15", "obstack", "opened", "obstack opened this: a new error, seen 9 times so far."],
+      ["2026-08-04T08:15", "obstack", "opened", "Opened this request: a new error, seen 9 times so far."],
       ["2026-08-04T08:21", "person", "approved", "Said yes, in loopwork/gateway."],
-      ["2026-08-04T08:21", "obstack", "started", "The agent started on loopwork/gateway, from main at 71be3d8. It can read that repository and nothing else."],
+      ["2026-08-04T08:21", "obstack", "started", "Started Horus on loopwork/gateway, from main at 71be3d8. It can read that repository and nothing else."],
       ["2026-08-04T08:26", "agent", "edit", "Changed src/webhooks/verify.ts"],
       ["2026-08-04T08:29", "agent", "command", "Ran npm test -- webhooks", "Test Files  1 passed (1)\n     Tests  6 passed (6)"],
       ["2026-08-04T08:30", "obstack", "finished", "The change is ready to read: 1 file, 2 lines added and 1 removed. obstack checked that it fits the code and adds no secret."],
       ["2026-08-04T09:02", "person", "pull_request", "Opened pull request #212 as a draft, on the branch obstack/fix-31."],
-      ["2026-08-04T09:41", "obstack", "merged", "Pull request #212 was merged. In a day, obstack looks whether the problem stopped."],
+      ["2026-08-04T09:41", "obstack", "merged", "Pull request #212 was merged. In a day, Horus looks whether the problem stopped."],
       ["2026-08-05T09:48", "obstack", "checked", "A day after the merge, the problem was not seen in the last 12 hours, and the service is still in use."],
     ),
   },
@@ -459,8 +459,8 @@ const deadlocks = request(
     decidedAt: at("2026-08-01T14:05"),
     evidence: null,
     steps: record(
-      ["2026-08-01T13:15", "obstack", "opened", "obstack opened this: the same error 12 times in 5 different hours."],
-      ["2026-08-01T14:05", "person", "declined", "Said no. obstack will not ask about this again for 7 days."],
+      ["2026-08-01T13:15", "obstack", "opened", "Opened this request: the same error 12 times in 5 different hours."],
+      ["2026-08-01T14:05", "person", "declined", "Said no. Horus will not ask about this again for 7 days."],
     ),
   },
 );

@@ -37,7 +37,7 @@ test("text from telemetry or from the agent is never markup, and never an addres
     assert.doesNotMatch(source, /dangerouslySetInnerHTML|innerHTML|srcDoc|<iframe|<img/, file);
     // Each address is either written here, or comes out of one of the two checks.
     for (const [, address] of source.matchAll(/href=\{([^}]+(?:\}[^}]*)?)\}/g)) {
-      assert.match(address, /^(href|link|open\(demo\.request|`\$\{DOCS\}#[a-z-]+`|`\/app\/fixes\/\$\{encodeURIComponent\(id\)\}?`?)/, `${file}: ${address}`);
+      assert.match(address, /^(href|link|open\(demo\.request|`\$\{DOCS\}#[a-z-]+`|`\/app\/horus\/\$\{encodeURIComponent\(id\)\}?`?)/, `${file}: ${address}`);
     }
   }
   assert.match(component("Evidence"), /const href = traceHref\(traceId\)/);
@@ -49,7 +49,7 @@ test("beside the yes stands everything that is agreed to", () => {
   const source = component("Decision");
   for (const words of [
     "and no other, for this request only",
-    "go to Anthropic, which runs the agent. It keeps what the model reads for up to 30 days",
+    "go to Anthropic, which runs Horus. Anthropic keeps what the model reads for up to 30 days",
     "a cached copy of the repository, and does not say for how long",
     "Nothing is written to the repository until you have read the change",
     "Stop ends it at any time",
@@ -81,13 +81,13 @@ test("in a diff, what was added and removed is said with a sign and a word, not 
 });
 
 test("every row on Issues has the button, and it says which error it is about", () => {
-  assert.match(component("FixThis"), /aria-label=\{`Fix this: \$\{title\}`\}/);
+  assert.match(component("FixThis"), /aria-label=\{`Ask Horus to fix this: \$\{title\}`\}/);
   for (const name of ["IssuesLive", "IssuesMock"]) {
     assert.match(read(path.resolve(PARTS, `../issues/${name}.tsx`)), /<FixThis fingerprint=\{issue\.fingerprint\} title=\{issue\.title\}/, name);
   }
 });
 
-test("both pages, and what the browser tab says, ask first whether this server has Fixes", () => {
+test("both pages, and what the browser tab says, ask first whether this server has Horus", () => {
   for (const file of PAGES) {
     const source = read(file);
     const page = source.slice(source.indexOf("export default async function"));

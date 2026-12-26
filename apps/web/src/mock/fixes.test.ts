@@ -58,7 +58,7 @@ test("the changes it shows are real ones: what the summary counts is what the di
   }
 });
 
-test("Fix this on the demo's Issues page goes to a request about that error", () => {
+test("Ask Horus to fix this, on the demo's Issues page, goes to a request about that error", () => {
   const titles = new Map(issues.map(({ fingerprint, title }) => [fingerprint, title]));
   const covered = issues.filter(({ fingerprint }) => demoFixFor(fingerprint) !== null);
   assert.ok(covered.length >= 4);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 // run with: npx tsx --conditions react-server --test src/app/api/fixes/off.test.ts
 //
-// A live server that nobody has turned Fixes on for. No database is set up here, so anything that
+// A live server that nobody has turned Horus on for. No database is set up here, so anything that
 // reads one before it looks at the switch fails. A file of its own, because the mode is read once
 // for each process.
 process.env.OBSTACK_DATA_MODE = "live";
@@ -75,6 +75,6 @@ test("off: there is no way back from GitHub, and no action does anything", async
   };
   // A new action has to be added here, and so has to ask too.
   assert.deepEqual(Object.keys(actions).filter((name) => name !== "default").toSorted(), [...Object.keys(all), "loadFix"].toSorted());
-  for (const [name, work] of Object.entries(all)) assert.deepEqual(await work(), { ok: false, problem: "Fixes is off on this server." }, name);
+  for (const [name, work] of Object.entries(all)) assert.deepEqual(await work(), { ok: false, problem: "Horus is off on this server." }, name);
   assert.equal(await actions.loadFix(id), null);
 });

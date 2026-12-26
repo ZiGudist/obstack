@@ -35,17 +35,17 @@ const FOLLOW_DAYS = 30;
 
 export const NO_REQUEST = "This request does not exist.";
 const NO_REPOSITORY = "obstack cannot open that repository. Choose one from the list, or add it on GitHub first.";
-const NOT_STARTED = "The agent could not be started.";
-const INTERRUPTED = "obstack was interrupted before the agent started, so nothing was done. Ask again from the Issues page.";
+const NOT_STARTED = "Horus could not be started.";
+const INTERRUPTED = "obstack was interrupted before Horus started, so nothing was done. Ask again from the Issues page.";
 const NO_CONNECTION = "GitHub is not connected to this repository any more. Connect it again first.";
 const NO_ACCESS =
   "The person who connected GitHub cannot write to this repository any more, or the obstack app cannot use it any more. An owner who can write to it has to connect GitHub again.";
-const DISCONNECTED = "GitHub was disconnected while the agent was working, so obstack stopped it.";
+const DISCONNECTED = "GitHub was disconnected while Horus was working, so obstack stopped it.";
 
 /** Why a click came too late. */
 function tooLate(status: FixStatus): FixRefusal {
   if (status === "waiting") return new FixRefusal("Nobody has said yes to this one yet.");
-  if (status === "working") return new FixRefusal("Somebody said yes already, and the agent is working on it.");
+  if (status === "working") return new FixRefusal("Somebody said yes already, and Horus is working on it.");
   if (status === "ready") return new FixRefusal("The change is ready to read already.");
   if (status === "opened") return new FixRefusal("The pull request is open already.");
   if (status === "declined") return new FixRefusal("Somebody said no to this one already.");
@@ -81,24 +81,35 @@ export async function within(ms: number, work: Promise<unknown>): Promise<boolea
 const times = (n: number, unit: string) => `${n.toLocaleString("en-US")} ${unit}${n === 1 ? "" : "s"}`;
 
 function why(problem: Problem, urgency: FixUrgency): string {
-  if (problem.source === "rule") return `obstack opened this: the alert rule “${problem.title}” is firing.`;
-  if (problem.source === "slo") return `obstack opened this: the target “${problem.title}” is missed.`;
-  if (urgency === "now") return `obstack opened this: a new error, seen ${times(problem.occurrences, "time")} so far.`;
-  return `obstack opened this: the same error ${times(problem.occurrences, "time")} in ${times(problem.hoursSeen, "different hour")}.`;
+  if (problem.source === "rule") return `Opened this request: the alert rule “${problem.title}” is firing.`;
+  if (problem.source === "slo") return `Opened this request: the target “${problem.title}” is missed.`;
+  if (urgency === "now") return `Opened this request: a new error, seen ${times(problem.occurrences, "time")} so far.`;
+  return `Opened this request: the same error ${times(problem.occurrences, "time")} in ${times(problem.hoursSeen, "different hour")}.`;
 }
 
-/** `others` is how many more the same message speaks for, and `isKnown` whether people have heard of this request before. */
-function announcement(problem: Problem, { status, others, isKnown }: { status: FixStatus; others: number; isKnown: boolean }): { title: string; detail: string } {
+const SAW: Record<Problem["source"], string> = { error: "a new error", rule: "a critical alert", slo: "a missed target" };
+
+/**
+ * `others` is how many more the same message speaks for, and `isKnown` whether people have heard
+ * of this request before. `canFix` is whether a yes can start anything: where it cannot, nobody is asked.
+ */
+function announcement(problem: Problem, { status, others, isKnown, canFix }: { status: FixStatus; others: number; isKnown: boolean; canFix: boolean }): { title: string; detail: string } {
   const where = [problem.service, problem.environment].filter(Boolean).join(", ");
   const seen = [
     where && `In ${where}. `,
     problem.source === "error" && `Seen ${times(problem.occurrences, "time")} in the last 24 hours. `,
     others > 0 && `${times(others, "other problem")} ${others === 1 ? "was" : "were"} seen with it. `,
   ].filter(Boolean).join("");
-  if (status === "waiting" && !isKnown) return { title: `Can obstack fix this? ${problem.title}`, detail: `${seen}An owner says yes or no.` };
-  if (status === "waiting") return { title: `New beside a request that waits for an answer: ${problem.title}`, detail: `${seen}It was added to that request. An owner says yes or no.` };
-  // The agent works from what it was given, so nobody may think that this one is taken care of.
-  return { title: `New beside a fix that is under way: ${problem.title}`, detail: `${seen}It is in that request now, but the agent may have begun before it was seen.` };
+  if (status === "waiting" && !isKnown) {
+    const place = problem.environmentKind === "production" ? " in production" : "";
+    return {
+      title: `Horus saw ${SAW[problem.source]}${place}: ${problem.title}`,
+      detail: `${seen}${canFix ? "Should it prepare a fix? An owner says yes or no." : "The request shows what Horus saw."}`,
+    };
+  }
+  if (status === "waiting") return { title: `New beside a request that waits for an answer: ${problem.title}`, detail: `${seen}It was added to that request.${canFix ? " An owner says yes or no." : ""}` };
+  // Horus works from what it was given, so nobody may think that this one is taken care of.
+  return { title: `New beside a fix that is under way: ${problem.title}`, detail: `${seen}It is in that request now, but Horus may have begun before it was seen.` };
 }
 
 /**
@@ -106,23 +117,23 @@ function announcement(problem: Problem, { status, others, isKnown }: { status: F
  * finds for one request is one message: an outage is many errors in the same minutes. The title of
  * the first one was checked, see `titleToSend`, so any other that has to stand for them goes without its own.
  */
-async function raise(workspaceId: string, requestId: string, problems: readonly Problem[], channelId: string | null, query: TxQuery): Promise<void> {
+async function raise(workspaceId: string, requestId: string, problems: readonly Problem[], channelId: string | null, canFix: boolean, query: TxQuery): Promise<void> {
   const news = await store.markTold(workspaceId, requestId, problems, query);
   if (!news || !channelId) return;
   const first = news.first === problems[0] ? news.first : { ...news.first, title: titleWithout(news.first) };
-  await store.announce({ workspaceId, requestId, channelId, ...announcement(first, { ...news, isKnown: !news.wasQuiet }) }, query);
+  await store.announce({ workspaceId, requestId, channelId, ...announcement(first, { ...news, isKnown: !news.wasQuiet, canFix }) }, query);
 }
 
 /** Opens one, with its message in the same transaction, so that neither is there without the other. */
-async function openOnce(args: store.NewRequest, channelId: string | null): Promise<{ id: string; opened: boolean } | null> {
+async function openOnce(args: store.NewRequest, channelId: string | null, canFix: boolean): Promise<{ id: string; opened: boolean } | null> {
   try {
     return await withTransaction(async (query) => {
       const made = await store.openRequest(args, query);
       if (made?.opened && channelId) {
-        const message = announcement(args.main, { status: "waiting", others: made.beside, isKnown: false });
+        const message = announcement(args.main, { status: "waiting", others: made.beside, isKnown: false, canFix });
         await store.announce({ workspaceId: args.workspaceId, requestId: made.id, channelId, ...message }, query);
       }
-      if (made && !made.opened && args.openedBy === null && args.urgency === "now") await raise(args.workspaceId, made.id, [args.main], channelId, query);
+      if (made && !made.opened && args.openedBy === null && args.urgency === "now") await raise(args.workspaceId, made.id, [args.main], channelId, canFix, query);
       return made;
     });
   } catch (error) {
@@ -140,7 +151,8 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
   const found = await problems.read(ctx);
   const decision = problems.decide(found, await store.readWatchState(workspaceId, queryRows), ctx.nowMs);
   if (decision.open.length === 0 && decision.join.length === 0) return { opened: 0, joined: 0 };
-  const [{ retentionDays }, settings] = await Promise.all([getUsage(workspaceId, queryRows), store.readSettings(workspaceId, queryRows)]);
+  const [{ retentionDays }, settings, { fixer }] = await Promise.all([getUsage(workspaceId, queryRows), store.readSettings(workspaceId, queryRows), fixerState(workspaceId, queryRows, deps)]);
+  const canFix = fixer === "ready" || fixer === "scripted";
 
   const grown = new Set<string>();
   for (const requestId of new Set(decision.join.map((one) => one.requestId))) {
@@ -152,7 +164,7 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
     await withTransaction(async (query) => {
       for (const { problem } of seen) if ((await store.joinProblem(workspaceId, requestId, problem, null, query)) === "joined") grown.add(requestId);
       // What did not get in, because the request filled up or ended meanwhile, is not told either. The next look finds it again.
-      if (first) await raise(workspaceId, requestId, seen.filter(({ raises }) => raises).map(({ problem }) => problem), settings.channelId, query);
+      if (first) await raise(workspaceId, requestId, seen.filter(({ raises }) => raises).map(({ problem }) => problem), settings.channelId, canFix, query);
     });
   }
   for (const requestId of grown) {
@@ -166,6 +178,7 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
       const made = await openOnce(
         { workspaceId, main: { ...main, title }, joined, urgency, openedBy: null, why: why(main, urgency), ...gathered, retentionDays },
         urgency === "now" ? settings.channelId : null,
+        canFix,
       );
       if (made?.opened) opened += 1;
       else if (made) await readAgain(workspaceId, made.id, found, retentionDays, deps);
@@ -214,6 +227,7 @@ export async function requestFix(session: SessionContext, fingerprint: string, d
   const made = await openOnce(
     { workspaceId, main: { ...problem, title }, joined: [], urgency: "quiet", openedBy: userId, why: "Asked for a fix.", ...gathered, retentionDays },
     null,
+    false,
   );
   if (!made) throw new Error("a person's request was turned away as if obstack had made it");
   // It went into a request that is open there already, and whoever says yes to that one reads about this one too.
@@ -231,7 +245,7 @@ export async function decline(session: SessionContext, id: string): Promise<void
     if (!held) throw new FixRefusal(NO_REQUEST);
     if (held.status !== "waiting") throw tooLate(held.status);
     await store.setDecision(workspaceId, id, userId, query);
-    await store.endRequest({ workspaceId, id, status: "declined", steps: [{ by: { person: userId }, kind: "declined", text: "Said no. obstack will not ask about this again for 7 days." }] }, query);
+    await store.endRequest({ workspaceId, id, status: "declined", steps: [{ by: { person: userId }, kind: "declined", text: "Said no. Horus will not ask about this again for 7 days." }] }, query);
   });
 }
 
@@ -254,11 +268,11 @@ export async function approve(
   const row = await store.readRequest(workspaceId, id, queryRows);
   if (!row) throw new FixRefusal(NO_REQUEST);
   if (row.status !== "waiting") throw tooLate(row.status);
-  if (!row.evidence) throw new FixRefusal("What obstack saw is older than this workspace keeps, so there is nothing to work from.");
+  if (!row.evidence) throw new FixRefusal("What Horus saw is older than this workspace keeps, so there is nothing to work from.");
 
   const { fixer, allowance } = await fixerState(workspaceId, queryRows, deps);
-  if (fixer === "not_connected") throw new FixRefusal("This server has no agent for fixes.");
-  if (fixer === "not_included") throw new FixRefusal("The agent is not switched on for this workspace yet.");
+  if (fixer === "not_connected") throw new FixRefusal("Horus can't prepare fixes on this server yet.");
+  if (fixer === "not_included") throw new FixRefusal("Horus can't prepare fixes in this workspace yet.");
   const usedUp = new FixRefusal("This month's fixes are used. There are new ones at the start of next month.");
   if (fixer === "used_up") throw usedUp;
 
@@ -337,12 +351,12 @@ async function startAgent(row: RequestRow, key: string, deps: Deps): Promise<voi
  */
 async function leaveUnclear(row: RequestRow, key: string, error: UnclearStart, deps: Deps): Promise<void> {
   const { workspaceId, id } = row;
-  log(`nobody can say whether the agent of request ${id} started, so obstack looks again`, error);
+  log(`nobody can say whether Horus started on request ${id}, so obstack looks again`, error);
   const ended = await withTransaction(async (query) => {
     const held = await store.lockRequest(workspaceId, id, query);
     if (held?.status !== "working") return store.keepLooking(row, seal(key, id), query);
     // Said once, and not each time it is looked for.
-    const text = "The AI provider did not say whether the agent started. obstack looks again in a few minutes.";
+    const text = "The AI provider did not say whether Horus started. obstack looks again in a few minutes.";
     if (row.runSecret === null) await store.addSteps(workspaceId, id, [{ by: "obstack", kind: "note", text }], query);
     return false;
   });
@@ -357,7 +371,7 @@ async function writeDownRun(row: RequestRow, runRef: string, deps: Deps): Promis
       const held = await store.lockRequest(workspaceId, id, query);
       const stored = await store.storeRun(row, runRef, query);
       if (stored && held?.status === "working" && held.runRef === null) {
-        const text = `The agent started on ${row.repository}, from ${row.baseBranch} at ${row.baseSha!.slice(0, 7)}. It can read that repository and nothing else.`;
+        const text = `Started Horus on ${row.repository}, from ${row.baseBranch} at ${row.baseSha!.slice(0, 7)}. It can read that repository and nothing else.`;
         await store.addSteps(workspaceId, id, [{ by: "obstack", kind: "started", text }], query);
       }
       return { stored, status: held?.status };
@@ -369,7 +383,7 @@ async function writeDownRun(row: RequestRow, runRef: string, deps: Deps): Promis
   } catch (error) {
     const outcome = sentenceOf(error, NOT_STARTED);
     // No row names this run, so nothing else would ever end it or delete what the agent's host keeps of it.
-    await store.keepSpent(workspaceId, id, queryRows).catch((failure) => log("that an agent ran could not be written down", failure));
+    await store.keepSpent(workspaceId, id, queryRows).catch((failure) => log("that Horus ran could not be written down", failure));
     await deps.agent
       .stop(runRef)
       .then(() => deps.agent.forget(runRef))
@@ -411,18 +425,18 @@ export async function advance(workspaceId: string, id: string, deps: Deps = real
     });
     if (!mine) return;
 
-    if (progress.state === "failed") return await fail(row, progress.problem || "The agent stopped before it was done.", deps);
+    if (progress.state === "failed") return await fail(row, progress.problem || "Horus stopped before it was done.", deps);
     if (progress.state === "finished") {
-      if (!progress.output) throw new Error("the agent finished and said nothing");
+      if (!progress.output) throw new Error("Horus finished and said nothing");
       return await finish(row, progress.output, deps);
     }
-    if (progress.costUsd > STOP_USD) return await fail(row, `The agent used more than the $${BUDGET_USD} that one fix may cost and was not done, so obstack stopped it.`, deps);
-    if (row.overdue >= 0) return await fail(row, `The agent was not done after ${RUN_MINUTES} minutes, so obstack stopped it.`, deps);
+    if (progress.costUsd > STOP_USD) return await fail(row, `Horus used more than the $${BUDGET_USD} that one fix may cost and was not done, so obstack stopped it.`, deps);
+    if (row.overdue >= 0) return await fail(row, `Horus was not done after ${RUN_MINUTES} minutes, so obstack stopped it.`, deps);
     // A few seconds in which nobody asks again, however many have the page open.
     await store.release(row, 3, queryRows);
   } catch (error) {
     // Most of what fails here is a service that did not answer, and the next turn asks again. Not for ever.
-    if (row.overdue >= 15) return fail(row, sentenceOf(error, "obstack lost the agent and could not find out how far it was."), deps);
+    if (row.overdue >= 15) return fail(row, sentenceOf(error, "obstack lost contact with Horus and could not find out how far it was."), deps);
     log(`request ${id} could not be moved on`, error);
     await store.release(row, 15, queryRows);
   }
@@ -444,7 +458,7 @@ async function finish(row: RequestRow, output: RunOutput, deps: Deps): Promise<v
   const { workspaceId, id } = row;
   if (output.patch.trim() === "") {
     const said = output.cause.trim() || output.summary.trim();
-    return fail(row, `The agent found nothing it could fix in ${row.repository}.${said ? ` It says: ${said}` : ""}`, deps);
+    return fail(row, `Horus found nothing it could fix in ${row.repository}.${said ? ` It says: ${said}` : ""}`, deps);
   }
   const installationId = await installationOf(row, deps);
   let result;
@@ -452,7 +466,7 @@ async function finish(row: RequestRow, output: RunOutput, deps: Deps): Promise<v
     const { summary } = await checkPatch(output.patch, (paths) => deps.host.readFiles(installationId, row.repositoryId!, row.baseSha!, paths));
     result = resultOf({ requestId: id, repository: row.repository!, service: row.service, output }, summary);
   } catch (error) {
-    if (error instanceof PatchRefusal) return fail(row, `obstack checked the agent's change and refused it. ${error.message}`, deps);
+    if (error instanceof PatchRefusal) return fail(row, `obstack checked the change and refused it. ${error.message}`, deps);
     throw error;
   }
   const added = result.files.reduce((sum, file) => sum + file.added, 0);
@@ -505,7 +519,7 @@ export async function stop(session: SessionContext, id: string, deps: Deps = rea
     if (held.status !== "working" && held.status !== "ready") throw tooLate(held.status);
     // It may be on the code host by now, and a stopped request would hide that.
     if (held.openedPrBy) throw new FixRefusal("The pull request is being opened. Look again in a few minutes.");
-    await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped the agent." : "Put the change aside." }, query);
+    await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped Horus." : "Put the change aside." }, query);
   });
   // An agent can take half a minute to come to rest. The person need not wait for that: what is not done by then, the scheduler finishes.
   await within(5_000, cleanUp(workspaceId, id, deps)).catch((error) => log("what a run left could not be read", error));
@@ -668,11 +682,11 @@ async function followUp(workspaceId: string, id: string, deps: Deps): Promise<vo
       await store.endRequest({ workspaceId, id, status, outcome: status === "closed" ? text : "", mergedAt, steps: [{ by: "obstack", kind: status, text }] }, query);
     });
   if (found?.state === "merged") {
-    await end("merged", `${number} was merged. In a day, obstack looks whether the problem stopped.`, found.mergedAt ?? new Date());
+    await end("merged", `${number} was merged. In a day, Horus looks whether the problem stopped.`, found.mergedAt ?? new Date());
   } else if (found?.state === "closed") {
     await end("closed", `${number} was closed without being merged.`);
   } else if (tooLong) {
-    await end("closed", `${number} was not merged in ${FOLLOW_DAYS} days, so obstack stopped following it. It is still on GitHub.`);
+    await end("closed", `${number} was not merged in ${FOLLOW_DAYS} days, so Horus stopped following it. It is still on GitHub.`);
   }
 }
 
@@ -690,12 +704,12 @@ async function lookAfterMerge(workspaceId: string, id: string, deps: Deps): Prom
     if ((row.mergedDays ?? 0) < 4) return log(`request ${id} could not be looked at after its merge`, error);
   }
   const [verdict, text] = !seen
-    ? (["no_traffic", "obstack could not look whether the problem stopped after the merge."] as const)
+    ? (["no_traffic", "Horus could not look whether the problem stopped after the merge."] as const)
     : seen.problem
       ? (["continues", "A day after the merge, the problem was still seen in the last 12 hours. Check whether the change is deployed."] as const)
       : seen.traffic
         ? (["stopped", "A day after the merge, the problem was not seen in the last 12 hours, and the service is still in use."] as const)
-        : (["no_traffic", "A day after the merge, the service sent nothing in the last 12 hours, so obstack cannot tell whether the problem stopped."] as const);
+        : (["no_traffic", "A day after the merge, the service sent nothing in the last 12 hours, so Horus cannot tell whether the problem stopped."] as const);
   await withTransaction(async (query) => {
     const held = await store.lockRequest(workspaceId, id, query);
     if (!isMine(held, row) || held.verdict !== null) return;
@@ -716,9 +730,9 @@ export async function moveOn(workspaceId: string, id: string, deps: Deps = realD
 // ------------------------------------------------------------ the scheduler
 
 const EXPIRED = {
-  unseen: "It stopped by itself: obstack has not seen it for 3 days.",
+  unseen: "It stopped by itself: Horus has not seen it for 3 days.",
   "unseen and not watched": "It was last seen 3 days ago, and nobody answered.",
-  "old evidence": "Nobody answered, and what obstack saw is older than this workspace keeps.",
+  "old evidence": "Nobody answered, and what Horus saw is older than this workspace keeps.",
 };
 
 async function expire(workspaceId: string, id: string): Promise<void> {
@@ -806,7 +820,7 @@ export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: s
 export type WindDownReport = Report<"stopped" | "cleaned">;
 
 /**
- * One turn where Fixes was turned off after it was on. An agent that is still at work is stopped,
+ * One turn where Horus was turned off after it was on. An agent that is still at work is stopped,
  * what a run left at its host and its key are ended, and evidence still goes on its date. Nothing is
  * looked for, started or opened. A request that waits for a person, and a pull request that is open,
  * cost nothing and stay as they are.
@@ -820,7 +834,7 @@ export async function windDown(deps: Deps = realDeps(), budgetMs = 200_000, amon
       await withTransaction(async (query) => {
         const held = await store.lockRequest(workspaceId, id, query);
         if (held?.status !== "working") return;
-        await setStopped(held, "Fixes was turned off on this server.", { by: "obstack", text: "Stopped the agent, because Fixes was turned off on this server." }, query);
+        await setStopped(held, "Horus was turned off on this server.", { by: "obstack", text: "Stopped Horus, because it was turned off on this server." }, query);
       });
       await cleanUp(workspaceId, id, deps);
     });

@@ -11,6 +11,7 @@ import {
   BellRing,
   PhoneCall,
   Siren,
+  Eye,
   Target,
   Plug,
   Bot,
@@ -24,7 +25,6 @@ import {
   FlaskConical,
   Rocket,
   Settings,
-  Wrench,
 } from "lucide-react";
 import { hasPage } from "@/lib/app-pages";
 
@@ -61,7 +61,7 @@ const sections: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/app/alerts", label: "Alerts", icon: BellRing },
       { href: "/app/incidents", label: "Incidents", icon: Siren },
-      { href: "/app/fixes", label: "Fixes", icon: Wrench },
+      { href: "/app/horus", label: "Horus", icon: Eye },
       { href: "/app/slos", label: "SLOs", icon: Target },
       { href: "/app/changes", label: "Changes", icon: History },
     ],

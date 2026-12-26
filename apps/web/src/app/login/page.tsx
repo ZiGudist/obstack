@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext } from "@/lib/after-sign-in";
 import { appHost } from "@/lib/app-href";
 import { noAccountYet } from "@/server/account";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
+import { getSessionContext } from "@/server/session";
 import { logIn } from "./actions";
 import { loginErrorMessage } from "./errors";
 
@@ -20,7 +23,7 @@ const POINTER =
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; next?: string | string[] }>;
 }) {
   // Same treatment as /signup, for the same reason (D150): mock mode keeps no
   // accounts, so there is no session to open and no form to offer. The mode
@@ -84,6 +87,9 @@ export default async function LoginPage({
   }
   // The code is mapped to fixed copy, never rendered (D121).
   const message = loginErrorMessage((await searchParams).error);
+  const next = afterSignIn((await searchParams).next);
+  // The link is for people with an account, and most of them are signed in already.
+  if (next && (await getSessionContext())) redirect(pageAfterSignIn(next));
   // Nobody has a password here yet. With one account and more, this is the form below,
   // and it says nothing about who that is.
   if (await noAccountYet(queryRows)) {
@@ -100,7 +106,7 @@ export default async function LoginPage({
             account gets a workspace of its own.
           </p>
           <div className="mt-7 flex flex-col">
-            <Link href="/signup" className="doorway-button glass glass-press text-center">
+            <Link href={withNext("/signup", next)} className="doorway-button glass glass-press text-center">
               Create a workspace
             </Link>
           </div>
@@ -118,6 +124,7 @@ export default async function LoginPage({
         <h1 className="mt-9 text-ink">Sign in</h1>
 
         <form action={logIn} className="mt-7 flex flex-col gap-4">
+          {next && <input type="hidden" name={NEXT_PARAM} value={next} />}
           <div className="flex flex-col gap-1.5">
             <label className={LABEL} htmlFor="email">
               Email
@@ -161,7 +168,7 @@ export default async function LoginPage({
 
         <p className="mt-6 text-[13.5px] text-mid">
           No account yet?{" "}
-          <Link href="/signup" className="text-ink underline underline-offset-2">
+          <Link href={withNext("/signup", next)} className="text-ink underline underline-offset-2">
             Create a workspace
           </Link>
         </p>

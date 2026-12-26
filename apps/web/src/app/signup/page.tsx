@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-types";
+import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext } from "@/lib/after-sign-in";
 import { appHost } from "@/lib/app-href";
 import { legalPagesLive } from "@/lib/legal";
 import { dataMode } from "@/server/data";
+import { getSessionContext } from "@/server/session";
 import { signUp } from "./actions";
 import { signupErrorMessage } from "./errors";
 
@@ -20,7 +23,7 @@ const POINTER =
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; next?: string | string[] }>;
 }) {
   // Mock mode is the prototype deployment: fictional data, no account
   // database, no auth secret. So it renders NO form (D150) — a form here could
@@ -91,6 +94,9 @@ export default async function SignupPage({
   // The code is mapped to fixed copy, never rendered (D121): `?error=` is a
   // vocabulary, not a message channel.
   const message = signupErrorMessage((await searchParams).error);
+  const next = afterSignIn((await searchParams).next);
+  // Somebody who is signed in has a workspace already, and wants the page and not a second account.
+  if (next && (await getSessionContext())) redirect(pageAfterSignIn(next));
   return (
     <div className={PAGE}>
       <div className="glass">
@@ -110,6 +116,7 @@ export default async function SignupPage({
         </p>
 
         <form action={signUp} className="mt-7 flex flex-col gap-4">
+          {next && <input type="hidden" name={NEXT_PARAM} value={next} />}
           <div className="flex flex-col gap-1.5">
             <label className={LABEL} htmlFor="name">
               Name
@@ -176,7 +183,7 @@ export default async function SignupPage({
 
         <p className="mt-6 text-[13.5px] text-mid">
           Already have an account?{" "}
-          <Link href="/login" className="text-ink underline underline-offset-2">
+          <Link href={withNext("/login", next)} className="text-ink underline underline-offset-2">
             Sign in
           </Link>
         </p>

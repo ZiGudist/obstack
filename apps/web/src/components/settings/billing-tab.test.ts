@@ -100,8 +100,9 @@ test("without a yearly product there is no word of a year", async () => {
 test("somebody who pays has Polar's page and no yearly button, and is told how to get there", async () => {
   const sold = await tab({ planId: "pro", openYearly: ["pro", "scale"], pays: true });
   assert.deepEqual(sold.buttons, [{ says: "Upgrade to Scale", label: undefined, sends: {} }]);
-  assert.match(sold.words, /If you pay yearly, Polar settles it at once\. To go from monthly to yearly, cancel/);
+  const said = /where you change the plan, or between monthly and yearly\s*\. It counts from that moment, and Polar settles the difference at once\./;
+  assert.match(sold.words, said);
   const unsold = await tab({ planId: "pro", openYearly: [], pays: true });
-  assert.match(unsold.words, /The difference for the rest of the month is on your next invoice\./);
+  assert.match(unsold.words, /where you change the plan\s*\. It counts from that moment, and Polar settles the difference at once\./);
   assert.doesNotMatch(unsold.words, /yearly/);
 });

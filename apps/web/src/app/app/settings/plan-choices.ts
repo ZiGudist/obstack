@@ -16,8 +16,8 @@ export interface PlanChoice extends Plan {
   /** What the button says. */
   button: string;
   /**
-   * What a year costs, where the reader can pay for one. Only with a checkout: Polar's
-   * page has no yearly plan to change to (`deploy/vercel/README.md`, **Payment**).
+   * What a year costs, where the reader can pay for one here. Only with a checkout: who
+   * has a subscription changes the plan and how often to pay on Polar's page.
    */
   priceUsdYear: number | null;
 }

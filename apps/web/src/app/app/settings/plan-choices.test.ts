@@ -29,7 +29,7 @@ test("a year is offered where there is a checkout, for ten times the month", () 
   assert.deepEqual(yearly({}), [490, 1_990]);
   // Given by hand: a checkout too.
   assert.deepEqual(yearly({ planId: "pro" }), [1_990]);
-  // Polar's page has no yearly plan to change to, and the others have no button at all.
+  // Who has a subscription changes to yearly on Polar's page, and the others have no button at all.
   for (const canManage of [true, false]) {
     for (const cancelled of [true, false]) {
       assert.deepEqual(yearly({ planId: "pro", subscription: { canManage, cancelled } }), [null]);

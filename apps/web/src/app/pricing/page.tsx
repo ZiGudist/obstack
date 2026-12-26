@@ -291,15 +291,14 @@ export default function PricingPage() {
           </Question>
           <Question q="How do I change between Pro and Scale?">
             In Settings, under Billing &amp; usage. The button is for the organization&apos;s owner. It opens your page at
-            Polar, and you change the plan there. The new plan counts at once. If you pay monthly, the difference for the
-            rest of the month is on your next invoice. If you pay yearly, that page offers the monthly plans, and Polar
-            settles the difference at once: what is left of your year goes towards your next payments, and not back to your
-            card. If you have cancelled, take the cancellation back first.
+            Polar, and you change the plan there. The new plan counts at once, and Polar settles the money at once.
+            From Pro to Scale, you pay the difference for the rest of the time you paid for. From Scale to Pro, the
+            difference goes towards your next payments, and not back to your card. If you have cancelled, take the cancellation back first.
           </Question>
-          <Question q="How do I change from monthly to yearly?">
-            There is no button for it yet. Cancel, and when the month you paid for is over, upgrade again with Pay yearly.
-            Until you do, the workspace is on Free, with the limits of Free, and the daily clean-up deletes data older than{" "}
-            {free.retentionDays} days.
+          <Question q="How do I change between monthly and yearly?">
+            Press Manage subscription in the same place, and change it on your page at Polar. From monthly to yearly, you
+            pay for the year at once, less what is left of your month, and the year starts that day. From yearly to
+            monthly, what is left of your year goes towards your next payments, and not back to your card.
           </Question>
           <Question q="Where is my data stored?">
             In Frankfurt, Germany, in a Postgres database that Neon runs on AWS. If you run obstack yourself, your data is

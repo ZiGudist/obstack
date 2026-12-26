@@ -165,10 +165,12 @@ export default function TermsPage() {
             next daily clean-up deletes data older than {free.retentionDays} days.
           </li>
           <li>
-            <strong>You can change between Pro and Scale.</strong> The owner does it in the same place, on Polar&apos;s
-            page. The new plan counts at once. If you pay monthly, Polar puts the difference for the rest of the month on
-            your next invoice. If you pay yearly, you can change to a monthly plan, and Polar settles the difference at once.
-            What is left of your year then goes towards your next payments, and not back to your card.
+            <strong>You can change between Pro and Scale, and between monthly and yearly.</strong> The owner does it in the
+            same place, on Polar&apos;s page. The change counts at once. If the new plan costs more, Polar charges the
+            difference for the rest of the time you paid for right away. If it costs less, the difference goes towards your
+            next payments, and not back to your card. From monthly to yearly, you pay for the year right away, less what is
+            left of your month, and the year starts that day. From yearly to monthly, what is left of your year goes towards
+            your next payments, and not back to your card.
           </li>
           <li>
             <strong>If a renewal payment fails,</strong> Polar tries again for up to three weeks. Your plan stays on during

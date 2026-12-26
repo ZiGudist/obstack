@@ -1,7 +1,8 @@
 import "server-only";
 import { fakeBilling } from "./fake";
-import { createPolarBilling, productSetting } from "./polar";
-import { PLAN_PRO, type BillingClient, type BillingMode, type PolarMode } from "./types";
+import { createPolarBilling } from "./polar";
+import { planProducts } from "./products";
+import { PAID_PLANS, type BillingClient, type BillingMode, type PaidPlan, type PolarMode } from "./types";
 
 /**
  * Which implementation the process talks to. Everything the product does with
@@ -58,16 +59,18 @@ export function createBillingClient(mode: BillingMode): BillingClient {
 }
 
 /**
- * Can anybody pay here? On a Polar rail only once the token, the webhook secret
- * and the product are all set. One of them missing is enough to say no: without
- * the token or the product there is no checkout, and without the secret a payment
- * would go through and its renewals and cancellations would be refused at the
- * door. Read on every call, so the answer changes with the settings and not with
- * the code. The fake always takes the "payment".
+ * Which plans can be paid for here? On a Polar rail none until the token and the
+ * webhook secret are set, and then those whose product is. One of them missing is
+ * enough to say no: without the token or the product there is no checkout, and
+ * without the secret a payment would go through and its renewals and cancellations
+ * would be refused at the door. A missing product closes its own plan and no other.
+ * Read on every call, so the answer changes with the settings and not with the
+ * code. The fake always takes the "payment".
  */
-export function paymentsOpen(mode: BillingMode = billingMode()): boolean {
-  if (!isPolar(mode)) return mode === "fake";
-  return ["POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET", productSetting(PLAN_PRO)].every((name) => process.env[name]);
+export function openPlans(mode: BillingMode = billingMode()): readonly PaidPlan[] {
+  if (!isPolar(mode)) return mode === "fake" ? PAID_PLANS : [];
+  if (!process.env.POLAR_ACCESS_TOKEN || !process.env.POLAR_WEBHOOK_SECRET) return [];
+  return [...planProducts().values()];
 }
 
 let client: BillingClient | undefined;

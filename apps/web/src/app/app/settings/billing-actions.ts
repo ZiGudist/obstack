@@ -1,14 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import {
-  BillingNotConfigured,
-  PLAN_PRO,
-  convergePlan,
-  getBilling,
-  openPortal,
-  paymentsOpen,
-} from "@/server/billing";
+import { BillingNotConfigured, PAID_PLANS, changePlan, openPortal, type PlanChange } from "@/server/billing";
 import { dataMode } from "@/server/data";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
@@ -38,10 +31,13 @@ import type { SettingsErrorCode } from "./errors";
 
 const SETTINGS_PATH = "/app/settings";
 
+/** Where Polar's page leads back to: the tab that says which plan it is now. */
+const BILLING_TAB = `${SETTINGS_PATH}?tab=billing`;
+
 /** A plan id that names nothing we sell: a stale tab or a direct post. */
 const FAILED = `${SETTINGS_PATH}?error=settings-failed`;
 
-/** Payment isn't connected on this deployment yet. */
+/** Payment, or this plan's product, isn't connected on this deployment yet. */
 const NOT_OPEN = `${SETTINGS_PATH}?error=checkout-not-open`;
 
 /**
@@ -79,6 +75,24 @@ async function planExists(planId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Where the answer of `changePlan` or `openPortal` leads. */
+function whereTo(answer: PlanChange): string {
+  if ("url" in answer) return answer.url;
+  switch (answer.refused) {
+    case "not-open":
+      return NOT_OPEN;
+    case "on-it":
+      return `${SETTINGS_PATH}?upgraded=1`;
+    case "unknown-product":
+      return `${SETTINGS_PATH}?error=plan-unknown`;
+    case "not-owner":
+      return `${SETTINGS_PATH}?error=portal-not-owner`;
+    // No live subscription: a tab left open since it ended. The page says which plan it is now.
+    case "no-subscription":
+      return BILLING_TAB;
+  }
+}
+
 /**
  * Start a plan change. The checkout is created against the caller's own
  * workspace and the customer is sent to it; nothing about the plan row changes
@@ -90,46 +104,35 @@ export async function startCheckout(formData: FormData): Promise<void> {
   const session = await billingSession("start checkout");
   // No form offers a plan where billing is off, so this is a direct post.
   if (!plansApply()) redirect(SETTINGS_PATH);
-  // Nor where payment isn't connected yet; the settings page shows no button there.
-  if (!paymentsOpen()) redirect(NOT_OPEN);
 
-  const planId = String(formData.get("planId") ?? "");
+  const asked = String(formData.get("planId") ?? "");
 
   // One statement per `try`, and `redirect` reached only from a catch: it
   // signals by THROWING, so a redirect inside a try would be swallowed by that
   // try's own catch (`actions.ts` states the same rule).
+  const planId = PAID_PLANS.find((id) => id === asked);
   let known: boolean;
   try {
-    known = await planExists(planId);
+    known = planId !== undefined && (await planExists(planId));
   } catch (error) {
     console.error("[settings] start checkout", error);
     redirect(FAILED);
   }
-  if (!known) {
+  if (!planId || !known) {
     // Not a plan we sell. The form offers only catalog rows, so this is a stale
     // tab or a direct post — the generic sentence is the right answer, and the
     // log names what was asked for.
-    console.error(`[settings] start checkout named no plan of ours: ${JSON.stringify(planId)}`);
+    console.error(`[settings] start checkout named no plan of ours: ${JSON.stringify(asked)}`);
     redirect(FAILED);
   }
 
   let to: string;
   try {
-    const billing = getBilling();
-    // Never sold twice. A workspace that is already paid for shows an Upgrade
-    // button only when both the return and the webhook missed us, and then the
-    // button is where that heals.
-    const paid = await billing.getSubscriptionState(session.workspaceId);
-    if (paid.active && (await convergePlan(session.workspaceId, billing)) === PLAN_PRO) {
-      to = `${SETTINGS_PATH}?upgraded=1`;
-    } else {
-      const created = await billing.createCheckout({
-        workspaceId: session.workspaceId,
-        planId,
-        returnPath: SETTINGS_PATH,
-      });
-      to = created.url;
-    }
+    // Never sold twice: `changePlan` opens a checkout only for a workspace that pays
+    // nothing. One that pays has this button only in a tab from before it did, or when
+    // both the return and the webhook missed us, and then the button is where that heals.
+    const { workspaceId, userId } = session;
+    to = whereTo(await changePlan({ workspaceId, userId, planId, returnPath: SETTINGS_PATH }, queryRows));
   } catch (error) {
     to = billingFailure("start checkout", error, "checkout-failed");
   }
@@ -137,7 +140,8 @@ export async function startCheckout(formData: FormData): Promise<void> {
 }
 
 /**
- * Open the subscription's page at Polar: cancel, change the card, read invoices.
+ * Open the subscription's page at Polar: change the plan, cancel, change the card,
+ * read invoices.
  *
  * The organization's owner only (`openPortal` decides). The button is not shown
  * to a member, and a direct post by one is refused.
@@ -151,11 +155,7 @@ export async function manageSubscription(): Promise<void> {
 
   let to: string;
   try {
-    const answer = await openPortal(session.workspaceId, session.userId, SETTINGS_PATH, queryRows);
-    if ("url" in answer) to = answer.url;
-    else if (answer.refused === "not-owner") to = `${SETTINGS_PATH}?error=portal-not-owner`;
-    // No live subscription: a tab left open since it ended. The page says which plan it is now.
-    else to = SETTINGS_PATH;
+    to = whereTo(await openPortal(session.workspaceId, session.userId, BILLING_TAB, queryRows));
   } catch (error) {
     to = billingFailure("manage subscription", error, "portal-failed");
   }

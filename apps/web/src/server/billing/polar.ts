@@ -1,5 +1,6 @@
 import "server-only";
 import { createPolar, errors, webhooks, type models } from "@polar-sh/sdk/2026-10";
+import { planProducts, productSetting, ruling } from "./products";
 import { normalizeWebhook, workspaceOf } from "./webhook";
 import {
   BillingNotConfigured,
@@ -42,9 +43,10 @@ import {
  *    and the SDK accepts both ways, so no signature scheme is written here.
  *  - `OBSTACK_APP_URL` — our own origin, because Polar needs an ABSOLUTE success
  *    URL and this process has no request context when the reporter runs.
- *  - `POLAR_PRODUCT_<PLAN>` — the Polar product behind a plan id, e.g.
- *    `POLAR_PRODUCT_PRO`. The product lives in Polar's catalog, our plan lives
- *    in `plans` (D163), and this mapping is the seam between them; it is env
+ *  - `POLAR_PRODUCT_PRO` and `POLAR_PRODUCT_SCALE` — the Polar product behind a
+ *    plan id. The product lives in Polar's catalog, our plan lives in `plans`
+ *    (D163), and this mapping (`products.ts`) is the seam between them, read both
+ *    ways: which product to sell, and which plan somebody pays for. It is env
  *    rather than a column because the two sides of it differ per environment.
  *
  * The two Polar environments share no state: a sandbox product id or access
@@ -118,6 +120,10 @@ function dateOf(raw: string | null): Date | null {
 /**
  * An entitled subscription, as the plan row keeps it.
  *
+ * The plan is the one of the product it has NOW. Not the one in our metadata, which
+ * is the plan of the first checkout and stays when somebody changes on Polar's page,
+ * and not `pending_update`, which is a change that Polar makes when the month is over.
+ *
  * Polar sets `ends_at` when somebody cancels, and the subscription stays `active`
  * until that day. A `past_due` one has no date to name: its renewal is the payment
  * that failed, and Polar is still trying the card.
@@ -128,15 +134,14 @@ function entitled(subscription: models.Subscription): SubscriptionState {
   const renews = !endsAt && !cancelled && !subscription.pause_at_period_end && status !== "past_due";
   return {
     active: true,
+    planId: planProducts().get(subscription.product_id) ?? null,
+    productId: subscription.product_id ?? null,
     customerId: subscription.customer_id ?? null,
     subscriptionId: subscription.id ?? null,
     renewsAt: renews ? dateOf(periodEnd) : null,
     endsAt,
   };
 }
-
-/** The setting that names a plan's product in Polar's catalog, e.g. `POLAR_PRODUCT_PRO`. */
-export const productSetting = (planId: string) => `POLAR_PRODUCT_${planId.toUpperCase()}`;
 
 /** Seconds. The SDK's own five is short for opening a checkout, where Polar works out tax. */
 const TIMEOUT_S = 10;
@@ -202,17 +207,18 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
       // dashboard. A customer can hold a subscription bought for ANOTHER
       // workspace (`workspaceOf`), so each one is asked whose it is.
       //
-      // We converge to the FIRST entitled one — a workspace has one subscription
-      // at a time on this product — and to `free` if none is, which is also the
-      // answer for a workspace the rail never subscribed.
+      // Both are always asked, and `ruling` picks: a product that we don't know in
+      // the first answer must not hide the plan in the second. With none entitled it
+      // is `free`, which is also the answer for a workspace the rail never subscribed.
+      const live: SubscriptionState[] = [];
       const searches = [{ metadata: { workspace_id: workspaceId } }, { external_customer_id: workspaceId }];
       for (const search of searches) {
         for await (const subscription of client.subscriptions.iterList({ ...search, limit: 100 })) {
           if (workspaceOf(subscription) !== workspaceId) continue;
-          if (ENTITLED_STATUS.has(subscription.status)) return entitled(subscription);
+          if (ENTITLED_STATUS.has(subscription.status)) live.push(entitled(subscription));
         }
       }
-      return { active: false, customerId: null, subscriptionId: null };
+      return ruling(live) ?? { active: false, planId: null, customerId: null, subscriptionId: null };
     },
 
     async listLiveSubscriptions(): Promise<LiveSubscription[]> {

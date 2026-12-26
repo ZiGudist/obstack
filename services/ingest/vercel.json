@@ -7,6 +7,7 @@
     { "path": "/cron/evaluate-rules", "schedule": "* * * * *" },
     { "path": "/cron/deliver-alerts", "schedule": "* * * * *" },
     { "path": "/cron/evaluate-slos", "schedule": "*/5 * * * *" },
+    { "path": "/cron/metric-history", "schedule": "*/5 * * * *" },
     { "path": "/cron/retention", "schedule": "17 3 * * *" }
   ]
 }

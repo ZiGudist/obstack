@@ -28,6 +28,20 @@ its export is a partial success that says how many there were and the time of th
 as obstack read it, because the usual cause is seconds or milliseconds where
 OpenTelemetry has nanoseconds.
 
+## Metrics by the minute, for 7 days
+
+obstack stores metrics as one value a minute. On the hosted obstack, and on your own
+install with [telemetry in Postgres](/docs/self-hosting/install#where-the-data-is), those
+are kept for **7 days**. After that, one value for every 15 minutes remains, for the rest
+of your retention. The sum, the average, the highest and the lowest of those 15 minutes
+are still right. In which of the minutes something happened can no longer be seen.
+
+- The free plan keeps 7 days in all, so there every metric is by the minute.
+- Explore and dashboards show up to 24 hours, so nothing changes in them.
+- A server that went quiet more than 7 days ago keeps its page. Its charts then have a
+  point for every 15 minutes, also over an hour or 6 hours.
+- With telemetry in ClickHouse, every minute stays for the whole retention.
+
 ## "Deleted" means two different things at two different times
 
 Both halves, because only stating one of them would be misleading:

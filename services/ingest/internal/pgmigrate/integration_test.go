@@ -383,6 +383,14 @@ func TestThePlanCatalogIsSeededOnceWithTheRuledNumbers(t *testing.T) {
 		}
 	}
 
+	// Scale is Pro with more events and more Explain runs, and nothing else. Its numbers
+	// are in 0026 and the website's tests hold the pages to them.
+	if !queryBool(ctx, t, dsn, `SELECT EXISTS (SELECT 1 FROM plans s JOIN plans p ON p.id = 'pro' WHERE s.id = 'scale' AND s.name = 'Scale'
+		AND s.event_quota > p.event_quota AND s.explain_quota > p.explain_quota AND s.price_usd_month > p.price_usd_month
+		AND s.retention_days = p.retention_days AND s.series_limit = p.series_limit)`) {
+		t.Error("the scale plan row is missing, or is not Pro with more events and more Explain runs")
+	}
+
 	// An install of your own can be on the free plan, and must not get the lower number
 	// of the hosted one, which is set in the hosted database (deploy/vercel/README.md).
 	if !queryBool(ctx, t, dsn, "SELECT bool_and(series_limit = 25000) FROM plans") {
@@ -392,8 +400,8 @@ func TestThePlanCatalogIsSeededOnceWithTheRuledNumbers(t *testing.T) {
 	if _, err := Run(ctx, dsn, pgmigrations.FS); err != nil {
 		t.Fatalf("second Run: %v", err)
 	}
-	if got := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); got != 2 {
-		t.Errorf("plans holds %d rows after two runs, want the 2 seeded ones — a re-applied seed duplicates the catalog", got)
+	if got := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); got != 3 {
+		t.Errorf("plans holds %d rows after two runs, want the 3 seeded ones — a re-applied seed duplicates the catalog", got)
 	}
 }
 

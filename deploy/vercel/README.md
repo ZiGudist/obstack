@@ -44,7 +44,9 @@ rules every minute, even when there are none, so Neon never suspends it. At 0.25
 CU that is about 183 CU-hours a month, more than the 100 of Neon's Free plan (its
 pricing page, December 2026), so this needs a paid plan. Check the storage too: a
 million spans and a million log lines take about 1.7 GB, metrics come on top, and
-rows stay for as many days as the workspace's plan keeps them.
+rows stay for as many days as the workspace's plan keeps them. Of a metric that is a
+value for each quarter of an hour. Its minutes stay for 7 days on every plan, or fewer
+where the plan has fewer.
 
 **2. Migrations.** Nothing on Vercel applies them. Put these names, with their
 values, in a file outside the repo that only you can read, here
@@ -76,9 +78,10 @@ docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -
 
 It must print `free | 3000`, and is in force within a minute, without a restart.
 Metrics have no monthly quota, so this number is all that bounds what a free workspace
-stores: 25,000 series with a point a minute are about 68 GB in its 7 days. No
-migration sets it, because an install of your own can have a `free` plan as well and
-keeps 25,000. The website says 3,000, and a test reads the number from here.
+stores: 25,000 series with a point a minute are about 68 GB in its 7 days, and what the
+charts of longer times read adds about 10 GB. No migration sets it, because an install
+of your own can have a `free` plan as well and keeps 25,000. The website says 3,000, and
+a test reads the number from here.
 
 **3. Revoke the public key.** The migrations create an API key, `ok_dev_local`,
 that is printed in this repo.
@@ -108,7 +111,10 @@ Step 7 checks it. Add these to **Production** only, then deploy:
 | `OBSTACK_VERCEL_DRAIN_SECRET` | optional: the signature secret of a Vercel log drain |
 
 Check that the function's maximum duration is 300 seconds, the default. The
-retention job may use 270.
+retention job and the one that fills the metrics' history may use 270.
+
+Ingest makes a table for each day of metrics and drops it when it is over. So the user
+in its string must own the tables: take the one that ran the migrations.
 
 **5. The web app project.** Set, next to what it already has:
 
@@ -121,7 +127,7 @@ retention job may use 270.
 | `BETTER_AUTH_URL`, `OBSTACK_APP_URL` | both `https://app.obstack.dev` |
 | `OBSTACK_BILLING_MODE` | `polar`. Never `fake` or `polar-sandbox` in production |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar, see **Payment** below |
-| `POLAR_PRODUCT_PRO` | the id of the Pro plan's product in Polar. It is not a secret |
+| `POLAR_PRODUCT_PRO`, `POLAR_PRODUCT_SCALE` | the ids of the two plans' products in Polar, two different ones. They are not secret |
 | `CRON_SECRET` | another new value, for the job that reports usage and checks the plans |
 | `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
 | `OBSTACK_PUBLIC_MCP_ENDPOINT` | `https://app.obstack.dev/mcp`, with the `/mcp`. Without it the app tells people to connect to `http://localhost:3000/mcp` |
@@ -130,13 +136,23 @@ Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
 
-**Payment.** Until all three `POLAR_*` settings are there, the app shows no Upgrade
-button and says that Pro isn't open for payment yet. Set them, redeploy, and the button
-appears. In [Polar](https://polar.sh), in the organisation's own dashboard:
+**Payment.** Until the token and the webhook secret are there, the app shows no Upgrade
+button and says that the plans aren't open for payment yet. A plan whose product isn't
+set has no button either, and closes no other plan. Set them, redeploy, and the buttons
+appear. In [Polar](https://polar.sh), in the organisation's own dashboard:
 
-1. One product, recurring every month, with one fixed price: what `plans` says Pro
-   costs. Any live subscription of the organisation puts its workspace on Pro, so do not
-   sell anything else there.
+1. One product for each paid plan, recurring every month, with one fixed price: what
+   `plans` says that plan costs. The product of a live subscription decides the plan, so
+   a workspace that pays for any other product gets none: its plan stays as it is and the
+   log says so. Both products need the visibility `public`, because the customer's page
+   offers no others.
+
+   In the organisation's settings, one subscription per customer (no multiple
+   subscriptions), and customers may change their plan themselves, prorated on the next
+   invoice. That is how a workspace goes from Pro to Scale and back: the app sends the
+   owner to that page and never opens a second checkout. The website and `/terms` say
+   that the new plan counts at once and that the difference is on the next invoice, so
+   change these settings and those pages together.
 2. An organisation access token with these scopes and no others:
 
    | scope | what for |
@@ -168,11 +184,12 @@ Webhooks can stop: Polar switches an endpoint off after ten failures in a row. S
 job that reports usage also compares every plan with Polar's list of live subscriptions,
 at minute 0 and minute 30 of each hour, and puts right what differs. While nothing
 differs that is one request to Polar per hundred subscriptions, and no line in the log.
-It takes Pro away only when Polar says that the very subscription has ended. So a wrong
+It finds a change between Pro and Scale too. It takes a paid plan away only when Polar
+says that the very subscription has ended. So a wrong
 or expired token changes nobody's plan, and neither does an outage. A plan that you gave by
 hand, without a subscription, is left alone.
 
-A refund does not end a subscription. To take Pro away with it, cancel the subscription
+A refund does not end a subscription. To take the plan away with it, cancel the subscription
 in Polar as well, immediately and not at the end of the period.
 
 To prove to Google Search Console that the website is yours, choose its **HTML tag**
@@ -217,7 +234,7 @@ is not `fra1`, set the function region (step 4) and redeploy. Before it come the
 regions your request passed, which can differ if you are far from Frankfurt.
 
 The log line is in the web app the moment the `200` arrives. Then run each of the
-four jobs once from the project's Cron Jobs settings. All must answer `200`.
+five jobs once from the project's Cron Jobs settings. All must answer `200`.
 
 ## Limits
 
@@ -244,6 +261,16 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   are much older. The first export after each start would then count the server's
   whole history. The files in `deploy/collector/connectors` prevent it with
   `cumulative_to_delta`.
+- **A chart of more than a week has a value for each quarter of an hour**, and none by
+  the minute. `/cron/metric-history` makes these values every 5 minutes. If it stops,
+  charts read the minutes and get slower, and no minute is deleted until it has caught
+  up: watch the storage then. A point that comes late changes its quarter of an hour at
+  the next run, up to 90 days back.
+- **An alert rule on 30 minutes or an hour of a metric sees a late point later.** It reads
+  values of five minutes, which the same job makes, and the minutes only at both ends. A
+  point that arrives 5 minutes late or more can miss the first of these, and counts from
+  the job's next run on. Rules on a shorter window, and those on the last value, count it
+  at once.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.
@@ -275,23 +302,58 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
      nothing else would stop you. **This goes first.** Ingest writes the column that
      `telemetrymigrations/0006_span_environment.sql` adds, for example, and answers
      every export of spans with `503` until that has run.
+
+     `0026_scale_plan` is the exception, see **Adding Scale** below.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
+
+  The ingest that is still running, or that you go back to, works on the new tables. One
+  from before `0005_metric_days.sql` does not fill the metrics' history, so what it
+  deletes at night is only what was filled before, and minutes pile up: do not leave it
+  for days. The migration reads the table of minutes once, and exports wait meanwhile: a
+  fraction of a second for each GB in memory, and some 6 seconds for each GB that comes
+  from a disk while metrics are arriving. An export that waits too long gets a `503`, and
+  its sender tries again. If it says `lock timeout`, somebody was reading for long: run it
+  again.
+- **Adding Scale to a site that sells Pro already.** In this order, once:
+  1. In Polar, make the product for Scale as **Payment** in step 5 says, but not
+     `public` yet. The customer's page offers a public product at once, and an older web
+     app takes any subscription for Pro.
+  2. Set `POLAR_PRODUCT_SCALE` on the web app project. A build made before that doesn't
+     have it: redeploy.
+  3. Put the web app live. It shows no Scale yet, because the plan isn't in the database.
+  4. Make the product `public` in Polar.
+  5. Apply `0026_scale_plan`: step 2 above, from the merged commit. An older web app
+     would show "Upgrade to Scale" from the row alone and could not sell it, so this
+     comes after step 3. Then look at the row:
+
+     ```bash
+     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
+     ```
+
+     It must print three plans, and `free` still with a `series_limit` of 3000. From now
+     on the settings offer Scale.
+  6. Put the website live. Its pages tell people to press "Upgrade to Scale".
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in
   `services/ingest`. When it can't tell, it builds. So the newest ingest build can
   be from an older commit than the web app's, and that is right.
 - **Change the password.** Reset it in Neon, change `OBSTACK_POSTGRES_DSN` in both
   projects, redeploy. Between the two, exports get `503` and nobody can sign in.
-- **Logs worth an alert:** `export not stored`, `cron tick failed`, and `usage counts
-  not written` (with telemetry in Postgres, only counts that are never billed).
+- **Logs worth an alert:** `export not stored`, `cron tick failed`, `metric retention
+  failed` (a day of metrics stayed, and the storage grows), and `usage counts not
+  written` (with telemetry in Postgres, only counts that are never billed).
   In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
   row Polar switches the endpoint off), `names no workspace` (somebody has a
   subscription that changed no plan) and `plan check`. That one never logs when all is
   well: `corrected` means that a webhook didn't come, or not yet, `could not` that
   Polar or Postgres didn't answer, `left` that Polar doesn't know a subscription that
   pays for a plan here, and `gives nobody a plan` that somebody pays for a workspace
-  that is gone or was never named.
+  that is gone or was never named. `changed no plan` and `pay for something else` mean
+  that a live subscription is for a product in neither `POLAR_PRODUCT_PRO` nor
+  `POLAR_PRODUCT_SCALE`, or for a plan that isn't in the database yet: that workspace
+  keeps the plan it had.
   **Search for the text, not the level:** Vercel files ingest's ERROR lines as level
   info, so a filter on errors finds none of them.
 

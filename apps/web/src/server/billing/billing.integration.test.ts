@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, mock, test } from "node:test";
-import { getPool, queryRows, withTransaction } from "@/server/postgres";
+import { getPool, queryRows, withTransaction, type QueryRows } from "@/server/postgres";
+import { changePlan } from "./change";
 import { fakeBilling } from "./fake";
 import { checkPlans } from "./plan-check";
 import { subscriptionDates } from "./portal";
-import { applyWebhook, convergePlan } from "./reconcile";
-import type { BillingClient, LiveSubscription, SubscriptionState } from "./types";
+import { applyWebhook, convergePlan, reconcileCheckout } from "./reconcile";
+import type { BillingClient, LiveSubscription, PaidPlan, SubscriptionState } from "./types";
 
 // run with: OBSTACK_TEST_POSTGRES_DSN=postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack \
 //           npm test --workspace apps/web
@@ -40,6 +41,7 @@ const planOf = async (workspaceId: string) =>
 const JAN_25 = new Date("2027-01-25T21:14:03.123Z");
 const paid = (workspaceId: string, dates: Partial<SubscriptionState> = {}): SubscriptionState => ({
   active: true,
+  planId: "pro",
   customerId: `cus_${workspaceId}`,
   subscriptionId: `sub_${workspaceId}`,
   ...dates,
@@ -61,7 +63,7 @@ test("the settings page reads its dates from our own row, as they last were at P
     assert.deepEqual(await subscriptionDates(ws, queryRows), { renewsAt: null, endsAt: JAN_25 }, "cancelled");
     assert.equal(await planOf(ws), "pro", "and still in the month that is paid");
 
-    await convergePlan(ws, answering({ active: false, customerId: null, subscriptionId: null }));
+    await convergePlan(ws, answering({ active: false, planId: null, customerId: null, subscriptionId: null }));
     assert.equal(await subscriptionDates(ws, queryRows), null, "ended");
     assert.equal(await planOf(ws), "free");
   });
@@ -77,9 +79,6 @@ test("a delivery about a deleted workspace is taken, and writes nothing", { skip
         consumed: "plan",
         type: "subscription.updated",
         workspaceId: gone,
-        planId: "pro",
-        customerId: "cus_gone",
-        subscriptionId: "sub_gone",
       },
       query,
       answering(paid(gone)),
@@ -90,7 +89,7 @@ test("a delivery about a deleted workspace is taken, and writes nothing", { skip
 
 // ---- the plan check -----------------------------------------------------------
 
-const NOTHING: SubscriptionState = { active: false, customerId: null, subscriptionId: null };
+const NOTHING: SubscriptionState = { active: false, planId: null, customerId: null, subscriptionId: null };
 
 /**
  * Polar with these live subscriptions, by workspace, and these ended ones. It counts
@@ -274,5 +273,127 @@ test("when workspace after workspace fails, the run gives up until the next one"
     );
     assert.equal(asked.length, 4, "the list, and three workspaces");
     assert.match(lines[0], /could not check 3, which keep their plan/);
+  });
+});
+
+// ---- three plans --------------------------------------------------------------
+
+const on = (workspaceId: string, planId: PaidPlan | null, dates: Partial<SubscriptionState> = { renewsAt: JAN_25 }) =>
+  paid(workspaceId, { planId, productId: `prod_${planId ?? "unknown"}`, ...dates });
+
+/** What `console.error` got while `run` ran, beside what it answered. */
+async function logging<T>(run: () => Promise<T>): Promise<{ result: T; lines: string[] }> {
+  const spy = mock.method(console, "error", () => {});
+  try {
+    const result = await run();
+    return { result, lines: spy.mock.calls.map((call) => String(call.arguments[0])) };
+  } finally {
+    spy.mock.restore();
+  }
+}
+
+test("a move between Pro and Scale that no webhook told us of is found, in both directions", { skip }, async () => {
+  await withWorkspaces(1, async (ws) => {
+    await convergePlan(ws, answering(on(ws, "pro")));
+    for (const [from, to] of [["pro", "scale"], ["scale", "pro"]] as const) {
+      const { asked, billing } = polarWith({ [ws]: on(ws, to) });
+      const { lines } = await check(billing, ws);
+      assert.equal(await planOf(ws), to);
+      assert.equal(lines.length, 1);
+      assert.match(lines[0], new RegExp(`corrected 1: "${ws}" from ${from} to ${to}\\.`));
+
+      asked.length = 0;
+      assert.deepEqual(await check(billing, ws), { live: 1, corrected: 0, lines: [] });
+      assert.deepEqual(asked, ["list"]);
+    }
+  });
+});
+
+test("a live subscription that is no plan here never changes the plan a workspace has", { skip }, async () => {
+  await withWorkspaces(3, async (free, pro, scale) => {
+    await convergePlan(pro, answering(on(pro, "pro")));
+    await convergePlan(scale, answering(on(scale, "scale")));
+    const ids = [free, pro, scale];
+    const before = await Promise.all(ids.map(rowOf));
+    assert.deepEqual(before.map((row) => row?.plan_id), [undefined, "pro", "scale"]);
+
+    // A bell, somebody coming back from paying, and the clock.
+    for (const ws of ids) {
+      const billing = answering(on(ws, null));
+      const bell = await logging(() =>
+        withTransaction((query) => applyWebhook({ consumed: "plan", type: "subscription.updated", workspaceId: ws }, query, billing)),
+      );
+      assert.equal(bell.lines.length, 1);
+      assert.match(bell.lines[0], new RegExp(`changed no plan: "sub_${ws}" of "${ws}" is for the product "prod_unknown"`));
+      const back = await logging(() =>
+        withTransaction((query) =>
+          reconcileCheckout("chk_1", ws, query, { ...billing, getCheckout: async () => ({ status: "succeeded", workspaceId: ws }) }),
+        ),
+      );
+      assert.deepEqual(back.result, { applied: false });
+    }
+    const { lines, corrected } = await check(polarWith(Object.fromEntries(ids.map((ws) => [ws, on(ws, null)]))).billing, ...ids);
+    assert.equal(corrected, 0);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^\[billing\] plan check left 3 on the plan they have, and they pay for something else: "sub_ws_bill_/);
+    assert.deepEqual(await Promise.all(ids.map(rowOf)), before);
+
+    // Once that subscription is over, the plan is too.
+    await check(polarWith({}, [`sub_${scale}`]).billing, scale);
+    assert.equal(await planOf(scale), "free");
+  });
+});
+
+test("a paid plan whose row isn't in the database yet is no 500, and leaves the plan as it was", { skip }, async () => {
+  // Somebody can move to Scale on Polar's page between the release and migration 0026.
+  // The plan here is one that no database has, so the shared row of Scale is left alone.
+  await withWorkspaces(1, async (ws) => {
+    await convergePlan(ws, answering(on(ws, "pro")));
+    const before = await rowOf(ws);
+    const { lines } = await logging(() =>
+      withTransaction((query) =>
+        applyWebhook(
+          { consumed: "plan", type: "subscription.updated", workspaceId: ws },
+          query,
+          answering(on(ws, "not_migrated" as PaidPlan)),
+        ),
+      ),
+    );
+    assert.deepEqual(await rowOf(ws), before);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], new RegExp(`"sub_${ws}" of "${ws}" is for not_migrated, and that plan or that workspace isn't in the database`));
+
+    // Once the row is there, the next check finds it.
+    await check(polarWith({ [ws]: on(ws, "scale") }).billing, ws);
+    assert.equal(await planOf(ws), "scale");
+  });
+});
+
+test("a workspace that pays is never sent to a second checkout, whatever it asks for", { skip }, async () => {
+  await withWorkspaces(1, async (ws) => {
+    // Who asks is answered here: other tests count the rows of the members' table while
+    // this one runs. The plan rows are the real ones.
+    const as = (role: string) =>
+      (async (sql: string, params: unknown[]) => {
+        if (!sql.includes('"member"')) return queryRows(sql, params);
+        return [{ role, polar_customer_id: (await rowOf(ws))?.polar_customer_id ?? null }];
+      }) as QueryRows;
+    /** The rail with this subscription. It has a portal, and to open a checkout is the failure. */
+    const rail = (state: SubscriptionState): BillingClient => ({
+      ...answering(state),
+      createCheckout: async () => assert.fail("a second checkout"),
+      createPortalSession: async () => ({ url: "https://polar.sh/portal/x" }),
+    });
+    const press = (planId: PaidPlan, state: SubscriptionState, role = "owner") =>
+      changePlan({ workspaceId: ws, userId: "user_1", planId, returnPath: "/app/settings" }, as(role), rail(state));
+    const portal = { url: "https://polar.sh/portal/x" };
+    // Our row says free: neither the return nor the webhook reached us.
+    assert.deepEqual(await press("pro", on(ws, "pro")), { refused: "on-it" });
+    assert.equal(await planOf(ws), "pro", "and it is put right on the way");
+    assert.deepEqual(await press("scale", on(ws, "pro")), portal);
+    assert.deepEqual(await press("scale", on(ws, "pro", { endsAt: JAN_25 })), portal, "cancelled, but still paid for");
+    assert.deepEqual(await press("pro", on(ws, "scale")), portal);
+    assert.deepEqual(await press("scale", on(ws, "pro"), "member"), { refused: "not-owner" });
+    assert.deepEqual((await logging(() => press("scale", on(ws, null)))).result, { refused: "unknown-product" });
   });
 });

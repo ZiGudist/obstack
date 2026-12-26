@@ -30,7 +30,7 @@ test("a mistyped password or the way to the other form does not lose it", () => 
   }
 });
 
-test("both links under Pro on /pricing lead to the upgrade, which is the first thing on its tab", () => {
+test("both links under a paid plan on /pricing lead to the upgrade, which is the first thing on its tab", () => {
   const asked = [...source("app/pricing/page.tsx").matchAll(/appHref\("([^"?]+)\?next=([^"]*)"\)/g)];
   assert.deepEqual(asked.map(([, form]) => form), ["/signup", "/login"]);
   for (const [, , name] of asked) assert.ok(afterSignIn(name), `/pricing asks for "${name}", which is not on the list`);

@@ -25,6 +25,14 @@ export interface MetricCatalogEntry {
 /** Widths below; extensible at M6 without a schema change. */
 export type MetricRange = "1h" | "6h" | "24h";
 
+/**
+ * How long the Postgres store keeps metrics by the minute, on every plan. What is older
+ * is one value for `METRIC_HISTORY_MINUTES`, for as long as the plan keeps data. ingest
+ * deletes the minutes; ClickHouse keeps them for the plan's days.
+ */
+export const METRIC_MINUTES_KEPT_DAYS = 7;
+export const METRIC_HISTORY_MINUTES = 15;
+
 /** Validity by type: gauge -> avg|min|max|last; sum -> sum|rate; histogram -> pXX|avg. */
 export type MetricAgg = "avg" | "min" | "max" | "last" | "sum" | "rate" | "p50" | "p90" | "p95" | "p99";
 

@@ -23,12 +23,8 @@ import (
 // range. Summaries are cut on the day of their latest span start, which has no
 // index; min_start never exceeds it and narrows the search.
 //
-// The order matters for the two metric tables. A series row stays for as long as it has
-// points, because a point without one could be neither read nor found here again.
-// So the points of a series that has left the window go first, all of them.
-// OFFSET 0 keeps the search for them a lookup per series. As a join, stale statistics
-// made it read all points of the workspace for each one.
-// The telemetry schema's own counter baselines come last.
+// The metrics are not here: they go by the day (metrics.go). The telemetry schema's own
+// counter baselines come last.
 var telemetryDeletes = append([]pgDelete{
 	{"spans", `DELETE FROM telemetry.spans WHERE ctid = ANY (ARRAY(
 		SELECT ctid FROM telemetry.spans
@@ -39,21 +35,6 @@ var telemetryDeletes = append([]pgDelete{
 	{"trace_summaries", `DELETE FROM telemetry.trace_summaries WHERE ctid = ANY (ARRAY(
 		SELECT ctid FROM telemetry.trace_summaries
 		 WHERE workspace_id = $1 AND min_start < telemetry.utc_day_start($2) AND max_start < telemetry.utc_day_start($2) LIMIT 5000))`},
-	{"metric_points_1m", `DELETE FROM telemetry.metric_points_1m WHERE ctid = ANY (ARRAY(
-		SELECT old.id
-		  FROM telemetry.metric_series s
-		 CROSS JOIN LATERAL (
-			SELECT p.ctid AS id FROM telemetry.metric_points_1m p
-			 WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash
-			   AND p.bucket < CASE WHEN s.last_seen < telemetry.seconds_ago($2::bigint * 86400)
-			                       THEN telemetry.seconds_ago($2::bigint * 86400) ELSE telemetry.utc_day_start($2) END
-			 LIMIT 5000) old
-		 WHERE s.workspace_id = $1 LIMIT 5000))`},
-	{"metric_series", `DELETE FROM telemetry.metric_series WHERE ctid = ANY (ARRAY(
-		SELECT s.ctid FROM telemetry.metric_series s
-		 WHERE s.workspace_id = $1 AND s.last_seen < telemetry.seconds_ago($2::bigint * 86400)
-		   AND NOT EXISTS (SELECT 1 FROM telemetry.metric_points_1m p WHERE p.workspace_id = s.workspace_id AND p.series_hash = s.series_hash OFFSET 0)
-		 LIMIT 5000))`},
 }, counterDeletes("telemetry.")...)
 
 // counterDeletes drops the baselines of counters that have stopped, from the schema
@@ -86,10 +67,8 @@ WITH RECURSIVE
   l AS (SELECT min(workspace_id) AS id FROM telemetry.logs
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.logs WHERE workspace_id > l.id) FROM l WHERE l.id IS NOT NULL),
   t AS (SELECT min(workspace_id) AS id FROM telemetry.trace_summaries
-        UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.trace_summaries WHERE workspace_id > t.id) FROM t WHERE t.id IS NOT NULL),
-  m AS (SELECT min(workspace_id) AS id FROM telemetry.metric_series
-        UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.metric_series WHERE workspace_id > m.id) FROM m WHERE m.id IS NOT NULL)
-SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t UNION SELECT id FROM m
+        UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.trace_summaries WHERE workspace_id > t.id) FROM t WHERE t.id IS NOT NULL)
+SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t
                 UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL`
 
 // counterWorkspacesSQL is telemetryWorkspacesSQL where the telemetry is in ClickHouse,

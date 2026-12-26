@@ -29,6 +29,7 @@ type sender struct {
 // seedSenders writes one metric as these series sent it.
 func seedSenders(ctx context.Context, t *testing.T, store *telemetrytest.Store, workspace, metric string, senders ...sender) {
 	t.Helper()
+	now := storeNow(ctx, t, store)
 	first := rand.Uint64N(1 << 40)
 	for i, s := range senders {
 		hash := first + uint64(i)
@@ -43,8 +44,8 @@ func seedSenders(ctx context.Context, t *testing.T, store *telemetrytest.Store, 
 			}
 			if _, err := store.PG.Exec(ctx, `
 				INSERT INTO telemetry.metric_series (workspace_id, series_hash, last_seen, type, name, unit, service, attributes)
-				VALUES ($1, $2, telemetry.seconds_ago($3::int * 60), 'gauge', $4, '1', '', $5)`,
-				workspace, int64(hash), last, metric, attributes); err != nil {
+				VALUES ($1, $2, ($6::bigint - $3::int * 60) * 1000000000, 'gauge', $4, '1', '', $5)`,
+				workspace, int64(hash), last, metric, attributes, now); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -53,13 +54,13 @@ func seedSenders(ctx context.Context, t *testing.T, store *telemetrytest.Store, 
 				_, err = store.PG.Exec(ctx, `
 					INSERT INTO telemetry.metric_points_1m (workspace_id, series_hash, bucket, sum_delta, points,
 						gauge_min, gauge_max, gauge_last, gauge_last_at, h_sum, h_count, bounds, hist_counts)
-					SELECT $1, $2, telemetry.interval_start(telemetry.seconds_ago(m * 60), 1), 0.5, 1, 0.5, 0.5, 0.5, 1, 0, 0, '{}', '{}'
-					  FROM generate_series($3::int, $4::int, $5::int) m`, workspace, int64(hash), r.from, r.to, r.every)
+					SELECT $1, $2, telemetry.interval_start(($6::bigint - m * 60) * 1000000000, 1), 0.5, 1, 0.5, 0.5, 0.5, 1, 0, 0, '{}', '{}'
+					  FROM generate_series($3::int, $4::int, $5::int) m`, workspace, int64(hash), r.from, r.to, r.every, now)
 			} else {
 				err = store.CH.Exec(ctx, `
 					INSERT INTO obstack.metric_points (workspace_id, name, type, unit, service, series_hash, timestamp, value, attributes)
-					SELECT ?, ?, 'gauge', '1', '', ?, now() - arrayJoin(range(?, ? + 1, ?)) * 60, 0.5, ?`,
-					workspace, metric, hash, r.from, r.to, r.every, s.labels)
+					SELECT ?, ?, 'gauge', '1', '', ?, fromUnixTimestamp(?) - arrayJoin(range(?, ? + 1, ?)) * 60, 0.5, ?`,
+					workspace, metric, hash, now, r.from, r.to, r.every, s.labels)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -151,8 +152,9 @@ func TestTwoHundredServersThatStopAreOneMessage(t *testing.T) {
 	store.Forget(t, f.workspace)
 	const servers = 200
 	// A day of 200 servers in one statement takes a small ClickHouse more memory than it has.
+	now := storeNow(ctx, t, store)
 	for from, to := 8, int(inMinutes(historyOf))+20; from < to; from += 200 {
-		seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, from, min(from+199, to))
+		seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, now, from, min(from+199, to))
 	}
 	rule := f.seedRule(ctx, t, "Disk", `{"source":"metric","metric":"disk","type":"gauge","agg":"last","window":"5m","op":">","threshold":1000,"filters":{},"groupBy":["host.name"],"onNoData":"alert"}`,
 		"critical", f.seedChannel(ctx, t, "hook", notify.KindWebhook, in.URL, true))
@@ -172,7 +174,7 @@ func TestTwoHundredServersThatStopAreOneMessage(t *testing.T) {
 		t.Errorf("%d are told of, want %d", got, servers)
 	}
 	deliver()
-	seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, 0, 1)
+	seedServersThatSent(ctx, t, store, f.workspace, "disk", servers, 1, storeNow(ctx, t, store), 0, 1)
 	said = append(said, "Disk (server-200, server-199, server-198 and 197 more): resolved")
 	wantTitles(t, "all are back", f.minutes(ctx, t, ev, rule, 1), said...)
 	f.wantFiring(ctx, t, "all are back", rule)

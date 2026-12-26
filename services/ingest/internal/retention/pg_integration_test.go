@@ -415,22 +415,15 @@ func TestOldSeriesAreNotJoinedToThePoints(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	store := telemetrytest.Open(t)
-	for _, d := range telemetryDeletes {
-		if d.table != "metric_series" {
-			continue
-		}
-		rows, err := store.PG.Query(ctx, "EXPLAIN "+d.sql, "ws_ret_plan", int32(30))
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if text := strings.Join(plan, "\n"); strings.Contains(text, "Join") || !strings.Contains(text, "SubPlan") {
-			t.Errorf("the plan joins the two tables:\n%s", text)
-		}
-		return
+	rows, err := store.PG.Query(ctx, "EXPLAIN "+metricSeriesDelete.sql, "ws_ret_plan", int32(30))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("metric_series is not swept")
+	plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.Join(plan, "\n"); strings.Contains(text, "Join") || strings.Count(text, "SubPlan") < 3 {
+		t.Errorf("the plan joins the series to a table of points:\n%s", text)
+	}
 }

@@ -14,20 +14,23 @@ import "server-only";
  * `runReporterOnce` and `checkPlansWhenDue` are out for the cron route, which does
  * the reporter's two jobs where no process stays awake for an interval.
  */
-export { billingMode, createBillingClient, getBilling, paymentsOpen } from "./client";
+export { changePlan } from "./change";
+export type { PlanChange, PlanRequest } from "./change";
+export { billingMode, createBillingClient, getBilling, openPlans } from "./client";
 export { openPortal, subscriptionDates } from "./portal";
 export type { SubscriptionDates } from "./portal";
 export { applyWebhook, convergePlan, reconcileCheckout, reconcileCheckoutReturn, setWorkspacePlan } from "./reconcile";
 export type { ReconcileResult } from "./reconcile";
 export { checkPlansWhenDue } from "./plan-check";
 export { metersUsage, runReporterOnce, startUsageReporter } from "./reporter";
-export { BillingNotConfigured, CHECKOUT_RETURN_PARAM, PLAN_FREE, PLAN_PRO, UnknownCheckout } from "./types";
+export { BillingNotConfigured, CHECKOUT_RETURN_PARAM, PAID_PLANS, PLAN_FREE, UnknownCheckout } from "./types";
 export type {
   BillingClient,
   BillingMode,
   CheckoutRequest,
   CheckoutState,
   CreatedCheckout,
+  PaidPlan,
   UsageEvent,
   UsageIngestResult,
   WebhookEvent,

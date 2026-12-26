@@ -63,6 +63,7 @@ export function serverHref(name: string, range: ServerRange = DEFAULT_SERVER_RAN
 /** The points of every chart: one grid, so that the same place in two charts is the same moment. */
 export interface ServerWindow {
   range: ServerRange;
+  /** The range's own, or more where the store has only wider points left. */
   bucketMinutes: number;
   /** Where each point starts, in seconds since the epoch. */
   at: number[];
@@ -70,8 +71,11 @@ export interface ServerWindow {
   untilS: number;
 }
 
-export function serverWindow(range: ServerRange, untilS: number): ServerWindow {
-  const { bucketMinutes, points } = SERVER_RANGES[range];
+/** `keptMinutes` is how wide the narrowest points are that the store has of that time. */
+export function serverWindow(range: ServerRange, untilS: number, keptMinutes = 1): ServerWindow {
+  const own = SERVER_RANGES[range];
+  const bucketMinutes = Math.max(own.bucketMinutes, keptMinutes);
+  const points = (own.points * own.bucketMinutes) / bucketMinutes;
   const step = bucketMinutes * 60;
   const last = Math.floor((untilS - 1) / step) * step;
   return { range, bucketMinutes, at: Array.from({ length: points }, (_, i) => last - (points - 1 - i) * step), untilS };

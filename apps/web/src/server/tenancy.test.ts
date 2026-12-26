@@ -195,7 +195,8 @@ for (const { store } of STORES) test(`every read the query layer issues is scope
   const cases: [string, number, (ch: ScopedClickHouse) => Promise<unknown>][] = [
     // trace detail reads four statements: summary, spans, solid logs, nearby logs
     ["queryTrace", 4, (ch) => queryTrace(ch, "t1")],
-    ["queryTraceSearch", 2, (ch) => queryTraceSearch(ch, { q: "needle" })],
+    // the page and the total; past the last page, because Postgres counts on the page while it has a row
+    ["queryTraceSearch", 2, (ch) => queryTraceSearch(ch, { q: "needle", page: 2 })],
     // sent for a page that has a trace without a root, and only for that trace
     ["withRoots", 1, (ch) => withRoots(ch, [ROOTLESS, SUMMARY_ROW])],
     // the lines, the filters, and then the servers

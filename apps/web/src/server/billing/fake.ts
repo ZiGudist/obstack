@@ -115,7 +115,8 @@ export const fakeBilling: BillingClient = {
     checkouts.set(checkoutId, { status: "succeeded", workspaceId: request.workspaceId });
     // A completed fake checkout means Polar created the subscription: the rail's
     // present state for this workspace is now an entitled subscription, which is
-    // what `getSubscriptionState` will answer and convergence will write as pro.
+    // what `getSubscriptionState` will answer and convergence will write, with the
+    // plan that was bought: the fake's product is the plan itself.
     // The subscription id lives HERE and only here (D194): the checkout never
     // carries one, so CI and the drive cannot assert a value production yields
     // only on the subscription.
@@ -123,6 +124,7 @@ export const fakeBilling: BillingClient = {
     renewsAt.setUTCMonth(renewsAt.getUTCMonth() + 1);
     subscriptions.set(request.workspaceId, {
       active: true,
+      planId: request.planId,
       customerId: `cus_${request.workspaceId}`,
       subscriptionId: fakeId("sub"),
       renewsAt,
@@ -141,7 +143,7 @@ export const fakeBilling: BillingClient = {
   },
 
   async getSubscriptionState(workspaceId: string): Promise<SubscriptionState> {
-    return subscriptions.get(workspaceId) ?? { active: false, customerId: null, subscriptionId: null };
+    return subscriptions.get(workspaceId) ?? { active: false, planId: null, customerId: null, subscriptionId: null };
   },
 
   async listLiveSubscriptions(): Promise<LiveSubscription[]> {

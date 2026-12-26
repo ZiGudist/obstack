@@ -28,6 +28,7 @@ delete process.env.POLAR_WEBHOOK_SECRET;
 
 /**
  * A recording `queryRows`: every statement and its bindings, and no database.
+ * An UPSERT answers the plan it wrote, as Postgres does.
  * `plans` narrows to the `workspace_plans` UPSERTs — convergence takes a
  * `pg_advisory_xact_lock` before it writes, so the lock `SELECT` is a call too,
  * and "which plan did we write" is a question about the writes alone.
@@ -36,7 +37,7 @@ function recorder() {
   const calls: { sql: string; params: unknown[] }[] = [];
   const query = async <Row>(sql: string, params: unknown[] = []): Promise<Row[]> => {
     calls.push({ sql, params });
-    return [];
+    return (sql.includes("INSERT INTO workspace_plans") ? [{ plan_id: params[1] }] : []) as Row[];
   };
   const plans = () => calls.filter((call) => call.sql.includes("workspace_plans"));
   return { calls, plans, query: query as never };
@@ -211,7 +212,7 @@ test("the rail answers free for a workspace it never subscribed (D195)", async (
   // No subscription ⇒ free with both ids nulled, which is the answer a spent
   // bookmark converges to after the revocation that ended its grant.
   const subscription = await fakeBilling.getSubscriptionState("ws_never_subscribed");
-  assert.deepEqual(subscription, { active: false, customerId: null, subscriptionId: null });
+  assert.deepEqual(subscription, { active: false, planId: null, customerId: null, subscriptionId: null });
 });
 
 test("an id the rail never issued is UnknownCheckout, exactly as Polar 404s", async () => {
@@ -278,24 +279,19 @@ test("the consumed set is exactly D169's, and everything else is an ACK", () => 
     data: { id: "sub_1", customer_id: "cus_1", customer: { external_id: "ws_alpha" } },
   });
 
-  // Active in any of its four spellings means pro; the two end states mean
-  // free. `past_due` is the ruled precision: Polar is merchant of record and
-  // owns dunning, so a past-due subscription KEEPS its entitlements and the
-  // revocation that may follow is the cutoff.
+  // Six bells, and none of them says which plan: that is asked of Polar. `past_due`
+  // is the ruled precision: Polar is merchant of record and owns dunning, so a
+  // past-due subscription KEEPS its entitlements and the revocation that may follow
+  // is the cutoff.
   for (const type of [
     "subscription.created",
     "subscription.updated",
     "subscription.active",
     "subscription.uncanceled",
+    "subscription.canceled",
+    "subscription.revoked",
   ]) {
-    const event = normalizeWebhook(subscription(type));
-    assert.equal(event.consumed, "plan", type);
-    assert.equal(event.consumed === "plan" && event.planId, "pro", type);
-  }
-  for (const type of ["subscription.canceled", "subscription.revoked"]) {
-    const event = normalizeWebhook(subscription(type));
-    assert.equal(event.consumed, "plan", type);
-    assert.equal(event.consumed === "plan" && event.planId, "free", type);
+    assert.deepEqual(normalizeWebhook(subscription(type)), { consumed: "plan", type, workspaceId: "ws_alpha" });
   }
   for (const type of [
     "subscription.past_due",
@@ -477,7 +473,7 @@ test("syncPlanFromRail takes the workspace lock BEFORE it writes, and converges 
   const store = recorder();
   const active: BillingClient = {
     ...fakeBilling,
-    getSubscriptionState: async () => ({ active: true, customerId: "cus_x", subscriptionId: "sub_x" }),
+    getSubscriptionState: async () => ({ active: true, planId: "pro", customerId: "cus_x", subscriptionId: "sub_x" }),
   };
 
   const plan = await syncPlanFromRail("ws_lock", store.query, active);
@@ -492,6 +488,7 @@ test("syncPlanFromRail takes the workspace lock BEFORE it writes, and converges 
     ...fakeBilling,
     getSubscriptionState: async () => ({
       active: false,
+      planId: null,
       customerId: "cus_x",
       subscriptionId: "sub_x",
       renewsAt: new Date(),
@@ -527,8 +524,7 @@ test("applyWebhook is the same convergence the return path uses (one definition)
 });
 
 test("applyWebhook is a DOORBELL: it converges to the rail, never the payload (D195)", async () => {
-  // The payload says `pro` with made-up ids — a forged or reordered `active`.
-  // The doorbell ignores all of it and reads the workspace's PRESENT
+  // A forged or reordered `active`. The doorbell reads the workspace's PRESENT
   // subscription, which is revoked, and writes free with both ids nulled. This
   // is why a re-delivered `active` cannot undo a revocation that followed it.
   setFakeSubscription("ws_doorbell", null);
@@ -539,9 +535,6 @@ test("applyWebhook is a DOORBELL: it converges to the rail, never the payload (D
       consumed: "plan",
       type: "subscription.active",
       workspaceId: "ws_doorbell",
-      planId: "pro",
-      customerId: "cus_forged",
-      subscriptionId: "sub_forged",
     },
     store.query,
   );

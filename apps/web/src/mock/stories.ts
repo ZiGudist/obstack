@@ -384,7 +384,7 @@ const slowSpans: Span[] = [
       outputTokens: 9,
       costUsd: 0.0004,
       prompt:
-        'Classify the intent: "How do I set up SSO with Okta? We\'re on the Scale plan."',
+        'Classify the intent: "How do I set up SSO with Okta?"',
       completion: "account",
       finishReason: "stop",
     },
@@ -411,7 +411,7 @@ const slowSpans: Span[] = [
       prompt:
         "Draft a reply about Okta SSO setup. NOTE: knowledge base unavailable — answer from general knowledge only, be honest about limitations.",
       completion:
-        "Hi! Loopwork supports SAML SSO on the Scale plan. In general you'll add Loopwork as a SAML app in Okta, then paste the metadata URL into Loopwork's SSO settings. I don't have our exact setup guide in front of me right now — I'm connecting you with the docs link and can walk you through any step that's unclear.",
+        "Hi! Loopwork supports SAML SSO. In general you'll add Loopwork as a SAML app in Okta, then paste the metadata URL into Loopwork's SSO settings. I don't have our exact setup guide in front of me right now — I'm connecting you with the docs link and can walk you through any step that's unclear.",
       finishReason: "stop",
     },
   }),

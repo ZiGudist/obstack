@@ -31,7 +31,7 @@ import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import type { McpContext } from "@/server/mcp/context";
-import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
+import { searchedRangeMs, TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import type { LogSearchResult } from "@/server/queries/logs";
 import type { ModelTool } from "./model";
 
@@ -162,6 +162,8 @@ function table(key: string, title: string, href: string | null, columns: string[
 }
 
 const hours = (ms: unknown) => (typeof ms === "number" ? ` in the last ${ms < 3_600_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 3_600_000)} hours`}` : "");
+/** The model's own arguments: nothing has checked them yet when the step is named. */
+const searchedMs = ({ rangeMs, q }: Args) => (typeof rangeMs === "number" && typeof q === "string" ? searchedRangeMs(rangeMs, q) : rangeMs);
 const words = (...parts: unknown[]) => parts.filter((part) => typeof part === "string" && part !== "").join(" ");
 
 type Args = Record<string, unknown>;
@@ -171,12 +173,12 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
   query_traces: {
     label: "Searched traces",
     layer: "api",
-    detail: (a) => words(a.status === "error" ? "failed runs" : "runs", a.service && `on ${a.service}`, a.model && `using ${a.model}`, a.q && `matching "${a.q}"`) + hours(a.rangeMs),
+    detail: (a) => words(a.status === "error" ? "failed runs" : "runs", a.service && `on ${a.service}`, a.model && `using ${a.model}`, a.q && `matching "${a.q}"`) + hours(searchedMs(a)),
     panel: (result, a) => {
-      const { traces, total } = result as { traces: Trace[]; total: number };
+      const { traces, total, notes } = result as { traces: Trace[]; total: number; notes?: string[] };
       return table(
         `traces:${JSON.stringify(a)}`,
-        a.status === "error" ? "Failed runs" : "Runs",
+        `${a.status === "error" ? "Failed runs" : "Runs"}${notes ? ", the last 7 days" : ""}`,
         a.status === "error" ? "/app/traces?status=error" : "/app/traces",
         ["Run", "Service", "Started, UTC", "Took", "Cost"],
         traces.map((t) => ({ cells: [t.rootName, t.service, when(t.startedAt), fmtMs(t.durationMs), costCell(t.costUsd, t)], href: `/app/traces/${t.id}`, bad: t.status === "error" })),

@@ -166,6 +166,7 @@ test("the scope the docblocks claim is the scope the page gives this helper", ()
   assert.deepEqual(plans, [
     ["Create your workspace", "/signup"],
     ["Sign up, then upgrade", "/signup?next=billing"],
+    ["Sign up, then upgrade", "/signup?next=billing"],
   ]);
   const buttons = wrapped.length + 1;
   assert.equal(

@@ -1,9 +1,10 @@
 import "server-only";
 import { lockWorkspace, withTransaction, type QueryRows, type TxQuery } from "@/server/postgres";
 import { getBilling } from "./client";
+import { productSetting } from "./products";
 import {
+  PAID_PLANS,
   PLAN_FREE,
-  PLAN_PRO,
   UnknownCheckout,
   type BillingClient,
   type SubscriptionState,
@@ -39,38 +40,49 @@ import {
  *
  * A workspace that was deleted gets no row, and that is no failure. Its foreign key
  * would refuse one, the webhook would answer 500 for as long as Polar retries, and
- * after ten failures in a row Polar switches the endpoint off for every customer.
+ * after ten failures in a row Polar switches the endpoint off for every customer. The
+ * same goes for a plan that the database doesn't have: somebody can move to it on
+ * Polar's page between a release and its migration.
  */
 const UPSERT_PLAN_SQL = `
   INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id, polar_subscription_id, renews_at, ends_at)
-       SELECT id, $2::text, $3::text, $4::text, $5::timestamptz, $6::timestamptz FROM workspaces WHERE id = $1
+       SELECT w.id, p.id, $3::text, $4::text, $5::timestamptz, $6::timestamptz
+         FROM workspaces w, plans p
+        WHERE w.id = $1 AND p.id = $2
   ON CONFLICT (workspace_id) DO UPDATE
           SET plan_id = EXCLUDED.plan_id,
               polar_customer_id = EXCLUDED.polar_customer_id,
               polar_subscription_id = EXCLUDED.polar_subscription_id,
               renews_at = EXCLUDED.renews_at,
               ends_at = EXCLUDED.ends_at,
-              updated_at = now()`;
+              updated_at = now()
+  RETURNING plan_id`;
 
 /**
  * What a reconciliation did, for the RETURN PATH to act on (the webhook ignores
  * it). `applied: true` means the upgrade the checkout was for is now live —
- * convergence landed on `pro`. Everything else is `applied: false`: a refused
- * trigger, or a succeeded checkout whose subscription has since lapsed and
- * converged to free. WHY a refusal happened is a log line at the refusal (D190),
+ * convergence landed on a paid plan. Everything else is `applied: false`: a refused
+ * trigger, a succeeded checkout whose subscription has since lapsed and converged to
+ * free, or one that pays for no plan of ours. WHY a refusal happened is a log line at the refusal (D190),
  * where an operator can see it, rather than a union member no reader branches on.
  */
 export type ReconcileResult = { applied: true; planId: string } | { applied: false };
 
-/** The plan row, as convergence writes it. Answers the plan it is now on. */
+/**
+ * The plan row, as convergence writes it. Answers the plan it is now on, or null when
+ * nothing was written: a live subscription for a product we don't know, or for a plan
+ * or a workspace that isn't in the database. The row then stays exactly as it was.
+ * Such a subscription must never count as Pro, and must never take a paid plan away.
+ */
 export async function setWorkspacePlan(
   workspaceId: string,
   subscription: SubscriptionState,
   query: QueryRows,
-): Promise<string> {
-  const planId = subscription.active ? PLAN_PRO : PLAN_FREE;
+): Promise<string | null> {
+  const planId = subscription.active ? subscription.planId : PLAN_FREE;
+  if (planId === null) return null;
   const paid = subscription.active ? subscription : null;
-  await query(UPSERT_PLAN_SQL, [
+  const written = await query<{ plan_id: string }>(UPSERT_PLAN_SQL, [
     workspaceId,
     planId,
     paid?.customerId ?? null,
@@ -78,14 +90,26 @@ export async function setWorkspacePlan(
     paid?.renewsAt ?? null,
     paid?.endsAt ?? null,
   ]);
-  return planId;
+  return written[0]?.plan_id ?? null;
+}
+
+/** Why a live subscription gave its workspace no plan, for whoever has to look. The ids are quoted, as everywhere here. */
+export function whyNoPlan(workspaceId: string, { planId, productId, subscriptionId }: SubscriptionState): string {
+  const which = `${quoteId(String(subscriptionId))} of ${quoteId(workspaceId)}`;
+  return planId === null
+    ? `${which} is for the product ${quoteId(String(productId))}, which is in none of ${PAID_PLANS.map(productSetting).join(", ")}`
+    : `${which} is for ${planId}, and that plan or that workspace isn't in the database`;
 }
 
 /**
  * Converge a workspace's plan row onto the rail's PRESENT subscription state
  * (D195). This is the one write both triggers reach: read what the customer's
- * subscription is right now, and make the row equal it — active ⇒ `pro` with
- * the subscription's ids, nothing active ⇒ `free` with both ids nulled.
+ * subscription is right now, and make the row equal it — active ⇒ the plan of its
+ * product with the subscription's ids, nothing active ⇒ `free` with both ids nulled.
+ *
+ * Null means that a live subscription is no plan here, and the row is as it was. That
+ * is a line in the log and not an exception: a webhook that answers 500 to it would
+ * answer 500 every time, and ten in a row switch the endpoint off for every customer.
  *
  * Nothing is read from the trigger. A returning checkout id and a re-delivered
  * lifecycle event are DOORBELLS: they say "look again", and looking again reads
@@ -106,9 +130,14 @@ export async function syncPlanFromRail(
   workspaceId: string,
   query: TxQuery,
   billing: BillingClient = getBilling(),
-): Promise<string> {
+): Promise<string | null> {
   await lockWorkspace(query, workspaceId);
-  return setWorkspacePlan(workspaceId, await billing.getSubscriptionState(workspaceId), query);
+  const now = await billing.getSubscriptionState(workspaceId);
+  const planId = await setWorkspacePlan(workspaceId, now, query);
+  if (now.active && planId === null) {
+    console.error(`[billing] a live subscription changed no plan: ${whyNoPlan(workspaceId, now)}`);
+  }
+  return planId;
 }
 
 /**
@@ -195,11 +224,11 @@ export async function reconcileCheckout(
   // plan the workspace is on is the subscription's present state, not this
   // object, so converge to it. `applied` is the RETURN PATH's answer and means
   // "the upgrade this checkout was for is now live": true only when convergence
-  // landed on `pro`. A succeeded checkout whose subscription has since been
+  // landed on a paid plan. A succeeded checkout whose subscription has since been
   // revoked converges to free and reports `applied: false` — the spent bookmark
   // gets the "unchanged" notice, not a false "upgraded" (B2-1).
   const planId = await syncPlanFromRail(workspaceId, query, billing);
-  return planId === PLAN_PRO ? { applied: true, planId } : { applied: false };
+  return planId !== null && planId !== PLAN_FREE ? { applied: true, planId } : { applied: false };
 }
 
 /**
@@ -254,7 +283,7 @@ async function paymentSettled(checkoutId: string, billing: BillingClient, waitMs
 export async function convergePlan(
   workspaceId: string,
   billing: BillingClient = getBilling(),
-): Promise<string> {
+): Promise<string | null> {
   return withTransaction((query) => syncPlanFromRail(workspaceId, query, billing));
 }
 
@@ -274,11 +303,11 @@ export const STORED_PLAN_SQL = `
     FROM workspaces w
     LEFT JOIN workspace_plans p ON p.workspace_id = w.id`;
 
-/** Does the row say what this live subscription says? Then writing it again would change nothing. */
+/** Does the row say what this live subscription says, its plan included? Then writing it again would change nothing. */
 export function holds(stored: StoredPlan, live: SubscriptionState): boolean {
   const at = (date: Date | null | undefined) => date?.getTime() ?? null;
   return (
-    stored.plan_id === PLAN_PRO &&
+    stored.plan_id === live.planId &&
     stored.polar_customer_id === live.customerId &&
     stored.polar_subscription_id === live.subscriptionId &&
     at(stored.renews_at) === at(live.renewsAt) &&
@@ -286,8 +315,11 @@ export function holds(stored: StoredPlan, live: SubscriptionState): boolean {
   );
 }
 
-/** What checking one workspace came to: nothing to do, no clear answer, or a plan row written. */
-export type Recheck = "right" | "unclear" | { from: string; to: string };
+/**
+ * What checking one workspace came to: nothing to do, no clear answer, a live
+ * subscription that is no plan here (and why), or a plan row written.
+ */
+export type Recheck = "right" | "unclear" | { noPlan: string } | { from: string; to: string };
 
 /**
  * Converge one workspace that nobody rang a bell for (`plan-check.ts`). The same read
@@ -314,7 +346,8 @@ export async function recheckPlan(workspaceId: string, billing: BillingClient = 
       if (!stored.polar_subscription_id) return "right";
       if (!(await billing.hasEnded(stored.polar_subscription_id))) return "unclear";
     }
-    return { from: stored.plan_id ?? PLAN_FREE, to: await setWorkspacePlan(workspaceId, now, query) };
+    const to = await setWorkspacePlan(workspaceId, now, query);
+    return to === null ? { noPlan: whyNoPlan(workspaceId, now) } : { from: stored.plan_id ?? PLAN_FREE, to };
   });
 }
 

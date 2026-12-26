@@ -300,6 +300,9 @@ what they can do with it depends on its type:
 | exponential histogram | how much each bucket grew, in obstack's own buckets |
 | summary | three metrics, see below |
 
+obstack keeps one value a minute. After 7 days that can become one for every 15 minutes:
+[Retention](/docs/retention) says where.
+
 An **exponential histogram** makes its buckets fit what it measures, so you choose
 none, and its percentiles are close even where the usual buckets are far apart. Most
 SDKs send them when the exporter's default aggregation for histograms is set to

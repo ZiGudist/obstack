@@ -18,6 +18,7 @@ import {
   type McpToolName,
 } from "@/lib/mcp-types";
 import { refusalNote, shownRefusals } from "@/lib/key-refusals";
+import { minuteUtc } from "@/lib/infra-words";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
 import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "@/lib/metric-filters";
@@ -36,9 +37,10 @@ import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import type { LogSearchResult } from "@/server/queries/logs";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
-import { ReadTimeout, unlessLate } from "@/server/telemetry-store";
+import { postgresTelemetry, ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
+import { splitSearchTerms } from "@/server/queries/traces";
 import { readSloSilence } from "@/server/slo-silence";
 import { listSlos } from "@/server/slos";
 import { getUsage } from "@/server/usage";
@@ -79,11 +81,29 @@ async function guard(tool: McpToolName, store: string, read: () => Promise<McpTo
 
 /** The bound every window shares: 30 days, the longest retention any plan holds (D693). */
 const RANGE_MS_MAX = 30 * 24 * 60 * 60 * 1000;
+/**
+ * The most that a trace search with text goes back on Postgres. It reads every prompt
+ * and log line of its window: at 5 million events a month, 30 days of them took about
+ * as long as the 30 seconds a read may take, or longer, and then there was no answer.
+ */
+const TEXT_RANGE_MS_MAX = 7 * 24 * 60 * 60 * 1000;
 /** The list bound the trace page uses (`TRACE_PAGE_SIZE`), applied to the two lists the stores floor but do not cap. */
 const LIST_MAX = 200;
 const asObject = (value: unknown) => value as Record<string, unknown>;
 
 // ---------------------------------------------------------------- the reads
+
+/** The window that `query_traces` searches when it is asked for this one. */
+export function searchedRangeMs(rangeMs: number | undefined, q: string | undefined): number | undefined {
+  const cut = rangeMs !== undefined && rangeMs > TEXT_RANGE_MS_MAX && splitSearchTerms(q ?? "").length > 0 && postgresTelemetry();
+  return cut ? TEXT_RANGE_MS_MAX : rangeMs;
+}
+
+/** Under the 300 characters that the assistant keeps of a string. */
+function searchedOnly(rangeMs: number, nowMs: number): string {
+  const [from, to] = [nowMs - rangeMs, nowMs].map((ms) => minuteUtc(new Date(ms).toISOString()));
+  return `The text was searched only in the last 7 days, from ${from} to ${to}, and not in the whole range asked for. Older traces were not searched, so it is not known whether one matches. Without q the other filters cover the whole range.`;
+}
 
 const queryTraces: ToolDefinition<{
   q?: string;
@@ -98,17 +118,23 @@ const queryTraces: ToolDefinition<{
 }> = {
   name: "query_traces",
   inputSchema: z.object({
-    q: z.string().max(200).optional().describe("free text, per the search contract"),
+    q: z.string().max(200).optional().describe("free text, per the search contract; it can shorten rangeMs"),
     status: z.enum(["all", "ok", "error"]).optional(),
     service: z.string().max(200).optional().describe("exact membership in the trace's services"),
     model: z.string().max(200).optional().describe("exact membership in the trace's models"),
     minMs: z.number().int().nonnegative().optional(),
     minCostUsd: z.number().nonnegative().optional(),
     maxCostUsd: z.number().nonnegative().optional(),
-    rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional().describe("window back from now; default 6h"),
+    rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional().describe("window back from now; default 6h, at most 30 days; with q at most 7 days are searched where telemetry is in Postgres, and notes says so"),
     page: z.number().int().positive().optional().describe("1-based page of 200"),
   }),
-  handler: (filter, ctx) => guard("query_traces", "the trace store", async () => ok(asObject(await ctx.data.searchTraces(filter)))),
+  handler: (filter, ctx) =>
+    guard("query_traces", "the trace store", async () => {
+      const rangeMs = searchedRangeMs(filter.rangeMs, filter.q);
+      if (rangeMs === undefined || rangeMs === filter.rangeMs) return ok(asObject(await ctx.data.searchTraces(filter)));
+      const notes = [searchedOnly(rangeMs, Date.now())];
+      return ok({ notes, ...(await ctx.data.searchTraces({ ...filter, rangeMs })) });
+    }),
 };
 
 const getTrace: ToolDefinition<{ id: string }> = {

@@ -21,6 +21,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/changes"
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/cron"
+	"github.com/ZiGudist/obstack/services/ingest/internal/history"
 	"github.com/ZiGudist/obstack/services/ingest/internal/keystore"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
@@ -163,6 +164,13 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		}
 	}
 
+	// The scheduler calls this route in every deployment (vercel.json), and with the
+	// telemetry in ClickHouse there is nothing to do.
+	fillHistory := func(context.Context) error { return nil }
+	if cfg.PostgresTelemetry {
+		fillHistory = history.New(pool).Fill
+	}
+
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", receiver.Handler())
 	mux.Handle(receive.RemoteWritePath, receiver.Handler())
@@ -180,18 +188,24 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 			slog.Error("the cron routes refuse every call: no alerts are evaluated or delivered and retention is not enforced",
 				"reason", cfg.CronSecretProblem)
 		}
-		mux.Handle(cron.Prefix, cron.Handler(cfg.CronSecret,
-			cron.Job{Name: "evaluate-rules", Run: func(ctx context.Context) error {
+		jobs := []cron.Job{
+			{Name: "evaluate-rules", Run: func(ctx context.Context) error {
 				everyMinute(ctx)
 				return evaluator.TickRules(ctx)
 			}},
-			cron.Job{Name: "evaluate-slos", Run: evaluator.TickSLOs},
-			cron.Job{Name: "deliver-alerts", Run: deliverer.Drain},
-			cron.Job{Name: "retention", Run: sweeper.Sweep},
-		))
+			{Name: "evaluate-slos", Run: evaluator.TickSLOs},
+			{Name: "deliver-alerts", Run: deliverer.Drain},
+			{Name: "retention", Run: sweeper.Sweep},
+			{Name: "metric-history", Run: fillHistory},
+		}
+		mux.Handle(cron.Prefix, cron.Handler(cfg.CronSecret, jobs...))
 		handler = &resumeGuard{next: mux, reconnect: reconnect}
 	} else {
-		stopLoops := startLoops(everyMinute, evaluator.Run, deliverer.Run, sweeper.Run)
+		loops := []func(context.Context){evaluator.Run, deliverer.Run, sweeper.Run}
+		if cfg.PostgresTelemetry {
+			loops = append(loops, history.New(pool).Run)
+		}
+		stopLoops := startLoops(everyMinute, loops...)
 		defer stopLoops()
 	}
 
@@ -328,8 +342,8 @@ const (
 // nothing may be left behind in one. The only thing pgx leaves is its named
 // prepared statements; CacheDescribe keeps the parameter types on this side and
 // sends each query whole. Nothing else needs a session: there is no LISTEN and no
-// advisory lock in this service, and row locks and the one use of set_config (in
-// pgtelemetry) end with their transaction.
+// advisory lock in this service, and row locks and what set_config sets (in
+// pgtelemetry and history) end with their transaction.
 func lazyPostgres(dsn string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {

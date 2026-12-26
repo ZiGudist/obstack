@@ -6,6 +6,7 @@ import { connectors } from "@/components/connections/connectors";
 import { OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { integrateGuide } from "@/lib/integrate-guide";
 import { isLiveWiredRoute } from "@/lib/live-routes";
+import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 
 // run with: npm test --workspace apps/web
 //
@@ -463,6 +464,10 @@ function plans() {
   const quota = repo("services/ingest/pgmigrations/0006_explain_quota.sql").match(
     /WHEN 'free' THEN (\d+) WHEN 'pro' THEN (\d+)/,
   );
+  // Scale has a file of its own, which names no series limit: it has 0023's.
+  const scale = repo("services/ingest/pgmigrations/0026_scale_plan.sql").match(/\('scale', 'Scale', (\d+), (\d+), (\d+), (\d+)\)/);
+  assert.ok(scale, "0026_scale_plan.sql no longer adds the scale plan");
+  const [events, retention, price, explain] = scale.slice(1).map(Number);
   assert.ok(quota, "0006_explain_quota.sql no longer sets both explain quotas");
   // Every plan has the migration's number, and the hosted free plan the lower one that
   // is set in the hosted database.
@@ -473,26 +478,27 @@ function plans() {
   return {
     free: { ...row("free"), series: Number(hosted[1]), explain: Number(quota[1]) },
     pro: { ...row("pro"), series: Number(series[1]), explain: Number(quota[2]) },
+    scale: { events, retention, price, series: Number(series[1]), explain },
   };
 }
 
 test("every plan number in the docs is a column in the seeded catalog", () => {
-  // CS3: `plans` is the ONLY true pricing source. There is no `scale` row, no
-  // overage column and no seat column, so a docs table that carries one is
-  // carrying a PRD hypothesis as a price.
-  const { free, pro } = plans();
+  // CS3: `plans` is the ONLY true pricing source. There is no overage column and no
+  // seat column, so a docs table that carries one is carrying a PRD hypothesis as a
+  // price.
+  const { free, pro, scale } = plans();
   const fmt = (n: number) => n.toLocaleString("en-US");
   for (const row of [
-    `| Price | $${free.price} | $${pro.price} / month |`,
-    `| Events per month | ${fmt(free.events)} | ${fmt(pro.events)} |`,
-    `| Active metric series | ${fmt(free.series)} | ${fmt(pro.series)} |`,
-    `| Retention | ${free.retention} days | ${pro.retention} days |`,
-    `| Explain runs per month | ${free.explain} | ${pro.explain} |`,
+    `| Price | $${free.price} | $${pro.price} / month | $${scale.price} / month |`,
+    `| Events per month | ${fmt(free.events)} | ${fmt(pro.events)} | ${fmt(scale.events)} |`,
+    `| Active metric series | ${fmt(free.series)} | ${fmt(pro.series)} | ${fmt(scale.series)} |`,
+    `| Retention | ${free.retention} days | ${pro.retention} days | ${scale.retention} days |`,
+    `| Explain runs per month | ${free.explain} | ${pro.explain} | ${fmt(scale.explain)} |`,
   ]) {
     assert.ok(pages.billing.includes(row), `/docs/billing-and-plans is missing: ${row}`);
   }
   assert.ok(
-    flat(pages.explain).includes(`**${free.explain} runs on free, ${pro.explain} on pro**`),
+    flat(pages.explain).includes(`**${free.explain} runs on free, ${pro.explain} on pro, ${fmt(scale.explain)} on scale**`),
     "/docs/explain states different Explain quotas than the catalog seeds",
   );
 });
@@ -515,7 +521,7 @@ test("no docs page carries the mock billing tab's fiction", () => {
   // it was not simply left out.
   assert.ok(
     flat(pages.billing).includes(
-      "There is no Scale plan, no per-event overage and no seat count in the catalog",
+      "There is no per-event overage and no seat count in the catalog",
     ),
     "/docs/billing-and-plans no longer states what the catalog does NOT have",
   );
@@ -613,6 +619,14 @@ test("the retention constants are retention.go's and migration 0004's", () => {
     flat(pages.absences).includes(`${ttl[1]}-day table TTL`),
     `/docs/what-obstack-does-not-do does not state the ${ttl[1]}-day outer bound`,
   );
+});
+
+test("the pages say for how long metrics are kept by the minute, and what is kept after that", () => {
+  assert.ok(flat(pages.retention).includes(`those are kept for **${METRIC_MINUTES_KEPT_DAYS} days**`), "/docs/retention");
+  for (const slug of ["retention", "billing-and-plans", "guides/prometheus-exporters", "self-hosting/install", "sdks/bring-your-own-otel"]) {
+    const text = flat(page(slug));
+    assert.ok(text.includes(`${METRIC_MINUTES_KEPT_DAYS} days`) && text.includes(`every ${METRIC_HISTORY_MINUTES} minutes`), `/docs/${slug}`);
+  }
 });
 
 // S7.4 (D528(ii)): incidents are the first authored object the product keeps

@@ -17,12 +17,12 @@ a plan anywhere else.
 |---|---|---|---|
 | Price | $0 | $49 / month | $199 / month |
 | Events per month | 50,000 | 1,000,000 | 5,000,000 |
-| Active metric series | 3,000 | 25,000 | 50,000 |
+| Active metric series | 3,000 | 25,000 | 25,000 |
 | Retention | 7 days | 30 days | 30 days |
 | Explain runs per month | 20 | 200 | 1,000 |
 
-Scale takes more events than Pro and twice the metric series, and has more Explain runs.
-It keeps data for as long as Pro. No plan has single sign-on, an uptime guarantee or
+Scale is Pro for more events, and it has more Explain runs. It takes as many metric series
+as Pro and keeps data for as long. No plan has single sign-on, an uptime guarantee or
 a promise about how fast we answer.
 
 On the hosted obstack, [Explain](/docs/explain) restates the trace. It isn't connected to
@@ -106,10 +106,6 @@ invoice. The month's events are held against the plan you have now: a workspace 
 from Scale to Pro with more events that month than Pro takes is over the quota, and is
 sampled until the month ends. No data is deleted for it, because both plans keep it for as
 long.
-
-For metrics, all series that are already active that day go on until 00:00 UTC. If they are
-as many as Pro takes or more, a new one is refused until then. After that the count starts
-again, up to Pro's limit.
 
 If you have cancelled, Polar changes no plan. Take the cancellation back on the same page
 first.

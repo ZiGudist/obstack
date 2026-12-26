@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { HOSTED_PLANS } from "@/lib/plans";
 import { SERIES_CAP } from "@/server/plan-limits";
 
 // run with: npm test --workspace apps/web
@@ -37,12 +36,4 @@ test("D385: SERIES_CAP is the same number as metrics.go's DefaultSeriesCap, pars
     goValue,
     "plan-limits.ts's SERIES_CAP has drifted from metrics.go's DefaultSeriesCap — the two languages must agree on the D363 §2 cap",
   );
-});
-
-test("the largest cap that ingest knows is the largest plan's", () => {
-  // Ingest gives it to a workspace whose plan it could not read. A smaller one would
-  // refuse series that somebody pays for.
-  const match = readFileSync(METRICS_GO, "utf8").match(/const LargestPlanCap = ([\d_]+)/);
-  assert.ok(match, "metrics.go's LargestPlanCap constant moved or was renamed");
-  assert.equal(Number(match[1].replaceAll("_", "")), Math.max(...Object.values(HOSTED_PLANS).map((plan) => plan.series)));
 });

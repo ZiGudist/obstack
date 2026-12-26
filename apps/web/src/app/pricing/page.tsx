@@ -128,8 +128,8 @@ export default function PricingPage() {
         <h1 className="font-display text-[28px] font-bold text-ink">Pricing</h1>
         <p className="mt-2 max-w-[65ch] text-[14.5px] leading-relaxed text-mid">
           We host obstack for you on Free, Pro or Scale. Or you run it yourself for nothing. A plan is for one workspace,
-          and there is no price per person. Scale takes more events than Pro and twice the metric series, and has more
-          Explain runs. It keeps data for as long as Pro.
+          and there is no price per person. Scale is Pro for more events: it takes as many metric series and keeps data for
+          as long.
         </p>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -299,8 +299,8 @@ export default function PricingPage() {
             lists the incidents we have published.
           </Question>
           <Question q="What if Pro is too small?">
-            Scale takes {n(scale.events)} events a month and {n(scale.series)} active metric series. For more than that
-            there is no plan today. Your own install has no limit on events. You can also{" "}
+            Scale takes {n(scale.events)} events a month. For more metric series, or for more than Scale has, there is no
+            plan today. Your own install has no limit on events. You can also{" "}
             <Link href="/contact" className={LINK}>
               tell us what you need
             </Link>

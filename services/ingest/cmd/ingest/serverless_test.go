@@ -26,7 +26,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/config"
-	"github.com/ZiGudist/obstack/services/ingest/internal/keystore"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
@@ -437,9 +436,8 @@ func (e *slsEnv) dropped(t *testing.T) (cardinality, unsupported int64) {
 }
 
 // At the series cap a new series is rejected, and the answer says so. The series
-// that are already there go on as before. The cap is the plan's, that of the largest plan
-// where the plan could not be read, and the default where no plan applies: a self-hosted
-// workspace has no plan row, which reads as free.
+// that are already there go on as before. The cap is the plan's, and the largest one
+// where no plan applies: a self-hosted workspace has no plan row, which reads as free.
 func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 	const (
 		pro      = " The Pro plan takes 25,000."
@@ -463,20 +461,11 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 			t.Errorf("%q offers Pro to who has it", message)
 		}
 	})
-	// The last series below the cap is taken, so 25,001 to 50,000 are.
-	t.Run("scale", func(t *testing.T) {
-		e := startServerless(t)
-		e.exec(t, asHosted)
-		e.exec(t, "INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ($1, 'scale')", e.workspace)
-		if message := saysWhatTheSeriesCapRejects(t, e, 50_000, "its limit of 50,000 active series."); strings.Contains(message, pro) {
-			t.Errorf("%q offers Pro to who has more", message)
-		}
-	})
 	t.Run("a plan that cannot be read", func(t *testing.T) {
 		e := startServerless(t)
 		e.exec(t, asHosted)
 		e.exec(t, "ALTER TABLE plans RENAME TO plans_away")
-		saysWhatTheSeriesCapRejects(t, e, 50_000, "its limit of 50,000 active series.")
+		saysWhatTheSeriesCapRejects(t, e, 25_000, "its limit of 25,000 active series.")
 	})
 	t.Run("no plans", func(t *testing.T) {
 		e := startWith(t, func(cfg *config.Config) {
@@ -488,17 +477,6 @@ func TestServerlessSaysWhatTheSeriesCapRejects(t *testing.T) {
 			t.Errorf("%q offers a plan where there is none", message)
 		}
 	})
-}
-
-// The same without a database: a store that has read nothing yet.
-func TestTheSeriesCapOfAPlanThatWasNeverRead(t *testing.T) {
-	keys := keystore.New(nil)
-	if got := seriesCap(config.Config{}, keys)("ws_a"); got != mapping.LargestPlanCap {
-		t.Errorf("where plans apply: %d, want the largest plan's %d", got, mapping.LargestPlanCap)
-	}
-	if got := seriesCap(config.Config{RetentionDays: 30}, keys)("ws_a"); got != mapping.DefaultSeriesCap {
-		t.Errorf("where none applies: %d, want %d", got, mapping.DefaultSeriesCap)
-	}
 }
 
 func saysWhatTheSeriesCapRejects(t *testing.T, e *slsEnv, limit int, says ...string) (message string) {

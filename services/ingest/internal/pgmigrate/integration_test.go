@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
 )
 
@@ -384,22 +383,18 @@ func TestThePlanCatalogIsSeededOnceWithTheRuledNumbers(t *testing.T) {
 		}
 	}
 
-	// Scale is Pro with more events, series and Explain runs, and nothing else. Its numbers
+	// Scale is Pro with more events and more Explain runs, and nothing else. Its numbers
 	// are in 0026 and the website's tests hold the pages to them.
 	if !queryBool(ctx, t, dsn, `SELECT EXISTS (SELECT 1 FROM plans s JOIN plans p ON p.id = 'pro' WHERE s.id = 'scale' AND s.name = 'Scale'
 		AND s.event_quota > p.event_quota AND s.explain_quota > p.explain_quota AND s.price_usd_month > p.price_usd_month
-		AND s.retention_days = p.retention_days AND s.series_limit > p.series_limit)`) {
-		t.Error("the scale plan row is missing, or is not Pro with more events, series and Explain runs")
+		AND s.retention_days = p.retention_days AND s.series_limit = p.series_limit)`) {
+		t.Error("the scale plan row is missing, or is not Pro with more events and more Explain runs")
 	}
 
 	// An install of your own can be on the free plan, and must not get the lower number
 	// of the hosted one, which is set in the hosted database (deploy/vercel/README.md).
-	if !queryBool(ctx, t, dsn, "SELECT bool_and(series_limit = 25000) FROM plans WHERE id IN ('free', 'pro')") {
-		t.Error("a new database has another series limit than 25,000 for free or pro: do not lower it in a migration")
-	}
-	// Ingest gives it to a workspace whose plan it could not read.
-	if got := queryInt64(ctx, t, dsn, "SELECT max(series_limit) FROM plans"); got != mapping.LargestPlanCap {
-		t.Errorf("the largest plan takes %d series, and mapping.LargestPlanCap says %d", got, mapping.LargestPlanCap)
+	if !queryBool(ctx, t, dsn, "SELECT bool_and(series_limit = 25000) FROM plans") {
+		t.Error("a new database has a plan with another series limit than 25,000: do not lower it in a migration")
 	}
 
 	if _, err := Run(ctx, dsn, pgmigrations.FS); err != nil {

@@ -319,8 +319,7 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      app takes any subscription for Pro.
   2. Set `POLAR_PRODUCT_SCALE` on the web app project. A build made before that doesn't
      have it: redeploy.
-  3. Put ingest and the web app live. The app shows no Scale yet, because the plan isn't
-     in the database.
+  3. Put the web app live. It shows no Scale yet, because the plan isn't in the database.
   4. Make the product `public` in Polar.
   5. Apply `0026_scale_plan`: step 2 above, from the merged commit. An older web app
      would show "Upgrade to Scale" from the row alone and could not sell it, so this
@@ -331,8 +330,8 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
        'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
      ```
 
-     It must print three plans, `scale` with a `series_limit` of 50000 and `free` still
-     with 3000. From now on the settings offer Scale.
+     It must print three plans, and `free` still with a `series_limit` of 3000. From now
+     on the settings offer Scale.
   6. Put the website live. Its pages tell people to press "Upgrade to Scale".
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in

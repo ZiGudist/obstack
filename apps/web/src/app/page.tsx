@@ -420,8 +420,8 @@ export default function Landing() {
               says that. Explain runs are a column too, and no card names them: on the
               hosted version Explain has no AI model yet, so they are no reason to buy. */}
             <p className="ground-lead">
-              We host obstack for you on Free, Pro or Scale, and you can self-host it today for nothing. Scale takes
-              more events than Pro and twice the metric series, and keeps data for as long.{" "}
+              We host obstack for you on Free, Pro or Scale, and you can self-host it today for nothing. Scale is Pro for
+              more events: the metric series and the retention are the same.{" "}
               <Link href="/pricing">See what an event is and what happens at a limit</Link>
             </p>
             <div className="plans">

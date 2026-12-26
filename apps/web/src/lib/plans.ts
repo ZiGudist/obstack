@@ -15,7 +15,7 @@ export interface PlanNumbers {
 export const HOSTED_PLANS: Record<"free" | "pro" | "scale", PlanNumbers> = {
   free: { priceUsd: 0, events: 50_000, series: 3_000, retentionDays: 7, explainRuns: 20 },
   pro: { priceUsd: 49, events: 1_000_000, series: 25_000, retentionDays: 30, explainRuns: 200 },
-  scale: { priceUsd: 199, events: 5_000_000, series: 50_000, retentionDays: 30, explainRuns: 1_000 },
+  scale: { priceUsd: 199, events: 5_000_000, series: 25_000, retentionDays: 30, explainRuns: 1_000 },
 };
 
 /** 50,000 as "50k" and 5,000,000 as "5M", where the whole number has no room. */

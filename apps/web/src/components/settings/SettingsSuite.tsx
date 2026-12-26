@@ -847,14 +847,15 @@ function PlanRow({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
-      <span className="min-w-0 flex-1">
+      {/* On a phone the numbers have a line of their own, above the price and the button. */}
+      <span className="min-w-0 flex-1 max-sm:basis-full">
         <span className="block text-[13px] text-ink">{name}</span>
         <span className="block font-mono text-[10.5px] text-faint">
           {eventQuota.toLocaleString("en-US")} events/mo · {retentionDays}-day retention ·{" "}
           {seriesLimit.toLocaleString("en-US")} active metric series
         </span>
       </span>
-      <span className="font-mono text-[12.5px] text-mid">${priceUsdMonth}/mo</span>
+      <span className="font-mono text-[12.5px] text-mid max-sm:flex-1">${priceUsdMonth}/mo</span>
       {children}
     </div>
   );

@@ -344,27 +344,26 @@ test("a live subscription that is no plan here never changes the plan a workspac
   });
 });
 
-test("Scale at Polar before its row is in the database is no 500, and is put right after the migration", { skip }, async () => {
-  // Somebody can move to it on Polar's page between the release and migration 0026.
-  // The row is taken away inside a transaction that is rolled back.
+test("a paid plan whose row isn't in the database yet is no 500, and leaves the plan as it was", { skip }, async () => {
+  // Somebody can move to Scale on Polar's page between the release and migration 0026.
+  // The plan here is one that no database has, so the shared row of Scale is left alone.
   await withWorkspaces(1, async (ws) => {
     await convergePlan(ws, answering(on(ws, "pro")));
-    const undo = new Error("roll back");
+    const before = await rowOf(ws);
     const { lines } = await logging(() =>
-      assert.rejects(
-        withTransaction(async (query) => {
-          await query(`DELETE FROM plans WHERE id = 'scale'`);
-          await applyWebhook({ consumed: "plan", type: "subscription.updated", workspaceId: ws }, query, answering(on(ws, "scale")));
-          const [row] = await query<{ plan_id: string }>(`SELECT plan_id FROM workspace_plans WHERE workspace_id = $1`, [ws]);
-          assert.equal(row.plan_id, "pro", "the plan it had");
-          throw undo;
-        }),
-        undo,
+      withTransaction((query) =>
+        applyWebhook(
+          { consumed: "plan", type: "subscription.updated", workspaceId: ws },
+          query,
+          answering(on(ws, "not_migrated" as PaidPlan)),
+        ),
       ),
     );
+    assert.deepEqual(await rowOf(ws), before);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], new RegExp(`"sub_${ws}" of "${ws}" is for scale, and that plan or that workspace isn't in the database`));
+    assert.match(lines[0], new RegExp(`"sub_${ws}" of "${ws}" is for not_migrated, and that plan or that workspace isn't in the database`));
 
+    // Once the row is there, the next check finds it.
     await check(polarWith({ [ws]: on(ws, "scale") }).billing, ws);
     assert.equal(await planOf(ws), "scale");
   });

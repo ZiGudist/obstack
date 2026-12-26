@@ -285,12 +285,29 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
      it applies only what is missing. Ingest doesn't check the schema here, so
      nothing else would stop you.
 
-     `0026_scale_plan` is the exception: apply it **after** the web app of the same
-     release is live. The app offers what is in `plans`, and an older one would show
-     "Upgrade to Scale" without being able to sell it. The other way round is safe: until
-     the row is there the app shows no Scale.
+     `0026_scale_plan` is the exception, see **Adding Scale** below.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
+- **Adding Scale to a site that sells Pro already.** In this order, once:
+  1. In Polar, make the product for Scale as **Payment** in step 5 says, but not
+     `public` yet. The customer's page offers a public product at once, and an older web
+     app takes any subscription for Pro.
+  2. Set `POLAR_PRODUCT_SCALE` on the web app project. A build made before that doesn't
+     have it: redeploy.
+  3. Put the web app live. It shows no Scale yet, because the plan isn't in the database.
+  4. Make the product `public` in Polar.
+  5. Apply `0026_scale_plan`: step 2 above, from the merged commit. An older web app
+     would show "Upgrade to Scale" from the row alone and could not sell it, so this
+     comes after step 3. Then look at the row:
+
+     ```bash
+     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
+     ```
+
+     It must print three plans, and `free` still with a `series_limit` of 3000. From now
+     on the settings offer Scale.
+  6. Put the website live. Its pages tell people to press "Upgrade to Scale".
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in
   `services/ingest`. When it can't tell, it builds. So the newest ingest build can

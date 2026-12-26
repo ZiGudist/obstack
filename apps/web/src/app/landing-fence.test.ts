@@ -206,7 +206,7 @@ test("(a) no page says that Scale has what no plan has", () => {
   const block = tierBlock("Scale");
   for (const file of [block, PRICING, read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
     for (const sentence of file.replace(/\s+/g, " ").split(/(?<=[.?!]) /).filter((s) => /\bscale\b/i.test(s))) {
-      assert.doesNotMatch(sentence, /sso|single sign-on|uptime|priority|support/i);
+      assert.doesNotMatch(sentence, /\bsso\b|single sign-on|uptime|priority|support/i);
     }
   }
 });

@@ -138,6 +138,9 @@ const plansSQL = `
 // its own UTC timezone like start_time/timestamp above. metric_points (raw) is
 // intentionally absent from this list — packet §4: implementation buffer, flat
 // 3-day table TTL only, never plan-swept.
+//
+// Metrics in Postgres have other rules, because their minutes stay for a week at
+// most: metrics.go.
 var deletes = []struct {
 	table string
 	sql   string
@@ -217,8 +220,9 @@ type Sweeper struct {
 	// wake runs before the first delete of a pass. Nil outside serverless mode.
 	wake func(ctx context.Context) error
 
-	// postgresTelemetry is Config's.
+	// postgresTelemetry is Config's, and pool with it, for the metric tables (metrics.go).
 	postgresTelemetry bool
+	pool              *pgxpool.Pool
 	// outer is what the outer bound takes from Postgres, of every workspace that
 	// outerWorkspaces lists: those with rows there, whether or not they still exist
 	// (postgres.go).
@@ -254,6 +258,7 @@ func New(ctx context.Context, cfg Config) (*Sweeper, error) {
 			plans:             plansReader(cfg.Pool, cfg.Days),
 			pgDel:             pgDeleter(cfg.Pool),
 			postgresTelemetry: true,
+			pool:              cfg.Pool,
 			outer:             telemetryDeletes,
 			outerWorkspaces:   workspacesReader(cfg.Pool, telemetryWorkspacesSQL),
 		}, nil
@@ -380,8 +385,13 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 	}
 
 	clickhouse, postgres := deletes, pgDeletes
+	var metrics *metricSweep
 	if s.postgresTelemetry {
 		clickhouse, postgres = nil, slices.Concat(telemetryDeletes, pgDeletes)
+		metrics = s.metricSweep(workspaces)
+		if err := metrics.sweepDays(ctx); err != nil {
+			return err
+		}
 	}
 
 	failed := 0
@@ -440,6 +450,13 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	if metrics != nil {
+		if err := metrics.sweepRest(ctx); err != nil {
+			return err
+		}
+		failed += metrics.failed
 	}
 
 	sweeps.Inc()

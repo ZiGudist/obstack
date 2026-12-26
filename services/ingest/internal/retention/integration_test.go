@@ -10,10 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/history"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
+	"github.com/ZiGudist/obstack/services/ingest/telemetrymigrations"
 )
 
 // This file is the D105 both-directions proof, automated: against a real
@@ -192,18 +194,32 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 	}
 }
 
+// openMetricStores opens the store under test and the accounts. In Postgres both are in a
+// database of the test's own, because it fills the history of every series there is.
+func openMetricStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, *pgxpool.Pool) {
+	t.Helper()
+	if telemetrytest.Postgres() {
+		own := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
+		if _, err := pgmigrate.Run(ctx, own.Config().ConnString(), pgmigrations.FS); err != nil {
+			t.Fatalf("apply the accounts schema: %v", err)
+		}
+		return &telemetrytest.Store{PG: own}, own
+	}
+	pool, err := pgxpool.New(ctx, migratedPGSchema(ctx, t))
+	if err != nil {
+		t.Fatalf("open pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return telemetrytest.Open(t), pool
+}
+
 // No row outlives 90 days, whatever became of its workspace, and nothing younger
 // is touched. ClickHouse has a TTL on every table for that; Postgres has none, so
 // there it is the sweep's job.
 func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	store := telemetrytest.Open(t)
-	pool, err := pgxpool.New(ctx, migratedPGSchema(ctx, t))
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	store, pool := openMetricStores(ctx, t)
 
 	// The sweep below has no plan to apply: this workspace is in no table, and the
 	// seeded ones must not lose a local stack's data to a test.
@@ -218,6 +234,14 @@ func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 		seedLog(t, store, gone, age)
 		seedMetricPoint(t, store, gone, name, uint64(age), age)
 	}
+	tables := []string{"spans", "logs", "trace_summaries", "metric_series"}
+	if telemetrytest.Postgres() {
+		// Of a metric only this is kept for longer than a week.
+		tables = append(tables, "metric_points_15m")
+		if err := history.New(store.PG).Fill(ctx); err != nil {
+			t.Fatalf("fill the metric history: %v", err)
+		}
+	}
 	sweeper, err := New(ctx, Config{
 		DSN: telemetrytest.ClickHouseDSN(), Pool: pool, PostgresTelemetry: telemetrytest.Postgres(),
 	})
@@ -227,10 +251,6 @@ func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 	t.Cleanup(sweeper.Close)
 	if err := sweeper.Sweep(ctx); err != nil {
 		t.Errorf("sweep: %v", err)
-	}
-	tables := []string{"spans", "logs", "trace_summaries", "metric_series"}
-	if telemetrytest.Postgres() {
-		tables = append(tables, "metric_points_1m") // ClickHouse drops this one at its next merge
 	}
 	// The Postgres sweep is finished when it returns. ClickHouse drops an expired
 	// row in a background merge, normally milliseconds after the insert but later

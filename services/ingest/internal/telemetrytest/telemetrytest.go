@@ -9,6 +9,9 @@ package telemetrytest
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -159,6 +162,46 @@ func openPostgres(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	return accountstest.Pool(t, PostgresDSN())
 }
 
+// OwnPostgres is a new database on the test Postgres with these telemetry migrations, for
+// a test that counts whole tables or moves the clock. It is dropped when the test is over.
+func OwnPostgres(t *testing.T, files fs.FS) *pgxpool.Pool {
+	t.Helper()
+	NeedPostgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	admin, err := pgx.Connect(ctx, PostgresDSN())
+	if err != nil {
+		t.Skipf("no Postgres at %s (%v); start deploy/compose to run the integration tests", PostgresDSN(), err)
+	}
+	defer admin.Close(ctx)
+	name := fmt.Sprintf("obstack_test_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatalf("create a database: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		admin, err := pgx.Connect(ctx, PostgresDSN())
+		if err != nil {
+			t.Logf("drop %s: %v", name, err)
+			return
+		}
+		defer admin.Close(ctx)
+		if _, err := admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Logf("drop %s: %v", name, err)
+		}
+	})
+	dsn, err := url.Parse(PostgresDSN())
+	if err != nil {
+		t.Fatalf("parse %s: %v", envPostgres, err)
+	}
+	dsn.Path = "/" + name
+	if _, err := pgmigrate.RunIn(ctx, dsn.String(), telemetrymigrations.Schema, files); err != nil {
+		t.Fatalf("apply the telemetry schema: %v", err)
+	}
+	return accountstest.Pool(t, dsn.String())
+}
+
 // Read runs the statement written for the store under test and scans its one row.
 // Both take the workspace and the other args in the same order: `?` for
 // ClickHouse, $1, $2, … for Postgres.
@@ -197,7 +240,7 @@ func (s *Store) Forget(t *testing.T, workspaceID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if s.PG != nil {
-			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_series", "counter_baselines", "counter_workspaces"} {
+			for _, table := range []string{"spans", "logs", "trace_summaries", "metric_points_1m", "metric_late", "metric_points_5m", "metric_points_15m", "metric_series", "counter_baselines", "counter_workspaces"} {
 				if _, err := s.PG.Exec(ctx, "DELETE FROM telemetry."+table+" WHERE workspace_id = $1", workspaceID); err != nil {
 					t.Logf("cleanup of %s for %s: %v", table, workspaceID, err)
 				}

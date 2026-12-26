@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"github.com/ZiGudist/obstack/services/ingest/internal/history"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 )
@@ -215,14 +214,7 @@ func TestSweepEnforcesRetentionOnMetricsRollupsAndSeries(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	store := telemetrytest.Open(t)
-	pgDSN := migratedPGSchema(ctx, t)
-
-	pool, err := pgxpool.New(ctx, pgDSN)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	store, pool := openMetricStores(ctx, t)
 
 	ws := fmt.Sprintf("ws_ret_metrics_%d", time.Now().UnixNano())
 	store.Forget(t, ws)
@@ -260,7 +252,12 @@ func TestSweepEnforcesRetentionOnMetricsRollupsAndSeries(t *testing.T) {
 	// table too, the same vacuous-pass guard the trace proof uses.
 	swept := []string{"metric_points_1m", "metric_points_1h", "metric_series"}
 	if telemetrytest.Postgres() {
-		swept = []string{"metric_points_1m", "metric_series"} // no 1h rollup is kept there
+		// No 1h rollup is kept there. The minutes go only once their quarter of an hour is
+		// filled, which is what the other table has.
+		if err := history.New(store.PG).Fill(ctx); err != nil {
+			t.Fatalf("fill the metric history: %v", err)
+		}
+		swept = []string{"metric_points_1m", "metric_points_15m", "metric_series"}
 	}
 	for _, table := range append([]string{"metric_points"}, swept...) {
 		if got := store.Rows(t, table, ws); got != 2 {

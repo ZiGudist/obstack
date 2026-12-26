@@ -1146,7 +1146,7 @@ func TestServerlessNeverStoresWhatItHasNotCounted(t *testing.T) {
 // ClickHouse only when something is due, and each does its job once.
 func TestServerlessCronRoutes(t *testing.T) {
 	e := startServerless(t)
-	jobs := []string{"evaluate-rules", "evaluate-slos", "deliver-alerts", "retention"}
+	jobs := []string{"evaluate-rules", "evaluate-slos", "deliver-alerts", "metric-history", "retention"}
 
 	for _, job := range jobs {
 		for _, header := range []string{"", "Bearer wrong-secret-of-some-length", testCronSecret, "Bearer "} {
@@ -1157,7 +1157,7 @@ func TestServerlessCronRoutes(t *testing.T) {
 	}
 
 	auth := "Bearer " + testCronSecret
-	for _, job := range jobs[:3] {
+	for _, job := range jobs[:4] {
 		if got := e.cron(t, job, auth); got != http.StatusOK {
 			t.Errorf("%s with nothing due = %d, want 200", job, got)
 		}

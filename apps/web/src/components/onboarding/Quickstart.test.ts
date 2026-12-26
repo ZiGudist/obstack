@@ -285,6 +285,11 @@ test("the copy button does not cover the snippet on a narrow screen", () => {
   assert.match(source, /<pre className="overflow-x-auto p-4 pt-12 [^"]*md:pt-4/);
 });
 
+// "send one with the curl tab above": at 375 wide that tab began at the edge of the screen.
+test("every tab is in sight on a phone", () => {
+  assert.match(source, /<div className="mt-2 flex flex-wrap [^"]*">\s*\{tabs\.map/);
+});
+
 test("the page says which libraries the two SDKs record, in the packages' own versions", () => {
   const text = source.replace(/\s+/g, " ");
   for (const [name, range] of Object.entries(jsPackage.peerDependencies)) {

@@ -132,6 +132,43 @@ WHERE workspace_id = {workspace_id:String}
 GROUP BY name, series_hash`;
 
 /**
+ * The last hours on Postgres, in the parts they are read in: whole quarters of an hour
+ * from the history (`metric-history.ts`), and minutes before the first of them and after
+ * the last one that is filled.
+ */
+const HOURS_PG = `hours AS MATERIALIZED (
+    SELECT since_ns, from_ns, greatest(from_ns, telemetry.history_until(15)) AS until_ns
+    FROM (
+        SELECT since_ns, telemetry.interval_start(since_ns + 15 * 60000000000 - 1, 15) AS from_ns
+        FROM telemetry.seconds_ago({window_hours:UInt32} * 3600) AS since_ns
+    ) AS starts
+)`;
+
+/**
+ * Their rows, for the series that `ofSeries` names, with other columns from the history
+ * than from a minute. Each part says since when the hours are as well, so that Postgres
+ * leaves out the days before.
+ */
+const hoursPg = (ofSeries: string, columns: { history: string; minute: string }): string => {
+  const rows = (of: string, table: string, from: string, to: string | null) => `
+        SELECT ${of}
+        FROM telemetry.${table}
+        WHERE ${ofSeries}
+          AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+          AND bucket >= (SELECT ${from} FROM hours)${to ? `
+          AND bucket < (SELECT ${to} FROM hours)` : ""}`;
+  return [
+    rows(columns.minute, "metric_points_1m", "until_ns", null),
+    rows(columns.history, "metric_points_15m", "from_ns", "until_ns"),
+    rows(columns.minute, "metric_points_1m", "since_ns", "from_ns"),
+  ].join("\n        UNION ALL");
+};
+
+/** For a statement that reads in one pass: all of its `series` at once. */
+const ALL_SERIES_PG = `workspace_id = {workspace_id:String}
+          AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))`;
+
+/**
  * On Postgres the newest minute of each series is one step into the primary key.
  * Its points are looked up series by series here and below, never joined:
  * `metrics.ts` says why.
@@ -160,7 +197,7 @@ WHERE workspace_id = {workspace_id:String}
  * pass (`ReadPlan`): all series are looked up at once, and still by their hash.
  */
 const CONTAINER_WINDOW_SQL_PG = `
-WITH series AS (
+WITH ${HOURS_PG}, series AS (
     SELECT series_hash, name, attributes
     FROM telemetry.metric_series
     WHERE workspace_id = {workspace_id:String}
@@ -171,13 +208,14 @@ FROM series
 JOIN (
     SELECT
         series_hash,
-        max(gauge_max)           AS peak,
-        min(bucket) / 1000000000 AS first_bucket_s,
-        max(bucket) / 1000000000 AS last_bucket_s
-    FROM telemetry.metric_points_1m
-    WHERE workspace_id = {workspace_id:String}
-      AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))
-      AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+        max(gauge_max)                 AS peak,
+        min(first_minute) / 1000000000 AS first_bucket_s,
+        max(last_minute) / 1000000000  AS last_bucket_s
+    FROM (${hoursPg(ALL_SERIES_PG, {
+      history: "series_hash, gauge_max, first_minute, last_minute",
+      minute: "series_hash, gauge_max, bucket AS first_minute, bucket AS last_minute",
+    })}
+    ) AS stored
     GROUP BY series_hash
 ) AS seen USING (series_hash)`;
 
@@ -277,7 +315,9 @@ GROUP BY host, direction`;
  * minutes it was there. On a machine that builds software most of them ran for a
  * minute and are gone, so those stay in the store.
  *
- * Postgres counts no further than it has to.
+ * Postgres counts no further than it has to: every row has a minute at least, so as many
+ * rows as there have to be minutes are enough. Most containers run, and have them in the
+ * newest minutes, which come first.
  */
 const CONTAINERS_SQL = `
 SELECT
@@ -303,6 +343,7 @@ GROUP BY host, container
 HAVING minutes >= {min_minutes:UInt32} OR max(seen) >= now() - INTERVAL {stale_minutes:UInt32} MINUTE`;
 
 const CONTAINERS_SQL_PG = `
+WITH ${HOURS_PG}
 SELECT
     host,
     container,
@@ -316,16 +357,13 @@ FROM (
         lived.present
     FROM telemetry.metric_series AS series
     CROSS JOIN LATERAL (
-        SELECT count(*) AS present
-        FROM (
-            SELECT 1
-            FROM telemetry.metric_points_1m
-            WHERE workspace_id = series.workspace_id
-              AND series_hash = series.series_hash
-              AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
-            ORDER BY bucket DESC
-            LIMIT {min_minutes:UInt32}
-        ) AS newest
+        SELECT least(coalesce(sum(minutes), 0), {min_minutes:UInt32}) AS present
+        FROM (${hoursPg("workspace_id = series.workspace_id\n          AND series_hash = series.series_hash", {
+          history: "minutes",
+          minute: "1 AS minutes",
+        })}
+        LIMIT {min_minutes:UInt32}
+        ) AS stored
     ) AS lived
     WHERE workspace_id = {workspace_id:String}
       AND name = {metric:String}
@@ -355,7 +393,7 @@ WHERE host IN {hosts:Array(String)} AND container IN {containers:Array(String)}
 GROUP BY host, container`;
 
 const RESTARTS_SQL_PG = `
-WITH series AS (
+WITH ${HOURS_PG}, series AS (
     SELECT
         series_hash,
         attributes ->> 'host.name'      AS host,
@@ -371,10 +409,8 @@ SELECT host, container, sum(added) AS restarts
 FROM series
 JOIN (
     SELECT series_hash, sum(sum_delta) AS added
-    FROM telemetry.metric_points_1m
-    WHERE workspace_id = {workspace_id:String}
-      AND series_hash = ANY (ARRAY(SELECT series_hash FROM series))
-      AND bucket >= telemetry.seconds_ago({window_hours:UInt32} * 3600)
+    FROM (${hoursPg(ALL_SERIES_PG, { history: "series_hash, sum_delta", minute: "series_hash, sum_delta" })}
+    ) AS stored
     GROUP BY series_hash
 ) AS day USING (series_hash)
 GROUP BY host, container`;

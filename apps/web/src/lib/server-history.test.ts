@@ -11,7 +11,7 @@ import {
   wholeDisks,
   type ServerSeriesRow,
 } from "./server-history";
-import { containerLines, historyTime, historyValue, serverLogsHref, stateLine } from "./server-words";
+import { containerLines, historyTime, historyValue, serverLogsHref, stateLine, windowLine } from "./server-words";
 import { EMPTY_LOGS_FILTERS, MAX_SPAN_MS, parseLogsUrl } from "./logs-filter";
 
 // run with: npm test --workspace apps/web -- server-history
@@ -55,6 +55,14 @@ test("every range has whole points of its own, and ends in the one that is being
   assert.equal(serverWindow("24h", at("2026-12-25T10:15:00Z")).at.at(-1), at("2026-12-25T10:00:00Z"));
   const week = serverWindow("7d", UNTIL);
   assert.deepEqual([week.at.length, week.at[0]], [168, at("2026-12-18T11:00:00Z")]);
+});
+
+test("where only 15 minutes are kept, a range is as long as ever, has no narrower points, and says why", () => {
+  const kept = (["1h", "6h", "24h", "7d"] as const).map((range) => serverWindow(range, UNTIL, 15));
+  assert.deepEqual(kept.map((window) => [window.bucketMinutes, window.at.length]), [[15, 4], [15, 24], [15, 96], [60, 168]]);
+  assert.deepEqual([kept[0].at[0], kept[0].at.at(-1)], [at("2026-12-25T09:15:00Z"), at("2026-12-25T10:00:00Z")]);
+  assert.match(windowLine(kept[0]), /Each point is the average of 15 minutes, because that is what is kept after 7 days\. /);
+  for (const window of [HOUR, kept[2], kept[3]]) assert.doesNotMatch(windowLine(window), /kept/, "the points that this range always has");
 });
 
 test("the address: a week only where a week is kept, and any name comes back as it was", () => {

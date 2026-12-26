@@ -11,6 +11,7 @@ import {
 } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { commonBounds, IS_EXPONENTIAL_PG, sumExponentialCountsPg } from "@/server/queries/exponential-histogram";
+import { AFTER_HISTORY_PG, historyTable, historyUntilPg, IN_HISTORY_PG, type HistoryStep } from "@/server/queries/metric-history";
 import { forStore, unlessLate } from "@/server/telemetry-store";
 
 type MetricType = "gauge" | "sum" | "histogram";
@@ -166,7 +167,8 @@ export function histogramQuantile(bounds: number[], counts: number[], q: number)
 
 // ---- series query (D363 packet §0, from `metric_points_1m`) ---------------
 
-const RANGES: Record<MetricRange, { bucketMinutes: number; points: number }> = {
+/** The two longer ones have the steps that Postgres keeps a history in (`metric-history.ts`). */
+const RANGES: Record<MetricRange, { bucketMinutes: 1 | HistoryStep; points: number }> = {
   "1h": { bucketMinutes: 1, points: 60 },
   "6h": { bucketMinutes: 5, points: 72 },
   "24h": { bucketMinutes: 15, points: 96 },
@@ -281,26 +283,62 @@ function sumCounts(size: string): string {
         || telemetry.sum_counts(hist_counts[${PLAIN_COUNTS + 1}:]) FILTER (WHERE ${size} > ${PLAIN_COUNTS})`;
 }
 
-function pgColumns(type: MetricType, agg: MetricAgg): Columns {
-  const both = (sql: string) => ({ ofSeries: sql, ofGroup: sql });
-  if (type === "sum") return both("sum(sum_delta) AS sum_delta");
-  if (type === "histogram") {
-    if (agg === "avg") return both("sum(h_sum) AS h_sum, sum(h_count) AS h_count");
-    const histogram = (size: string) => `max(bounds) AS bounds, ${sumCounts(size)} AS hist_counts, sum(h_count) AS h_count`;
-    return { ofSeries: `cardinality(hist_counts) AS size, ${histogram("cardinality(hist_counts)")}`, ofGroup: histogram("size") };
-  }
+/** One pass over the points. A percentile takes two, because it reads histograms of either sort apart. */
+interface PgPass extends Columns {
+  /** What a row of the history has under the names of `ofSeries`: it is one series in one bucket already. */
+  ofHistory: string;
+  /** Of the points of a series, only these. */
+  only?: string;
+  /** Read in full before they are added up: `sumExponentialCountsPg` says why. */
+  unpacked?: true;
+}
+
+/**
+ * What is fast for the 467 counts of an exponential histogram is slow for the few of an
+ * ordinary one. An ordinary one can have 467 as well, so having no bounds is what tells
+ * them apart.
+ */
+const PERCENTILE_PASSES: PgPass[] = [
+  {
+    only: `NOT (${IS_EXPONENTIAL_PG})`,
+    ofSeries: `cardinality(hist_counts) AS size, max(bounds) AS bounds, ${sumCounts("cardinality(hist_counts)")} AS hist_counts`,
+    ofGroup: `size, max(bounds) AS bounds, ${sumCounts("size")} AS hist_counts`,
+    ofHistory: "cardinality(hist_counts) AS size, bounds, hist_counts",
+  },
+  {
+    only: IS_EXPONENTIAL_PG,
+    ofSeries: `cardinality(hist_counts) AS size, ${sumExponentialCountsPg("hist_counts")} AS hist_counts`,
+    ofGroup: `size, '{}' AS bounds, ${sumExponentialCountsPg("hist_counts")} AS hist_counts`,
+    ofHistory: "cardinality(hist_counts) AS size, hist_counts || '{}' AS hist_counts",
+    unpacked: true,
+  },
+];
+
+function pgPasses(type: MetricType, agg: MetricAgg): PgPass[] {
+  const both = (sql: string, ofHistory: string) => [{ ofSeries: sql, ofGroup: sql, ofHistory }];
+  if (type === "sum") return both("sum(sum_delta) AS sum_delta", "sum_delta");
+  if (type === "histogram") return agg === "avg" ? both("sum(h_sum) AS h_sum, sum(h_count) AS h_count", "h_sum, h_count") : PERCENTILE_PASSES;
   switch (agg) {
     case "min":
-      return both("min(gauge_min) AS gauge_min");
+      return both("min(gauge_min) AS gauge_min", "gauge_min");
     case "max":
-      return both("max(gauge_max) AS gauge_max");
+      return both("max(gauge_max) AS gauge_max", "gauge_max");
     case "last":
-      return { ofSeries: "(array_agg(gauge_last ORDER BY bucket DESC))[1] AS series_last", ofGroup: `${AVERAGE_OF_LAST}, count(*) AS series_count` };
+      return [
+        {
+          ofSeries: "(array_agg(gauge_last ORDER BY bucket DESC))[1] AS series_last",
+          ofGroup: `${AVERAGE_OF_LAST}, count(*) AS series_count`,
+          ofHistory: "gauge_last AS series_last",
+        },
+      ];
     default:
-      return {
-        ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
-        ofGroup: "sum(sum_delta) / sum(points) AS gauge_avg",
-      };
+      return [
+        {
+          ofSeries: "sum(sum_delta) AS sum_delta, sum(points) AS points",
+          ofGroup: "sum(sum_delta) / sum(points) AS gauge_avg",
+          ofHistory: "sum_delta, points",
+        },
+      ];
   }
 }
 
@@ -308,65 +346,75 @@ function pgColumns(type: MetricType, agg: MetricAgg): Columns {
  * The same read on Postgres, where a (series, minute) has one row and the name,
  * type and attributes are on the series. An average is kept as its sum and count.
  *
- * The points are looked up and added up series by series, which the GROUP BY inside
- * the join also makes sure of. As a plain join, in a workspace that its statistics do
- * not know yet, Postgres read all the workspace's points again for each series, and one
- * chart ran past the 30 seconds a read may take.
+ * A chart with a `history` takes from it what is filled, and the end from the minutes.
+ *
+ * The points are looked up and added up series by series, which the GROUP BY and the
+ * OFFSET inside the join also make sure of. As a plain join, in a workspace that its
+ * statistics do not know yet, Postgres read all the workspace's points again for each
+ * series, and one chart ran past the 30 seconds a read may take. The series come in the
+ * order of the key, in which the points were written: the next one's are on the same
+ * pages.
  *
  * `max(bounds)` is any of them: series that disagree on their bounds, but not on how
  * many there are, have no common histogram on either store.
  */
-function seriesSqlPg(type: MetricType, agg: MetricAgg, filterCount: number, grouped: boolean): string {
+function seriesSqlPg(type: MetricType, agg: MetricAgg, filterCount: number, grouped: boolean, history: HistoryStep | null): string {
   const filterClauses = Array.from(
     { length: filterCount },
-    (_, i) => `\n      AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
+    (_, i) => `\n          AND coalesce(attributes ->> {f${i}k:String}, '') = {f${i}v:String}`,
   ).join("");
-  const groupGate = grouped ? "\n      AND attributes ? {group_by:String}" : "";
+  const groupGate = grouped ? "\n          AND attributes ? {group_by:String}" : "";
   const groupExpr = grouped ? "(attributes ->> {group_by:String}) COLLATE pg_c_utf8" : "''";
-  const { ofSeries, ofGroup } = pgColumns(type, agg);
   const size = addsHistograms(type, agg) ? ", size" : "";
-  const read = (from: string, columns: string) => `
+  const since = "{since_s:UInt32} * 1000000000";
+  const until = "{until_s:UInt32} * 1000000000";
+
+  const pass = ({ ofSeries, ofGroup, ofHistory, only, unpacked }: PgPass) => {
+    const points = (table: string, ...also: (string | null | undefined)[]) => `${table}
+        WHERE workspace_id = series.workspace_id
+          AND series_hash = series.series_hash
+          AND bucket >= ${since}
+          AND bucket < ${until}${also.map((condition) => (condition ? `\n          AND ${condition}` : "")).join("")}`;
+    const minutes = points("telemetry.metric_points_1m", history && AFTER_HISTORY_PG, only);
+    const ofMinutes = `
+        SELECT
+            telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000 AS bucket_epoch_s,
+            ${ofSeries}
+        FROM ${unpacked ? `(SELECT bucket, hist_counts || '{}' AS hist_counts FROM ${minutes}\n        OFFSET 0) AS unpacked` : minutes}
+        GROUP BY bucket_epoch_s${size}`;
+    const ofStored = history && `(
+        SELECT bucket / 1000000000 AS bucket_epoch_s, ${ofHistory}
+        FROM ${points(historyTable(history), IN_HISTORY_PG, only)}
+        OFFSET 0)
+        UNION ALL`;
+    return `
     SELECT
-        telemetry.interval_start(bucket, {bucket_minutes:UInt32}) / 1000000000 AS bucket_epoch_s,
-        ${columns}
-    FROM ${from}
-    GROUP BY bucket_epoch_s${size}`;
-  const points = `telemetry.metric_points_1m
-    WHERE workspace_id = series.workspace_id
-      AND series_hash = series.series_hash
-      AND bucket >= {since_s:UInt32} * 1000000000
-      AND bucket < {until_s:UInt32} * 1000000000`;
-  // A percentile reads exponential histograms apart from ordinary ones, because what is
-  // fast for the 467 counts of the ones is slow for the few of the others. An ordinary
-  // one can have 467 as well, so having no bounds is what tells them apart.
-  const ordinary = `${points}
-      AND NOT (${IS_EXPONENTIAL_PG})`;
-  const exponential = `(
-        SELECT bucket, h_count, hist_counts || '{}' AS hist_counts
-        FROM ${points}
-          AND ${IS_EXPONENTIAL_PG}
-        OFFSET 0
-    ) AS exponential`;
-  const ofExponential = `cardinality(hist_counts) AS size, '{}' AS bounds, ${sumExponentialCountsPg("hist_counts")} AS hist_counts, sum(h_count) AS h_count`;
-  const point = addsHistograms(type, agg)
-    ? `${read(ordinary, ofSeries)}\n    UNION ALL${read(exponential, ofExponential)}`
-    : read(points, ofSeries);
-  return `
-SELECT${size && " DISTINCT ON (grp, bucket_epoch_s)"}
-    grp,
-    bucket_epoch_s,
-    ${ofGroup}
-FROM (
-    SELECT workspace_id, series_hash, ${groupExpr} AS grp
-    FROM telemetry.metric_series
-    WHERE workspace_id = {workspace_id:String}
-      AND name = {metric:String}
-      AND type::text = {type:String}${groupGate}${filterClauses}
-) AS series
-CROSS JOIN LATERAL (${point}
-) AS point
-GROUP BY grp, bucket_epoch_s${size && ", size, bounds = '{}'"}
-ORDER BY grp, bucket_epoch_s${size && ", size > 0 DESC, sum(h_count) DESC, size"}`;
+        grp,
+        bucket_epoch_s,
+        ${ofGroup}
+    FROM (
+        SELECT workspace_id, series_hash, ${groupExpr} AS grp
+        FROM telemetry.metric_series
+        WHERE workspace_id = {workspace_id:String}
+          AND name = {metric:String}
+          AND type::text = {type:String}${groupGate}${filterClauses}
+        ORDER BY series_hash
+    ) AS series
+    CROSS JOIN LATERAL (${ofStored ?? ""}${ofMinutes}
+    ) AS point
+    GROUP BY grp, bucket_epoch_s${size}`;
+  };
+
+  // How many values a kind of histogram has is counted in its counts. A row of the
+  // history has the counts of one kind and the number of values of all.
+  const [first, order] = size
+    ? [" DISTINCT ON (grp, bucket_epoch_s)", ", size > 0 DESC, (SELECT sum(n) FROM unnest(hist_counts) AS n) DESC, size"]
+    : ["", ""];
+  return `${history ? `WITH ${historyUntilPg(String(history), since, until)}` : ""}
+SELECT${first} *
+FROM (${pgPasses(type, agg).map(pass).join("\n    UNION ALL")}
+) AS buckets
+ORDER BY grp, bucket_epoch_s${order}`;
 }
 
 /** A row has only the columns its aggregation needs (`Columns`). */
@@ -502,7 +550,8 @@ export async function queryMetricSeries(
   });
 
   const shape = [q.type, q.agg, filterEntries.length, q.groupBy !== null] as const;
-  const rows = await ch.queryRows<RollupRow>(forStore(seriesSql(...shape), seriesSqlPg(...shape)), params);
+  const history = bucketMinutes === 1 ? null : bucketMinutes;
+  const rows = await ch.queryRows<RollupRow>(forStore(seriesSql(...shape), seriesSqlPg(...shape, history)), params);
 
   // Rank groups by point count — "top 10 groups by point count", D363 §0.
   // Ungrouped queries have exactly one synthetic group (`grp === ""`), which

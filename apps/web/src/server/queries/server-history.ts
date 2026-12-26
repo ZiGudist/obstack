@@ -10,9 +10,10 @@ import {
   type ServerRange,
   type ServerSeriesRow,
 } from "@/lib/server-history";
-import { arrivedUntil } from "@/lib/metrics-types";
+import { arrivedUntil, METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
-import { forStore } from "@/server/telemetry-store";
+import { AFTER_HISTORY_PG, historyUntilPg, IN_HISTORY_PG } from "@/server/queries/metric-history";
+import { forStore, postgresTelemetry } from "@/server/telemetry-store";
 
 /**
  * One server over time, by its `host.name`.
@@ -94,8 +95,13 @@ FROM (
 )
 GROUP BY name, series_hash`;
 
-/** The same on Postgres, series by series: `metrics.ts` says why. */
+/**
+ * The same on Postgres, series by series: `metrics.ts` says why. `history_minutes` is 15
+ * for what is read from the history, up to `history_until_s` at most, and 1 for a chart
+ * of minutes: nothing is ever filled for that one.
+ */
 const SERIES_SQL_PG = `
+WITH ${historyUntilPg("{history_minutes:UInt32}::int", "{since_s:UInt32} * 1000000000", "{history_until_s:UInt32} * 1000000000")}
 SELECT name, attributes, at, mean, low, high, newest, total, last_s, minutes
 FROM telemetry.metric_series AS series
 CROSS JOIN LATERAL (
@@ -116,13 +122,25 @@ CROSS JOIN LATERAL (
             max(gauge_max)                                  AS bucket_high,
             (array_agg(gauge_last ORDER BY bucket DESC))[1] AS bucket_newest,
             sum(sum_delta)                                  AS bucket_total,
-            max(bucket)                                     AS bucket_last,
-            count(*)                                        AS present
-        FROM telemetry.metric_points_1m
-        WHERE workspace_id = series.workspace_id
-          AND series_hash = series.series_hash
-          AND bucket >= {since_s:UInt32} * 1000000000
-          AND bucket < {until_s:UInt32} * 1000000000
+            max(last_minute)                                AS bucket_last,
+            sum(minutes)                                    AS present
+        FROM (
+            SELECT bucket, sum_delta, points, gauge_min, gauge_max, gauge_last, last_minute, minutes
+            FROM telemetry.metric_points_15m
+            WHERE workspace_id = series.workspace_id
+              AND series_hash = series.series_hash
+              AND bucket >= {since_s:UInt32} * 1000000000
+              AND bucket < {until_s:UInt32} * 1000000000
+              AND ${IN_HISTORY_PG}
+            UNION ALL
+            SELECT bucket, sum_delta, points, gauge_min, gauge_max, gauge_last, bucket, 1
+            FROM telemetry.metric_points_1m
+            WHERE workspace_id = series.workspace_id
+              AND series_hash = series.series_hash
+              AND bucket >= {since_s:UInt32} * 1000000000
+              AND bucket < {until_s:UInt32} * 1000000000
+              AND ${AFTER_HISTORY_PG}
+        ) AS stored
         GROUP BY start_s
     ) AS buckets
 ) AS line
@@ -134,6 +152,29 @@ WHERE workspace_id = {workspace_id:String}
   AND last_seen >= {since_s:UInt32} * 1000000000
   AND at IS NOT NULL`;
 
+const MINUTE_S = 60;
+const HISTORY_S = METRIC_HISTORY_MINUTES * MINUTE_S;
+
+/**
+ * The window that ends at `untilS`, and how it is read on Postgres. A day and a week come
+ * from the history, an hour and six from the minutes: one server is few series.
+ *
+ * Of a server that went quiet long ago the minutes are deleted. Every range is read from
+ * the history then, so an hour and six have the points that a day has. The last interval
+ * comes from there too, although it goes on after `untilS`: nothing was sent in the rest.
+ */
+function windowIn(range: ServerRange, untilS: number, nowS: number) {
+  const minutesFromS = nowS - METRIC_MINUTES_KEPT_DAYS * 86_400;
+  const own = serverWindow(range, untilS);
+  const window = postgresTelemetry() && own.at[0] < minutesFromS ? serverWindow(range, untilS, METRIC_HISTORY_MINUTES) : own;
+  const lastIntervalS = Math.floor(untilS / HISTORY_S) * HISTORY_S;
+  return {
+    window,
+    history_minutes: window.bucketMinutes < METRIC_HISTORY_MINUTES ? 1 : METRIC_HISTORY_MINUTES,
+    history_until_s: lastIntervalS < minutesFromS ? Math.ceil(untilS / HISTORY_S) * HISTORY_S : untilS,
+  };
+}
+
 /** The server's page over a range, or null when nothing under this name ever reported. */
 export async function queryServerPage(ch: ScopedClickHouse, name: string, range: ServerRange): Promise<ServerPage | null> {
   const [seen] = await ch.queryRows<{ last_seen_s: number }>(forStore(LAST_SEEN_SQL, LAST_SEEN_SQL_PG), {
@@ -143,9 +184,9 @@ export async function queryServerPage(ch: ScopedClickHouse, name: string, range:
   if (!seen) return null;
 
   const nowMs = Date.now();
-  const lastS = Math.floor(seen.last_seen_s / 60) * 60;
-  const quiet = lastS < nowMs / 1000 - INFRA_STALE_MINUTES * 60;
-  const window = serverWindow(range, quiet ? lastS + 60 : arrivedUntil(nowMs));
+  const lastS = Math.floor(seen.last_seen_s / MINUTE_S) * MINUTE_S;
+  const quiet = lastS < nowMs / 1000 - INFRA_STALE_MINUTES * MINUTE_S;
+  const { window, ...history } = windowIn(range, quiet ? lastS + MINUTE_S : arrivedUntil(nowMs), nowMs / 1000);
   const rows = await Promise.all(
     [SERVER_GAUGES, SERVER_COUNTERS, SERVER_CONTAINER_SERIES].map((names) =>
       ch.queryRows<ServerSeriesRow>(forStore(SERIES_SQL, SERIES_SQL_PG), {
@@ -154,6 +195,7 @@ export async function queryServerPage(ch: ScopedClickHouse, name: string, range:
         bucket_minutes: window.bucketMinutes,
         since_s: window.at[0],
         until_s: window.untilS,
+        ...history,
       }),
     ),
   );

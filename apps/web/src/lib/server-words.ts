@@ -2,7 +2,8 @@
 import { fmtByteRate, fmtTick, fmtUptime } from "./format";
 import { count, minuteUtc } from "./infra-words";
 import { EMPTY_LOGS_FILTERS, logsHref, logsSearchString, MAX_SPAN_MS, spanLabel, type LogSpan } from "./logs-filter";
-import type { ContainerHistory, ServerPage, ServerRange, ServerWindow } from "./server-history";
+import { METRIC_MINUTES_KEPT_DAYS } from "./metrics-types";
+import { SERVER_RANGES, type ContainerHistory, type ServerPage, type ServerRange, type ServerWindow } from "./server-history";
 
 export type HistoryUnit = "share" | "percent" | "load" | "bytes" | "rate";
 
@@ -48,7 +49,9 @@ export function stateLine({ lastSeen, quiet, history }: ServerPage): string {
 /** What the charts show and how, once for all of them. */
 export function windowLine(window: ServerWindow): string {
   const point = window.bucketMinutes === 60 ? "an hour" : window.bucketMinutes === 1 ? "a minute" : `${window.bucketMinutes} minutes`;
-  return `${spanLabel(windowSpan(window))}. Each point is the average of ${point}. The highest is a single reading, and for traffic the highest point.`;
+  const kept =
+    window.bucketMinutes > SERVER_RANGES[window.range].bucketMinutes ? `, because that is what is kept after ${METRIC_MINUTES_KEPT_DAYS} days` : "";
+  return `${spanLabel(windowSpan(window))}. Each point is the average of ${point}${kept}. The highest is a single reading, and for traffic the highest point.`;
 }
 
 /** What happened to the containers, before their charts. */

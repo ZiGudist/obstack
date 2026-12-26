@@ -1,3 +1,4 @@
+import { yearlyPrice } from "@/lib/plans";
 import type { PaidPlan } from "@/server/billing";
 import type { Plan } from "@/server/usage";
 
@@ -14,6 +15,11 @@ export interface PlanChoice extends Plan {
   way: PlanWay;
   /** What the button says. */
   button: string;
+  /**
+   * What a year costs, where the reader can pay for one here. Only with a checkout: who
+   * has a subscription changes the plan and how often to pay on Polar's page.
+   */
+  priceUsdYear: number | null;
 }
 
 /**
@@ -29,6 +35,7 @@ export function planChoices({
   plans,
   planId,
   open,
+  openYearly,
   subscription,
 }: {
   plans: Plan[];
@@ -36,11 +43,14 @@ export function planChoices({
   planId: string;
   /** The plans that can be paid for on this deployment (`openPlans`). */
   open: readonly PaidPlan[];
+  /** And those that can be paid for by the year. */
+  openYearly: readonly PaidPlan[];
   subscription: { canManage: boolean; cancelled: boolean } | null;
 }): PlanChoice[] {
   const price = plans.find((plan) => plan.id === planId)?.priceUsdMonth ?? 0;
+  const has = (list: readonly PaidPlan[], id: string) => list.some((paid) => paid === id);
   const way = (id: string): PlanWay => {
-    if (!open.some((paid) => paid === id)) return "closed";
+    if (!has(open, id)) return "closed";
     if (!subscription) return "checkout";
     if (!subscription.canManage) return "owner";
     return subscription.cancelled ? "cancelled" : "polar";
@@ -51,5 +61,6 @@ export function planChoices({
       ...plan,
       way: way(plan.id),
       button: `${plan.priceUsdMonth > price ? "Upgrade" : "Change"} to ${plan.name}`,
+      priceUsdYear: way(plan.id) === "checkout" && has(openYearly, plan.id) ? yearlyPrice(plan.priceUsdMonth) : null,
     }));
 }

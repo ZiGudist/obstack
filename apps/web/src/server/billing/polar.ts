@@ -43,8 +43,9 @@ import {
  *    and the SDK accepts both ways, so no signature scheme is written here.
  *  - `OBSTACK_APP_URL` — our own origin, because Polar needs an ABSOLUTE success
  *    URL and this process has no request context when the reporter runs.
- *  - `POLAR_PRODUCT_PRO` and `POLAR_PRODUCT_SCALE` — the Polar product behind a
- *    plan id. The product lives in Polar's catalog, our plan lives in `plans`
+ *  - `POLAR_PRODUCT_PRO` and `POLAR_PRODUCT_SCALE`, and the same two with `_YEARLY`
+ *    for a plan that is paid by the year — the Polar product behind a plan id. The
+ *    product lives in Polar's catalog, our plan lives in `plans`
  *    (D163), and this mapping (`products.ts`) is the seam between them, read both
  *    ways: which product to sell, and which plan somebody pays for. It is env
  *    rather than a column because the two sides of it differ per environment.
@@ -134,7 +135,7 @@ function entitled(subscription: models.Subscription): SubscriptionState {
   const renews = !endsAt && !cancelled && !subscription.pause_at_period_end && status !== "past_due";
   return {
     active: true,
-    planId: planProducts().get(subscription.product_id) ?? null,
+    planId: planProducts().get(subscription.product_id)?.planId ?? null,
     productId: subscription.product_id ?? null,
     customerId: subscription.customer_id ?? null,
     subscriptionId: subscription.id ?? null,
@@ -165,7 +166,8 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
     mode,
 
     async createCheckout(request: CheckoutRequest): Promise<CreatedCheckout> {
-      const product = required(productSetting(request.planId));
+      const { planId, every = "month" } = request;
+      const product = required(productSetting({ planId, every }));
       const checkout = await client.checkouts.create({
         products: [product],
         // A new Polar customer gets the workspace as its external id (D110). One
@@ -177,7 +179,7 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
         success_url: absolute(`${request.returnPath}?${CHECKOUT_RETURN_PARAM}={CHECKOUT_ID}`),
         // Polar copies this onto the subscription the checkout creates, which is
         // how `workspaceOf` finds the workspace again for as long as it is paid.
-        metadata: { plan_id: request.planId, workspace_id: request.workspaceId },
+        metadata: { plan_id: planId, workspace_id: request.workspaceId },
       });
       return { checkoutId: checkout.id, url: checkout.url };
     },

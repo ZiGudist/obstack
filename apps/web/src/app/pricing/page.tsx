@@ -5,7 +5,7 @@ import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
 import { legalPagesLive } from "@/lib/legal";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
-import { HOSTED_PLANS, shortNumber, type PlanNumbers } from "@/lib/plans";
+import { HOSTED_PLANS, shortNumber, yearlyPrice, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
 
@@ -14,8 +14,8 @@ import { SERIES_CAP } from "@/server/plan-limits";
  * `landing-fence.test.ts` (a) holds that file to the plan table. The words follow
  * `/docs/billing-and-plans`, which says the same at more length.
  *
- * No date, discount, trial, customer, uptime or promise of support stands here, because
- * the product has none of them to point at.
+ * No date, trial, customer, uptime or promise of support stands here, because the product
+ * has none of them to point at. The one discount is the yearly price.
  */
 
 const { free, pro, scale } = HOSTED_PLANS;
@@ -30,6 +30,8 @@ export const metadata = pageMetadata({
   path: "/pricing",
 });
 
+const yearly = (plan: PlanNumbers) => `$${n(yearlyPrice(plan.priceUsd))} a year, two months free`;
+
 const included = (plan: PlanNumbers) => [
   `${n(plan.events)} events a month`,
   `${n(plan.series)} active metric series`,
@@ -39,6 +41,7 @@ const included = (plan: PlanNumbers) => [
 /** The plans line by line: Free, Pro, Scale and an install of your own. */
 const rows: [string, ...(number | string)[]][] = [
   ["Price a month", ...[free, pro, scale].map((plan) => `$${plan.priceUsd}`), "$0"],
+  ["Price a year", ...[free, pro, scale].map((plan) => `$${n(yearlyPrice(plan.priceUsd))}`), "$0"],
   ["Events a month", free.events, pro.events, scale.events, "no limit"],
   ["Active metric series", free.series, pro.series, scale.series, SERIES_CAP],
   ["Days of data", free.retentionDays, pro.retentionDays, scale.retentionDays, "1 to 90"],
@@ -52,12 +55,25 @@ const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-m
 const NOTE = "mt-2.5 text-[13px] leading-relaxed text-mid sm:min-h-16 lg:min-h-21";
 const HEADING = "font-display text-[19px] font-semibold text-ink";
 
-function Plan(props: { name: string; price: string; per: string; items: string[]; main?: boolean; children: ReactNode }) {
+function Plan(props: {
+  name: string;
+  price: string;
+  per: string;
+  /** The yearly price, for a plan that has one. */
+  yearly?: string;
+  items: string[];
+  main?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section className={`flex flex-col rounded-lg border bg-surface p-5 lg:px-4 ${props.main ? "border-mid" : "border-line"}`}>
       <h2 className="text-[16px] font-semibold text-ink">{props.name}</h2>
       <p className="mt-1 text-[13.5px] text-mid">
         <span className="font-display text-[34px] leading-tight font-bold text-ink">{props.price}</span> {props.per}
+      </p>
+      {/* Without one it still takes the room beside another card, so that the lists start in one line. */}
+      <p className={`mt-1 text-[13px] leading-snug text-balance text-mid lg:min-h-9 ${props.yearly ? "" : "max-sm:hidden sm:min-h-4.5"}`}>
+        {props.yearly}
       </p>
       <ul className="mt-4 mb-6 flex flex-col gap-2 text-[14px] leading-snug text-mid">
         {props.items.map((item) => (
@@ -85,7 +101,7 @@ function Upgrade({ name }: { name: string }) {
         <Link href={appHref("/login?next=billing")} className={LINK}>
           Settings
         </Link>
-        , then Billing &amp; usage, and press Upgrade to {name}.
+        , then Billing &amp; usage, and press Upgrade to {name} or Pay yearly.
       </p>
     </>
   );
@@ -145,10 +161,10 @@ export default function PricingPage() {
               It asks for a name, an email address and a password. No card.
             </p>
           </Plan>
-          <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" items={included(pro)}>
+          <Plan name="Pro" price={`$${pro.priceUsd}`} per="a month" yearly={yearly(pro)} items={included(pro)}>
             <Upgrade name="Pro" />
           </Plan>
-          <Plan name="Scale" price={`$${scale.priceUsd}`} per="a month" items={included(scale)}>
+          <Plan name="Scale" price={`$${scale.priceUsd}`} per="a month" yearly={yearly(scale)} items={included(scale)}>
             <Upgrade name="Scale" />
           </Plan>
           <Plan
@@ -169,6 +185,9 @@ export default function PricingPage() {
             </p>
           </Plan>
         </div>
+        <p className="mt-4 max-w-[70ch] text-[13.5px] leading-relaxed text-mid">
+          A yearly plan renews each year. Cancel any time and it stays until the end of the year you paid for.
+        </p>
 
         <section id="compare" className="mt-12 scroll-mt-24 text-mid">
           <h2 className={HEADING}>Side by side</h2>
@@ -243,8 +262,9 @@ export default function PricingPage() {
 
         <Part id="payment" title="Payment">
           <p>
-            Pro and Scale renew every month. You can cancel at any time, and you then keep the plan until the end of the
-            month you paid for.
+            You pay for Pro and Scale by the month, or for a whole year at once. A year costs as much as ten months, and
+            includes the same. A monthly plan renews every month. You can cancel it at any time, and you then keep the plan
+            until the end of the month you paid for.
           </p>
           <p>
             Polar (polar.sh) takes the payment as the seller, and handles the invoices. Tax may be added to the price,
@@ -253,7 +273,7 @@ export default function PricingPage() {
           </p>
           {legalPagesLive() && (
             <p>
-              If you ask within 14 days of your first payment, you get all of it back. Later months are not refunded,
+              If you ask within 14 days of your first payment, you get all of it back. Later payments are not refunded,
               unless the law requires it or the service ends. The{" "}
               <Link href="/terms#refunds" className={LINK}>
                 Terms
@@ -266,13 +286,19 @@ export default function PricingPage() {
         <Part id="questions" title="Common questions">
           <Question q="How do I cancel?">
             In Settings, under Billing &amp; usage, with Manage subscription. Only the organization&apos;s owner has that
-            button. It opens your page at Polar, and you cancel there. When the month you paid for is over, the workspace
+            button. It opens your page at Polar, and you cancel there. When the time you paid for is over, the workspace
             is on Free.
           </Question>
           <Question q="How do I change between Pro and Scale?">
             In Settings, under Billing &amp; usage. The button is for the organization&apos;s owner. It opens your page at
-            Polar, and you change the plan there. The new plan counts at once, and the difference for the rest of the month
-            is on your next invoice. If you have cancelled, take the cancellation back first.
+            Polar, and you change the plan there. The new plan counts at once, and Polar settles the money at once.
+            From Pro to Scale, you pay the difference for the rest of the time you paid for. From Scale to Pro, the
+            difference goes towards your next payments, and not back to your card. If you have cancelled, take the cancellation back first.
+          </Question>
+          <Question q="How do I change between monthly and yearly?">
+            Press Manage subscription in the same place, and change it on your page at Polar. From monthly to yearly, you
+            pay for the year at once, less what is left of your month, and the year starts that day. From yearly to
+            monthly, what is left of your year goes towards your next payments, and not back to your card.
           </Question>
           <Question q="Where is my data stored?">
             In Frankfurt, Germany, in a Postgres database that Neon runs on AWS. If you run obstack yourself, your data is

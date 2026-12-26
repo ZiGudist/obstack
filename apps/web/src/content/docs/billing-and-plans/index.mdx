@@ -9,8 +9,8 @@ This page is about the hosted obstack. [Your own install](/docs/self-hosting/ins
 has no plans, no quotas and nothing to pay. Only the metric series have a limit there
 too: 25,000 for each workspace.
 
-Three plans exist. These five columns are the whole catalog — every number below
-is a column in the product's own plan table, and nothing in the product defines
+Three plans exist. These five columns are the whole catalog — every number in this
+table is a column in the product's own plan table, and nothing in the product defines
 a plan anywhere else.
 
 | | Free | Pro | Scale |
@@ -20,6 +20,10 @@ a plan anywhere else.
 | Active metric series | 3,000 | 25,000 | 50,000 |
 | Retention | 7 days | 30 days | 30 days |
 | Explain runs per month | 20 | 200 | 1,000 |
+
+You can also pay for a whole year at once. A year costs ten times the monthly price, so
+two months are free: $490 for Pro and $1,990 for Scale. It includes the same as the
+monthly plan, and the numbers per month stay numbers per month.
 
 Scale takes more events than Pro and twice the metric series, and has more Explain runs.
 It keeps data for as long as Pro. No plan has single sign-on, an uptime guarantee or
@@ -88,9 +92,9 @@ by Polar; obstack stores which plan you are on, never a card. There is no
 invoice list in the product, because it would either be empty forever or be a
 second copy of Polar's.
 
-The upgrade form names a plan and nothing else — the workspace comes from your
-session on the server and the price comes from Polar's own checkout, so neither
-is forgeable from the page.
+The upgrade form names a plan and how often you pay, and nothing else — the workspace
+comes from your session on the server and the price comes from Polar's own checkout, so
+neither is forgeable from the page.
 
 If the **Billing & usage** tab says that a plan isn't open for payment yet, there is no
 button to press and nothing can be charged. [Contact us](/contact).
@@ -101,8 +105,14 @@ The **Billing & usage** tab has a button for the other plan. Only the organizati
 sees it. It opens your own page at Polar, and you change the plan there. There is no
 second checkout and no second subscription.
 
-The new plan counts at once, and the difference for the rest of the month is on your next
-invoice. The month's events are held against the plan you have now: a workspace that goes
+The new plan counts at once, and Polar settles the money at once too:
+
+- **From Pro to Scale:** you pay the difference for the rest of the month or the year you
+  paid for. If that payment fails, you stay on Pro.
+- **From Scale to Pro:** the difference goes towards your next payments, and not back to
+  your card.
+
+The month's events are held against the plan you have now: a workspace that goes
 from Scale to Pro with more events that month than Pro takes is over the quota, and is
 sampled until the month ends. No data is deleted for it, because both plans keep it for as
 long.
@@ -114,9 +124,20 @@ again, up to Pro's limit.
 If you have cancelled, Polar changes no plan. Take the cancellation back on the same page
 first.
 
+## Between monthly and yearly
+
+Press **Manage subscription** in the **Billing & usage** tab, and change it on your page at
+Polar. It lists each plan by the month and by the year.
+
+- **From monthly to yearly:** you pay for the year at once, less what is left of your month.
+  The year starts that day.
+- **From yearly to monthly:** what is left of your year goes towards your next payments, and
+  not back to your card.
+
 ## Renewing, cancelling and going back to Free
 
-Pro and Scale renew every month until you cancel. To cancel:
+A monthly plan renews every month and a yearly plan every year, until you cancel. To
+cancel:
 
 1. Open **Settings**, then **Billing & usage**.
 2. Press **Manage subscription**. It opens your own page at Polar.
@@ -127,7 +148,7 @@ the invoices. You can also reach it without obstack: open
 [polar.sh/obstack/portal](https://polar.sh/obstack/portal) with the email address you
 paid with.
 
-After you cancel, your plan stays until the end of the month you paid for. If a renewal
-fails, it stays while Polar tries the card again, for up to three weeks. After that
+After you cancel, your plan stays until the end of the month or the year you paid for. If
+a renewal fails, it stays while Polar tries the card again, for up to three weeks. After that
 the workspace is on Free, with Free's limits. **Data older than 7 days is deleted
 at the next daily clean-up**, and paying again later does not bring it back.

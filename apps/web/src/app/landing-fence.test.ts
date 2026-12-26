@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
-import { HOSTED_PLANS, shortNumber } from "@/lib/plans";
+import { HOSTED_PLANS, shortNumber, yearlyPrice } from "@/lib/plans";
 import { servers } from "@/mock/servers";
 
 // run with: npm test --workspace apps/web
@@ -170,7 +170,7 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
   // The page types none of them itself. Comments and class names are not what a visitor reads.
   const words = PRICING.replace(/\/\*[\s\S]*?\*\//g, "").replace(/className=("[^"]*"|\{[^}]*\})/g, "");
   for (const plan of Object.values(HOSTED_PLANS)) {
-    for (const value of Object.values(plan).filter((number) => number > 0)) {
+    for (const value of [...Object.values(plan), yearlyPrice(plan.priceUsd)].filter((number) => number > 0)) {
       // An install of your own keeps 30 days too, which is another number (`server/plan-limits.ts`).
       const own = words.replace("30 days of data, or as many as you set", "");
       for (const typed of new Set([String(value), value.toLocaleString("en-US")])) {

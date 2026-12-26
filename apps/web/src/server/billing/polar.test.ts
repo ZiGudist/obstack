@@ -5,7 +5,7 @@ import { changePlan } from "./change";
 import { createBillingClient, openPlans } from "./client";
 import { openPortal } from "./portal";
 import { applyWebhook, syncPlanFromRail } from "./reconcile";
-import { BillingNotConfigured, UnknownCheckout } from "./types";
+import { BILLING_INTERVALS, BillingNotConfigured, PAID_PLANS, UnknownCheckout, billingInterval } from "./types";
 
 // run with: npm test --workspace apps/web
 //
@@ -18,6 +18,8 @@ process.env.POLAR_ACCESS_TOKEN = TOKEN;
 process.env.POLAR_WEBHOOK_SECRET = `whsec_${SECRET_BYTES.toString("base64")}`;
 process.env.POLAR_PRODUCT_PRO = "prod_pro";
 process.env.POLAR_PRODUCT_SCALE = "prod_scale";
+process.env.POLAR_PRODUCT_PRO_YEARLY = "prod_pro_yearly";
+process.env.POLAR_PRODUCT_SCALE_YEARLY = "prod_scale_yearly";
 process.env.OBSTACK_APP_URL = "https://app.invalid/";
 
 type Sent = { method: string; url: URL; headers: Headers; body: unknown };
@@ -38,6 +40,21 @@ function polar(answer: (sent: Sent) => Response) {
     return answer(one);
   });
   return { sent, billing: createBillingClient("polar") };
+}
+
+/** Run with some settings changed, or missing where they are undefined, and put them back. */
+async function having(settings: Record<string, string | undefined>, run: () => unknown) {
+  const before = Object.keys(settings).map((name) => [name, process.env[name]] as const);
+  const set = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  for (const [name, value] of Object.entries(settings)) set(name, value);
+  try {
+    await run();
+  } finally {
+    for (const [name, value] of before) set(name, value);
+  }
 }
 
 const list = (items: unknown[]) =>
@@ -169,14 +186,19 @@ async function loggedBy(run: () => Promise<unknown>): Promise<string[]> {
 test("the plan is the product's, in both directions, and not what the first checkout was for", async () => {
   // `metadata.plan_id` says pro in every one of these: it stays what it was when
   // somebody moves to Scale on Polar's page.
-  for (const [product, plan] of [["prod_pro", "pro"], ["prod_scale", "scale"]] as const) {
+  for (const [product, plan, every] of [
+    ["prod_pro", "pro", "month"],
+    ["prod_scale", "scale", "month"],
+    ["prod_pro_yearly", "pro", "year"],
+    ["prod_scale_yearly", "scale", "year"],
+  ] as const) {
     const { billing } = organisation([{ ...subscription("active", "ws_a"), product_id: product }]);
     const { written, query } = plans();
     assert.equal(await syncPlanFromRail("ws_a", query, billing), plan);
     assert.deepEqual(written, [["ws_a", plan, "cus_1", "sub_ws_a"]]);
 
     const selling = polar(() => Response.json({ id: "chk_1", url: "https://polar.sh/checkout/x" }));
-    await selling.billing.createCheckout({ workspaceId: "ws_a", planId: plan, returnPath: "/app/settings" });
+    await selling.billing.createCheckout({ workspaceId: "ws_a", planId: plan, every, returnPath: "/app/settings" });
     assert.deepEqual((selling.sent[0].body as { products: string[] }).products, [product]);
   }
 });
@@ -209,7 +231,7 @@ test("a live subscription for a product we don't know writes no plan and says so
   assert.deepEqual(written, []);
   assert.deepEqual(lines, [
     '[billing] a live subscription changed no plan: "sub_ws_a" of "ws_a" is for the product "prod_else\\nforged", ' +
-      "which is in none of POLAR_PRODUCT_PRO, POLAR_PRODUCT_SCALE",
+      "which is in none of POLAR_PRODUCT_PRO, POLAR_PRODUCT_PRO_YEARLY, POLAR_PRODUCT_SCALE, POLAR_PRODUCT_SCALE_YEARLY",
   ]);
 
   // Scale is one of those for as long as its setting is missing. Pro goes on as before.
@@ -469,15 +491,69 @@ test("one product in both settings is Pro, so Scale is never sold at the price o
   }
 });
 
+test("a missing yearly product closes the yearly payment of its plan, and nothing else", async () => {
+  assert.deepEqual(openPlans("polar", "year"), ["pro", "scale"]);
+  for (const [name, yearly] of [
+    ["POLAR_ACCESS_TOKEN", []],
+    ["POLAR_WEBHOOK_SECRET", []],
+    ["POLAR_PRODUCT_PRO_YEARLY", ["scale"]],
+    ["POLAR_PRODUCT_SCALE_YEARLY", ["pro"]],
+    ["POLAR_PRODUCT_PRO", ["pro", "scale"]],
+  ] as const) {
+    for (const unset of [undefined, ""]) {
+      await having({ [name]: unset }, () => assert.deepEqual(openPlans("polar", "year"), yearly, name));
+    }
+  }
+  // As it is before the yearly products exist: what is sold by the month stays as it was.
+  await having({ POLAR_PRODUCT_PRO_YEARLY: undefined, POLAR_PRODUCT_SCALE_YEARLY: undefined }, () => {
+    assert.deepEqual([openPlans("polar"), openPlans("polar", "year")], [["pro", "scale"], []]);
+  });
+  assert.deepEqual([openPlans("fake", "year"), openPlans("off", "year")], [["pro", "scale"], []]);
+});
+
+test("one product in two settings is the smaller plan, and of one plan the monthly one", async () => {
+  const sold = async (settings: Record<string, string>, product: string, open: [string[], string[]], plan: string) =>
+    having(settings, async () => {
+      assert.deepEqual([openPlans("polar"), openPlans("polar", "year")], open, JSON.stringify(settings));
+      const { billing } = organisation([{ ...subscription("active", "ws_a"), product_id: product }]);
+      assert.equal((await billing.getSubscriptionState("ws_a")).planId, plan);
+    });
+  await sold({ POLAR_PRODUCT_SCALE_YEARLY: "prod_pro_yearly" }, "prod_pro_yearly", [["pro", "scale"], ["pro"]], "pro");
+  await sold({ POLAR_PRODUCT_PRO_YEARLY: "prod_pro" }, "prod_pro", [["pro", "scale"], ["scale"]], "pro");
+  await sold({ POLAR_PRODUCT_SCALE_YEARLY: "prod_scale" }, "prod_scale", [["pro", "scale"], ["pro"]], "scale");
+  // Larger and monthly beside smaller and yearly: the plan decides.
+  await sold({ POLAR_PRODUCT_SCALE: "prod_pro_yearly" }, "prod_pro_yearly", [["pro"], ["pro", "scale"]], "pro");
+});
+
+test("whatever a form says that isn't ours is a monthly payment", () => {
+  assert.deepEqual(["month", "year"].map(billingInterval), ["month", "year"]);
+  for (const asked of [null, undefined, "", "YEAR", "year ", "yearly", "12", "prod_pro_yearly", 1, ["year"], new File([], "year")]) {
+    assert.equal(billingInterval(asked), "month", String(asked));
+  }
+});
+
 test("a workspace that pays nothing gets a checkout, for a plan whose product is set", async () => {
   const asked = { workspaceId: "ws_a", userId: "user_1", returnPath: "/app/settings" };
-  for (const planId of ["pro", "scale"] as const) {
+  const sells = async (request: Partial<Parameters<typeof changePlan>[0]>, product: string) => {
     const { sent, billing } = polar(({ method }) =>
       method === "POST" ? Response.json({ id: "chk_1", url: "https://polar.sh/checkout/x" }) : list([]),
     );
-    assert.deepEqual(await changePlan({ ...asked, planId }, owner, billing), { url: "https://polar.sh/checkout/x" });
-    assert.deepEqual((sent.at(-1)?.body as { products: string[] }).products, [`prod_${planId}`]);
+    const answer = await changePlan({ ...asked, planId: "pro", ...request }, owner, billing);
+    assert.deepEqual(answer, { url: "https://polar.sh/checkout/x" });
+    assert.deepEqual((sent.at(-1)?.body as { products: string[] }).products, [product]);
+  };
+  for (const planId of PAID_PLANS) {
+    await sells({ planId }, `prod_${planId}`);
+    for (const every of BILLING_INTERVALS) await sells({ planId, every }, `prod_${planId}${every === "year" ? "_yearly" : ""}`);
   }
+
+  // A year that isn't sold is refused, and never becomes a monthly payment that nobody asked for.
+  await having({ POLAR_PRODUCT_PRO_YEARLY: undefined }, async () => {
+    const { sent, billing } = polar(() => list([]));
+    assert.deepEqual(await changePlan({ ...asked, planId: "pro", every: "year" }, owner, billing), { refused: "not-open" });
+    assert.equal(sent.length, 0);
+    await sells({ planId: "pro", every: "month" }, "prod_pro");
+  });
 
   delete process.env.POLAR_PRODUCT_SCALE;
   try {
@@ -502,6 +578,12 @@ test("a missing setting is its own kind of failure, named and without a value", 
   } finally {
     process.env.POLAR_PRODUCT_PRO = "prod_pro";
   }
+  await having({ POLAR_PRODUCT_SCALE_YEARLY: undefined }, () =>
+    assert.rejects(
+      billing.createCheckout({ workspaceId: "ws_a", planId: "scale", every: "year", returnPath: "/app/settings" }),
+      { message: "POLAR_PRODUCT_SCALE_YEARLY is required when OBSTACK_BILLING_MODE=polar" },
+    ),
+  );
 });
 
 test("no failure repeats the token", async () => {

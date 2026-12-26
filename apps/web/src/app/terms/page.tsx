@@ -11,7 +11,7 @@ import {
 } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
-import { HOSTED_PLANS } from "@/lib/plans";
+import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
@@ -105,7 +105,13 @@ export default function TermsPage() {
           numbers
           head={["", "Free", "Pro", "Scale"]}
           rows={[
-            ["Price", `$${free.priceUsd}`, `US$${pro.priceUsd} a month`, `US$${scale.priceUsd} a month`],
+            ["Price, paid monthly", `$${free.priceUsd}`, `US$${pro.priceUsd} a month`, `US$${scale.priceUsd} a month`],
+            [
+              "Price, paid yearly",
+              `$${free.priceUsd}`,
+              `US$${n(yearlyPrice(pro.priceUsd))} a year`,
+              `US$${n(yearlyPrice(scale.priceUsd))} a year`,
+            ],
             ["Events a month", n(free.events), n(pro.events), n(scale.events)],
             ["Active metric series", n(free.series), n(pro.series), n(scale.series)],
             ["Data is kept for", `${free.retentionDays} days`, `${pro.retentionDays} days`, `${scale.retentionDays} days`],
@@ -147,20 +153,24 @@ export default function TermsPage() {
             <a href={POLAR_BUYER_TERMS_URL}>Buyer Terms</a> are for the payment. These terms are for obstack itself.
           </li>
           <li>
-            <strong>Both renew every month.</strong> You are charged US${pro.priceUsd} for Pro or US${scale.priceUsd} for
-            Scale each month until you cancel.
-            Depending on your country, tax is already in that price or is added to it. Polar shows the total before you
-            pay.
+            <strong>Both renew until you cancel.</strong> If you pay monthly, you are charged US${pro.priceUsd} for Pro or
+            US${scale.priceUsd} for Scale each month. If you pay yearly, it is US${n(yearlyPrice(pro.priceUsd))} for Pro or
+            US${n(yearlyPrice(scale.priceUsd))} for Scale each year. Depending on your country, tax is already in that price
+            or is added to it. Polar shows the total before you pay.
           </li>
           <li>
             <strong>You can cancel at any time.</strong> The owner does it in Settings, under Billing &amp; usage. Or
             cancel on <a href={POLAR_PORTAL_URL}>Polar&apos;s customer page</a>, with the email address you paid with. You
-            keep your plan until the end of the month you paid for. Then your workspace goes to Free, and the next daily clean-up
-            deletes data older than {free.retentionDays} days.
+            keep your plan until the end of the month or the year you paid for. Then your workspace goes to Free, and the
+            next daily clean-up deletes data older than {free.retentionDays} days.
           </li>
           <li>
-            <strong>You can change between Pro and Scale.</strong> The owner does it in the same place, on Polar&apos;s
-            page. The new plan counts at once, and Polar puts the difference for the rest of the month on your next invoice.
+            <strong>You can change between Pro and Scale, and between monthly and yearly.</strong> The owner does it in the
+            same place, on Polar&apos;s page. The change counts at once. If the new plan costs more, Polar charges the
+            difference for the rest of the time you paid for right away. If it costs less, the difference goes towards your
+            next payments, and not back to your card. From monthly to yearly, you pay for the year right away, less what is
+            left of your month, and the year starts that day. From yearly to monthly, what is left of your year goes towards
+            your next payments, and not back to your card.
           </li>
           <li>
             <strong>If a renewal payment fails,</strong> Polar tries again for up to three weeks. Your plan stays on during
@@ -172,7 +182,7 @@ export default function TermsPage() {
       <LegalPart id="refunds" title="7. Refunds">
         <p>
           Ask within 14 days of your first payment and you get all of it back. You don&apos;t have to give a reason, and
-          your plan ends with the refund. We don&apos;t refund later months, unless the law says we must or{" "}
+          your plan ends with the refund. We don&apos;t refund later payments, unless the law says we must or{" "}
           <a href="#ending">section 10</a> applies.
         </p>
         <p>
@@ -213,7 +223,7 @@ export default function TermsPage() {
             terms or the law demands it.
           </li>
           <li>
-            If we end a plan during a month you paid for, and you didn&apos;t break these terms, you get the unused part back.
+            If we end a plan during a time you paid for, and you didn&apos;t break these terms, you get the unused part back.
           </li>
         </ul>
       </LegalPart>

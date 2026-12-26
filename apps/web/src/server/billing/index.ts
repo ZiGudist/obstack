@@ -23,7 +23,14 @@ export { applyWebhook, convergePlan, reconcileCheckout, reconcileCheckoutReturn,
 export type { ReconcileResult } from "./reconcile";
 export { checkPlansWhenDue } from "./plan-check";
 export { metersUsage, runReporterOnce, startUsageReporter } from "./reporter";
-export { BillingNotConfigured, CHECKOUT_RETURN_PARAM, PAID_PLANS, PLAN_FREE, UnknownCheckout } from "./types";
+export {
+  BillingNotConfigured,
+  CHECKOUT_RETURN_PARAM,
+  PAID_PLANS,
+  PLAN_FREE,
+  UnknownCheckout,
+  billingInterval,
+} from "./types";
 export type {
   BillingClient,
   BillingMode,

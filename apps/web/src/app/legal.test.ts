@@ -125,10 +125,13 @@ test("with an address, on our own app, everything leads to them", async () => {
   assert.ok(form.links.includes("/terms") && form.links.includes("/privacy"));
 
   const price = await pricing();
-  assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later months are not refunded/);
+  assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later payments are not refunded/);
   assert.ok(price.links.includes("/terms#refunds"));
-  assert.match(price.words, /then Billing & usage, and press Upgrade to Pro/);
-  assert.match(price.words, /then Billing & usage, and press Upgrade to Scale/);
+  assert.match(price.words, /then Billing & usage, and press Upgrade to Pro or Pay yearly\./);
+  assert.match(price.words, /then Billing & usage, and press Upgrade to Scale or Pay yearly\./);
+  assert.match(price.words, /\$490 a year, two months free/);
+  assert.match(price.words, /\$1,990 a year, two months free/);
+  assert.match(price.words, /A yearly plan renews each year\. Cancel any time and it stays until the end of the year you paid for\./);
 
   const { publicPaths } = await import("@/lib/public-pages");
   const { llmsTxt } = await import("@/lib/llms-txt");
@@ -155,7 +158,7 @@ test("both pages are complete, and every heading and every link inside them has 
   // What the text calls section 10 is section 10.
   assert.match(headings[9], /ending/);
   // The decided numbers.
-  for (const said of [/within 14 days of your first payment/, /12 months before the problem, or US\$50/, /at least 30 days before/, /30 days' notice/, /Egyptian law applies/]) {
+  for (const said of [/it is US\$490 for Pro or US\$1,990 for Scale each year/, /We don't refund later payments/, /within 14 days of your first payment/, /12 months before the problem, or US\$50/, /at least 30 days before/, /30 days' notice/, /Egyptian law applies/]) {
     assert.match(words, said);
   }
 });

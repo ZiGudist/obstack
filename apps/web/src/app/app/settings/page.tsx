@@ -14,6 +14,7 @@ import { listAvatarEtags } from "@/server/avatars";
 import {
   CHECKOUT_RETURN_PARAM,
   PLAN_FREE,
+  billingMode,
   openPlans,
   reconcileCheckoutReturn,
   subscriptionDates,
@@ -202,6 +203,8 @@ export default async function SettingsPage({
 
   const paid = subscription && { canManage: role === "owner", cancelled: subscription.endsAt !== null };
 
+  const openYearly = openPlans(billingMode(), "year");
+
   const billing: LiveBilling = {
     planName: usage.planName,
     eventsUsed: usage.eventsUsed,
@@ -214,7 +217,8 @@ export default async function SettingsPage({
     explainUsed: explain.used,
     explainQuota: explain.quota,
     // Which plans can be had, and how, is decided on the server.
-    plans: planChoices({ plans, planId: usage.planId, open: openPlans(), subscription: paid }),
+    plans: planChoices({ plans, planId: usage.planId, open: openPlans(), openYearly, subscription: paid }),
+    soldYearly: openYearly.length > 0,
     upgraded: upgradedFlag(params.upgraded),
     subscription: subscription && paid && {
       ...paid,

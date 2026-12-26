@@ -121,7 +121,7 @@ export const fakeBilling: BillingClient = {
     // carries one, so CI and the drive cannot assert a value production yields
     // only on the subscription.
     const renewsAt = new Date();
-    renewsAt.setUTCMonth(renewsAt.getUTCMonth() + 1);
+    renewsAt.setUTCMonth(renewsAt.getUTCMonth() + (request.every === "year" ? 12 : 1));
     subscriptions.set(request.workspaceId, {
       active: true,
       planId: request.planId,

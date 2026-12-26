@@ -39,9 +39,17 @@ export const PLAN_FREE = "free";
 export const PLAN_PRO = "pro";
 export const PLAN_SCALE = "scale";
 
-/** The plans that a subscription pays for, the smaller one first. Each has a product at Polar (`products.ts`). */
+/** The plans that a subscription pays for, the smaller one first. Each has its products at Polar (`products.ts`). */
 export const PAID_PLANS = [PLAN_PRO, PLAN_SCALE] as const;
 export type PaidPlan = (typeof PAID_PLANS)[number];
+
+/** How often a plan is paid. By the year it costs ten months (`lib/plans.ts`), and includes the same. */
+export const BILLING_INTERVALS = ["month", "year"] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+
+/** What a form asked for. Anything else than ours is monthly, the smaller payment. */
+export const billingInterval = (asked: unknown): BillingInterval =>
+  BILLING_INTERVALS.find((every) => every === asked) ?? "month";
 
 /**
  * The query parameter a returning checkout carries. Exported because the
@@ -54,6 +62,8 @@ export const CHECKOUT_RETURN_PARAM = "checkout";
 export interface CheckoutRequest {
   workspaceId: string;
   planId: PaidPlan;
+  /** Monthly where it isn't said. */
+  every?: BillingInterval;
   /** An app-relative path — where the customer lands afterwards, carrying `?checkout=<id>`. */
   returnPath: string;
 }

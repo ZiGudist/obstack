@@ -24,8 +24,9 @@ tried on a managed cluster such as EKS, GKE or AKS yet.
 - **Grafana can't use obstack as a Prometheus data source.** There is no such address.
 - **There are no recording rules, and Alertmanager files are not read.** You make the
   alert rules in obstack.
-- **It keeps one value a minute**, for as long as [your plan](/docs/billing-and-plans)
-  says.
+- **It keeps one value a minute**, on the hosted version for 7 days. After that it keeps
+  one for every 15 minutes, for as long as [your plan](/docs/billing-and-plans) says.
+  [Retention](/docs/retention) says how it is on your own install.
 
 If you live in PromQL, keep Prometheus for that. obstack is for having the numbers
 beside the traces and logs of the same service.

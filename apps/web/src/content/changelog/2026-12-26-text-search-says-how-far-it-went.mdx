@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-26",
+  kind: "improved",
+  title: "A search for text answers in time",
+};
+
+When the assistant or your coding agent searches traces for a word, it now goes back 7 days at most, and the answer says from when to when it looked. Over 30 days such a search could run out of time and answer nothing. This is for the hosted obstack, and for your own install with telemetry in Postgres. Searches without a word still go back 30 days, and with telemetry in ClickHouse nothing changes.

@@ -6,6 +6,7 @@ import { connectors } from "@/components/connections/connectors";
 import { OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { integrateGuide } from "@/lib/integrate-guide";
 import { isLiveWiredRoute } from "@/lib/live-routes";
+import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 
 // run with: npm test --workspace apps/web
 //
@@ -613,6 +614,14 @@ test("the retention constants are retention.go's and migration 0004's", () => {
     flat(pages.absences).includes(`${ttl[1]}-day table TTL`),
     `/docs/what-obstack-does-not-do does not state the ${ttl[1]}-day outer bound`,
   );
+});
+
+test("the pages say for how long metrics are kept by the minute, and what is kept after that", () => {
+  assert.ok(flat(pages.retention).includes(`those are kept for **${METRIC_MINUTES_KEPT_DAYS} days**`), "/docs/retention");
+  for (const slug of ["retention", "billing-and-plans", "guides/prometheus-exporters", "self-hosting/install", "sdks/bring-your-own-otel"]) {
+    const text = flat(page(slug));
+    assert.ok(text.includes(`${METRIC_MINUTES_KEPT_DAYS} days`) && text.includes(`every ${METRIC_HISTORY_MINUTES} minutes`), `/docs/${slug}`);
+  }
 });
 
 // S7.4 (D528(ii)): incidents are the first authored object the product keeps

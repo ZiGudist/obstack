@@ -70,6 +70,12 @@ carry the product's own caps and honest totals — a page of 200 traces with the
 exact filtered total, 200 log lines at a time with the truncation stated, an incident
 timeline with its omissions named.
 
+A search for traces goes back from now, at most 30 days. With free text it goes back
+at most 7 days on the hosted obstack, and on your own install with telemetry in
+Postgres, because a longer one takes too long there. When that is less than the agent
+asked for, the answer says from when to when the text was searched. Without free text,
+and with telemetry in ClickHouse, the whole range is searched.
+
 <McpToolsTable />
 
 Each key may make 120 calls per minute; the 121st is a `429` with a

@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
 import { legalPagesLive } from "@/lib/legal";
+import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
 import { HOSTED_PLANS, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
@@ -207,6 +208,10 @@ export default function PricingPage() {
             Traces, logs and metrics stay for {free.retentionDays} days on Free and {pro.retentionDays} days on Pro. What is
             older is deleted once a day. The plan you have today decides: an upgrade also keeps what is already there for
             longer, and back on Free, what is older than {free.retentionDays} days goes.
+          </p>
+          <p>
+            Metrics are kept by the minute for {METRIC_MINUTES_KEPT_DAYS} days. After that, one value for every{" "}
+            {METRIC_HISTORY_MINUTES} minutes stays, for the rest of your plan&apos;s time.
           </p>
         </Part>
 

@@ -77,7 +77,9 @@ with the time. Below them are:
 
 Above most charts is a link to a new alert on that number, for this server. The range is
 in the address, so you can send somebody the page as you see it. A server that went quiet
-keeps its page, and the charts end with its last minute.
+keeps its page, and the charts end with its last minute. After 7 days
+[only values for 15 minutes are kept](/docs/retention), unless your own install has its
+telemetry in ClickHouse, so the charts over an hour and 6 hours have fewer points then.
 
 In **Explore**, group by `host.name` to compare servers, or add a filter on it to see one.
 You can save any chart to a dashboard, with its filters.

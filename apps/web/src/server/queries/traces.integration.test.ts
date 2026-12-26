@@ -5,6 +5,7 @@ import { forWorkspace } from "@/server/clickhouse";
 import { NEARBY_LOG_CAP } from "@/lib/nearby-logs";
 // type-only: erased at runtime, so it cannot run ahead of the env setup below
 import type { Span } from "@/lib/types";
+import { postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
 // run with: docker compose -f deploy/compose/docker-compose.yml up -d --wait clickhouse
@@ -873,6 +874,24 @@ test("trace search (D44/D45) against a seeded ClickHouse", async (t) => {
       "page 2 must be the continuation after page 1 — an ignored offset repeats page 1",
     );
     assert.equal(page2.total, pageCount, "the total must not depend on which page was asked for");
+  });
+
+  await t.test("D44: a text has the same pages and the same total, also past the last page, and Postgres looks for it once", async () => {
+    let searches = 0;
+    const counted: typeof ch = {
+      queryRows: (sql, ...rest) => {
+        if (sql.includes("{q0:String}")) searches++;
+        return ch.queryRows(sql, ...rest);
+      },
+    };
+    const pages = [pageIds.slice(0, TRACE_PAGE_SIZE), pageIds.slice(TRACE_PAGE_SIZE), []];
+    for (const [i, expected] of pages.entries()) {
+      const { traces, total } = await queryTraceSearch(counted, { q: PAGE_SVC, page: i + 1 });
+      assert.deepEqual([traces.map((tr) => tr.id), total], [expected, pageCount], `page ${i + 1}`);
+    }
+    assert.equal((await queryTraceSearch(counted, { q: tokAbsent })).total, 0);
+    // Two for a page past the last one, which has no row to carry the total.
+    assert.equal(searches, postgresTelemetry() ? 1 + 1 + 2 + 1 : 4 * 2);
   });
 
   await t.test("D44: the page order is start DESCENDING (newest first), not just tie-broken", async () => {

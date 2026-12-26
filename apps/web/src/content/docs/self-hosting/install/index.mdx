@@ -59,8 +59,9 @@ instead of the install command above:
 git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh --store postgres
 ```
 
-It gets slow with millions of spans and takes OTLP over HTTP only. Nothing moves the data
-from one to the other later.
+It gets slow with millions of spans and takes OTLP over HTTP only. It keeps metrics by the
+minute for 7 days, and after that one value for every 15 minutes:
+[Retention](/docs/retention) says more. Nothing moves the data from one to the other later.
 
 ## Back up
 

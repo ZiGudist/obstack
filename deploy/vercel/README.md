@@ -44,7 +44,9 @@ rules every minute, even when there are none, so Neon never suspends it. At 0.25
 CU that is about 183 CU-hours a month, more than the 100 of Neon's Free plan (its
 pricing page, December 2026), so this needs a paid plan. Check the storage too: a
 million spans and a million log lines take about 1.7 GB, metrics come on top, and
-rows stay for as many days as the workspace's plan keeps them.
+rows stay for as many days as the workspace's plan keeps them. Of a metric that is a
+value for each quarter of an hour. Its minutes stay for 7 days on every plan, or fewer
+where the plan has fewer.
 
 **2. Migrations.** Nothing on Vercel applies them. Put these names, with their
 values, in a file outside the repo that only you can read, here
@@ -76,9 +78,10 @@ docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -
 
 It must print `free | 3000`, and is in force within a minute, without a restart.
 Metrics have no monthly quota, so this number is all that bounds what a free workspace
-stores: 25,000 series with a point a minute are about 68 GB in its 7 days. No
-migration sets it, because an install of your own can have a `free` plan as well and
-keeps 25,000. The website says 3,000, and a test reads the number from here.
+stores: 25,000 series with a point a minute are about 68 GB in its 7 days, and what the
+charts of longer times read adds about 10 GB. No migration sets it, because an install
+of your own can have a `free` plan as well and keeps 25,000. The website says 3,000, and
+a test reads the number from here.
 
 **3. Revoke the public key.** The migrations create an API key, `ok_dev_local`,
 that is printed in this repo.
@@ -108,7 +111,10 @@ Step 7 checks it. Add these to **Production** only, then deploy:
 | `OBSTACK_VERCEL_DRAIN_SECRET` | optional: the signature secret of a Vercel log drain |
 
 Check that the function's maximum duration is 300 seconds, the default. The
-retention job may use 270.
+retention job and the one that fills the metrics' history may use 270.
+
+Ingest makes a table for each day of metrics and drops it when it is over. So the user
+in its string must own the tables: take the one that ran the migrations.
 
 **5. The web app project.** Set, next to what it already has:
 
@@ -217,7 +223,7 @@ is not `fra1`, set the function region (step 4) and redeploy. Before it come the
 regions your request passed, which can differ if you are far from Frankfurt.
 
 The log line is in the web app the moment the `200` arrives. Then run each of the
-four jobs once from the project's Cron Jobs settings. All must answer `200`.
+five jobs once from the project's Cron Jobs settings. All must answer `200`.
 
 ## Limits
 
@@ -244,6 +250,16 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   are much older. The first export after each start would then count the server's
   whole history. The files in `deploy/collector/connectors` prevent it with
   `cumulative_to_delta`.
+- **A chart of more than a week has a value for each quarter of an hour**, and none by
+  the minute. `/cron/metric-history` makes these values every 5 minutes. If it stops,
+  charts read the minutes and get slower, and no minute is deleted until it has caught
+  up: watch the storage then. A point that comes late changes its quarter of an hour at
+  the next run, up to 90 days back.
+- **An alert rule on 30 minutes or an hour of a metric sees a late point later.** It reads
+  values of five minutes, which the same job makes, and the minutes only at both ends. A
+  point that arrives 5 minutes late or more can miss the first of these, and counts from
+  the job's next run on. Rules on a shorter window, and those on the last value, count it
+  at once.
 - **Alerts take up to two minutes** from the evaluation that fires to the
   notification: each job runs once a minute. A failed delivery is retried a
   minute later.
@@ -275,14 +291,22 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
      nothing else would stop you.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
+
+  The ingest that is still running, or that you go back to, works on the new tables. One
+  from before `0005_metric_days.sql` does not fill the metrics' history, so what it
+  deletes at night is only what was filled before, and minutes pile up: do not leave it
+  for days. The migration reads the table of minutes once, and exports wait meanwhile: a
+  fraction of a second for each GB in memory, longer from a disk. If it says `lock
+  timeout`, somebody was reading for long: run it again.
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in
   `services/ingest`. When it can't tell, it builds. So the newest ingest build can
   be from an older commit than the web app's, and that is right.
 - **Change the password.** Reset it in Neon, change `OBSTACK_POSTGRES_DSN` in both
   projects, redeploy. Between the two, exports get `503` and nobody can sign in.
-- **Logs worth an alert:** `export not stored`, `cron tick failed`, and `usage counts
-  not written` (with telemetry in Postgres, only counts that are never billed).
+- **Logs worth an alert:** `export not stored`, `cron tick failed`, `metric retention
+  failed` (a day of metrics stayed, and the storage grows), and `usage counts not
+  written` (with telemetry in Postgres, only counts that are never billed).
   In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
   row Polar switches the endpoint off), `names no workspace` (somebody has a
   subscription that changed no plan) and `plan check`. That one never logs when all is

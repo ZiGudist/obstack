@@ -301,20 +301,24 @@ func pgRuns(ctx context.Context, tx pgx.Tx, workspaceID string, of []look) (map[
 	return minutes, err
 }
 
-func (s postgresStore) newGroups(ctx context.Context, workspaceID string, c Condition, since int64) (groups []newGroup, err error) {
-	read := &statement{numbered: true}
-	read.add(`
+// pgNewGroups looks for the first point of a group only where none of its series has one
+// from before since, so that read begins there. It ends at the group's newest point
+// (pgWindowSQL).
+func pgNewGroups(workspaceID string, c Condition, since int64) *statement {
+	s := &statement{numbered: true}
+	s.add(`
 SELECT labels, (
 	SELECT min(point.bucket) / 60000000000 FROM unnest(series) AS of (hash)
 	 CROSS JOIN LATERAL (
 		SELECT bucket FROM telemetry.metric_points_1m
 		 WHERE workspace_id = ? AND series_hash = of.hash
+		   AND bucket >= ?::bigint * 60000000000 AND bucket <= newest
 		 ORDER BY bucket LIMIT 1) AS point)
   FROM (
-	SELECT labels, array_agg(series_hash) AS series
-	  FROM (`, workspaceID)
-	read.pgSeries(workspaceID, c, "series_hash, last_seen")
-	read.add(`
+	SELECT labels, array_agg(series_hash) AS series, max(last_seen) AS newest
+	  FROM (`, workspaceID, since)
+	s.pgSeries(workspaceID, c, "series_hash, last_seen")
+	s.add(`
 	  ) AS series
 	 GROUP BY labels
 	HAVING min(last_seen) / 60000000000 >= ?
@@ -323,8 +327,13 @@ SELECT labels, (
 	SELECT FROM unnest(series) AS of (hash)
 	 CROSS JOIN LATERAL (
 		SELECT FROM telemetry.metric_points_1m
-		 WHERE workspace_id = ? AND series_hash = of.hash AND bucket < ? * 60000000000
+		 WHERE workspace_id = ? AND series_hash = of.hash AND bucket < ?::bigint * 60000000000
 		 LIMIT 1) AS point)`, since, workspaceID, since)
+	return s
+}
+
+func (s postgresStore) newGroups(ctx context.Context, workspaceID string, c Condition, since int64) (groups []newGroup, err error) {
+	read := pgNewGroups(workspaceID, c, since)
 	err = s.read(ctx, evalTimeout, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, read.String(), read.args...)
 		if err != nil {

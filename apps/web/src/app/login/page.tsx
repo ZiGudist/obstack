@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/shell/Wordmark";
+import { KeptInput } from "@/components/ui/KeptInput";
 import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext } from "@/lib/after-sign-in";
 import { appHost } from "@/lib/app-href";
 import { noAccountYet } from "@/server/account";
@@ -129,7 +130,7 @@ export default async function LoginPage({
             <label className={LABEL} htmlFor="email">
               Email
             </label>
-            <input
+            <KeptInput
               id="email"
               name="email"
               type="email"

@@ -9,7 +9,7 @@ import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-26";
+const LAST_CHANGED = "2026-12-27";
 
 const { free, pro } = HOSTED_PLANS;
 

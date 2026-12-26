@@ -23,6 +23,9 @@ let connected: string[][] = [];
 
 const queryRows = async (sql: string, params: string[]) => {
   if (sql.includes(`FROM "member"`)) return params[0] === "ann" ? [{}] : [];
+  if (sql.includes("FROM git_connections")) {
+    return connected.filter(([workspace]) => workspace === params[0]).map(([, installation_id, account, host_user_id]) => ({ id: `git_${installation_id}`, installation_id, account, host_user_id, created_at: new Date() }));
+  }
   if (sql.includes("INSERT INTO git_connections")) {
     const [, workspaceId, installationId, account, hostUserId, by] = params;
     if (!connected.some(([workspace, installation]) => workspace === workspaceId && installation === installationId)) connected.push([workspaceId, installationId, account, hostUserId, by]);
@@ -182,6 +185,27 @@ test("one that is connected already stays one connection", async () => {
   assert.equal((await visit(query())).location, said("connected"));
   assert.equal((await visit(query())).location, said("connected"));
   assert.equal(connected.length, 1);
+});
+
+test("other repositories chosen on the host: nothing is asked when this workspace has the installation already", async () => {
+  const before = [["ws_a", "1001", "demo", "7", "bob"], ["ws_b", "1002", "other", "7", "ann"]];
+  connected = structuredClone(before);
+  for (const more of [{ setup_action: "update" }, { setup_action: "update", code: "fake" }, { state: "x" }]) {
+    assert.equal((await visit({ installation_id: "1001", ...more })).location, said("connected"));
+    // Another workspace has this one, and nobody has the third.
+    for (const installation_id of ["1002", "999"]) {
+      const { location } = await visit({ installation_id, ...more });
+      assert.deepEqual(readState(stateIn(location), ann), { installationId: null });
+    }
+  }
+  assert.deepEqual([host.calls, connected], [[], before]);
+
+  // Whoever left from our own page to install is asked, and the connection goes on in their name.
+  const { location } = await visit({ installation_id: "1001", setup_action: "update" }, leftAs(ann));
+  assert.deepEqual(readState(stateIn(location), ann), { installationId: "1001" });
+
+  session = bob;
+  assert.equal((await visit({ installation_id: "1001" })).location, said("not_owner"));
 });
 
 test("a person who had to ask an owner on GitHub hears that, with or without a state", async () => {

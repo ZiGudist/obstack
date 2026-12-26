@@ -3,7 +3,7 @@ import { isOwner } from "@/server/fixes/access";
 import { hasLeft, LEFT, LEFT_OPTIONS, leftNow } from "@/server/fixes/connect";
 import { providers } from "@/server/fixes/providers";
 import { readState, sealChoice, signState } from "@/server/fixes/seal";
-import { addConnection } from "@/server/fixes/store";
+import { addConnection, isConnected } from "@/server/fixes/store";
 import { fixesOn } from "@/server/fixes/switch";
 import { FixRefusal } from "@/server/fixes/types";
 import { queryRows } from "@/server/postgres";
@@ -27,8 +27,13 @@ const leaving = (value: string, seconds: number) => `${LEFT}=${value}; Path=${LE
  * installing, and otherwise they choose an account on our own page.
  *
  * From the page for installing they come with an `installation_id` that proves nothing. It is only
- * signed into a new state, and they say who they are again, which takes no click the second time.
+ * signed into a new state, and they say who they are again, where the host can ask for a click.
  * Only an installation that the host then finds in their own list is connected.
+ *
+ * They also come from there when they chose other repositories on the host. If this workspace has
+ * that installation already, there is nothing to connect and nothing to ask. Somebody who left
+ * from our own page to install is asked all the same: they can be taking the connection over from
+ * a person who lost their access.
  */
 export async function GET(request: Request): Promise<Response> {
   if (!fixesOn() || dataMode === "mock") return new Response(null, { status: 404 });
@@ -48,6 +53,7 @@ export async function GET(request: Request): Promise<Response> {
       if (!/^\d{1,20}$/.test(installed)) return back("expired");
       // A `code` that comes along is not used: without a state, nobody knows who asked for it.
       const known = hasLeft(request.headers.get("cookie"), session);
+      if (!known && (await isConnected(session.workspaceId, installed, queryRows))) return back("connected");
       return go(host.authorizeUrl(signState(known ? { ...session, installationId: installed } : session)), leaving("", 0));
     }
     if (!/^[\w-]{1,200}$/.test(code)) return back("failed");

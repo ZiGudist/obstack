@@ -110,6 +110,10 @@ export async function listConnections(workspaceId: string, query: QueryRows): Pr
   }));
 }
 
+export async function isConnected(workspaceId: string, installationId: string, query: QueryRows): Promise<boolean> {
+  return (await listConnections(workspaceId, query)).some((connection) => connection.installationId === installationId);
+}
+
 /** Connected again, it goes on in the name of whoever did that last: it can be done because the first one lost their access. */
 export async function addConnection(
   args: { workspaceId: string; installationId: string; account: string; hostUserId: string; connectedBy: string },

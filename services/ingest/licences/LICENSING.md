@@ -22,8 +22,9 @@ own contributions.
   source.
 - **Your own app stays yours.** Adding an SDK to it, or sending it telemetry,
   doesn't put your code under the AGPL.
-- **The `ee` folder is empty today.** Paid features will go there. Using them in
-  production will need a subscription or a written agreement.
+- **Paid features are in directories named `ee`.** Using them in production needs
+  a subscription or a written agreement. The rest of the product works without
+  them.
 
 This page is a summary. The licence texts are what counts. The web and ingest
 container images carry this page and the AGPL text in `/licences`.

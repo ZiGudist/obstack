@@ -22,6 +22,7 @@ export const pages: AppPage[] = [
   { label: "Alerts", hint: "page", href: "/app/alerts", also: ["alert rules"] },
   { label: "On-call", hint: "planned", href: "/app/oncall", also: ["on call schedule"] },
   { label: "Incidents", hint: "page", href: "/app/incidents" },
+  { label: "Fixes", hint: "page", href: "/app/fixes", also: ["fix requests", "pull requests"] },
   { label: "Changes", hint: "page", href: "/app/changes", also: ["deploys", "deployments"] },
   { label: "Infrastructure", hint: "page", href: "/app/infra", also: ["infra", "servers", "hosts", "pods", "nodes"] },
   { label: "Docs", hint: "page", href: "/app/docs", also: ["documentation"] },
@@ -47,6 +48,11 @@ const plain = (text: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Whether this server has a page. Fixes is the only one that can be off (`server/fixes/switch.ts`). */
+export const hasPage = (href: string, fixes: boolean): boolean => fixes || href !== "/app/fixes";
+
+export const pagesOf = (fixes: boolean): AppPage[] => pages.filter(({ href }) => hasPage(href, fixes));
+
 const byName = new Map(pages.flatMap((page) => [page.label, ...(page.also ?? [])].map((name) => [plain(name), page] as const)));
 
 const ASKED = /^(?:(?:please|can you|could you|now) )?(?:show|open|go to|take me to|bring up|pull up|switch to)(?: me)?(?: (?:the|my|our))? (.+?)(?: (?:page|screen|please))*$/;
@@ -56,7 +62,8 @@ const ASKED = /^(?:(?:please|can you|could you|now) )?(?:show|open|go to|take me
  * name has to match: "show me costs" is a page, "show me what costs the most" is
  * a question, and a question must reach the agent.
  */
-export function pageAsked(text: string): AppPage | null {
+export function pageAsked(text: string, fixes: boolean): AppPage | null {
   const said = plain(text);
-  return byName.get(ASKED.exec(said)?.[1] ?? said) ?? null;
+  const page = byName.get(ASKED.exec(said)?.[1] ?? said);
+  return page && pagesOf(fixes).includes(page) ? page : null;
 }

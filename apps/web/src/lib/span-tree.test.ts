@@ -148,6 +148,14 @@ test("orphans, loops and spans sent twice are cut like any other row", () => {
   assert.deepEqual(shown(spans, 4), ["0 lost", "0 x", "1 y", "1 y"]);
 });
 
+test("a trace of many levels is cut in a moment", { timeout: 60_000 }, () => {
+  const spans = Array.from({ length: 20_000 }, (_, i) => span(`s${i}`, i ? `s${i - 1}` : null, i, failed));
+  const from = performance.now();
+  assert.deepEqual(shown(spans, 3), ["0 s0", "1 s1", "2 s2 +19997"]);
+  // Some milliseconds. It was more than ten seconds when every failed span was followed up to the root.
+  assert.ok(performance.now() - from < 2_000);
+});
+
 test("a failure is where no failed span is below, also through one that did not fail", () => {
   const bad = { status: "error" } as const;
   const rows = spanTree([

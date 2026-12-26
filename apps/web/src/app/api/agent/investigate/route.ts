@@ -1,7 +1,7 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { getAgentModel } from "@/server/agent/provider";
 import { workspacesWithAlerts } from "@/server/agent/store";
 import { investigateAlerts } from "@/server/agent/turn";
+import { isCron } from "@/server/cron";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 
@@ -17,7 +17,7 @@ export async function GET(request: Request): Promise<Response> {
   if (dataMode === "mock" || !getAgentModel().available()) {
     return Response.json({ investigated: 0, reason: "this deployment has no agent" });
   }
-  if (!isCron(request.headers.get("authorization"))) return new Response(null, { status: 401 });
+  if (!isCron(request)) return new Response(null, { status: 401 });
 
   const workspaces = await workspacesWithAlerts(5, queryRows);
   const taken = await Promise.all(
@@ -29,11 +29,4 @@ export async function GET(request: Request): Promise<Response> {
     ),
   );
   return Response.json({ investigated: taken.reduce((sum, n) => sum + n, 0) });
-}
-
-function isCron(authorization: string | null): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || !authorization) return false;
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(authorization), digest(`Bearer ${secret}`));
 }

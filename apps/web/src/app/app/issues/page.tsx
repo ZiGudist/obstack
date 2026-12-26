@@ -6,6 +6,7 @@ import { IssuesMock } from "@/components/issues/IssuesMock";
 import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataMode } from "@/server/data";
+import { fixesOn } from "@/server/fixes/switch";
 import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
 import { listIssues } from "@/server/queries/issues";
@@ -18,13 +19,14 @@ export const metadata: Metadata = { title: "Issues — obstack" };
  * `connections/page.tsx:36` idiom), never the `data.ts` facade — the live
  * branch reads `listIssues` directly and hands `IssuesLive` nothing but
  * resolved, server-fetched props. The mock branch renders `IssuesMock`
- * verbatim, with zero props, so the rendered DOM there is unchanged.
+ * verbatim, so the rendered DOM there is unchanged. Both only have a "Fix this"
+ * button where the server has Fixes.
  *
  * There is no query string to read: D394 fixes the window at 24h, and D361
  * leaves nothing to select, assign or filter by. One read, one workspace.
  */
 export default async function IssuesPage() {
-  if (dataMode !== "live") return <IssuesMock />;
+  if (dataMode !== "live") return <IssuesMock fixes={fixesOn()} />;
   await connection();
 
   const session = await getSessionContext();
@@ -35,5 +37,5 @@ export default async function IssuesPage() {
 
   const { issues, total } = await listIssues(forWorkspace(session.workspaceId));
   if (total === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) return <NothingYetPage title="Issues" />;
-  return <IssuesLive issues={issues} total={total} />;
+  return <IssuesLive issues={issues} total={total} fixes={fixesOn()} />;
 }

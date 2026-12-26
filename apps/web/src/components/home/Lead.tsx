@@ -81,7 +81,7 @@ export function closingWords({ outcome, answer, proposals }: Pick<AgentTurn, "ou
  * The agent that leads: one conversation and one voice for the whole app. It
  * sits in the layout, so both survive moving from page to page.
  */
-export function LeadProvider({ mode, suggestions, children }: { mode: AgentMode; suggestions: string[]; children: ReactNode }) {
+export function LeadProvider({ mode, suggestions, fixes, children }: { mode: AgentMode; suggestions: string[]; fixes: boolean; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const leading = useView() === "agent";
@@ -131,7 +131,7 @@ export function LeadProvider({ mode, suggestions, children }: { mode: AgentMode;
     if (!text) return;
     voice().hush();
     setNote("");
-    const page = pageAsked(text);
+    const page = pageAsked(text, fixes);
     if (page) {
       // In this view the home is the agent, and the overview is the deeper half of the same page.
       const href = page.href === "/app" && !/home/i.test(text) ? "/app#numbers" : page.href;

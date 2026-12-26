@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { FixThis } from "@/components/fixes/FixThis";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { RECENT_HOURS, WINDOW_HOURS, type Issue, type IssueStatus } from "@/lib/issues-types";
 
 /**
  * The issues surface, live branch (D367/D392): a SERVER component fed entirely
- * by `server/queries/issues.ts` through `issues/page.tsx`. There is nothing to
- * click here that a URL cannot express, so it ships no client JavaScript at
- * all — and it imports no `@/mock/*` (A2).
+ * by `server/queries/issues.ts` through `issues/page.tsx`. The only thing here
+ * that runs in the browser is the "Fix this" button — and it imports no
+ * `@/mock/*` (A2).
  *
  * What is deliberately ABSENT (D361, the stateless fence): assign, mute and
  * resolve. This build stores no per-issue state, so a button promising any of
@@ -46,7 +47,7 @@ function Spark({ data, hot }: { data: number[]; hot: boolean }) {
   );
 }
 
-export function IssuesLive({ issues, total }: { issues: Issue[]; total: number }) {
+export function IssuesLive({ issues, total, fixes }: { issues: Issue[]; total: number; fixes: boolean }) {
   const stillErroring = issues.filter((i) => i.status !== "resolved").length;
 
   return (
@@ -118,6 +119,7 @@ export function IssuesLive({ issues, total }: { issues: Issue[]; total: number }
                   >
                     example trace <ArrowUpRight className="h-3 w-3" />
                   </Link>
+                  {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} />}
                 </div>
               </section>
             );

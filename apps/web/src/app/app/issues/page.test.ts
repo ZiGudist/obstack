@@ -25,15 +25,15 @@ const MOCK = read("../../../components/issues/IssuesMock.tsx");
 const LIVE_PATH = resolve("../../../components/issues/IssuesLive.tsx");
 const LIVE = read("../../../components/issues/IssuesLive.tsx");
 
-test("the mock branch renders IssuesMock, verbatim and with zero props, before any live-only read runs", () => {
+test("the mock branch renders IssuesMock, told only whether the server has Fixes, before any live-only read runs", () => {
   assert.ok(
     PAGE.includes('import { IssuesMock } from "@/components/issues/IssuesMock";'),
     "page.tsx must import the moved mock component",
   );
   assert.match(
     PAGE,
-    /if \(dataMode !== "live"\) return <IssuesMock \/>;/,
-    "the mock branch must return IssuesMock with no props, and nothing else",
+    /if \(dataMode !== "live"\) return <IssuesMock fixes=\{fixesOn\(\)\} \/>;/,
+    "the mock branch must return IssuesMock with that one prop, and nothing else",
   );
   const mockBranch = PAGE.indexOf('if (dataMode !== "live")');
   const firstAwait = PAGE.indexOf("await ");
@@ -48,8 +48,8 @@ test("the mock branch renders IssuesMock, verbatim and with zero props, before a
   );
 });
 
-test("IssuesMock is the untouched page body — it takes no props and reads the fixture itself", () => {
-  assert.match(MOCK, /export function IssuesMock\(\)\s*\{/, "IssuesMock must take no props");
+test("IssuesMock is the untouched page body — its one prop hides a button, and it reads the fixture itself", () => {
+  assert.match(MOCK, /export function IssuesMock\(\{ fixes \}: \{ fixes: boolean \}\)\s*\{/, "IssuesMock must take nothing it would show");
   // Pinned markers from the original 84-line issues/page.tsx body: if any of
   // these move or vanish, the "verbatim move" this test exists to catch has
   // drifted (the integrator proves byte-identity of the rendered DOM).

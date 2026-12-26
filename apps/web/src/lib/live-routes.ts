@@ -32,6 +32,8 @@ export const liveWiredRoutes: readonly string[] = [
   "/app/slos", // the workspace's own objectives, measured over its traces by the evaluator (S7.3)
   "/app/incidents", // the workspace's own incident objects, from Postgres (S7.4)
   "/app/incidents/", // and one of them, its timeline stitched over that workspace's own alerts, changes and error traces
+  "/app/fixes", // what obstack asked to fix, from the workspace's own requests in Postgres
+  "/app/fixes/", // and one of them, with its evidence and its record
   "/app/mcp", // the workspace's real MCP endpoint, its admitted keys and the tool registry (S8.1)
   "/app/account", // the signed-in person's own row: name, address, password, sessions, memberships (D707)
   // Settings is wired per SECTION, not per route (D106): General, Members and

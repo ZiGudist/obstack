@@ -24,7 +24,9 @@ import {
   FlaskConical,
   Rocket,
   Settings,
+  Wrench,
 } from "lucide-react";
+import { hasPage } from "@/lib/app-pages";
 
 export type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
 
@@ -33,7 +35,7 @@ export type NavItem = { href: string; label: string; icon: typeof LayoutDashboar
  * arrives with: what did my agents do, who gets woken, and what is it all standing on.
  * Last, the pages for things that are not built: each opens with a notice saying so.
  */
-export const sections: { label: string | null; items: NavItem[] }[] = [
+const sections: { label: string | null; items: NavItem[] }[] = [
   {
     label: null,
     items: [
@@ -59,6 +61,7 @@ export const sections: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/app/alerts", label: "Alerts", icon: BellRing },
       { href: "/app/incidents", label: "Incidents", icon: Siren },
+      { href: "/app/fixes", label: "Fixes", icon: Wrench },
       { href: "/app/slos", label: "SLOs", icon: Target },
       { href: "/app/changes", label: "Changes", icon: History },
     ],
@@ -81,6 +84,10 @@ export const sections: { label: string | null; items: NavItem[] }[] = [
     ],
   },
 ];
+
+/** The menu, without the pages this server has turned off. */
+export const menuOf = (fixes: boolean): typeof sections =>
+  sections.map((section) => ({ ...section, items: section.items.filter(({ href }) => hasPage(href, fixes)) }));
 
 /** Always on screen, however short the window: the list above scrolls, these do not. */
 export const pinned: NavItem[] = [

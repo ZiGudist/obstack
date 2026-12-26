@@ -1,0 +1,167 @@
+# The paid part of the web app
+
+Everything in this folder is under the [obstack Commercial Licence](../../../../ee/LICENSE),
+not the AGPL. You can read it and change it for development and testing. Using it in
+production needs a paid subscription or a written agreement.
+
+## What is here
+
+`fixes/` is the part of Fixes that talks to the outside: it connects GitHub, and it runs the
+agent that prepares a change. Everything else about Fixes is in the open core: finding
+problems, asking, the yes and the no, the record, and the checks on a change. The core works
+without this folder's settings. It then opens requests with their evidence, and has no agent
+to work on them.
+
+**Fixes is not released.** It is off on every server unless `OBSTACK_FIXES` is `on`. While it is
+off, no page or button shows it, nothing looks for problems and nothing is sent anywhere. Turning
+it off again does not end what is running and deletes nothing, so stop open work first.
+
+| File | What it does |
+| --- | --- |
+| `fixes/github.ts` | The GitHub App: connects an account, reads files, opens a draft pull request |
+| `fixes/agent.ts` | Starts a run of the agent, reads how it goes, stops it and deletes it |
+| `fixes/prompt.ts` | What the agent is told |
+| `fixes/setup.ts` | Makes the agent at the provider. A person runs it |
+| `fixes/index.ts` | What the rest of the app imports |
+
+No file here merges, approves, closes or deletes anything on GitHub, or writes to the branch a
+fix starts from. `fixes/github.test.ts` lists every request that can be sent.
+
+## 1. Make the GitHub App
+
+On GitHub, open Settings, Developer settings, GitHub Apps, New GitHub App. Do it in the
+organization that runs obstack, not in a person's account.
+
+| Setting | Value |
+| --- | --- |
+| Homepage URL | Your obstack address |
+| Callback URL | `https://<your app>/api/fixes/connected` |
+| Expire user authorization tokens | On |
+| Request user authorization (OAuth) during installation | Off. With it on, GitHub does not let you enter a Setup URL |
+| Enable Device Flow | Off |
+| Setup URL | The same address: `https://<your app>/api/fixes/connected` |
+| Redirect on update | On. Somebody who chooses other repositories then comes back to obstack too |
+| Webhook, Active | Off. obstack asks GitHub, GitHub does not call obstack |
+| Repository permissions | Metadata: read. Contents: read and write. Pull requests: read and write. Metadata is also what lets obstack ask whether the person who connected can still write to a repository |
+| All other permissions | No access |
+| Where can this GitHub App be installed? | "Any account" if your customers connect their own GitHub. "Only on this account" if you run obstack for yourself |
+
+Leave Workflows at "No access". obstack refuses to change the files that decide what CI runs,
+and without that permission GitHub refuses it as well.
+
+Then make a client secret and a private key on the app's page.
+
+`<your app>` is the address people open obstack at. When `BETTER_AUTH_URL` is set, obstack asks
+GitHub to come back to that address, so it has to be the same one. GitHub refuses any other.
+
+**What happens when an owner clicks "Connect GitHub":** GitHub asks who they are and sends them
+back. obstack asks GitHub where this person sees the app, and they choose one of those accounts.
+If the app is nowhere yet, they go on to GitHub's page for installing it, and come back
+connected. obstack never trusts the installation that is named in an address: GitHub has to list
+it for that person. Their key for GitHub is cancelled as soon as the list is read, and obstack
+does not keep it. obstack looks at 20 accounts of one person at most. Any other one can be
+connected through "Another account on GitHub".
+
+The app can be installed on an organization or on a person's account. The person who connects
+it must be able to write to every repository the app may use there. Otherwise somebody who can
+read one repository could reach the others through obstack. obstack reads at most 1,000
+repositories of an account to check this, and does not connect one with more.
+
+The app keeps its access when that person loses theirs. So obstack remembers who connected, by
+the number of their GitHub account, and asks GitHub about them again: when an owner says yes to a
+repository, and before a pull request is opened. If GitHub says no, or does not answer, nothing
+happens. Another owner who can write to the repository can then connect the same account again,
+and obstack goes on in their name.
+
+An owner who says yes chooses from a list of the repositories that this person can write to. That
+takes one question to GitHub for each repository of an organization, so obstack asks about 200 at
+most, the ones with the newest commits. Any other one cannot be chosen.
+
+obstack can only see the repositories that are chosen when the app is installed. Choosing a
+few is better than "All repositories".
+
+## 2. Make the agent
+
+The agent runs on Claude Managed Agents, in a machine that the provider makes for each run and
+throws away. From `apps/web`:
+
+```sh
+# Shows what would be sent. Needs no key.
+npx tsx --conditions react-server src/ee/fixes/setup.ts --dry-run
+
+# Makes the agent and its environment, and prints their ids.
+ANTHROPIC_API_KEY=... npx tsx --conditions react-server src/ee/fixes/setup.ts
+```
+
+Run it again after a change to `fixes/setup.ts` or `fixes/prompt.ts`: it brings the same two up
+to date and makes no second pair. The key must belong to the same workspace as the one the app
+uses. Set a monthly spending limit for that workspace at the provider.
+
+## 3. Set the environment variables
+
+| Variable | What it is |
+| --- | --- |
+| `OBSTACK_FIXES` | `on`. Anything else, or nothing, leaves the whole feature off |
+| `OBSTACK_GITHUB_APP_ID` | "App ID" on the app's page |
+| `OBSTACK_GITHUB_APP_SLUG` | The app's name in its address: `github.com/apps/<slug>` |
+| `OBSTACK_GITHUB_APP_CLIENT_ID` | "Client ID" on the app's page |
+| `OBSTACK_GITHUB_APP_CLIENT_SECRET` | The client secret |
+| `OBSTACK_GITHUB_APP_PRIVATE_KEY` | The whole `.pem` file. On one line, write its line ends as `\n` |
+| `ANTHROPIC_API_KEY` | The same key that Explain uses |
+| `OBSTACK_FIX_AGENT_ID` | From the set-up script |
+| `OBSTACK_FIX_ENVIRONMENT_ID` | From the set-up script |
+
+GitHub needs all of its five, and the agent all of its three. With one missing, obstack says
+that this server has no agent. The private key, the client secret and the API key are secrets.
+
+The agent always uses `ANTHROPIC_API_KEY` and the provider's own address. It does not use
+`OBSTACK_EXPLAIN_API_KEY` or `OBSTACK_EXPLAIN_BASE_URL`, because those can belong to another
+company.
+
+**How many runs a workspace gets:** as many as it likes where plans are off
+(`OBSTACK_BILLING_MODE=off`). Everywhere else none, until somebody gives it a number for each
+calendar month in the database:
+
+```sql
+INSERT INTO fix_allowances (workspace_id, monthly) VALUES ('<workspace>', <number>)
+ON CONFLICT (workspace_id) DO UPDATE SET monthly = EXCLUDED.monthly;
+```
+
+## What a run costs
+
+You pay the provider for the tokens and $0.08 for each hour the agent runs. We expect most runs
+to cost between $1 and $3. **That is an estimate from list prices, not a measurement.**
+
+Each run has a limit of $5, which the provider keeps itself. It looks between two requests to
+the model, so a run can end a little above the limit.
+
+## What leaves the server
+
+**To the provider of the agent (Anthropic):**
+
+- the evidence of the request: the problem's title, service and environment, parts of the runs
+  and log lines around it, and the changes before it. Known kinds of secrets are masked first.
+  Prompts and answers of traced model calls are not in it
+- a key that reads the one repository the owner chose, for an hour at most. The provider clones
+  the repository with it. obstack cancels the key when the run is over
+- through that key, the code of the repository
+
+The provider keeps the run, the evidence and the code it copied until they are deleted. obstack
+deletes them when the run is over. When the provider does not say whether a run started, obstack
+looks for it later by the number of the request, and does not start a second one before it knows.
+Hosted agents are not covered by the provider's zero data
+retention or HIPAA agreements.
+
+**To GitHub:** the change, the title and the text of the pull request, and nothing before an
+owner clicks "Open pull request".
+
+**What the agent's machine can reach:** the package registries listed in `fixes/setup.ts`, and
+nothing else. It has no web search and no other tools. Some registries also accept uploads, so
+code that runs in the machine could in theory publish what it can read there. The agent is told
+to keep install scripts off, and the provider checks each command before it runs. That makes it
+hard, not impossible.
+
+**Files the agent treats as instructions:** the provider loads `CLAUDE.md`, `AGENTS.md` and
+`.claude/skills` from the repository, and has no setting to turn that off. Whoever can write
+those files can influence the agent. It still has only the read key, and a person still reads
+the change.

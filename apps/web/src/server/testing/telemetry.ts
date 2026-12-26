@@ -145,6 +145,7 @@ const COLUMNS: Record<Table, { file: string; columns: [string, (v: unknown) => s
       ["attributes", map],
       ["peer_system", text],
       ["peer_name", text],
+      ["environment", text],
     ],
   },
   logs: {

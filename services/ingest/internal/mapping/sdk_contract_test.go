@@ -154,13 +154,15 @@ var sdkAttributeDuties = map[string]bool{
 	"attrClaudeCodeOutput":              false,
 
 	// Resource attributes, promoted to their own columns by ingest (D7). They
-	// are set by the OTel SDK from OTEL_SERVICE_NAME and by the collector's
-	// k8sattributes stage — no obstack SDK writes them.
-	"attrServiceName":  false,
-	"attrK8sNamespace": false,
-	"attrK8sPod":       false,
-	"attrK8sContainer": false,
-	"attrK8sNode":      false,
+	// are set by the OTel SDK from OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES,
+	// and by the collector's k8sattributes stage — no obstack SDK writes them.
+	"attrServiceName":    false,
+	"attrK8sNamespace":   false,
+	"attrK8sPod":         false,
+	"attrK8sContainer":   false,
+	"attrK8sNode":        false,
+	"attrEnvironment":    false,
+	"attrOldEnvironment": false,
 }
 
 // Module-level constants in the Python module: NAME = "value". Anchored at the

@@ -325,6 +325,38 @@ func TestSpanColumnsFromResourceAndSpan(t *testing.T) {
 	}
 }
 
+func TestEnvironmentFromTheResource(t *testing.T) {
+	const name, old = "deployment.environment.name", "deployment.environment"
+	for _, tc := range []struct {
+		resource map[string]string
+		want     string
+	}{
+		{nil, ""},
+		{map[string]string{name: "production"}, "production"},
+		{map[string]string{old: "staging"}, "staging"},
+		{map[string]string{name: "production", old: "staging"}, "production"},
+		{map[string]string{name: "", old: "staging"}, "staging"},
+		{map[string]string{name: "  ", old: "staging"}, "staging"},
+		{map[string]string{name: "", old: ""}, ""},
+		// As sent: that it means production is not decided here.
+		{map[string]string{name: " Prod-EU "}, "Prod-EU"},
+		{map[string]string{name: strings.Repeat("e", 200)}, strings.Repeat("e", 200)},
+		{map[string]string{name: strings.Repeat("é", 201)}, strings.Repeat("é", 200)},
+		{map[string]string{old: strings.Repeat("日", 300)}, strings.Repeat("日", 200)},
+		{map[string]string{name: strings.Repeat("e", 199) + " eu"}, strings.Repeat("e", 199)},
+	} {
+		td, span := newSpan(t)
+		// Only the resource says where a span ran.
+		span.Attributes().PutStr(name, "from the span")
+		for k, v := range tc.resource {
+			td.ResourceSpans().At(0).Resource().Attributes().PutStr(k, v)
+		}
+		if got := onlyRow(t, td).Environment; got != tc.want {
+			t.Errorf("%v: environment = %q, want %q", tc.resource, got, tc.want)
+		}
+	}
+}
+
 // A root span's parent id must be the empty string: the summary materialized
 // view identifies roots with parent_span_id = ”.
 func TestRootSpanHasEmptyParent(t *testing.T) {

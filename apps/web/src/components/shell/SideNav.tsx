@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { pinned, sections, type NavItem } from "./nav-items";
+import { menuOf, pinned, type NavItem } from "./nav-items";
 import { ViewSwitch } from "./View";
 import { Wordmark } from "./Wordmark";
 import type { WorkspaceChoiceView } from "@/lib/workspace-types";
@@ -21,9 +21,11 @@ import { switchWorkspace } from "@/app/app/workspace-actions";
 export function SideNav({
   workspaceId,
   choices,
+  fixes,
 }: {
   workspaceId: string | null;
   choices: WorkspaceChoiceView[];
+  fixes: boolean;
 }) {
   const pathname = usePathname();
   // Below `lg` the menu is a drawer: the page gets the whole width of a phone.
@@ -113,7 +115,7 @@ export function SideNav({
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        {sections.map((sec) => (
+        {menuOf(fixes).map((sec) => (
           <nav key={sec.label ?? "top"} aria-label={sec.label ?? "Start"} className="px-3 pb-2">
             {sec.label && <p className="px-2 pt-1.5 pb-1 text-[12px] text-faint">{sec.label}</p>}
             {/* One stem per group; the page you are on is the bell on it. */}

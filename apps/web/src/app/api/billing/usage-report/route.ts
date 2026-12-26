@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { checkPlansWhenDue, metersUsage, runReporterOnce } from "@/server/billing";
+import { isCron } from "@/server/cron";
 import { queryRows } from "@/server/postgres";
 
 /**
@@ -23,7 +23,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!metersUsage()) {
     return Response.json({ reported: false, reason: "this deployment does not meter usage" });
   }
-  if (!isCron(request.headers.get("authorization"))) return new Response(null, { status: 401 });
+  if (!isCron(request)) return new Response(null, { status: 401 });
 
   const run = await runReporterOnce({ query: queryRows }).catch((error: unknown) => {
     // Logged for us, bare for the caller — the next call re-sends the same 24 hours.
@@ -35,12 +35,4 @@ export async function GET(request: Request): Promise<Response> {
   const plans = await checkPlansWhenDue();
   if (!run || plans === "failed") return new Response(null, { status: 500 });
   return Response.json({ reported: true, ...run, plans });
-}
-
-/** Digests, so the comparison is constant-time whatever length the caller sent. An unset secret admits nobody. */
-function isCron(authorization: string | null): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || !authorization) return false;
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(authorization), digest(`Bearer ${secret}`));
 }

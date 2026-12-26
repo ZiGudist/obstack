@@ -48,7 +48,7 @@ const (
 // failing.
 const (
 	insertSpans = `INSERT INTO obstack.spans (
-		workspace_id, trace_id, span_id, parent_span_id, name, kind, service,
+		workspace_id, trace_id, span_id, parent_span_id, name, kind, service, environment,
 		start_time, duration_ns, status_code, status_message, layer,
 		gen_ai_system, gen_ai_request_model, gen_ai_response_model,
 		input_tokens, output_tokens, cost_usd, finish_reason, prompt, completion,
@@ -362,7 +362,7 @@ func insertSpanRows(ctx context.Context, conn batchPreparer, rows []mapping.Span
 	}
 	for _, r := range rows {
 		if err := batch.Append(
-			r.WorkspaceID, r.TraceID, r.SpanID, r.ParentSpanID, r.Name, r.Kind, r.Service,
+			r.WorkspaceID, r.TraceID, r.SpanID, r.ParentSpanID, r.Name, r.Kind, r.Service, r.Environment,
 			r.StartTime, r.DurationNS, r.StatusCode, r.StatusMessage, r.Layer,
 			r.GenAISystem, r.GenAIRequestModel, r.GenAIResponseModel,
 			r.InputTokens, r.OutputTokens, r.CostUSD, r.FinishReason, r.Prompt, r.Completion,

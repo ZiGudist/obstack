@@ -4880,6 +4880,11 @@ try {
     // workspace's investigations — the registry gained it, so the probe does.
     "/app/agent",
     `/app/incidents/${historicalId}`,
+    // Fixes is off on this server, as it is everywhere until somebody turns it on. A browser with
+    // no session gets the login page here all the same, so the address says nothing about it. Which
+    // request it names makes no difference: it is sent away before one is looked up.
+    "/app/fixes",
+    "/app/fixes/any-request",
   ];
   for (const path of probed) {
     await alice.goto(path, `document.body.textContent.length > 0`);

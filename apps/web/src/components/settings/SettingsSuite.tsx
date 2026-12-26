@@ -30,7 +30,7 @@ import { manageSubscription, startCheckout } from "@/app/app/settings/billing-ac
 import type { PlanChoice, PlanWay } from "@/app/app/settings/plan-choices";
 import { CONTACT_URL } from "@/lib/contact-url";
 import { forgetOpener } from "@/lib/opened-by";
-import { HOSTED_PLANS } from "@/lib/plans";
+import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
 
 /**
  * One settings surface, two data sources. `live` is the signed-in session's real
@@ -140,6 +140,8 @@ export interface LiveBilling {
    * validated against the same catalog before a checkout exists (D148).
    */
   plans: PlanChoice[];
+  /** Whether plans can be paid for by the year here, also for a reader whose rows have no yearly price. */
+  soldYearly: boolean;
   upgraded: boolean;
   /** The subscription that pays for this plan, or null where nothing is paid. */
   subscription: {
@@ -732,10 +734,11 @@ function UsageTab({ billing }: { billing: LiveBilling }) {
  * There is no invoice list: Polar is the merchant of record (D110), so the
  * product computes no tax and holds no invoice — a panel here would either be
  * empty forever or be a second copy of Polar's. And there is no price anywhere
- * that is not a `plans` row: quota, retention and cost are Postgres columns
- * (D163), so this component formats numbers it is given and defines none.
+ * that doesn't come from a `plans` row: quota, retention and cost are Postgres
+ * columns (D163), and a year is ten times that cost (`lib/plans.ts`), so this
+ * component formats numbers it is given and defines none.
  */
-function LiveBillingTab({ live }: { live: LiveSettings }) {
+export function LiveBillingTab({ live }: { live: LiveSettings }) {
   const { billing } = live;
   if (billing.eventQuota === null || billing.explainQuota === null) return <UsageTab billing={billing} />;
   const overQuota = billing.eventsUsed >= billing.eventQuota;
@@ -765,16 +768,32 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
       {billing.plans.length > 0 && (
         <Section title="change plan">
           {billing.plans.map((plan) => (
-            <PlanRow key={plan.id} {...plan}>
-              {/* The form names a PLAN at most: the workspace comes from the session on
-                  the server and the price comes from Polar's own page, so neither is
-                  forgeable from here (D148/D110). */}
+            <PlanRow
+              key={plan.id}
+              {...plan}
+              yearlyButton={
+                <form action={startCheckout}>
+                  <input type="hidden" name="planId" value={plan.id} />
+                  <input type="hidden" name="every" value="year" />
+                  <button
+                    type="submit"
+                    aria-label={`Pay yearly for ${plan.name}`}
+                    className="w-full rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-overlay"
+                  >
+                    Pay yearly
+                  </button>
+                </form>
+              }
+            >
+              {/* A form names a PLAN and how often to pay at most: the workspace comes from
+                  the session on the server and the price comes from Polar's own page, so
+                  neither is forgeable from here (D148/D110). */}
               {(plan.way === "checkout" || plan.way === "polar") && (
                 <form action={plan.way === "checkout" ? startCheckout : manageSubscription}>
                   {plan.way === "checkout" && <input type="hidden" name="planId" value={plan.id} />}
                   <button
                     type="submit"
-                    className="rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
+                    className="w-full rounded-md border border-transparent px-3 py-1.5 text-[12.5px] font-medium text-bg"
                     style={{ background: "var(--color-ink)" }}
                   >
                     {plan.button}
@@ -834,20 +853,25 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
   );
 }
 
-/** One plan of "change plan", the live one and the demo's. */
+const PRICE = "font-mono text-[12.5px] text-mid";
+
+/** One plan of "change plan", the live one and the demo's. The children are the monthly button. */
 function PlanRow({
   name,
   priceUsdMonth,
+  priceUsdYear,
   eventQuota,
   retentionDays,
   seriesLimit,
+  yearlyButton,
   children,
-}: Pick<PlanChoice, "name" | "priceUsdMonth" | "eventQuota" | "retentionDays" | "seriesLimit"> & {
+}: Pick<PlanChoice, "name" | "priceUsdMonth" | "priceUsdYear" | "eventQuota" | "retentionDays" | "seriesLimit"> & {
+  yearlyButton?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
-      {/* On a phone the numbers have a line of their own, above the price and the button. */}
+      {/* On a phone the numbers have a line of their own, above the prices and the buttons. */}
       <span className="min-w-0 flex-1 max-sm:basis-full">
         <span className="block text-[13px] text-ink">{name}</span>
         <span className="block font-mono text-[10.5px] text-faint">
@@ -855,8 +879,19 @@ function PlanRow({
           {seriesLimit.toLocaleString("en-US")} active metric series
         </span>
       </span>
-      <span className="font-mono text-[12.5px] text-mid max-sm:flex-1">${priceUsdMonth}/mo</span>
-      {children}
+      {/* Prices in one column and buttons in the other, so that the two lines stand in line. */}
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 max-sm:w-full sm:text-right">
+        <span className={PRICE}>${priceUsdMonth}/mo</span>
+        <div>{children}</div>
+        {priceUsdYear !== null && (
+          <>
+            <span className={PRICE}>
+              ${priceUsdYear.toLocaleString("en-US")}/yr, <span className="whitespace-nowrap">two months free</span>
+            </span>
+            <div>{yearlyButton}</div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -865,7 +900,7 @@ const CHECKOUT_NOTE =
   "checkout, payment and invoices are handled by Polar — obstack stores which plan you are on, never a card";
 
 /** What the buttons above do, and why a plan has none. */
-function PlanNotes({ billing: { planName, plans } }: { billing: LiveBilling }) {
+function PlanNotes({ billing: { planName, plans, soldYearly } }: { billing: LiveBilling }) {
   const names = (way: PlanWay) => plans.filter((plan) => plan.way === way).map((plan) => plan.name);
   const has = (way: PlanWay) => names(way).length > 0;
   const closed = names("closed");
@@ -876,8 +911,11 @@ function PlanNotes({ billing: { planName, plans } }: { billing: LiveBilling }) {
       )}
       {has("polar") && (
         <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
-          The button opens your page at Polar, where you change the plan. It counts from that moment, and the difference
-          for the rest of the month is on your next invoice.
+          The button opens your page at Polar, where you change the plan. It counts from that moment.{" "}
+          {soldYearly
+            ? "If you pay monthly, the difference for the rest of the month is on your next invoice. If you pay yearly, " +
+              "Polar settles it at once. To go from monthly to yearly, cancel, and upgrade again when the month is over."
+            : "The difference for the rest of the month is on your next invoice."}
         </p>
       )}
       {has("owner") && (
@@ -961,6 +999,7 @@ function BillingTab() {
             key={name}
             name={name}
             priceUsdMonth={plan.priceUsd}
+            priceUsdYear={yearlyPrice(plan.priceUsd)}
             eventQuota={plan.events}
             retentionDays={plan.retentionDays}
             seriesLimit={plan.series}

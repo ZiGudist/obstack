@@ -18,6 +18,12 @@ export const HOSTED_PLANS: Record<"free" | "pro" | "scale", PlanNumbers> = {
   scale: { priceUsd: 199, events: 5_000_000, series: 50_000, retentionDays: 30, explainRuns: 1_000 },
 };
 
+/**
+ * What a whole year costs when it is paid at once: ten months. So "two months free" is
+ * true on every page that says it. The `plans` table has the monthly price only.
+ */
+export const yearlyPrice = (monthUsd: number) => 10 * monthUsd;
+
 /** 50,000 as "50k" and 5,000,000 as "5M", where the whole number has no room. */
 export const shortNumber = (value: number) =>
   value >= 1_000_000 ? `${value / 1_000_000}M` : value >= 1_000 ? `${value / 1_000}k` : String(value);

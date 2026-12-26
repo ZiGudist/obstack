@@ -2,7 +2,14 @@ import "server-only";
 import { fakeBilling } from "./fake";
 import { createPolarBilling } from "./polar";
 import { planProducts } from "./products";
-import { PAID_PLANS, type BillingClient, type BillingMode, type PaidPlan, type PolarMode } from "./types";
+import {
+  PAID_PLANS,
+  type BillingClient,
+  type BillingInterval,
+  type BillingMode,
+  type PaidPlan,
+  type PolarMode,
+} from "./types";
 
 /**
  * Which implementation the process talks to. Everything the product does with
@@ -64,13 +71,18 @@ export function createBillingClient(mode: BillingMode): BillingClient {
  * enough to say no: without the token or the product there is no checkout, and
  * without the secret a payment would go through and its renewals and cancellations
  * would be refused at the door. A missing product closes its own plan and no other.
+ * The yearly products are asked for by themselves, and one of those missing leaves its
+ * plan open by the month.
  * Read on every call, so the answer changes with the settings and not with the
  * code. The fake always takes the "payment".
  */
-export function openPlans(mode: BillingMode = billingMode()): readonly PaidPlan[] {
+export function openPlans(
+  mode: BillingMode = billingMode(),
+  every: BillingInterval = "month",
+): readonly PaidPlan[] {
   if (!isPolar(mode)) return mode === "fake" ? PAID_PLANS : [];
   if (!process.env.POLAR_ACCESS_TOKEN || !process.env.POLAR_WEBHOOK_SECRET) return [];
-  return [...planProducts().values()];
+  return [...planProducts().values()].filter((product) => product.every === every).map(({ planId }) => planId);
 }
 
 let client: BillingClient | undefined;

@@ -3,13 +3,18 @@ import type { QueryRows } from "@/server/postgres";
 import { getBilling, openPlans } from "./client";
 import { openPortal, type PortalAnswer } from "./portal";
 import { convergePlan } from "./reconcile";
-import type { BillingClient, PaidPlan } from "./types";
+import type { BillingClient, BillingInterval, PaidPlan } from "./types";
 
-/** Who asks for which plan. The workspace and the user are the session's; only the plan comes from the form. */
+/**
+ * Who asks for which plan. The workspace and the user are the session's; only the plan and
+ * how often to pay come from the form.
+ */
 export interface PlanRequest {
   workspaceId: string;
   userId: string;
   planId: PaidPlan;
+  /** For a workspace that pays nothing yet. Monthly where it isn't said. */
+  every?: BillingInterval;
   /** An app-relative path — where the browser comes back to. */
   returnPath: string;
 }
@@ -32,14 +37,14 @@ export type PlanChange = PortalAnswer | { refused: "not-open" | "on-it" | "unkno
  * for the organization's owner, as it always is.
  */
 export async function changePlan(
-  { workspaceId, userId, planId, returnPath }: PlanRequest,
+  { workspaceId, userId, planId, every = "month", returnPath }: PlanRequest,
   query: QueryRows,
   billing: BillingClient = getBilling(),
 ): Promise<PlanChange> {
-  if (!openPlans(billing.mode).includes(planId)) return { refused: "not-open" };
+  if (!openPlans(billing.mode, every).includes(planId)) return { refused: "not-open" };
 
   if (!(await billing.getSubscriptionState(workspaceId)).active) {
-    const { url } = await billing.createCheckout({ workspaceId, planId, returnPath });
+    const { url } = await billing.createCheckout({ workspaceId, planId, every, returnPath });
     return { url };
   }
   const now = await convergePlan(workspaceId, billing);

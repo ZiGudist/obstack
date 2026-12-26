@@ -208,6 +208,19 @@ test("a completed fake checkout makes the rail's subscription entitled (D194/D19
   assert.ok(subscription.subscriptionId, "the subscription id lives here, not on the checkout");
 });
 
+test("a fake plan renews after a month, and after a year where a year was paid", async () => {
+  const months = async (every?: "month" | "year") => {
+    const workspaceId = `ws_renews_${every ?? "unsaid"}`;
+    const from = new Date();
+    await fakeBilling.createCheckout({ workspaceId, planId: "scale", every, returnPath: "/app/settings" });
+    const { planId, renewsAt } = await fakeBilling.getSubscriptionState(workspaceId);
+    assert.ok(renewsAt);
+    assert.equal(planId, "scale");
+    return Math.round((renewsAt.getTime() - from.getTime()) / (30.4 * 86_400_000));
+  };
+  assert.deepEqual([await months(), await months("month"), await months("year")], [1, 1, 12]);
+});
+
 test("the rail answers free for a workspace it never subscribed (D195)", async () => {
   // No subscription ⇒ free with both ids nulled, which is the answer a spent
   // bookmark converges to after the revocation that ended its grant.

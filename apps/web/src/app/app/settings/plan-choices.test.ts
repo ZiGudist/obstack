@@ -16,13 +16,32 @@ const [FREE, PRO, SCALE] = [row("free", "Free"), row("pro", "Pro"), row("scale",
 const BOTH = ["pro", "scale"] as const;
 const paying = { canManage: true, cancelled: false };
 
-const shown = (asked: Partial<Parameters<typeof planChoices>[0]>) =>
-  planChoices({ plans: [FREE, PRO, SCALE], planId: "free", open: BOTH, subscription: null, ...asked }).map(
-    ({ button, way }) => [button, way],
-  );
+const choices = (asked: Partial<Parameters<typeof planChoices>[0]>) =>
+  planChoices({ plans: [FREE, PRO, SCALE], planId: "free", open: BOTH, openYearly: BOTH, subscription: null, ...asked });
+const shown = (asked: Partial<Parameters<typeof planChoices>[0]>) => choices(asked).map(({ button, way }) => [button, way]);
+const yearly = (asked: Partial<Parameters<typeof planChoices>[0]>) => choices(asked).map(({ priceUsdYear }) => priceUsdYear);
 
 test("on Free, both paid plans have a checkout of their own", () => {
   assert.deepEqual(shown({}), [["Upgrade to Pro", "checkout"], ["Upgrade to Scale", "checkout"]]);
+});
+
+test("a year is offered where there is a checkout, for ten times the month", () => {
+  assert.deepEqual(yearly({}), [490, 1_990]);
+  // Given by hand: a checkout too.
+  assert.deepEqual(yearly({ planId: "pro" }), [1_990]);
+  // Polar's page has no yearly plan to change to, and the others have no button at all.
+  for (const canManage of [true, false]) {
+    for (const cancelled of [true, false]) {
+      assert.deepEqual(yearly({ planId: "pro", subscription: { canManage, cancelled } }), [null]);
+    }
+  }
+});
+
+test("a plan without a yearly product is sold by the month, and one that isn't open not at all", () => {
+  assert.deepEqual(yearly({ openYearly: ["scale"] }), [null, 1_990]);
+  assert.deepEqual(yearly({ openYearly: [] }), [null, null]);
+  assert.deepEqual(shown({ openYearly: [] }), [["Upgrade to Pro", "checkout"], ["Upgrade to Scale", "checkout"]]);
+  assert.deepEqual(yearly({ open: ["pro"] }), [490, null]);
 });
 
 test("a subscription leads to Polar's page, up and down, and never to a checkout", () => {

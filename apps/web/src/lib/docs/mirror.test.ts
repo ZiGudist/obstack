@@ -7,6 +7,7 @@ import { OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { integrateGuide } from "@/lib/integrate-guide";
 import { isLiveWiredRoute } from "@/lib/live-routes";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
+import { yearlyPrice } from "@/lib/plans";
 
 // run with: npm test --workspace apps/web
 //
@@ -499,6 +500,15 @@ test("every plan number in the docs is a column in the seeded catalog", () => {
   ]) {
     assert.ok(pages.billing.includes(row), `/docs/billing-and-plans is missing: ${row}`);
   }
+  // A year is no column: it is worked out from the monthly price, and the page says how.
+  const year = (plan: { price: number }) => `$${fmt(yearlyPrice(plan.price))}`;
+  assert.equal(yearlyPrice(1), 10);
+  assert.ok(
+    flat(pages.billing).includes(
+      `A year costs ten times the monthly price, so two months are free: ${year(pro)} for Pro and ${year(scale)} for Scale.`,
+    ),
+    "/docs/billing-and-plans states other yearly prices than the app asks for",
+  );
   assert.ok(
     flat(pages.explain).includes(`**${free.explain} runs on free, ${pro.explain} on pro, ${fmt(scale.explain)} on scale**`),
     "/docs/explain states different Explain quotas than the catalog seeds",

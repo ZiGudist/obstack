@@ -206,11 +206,15 @@ export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20${key}${metricsLines}`,
     sdkTab(
       "curl",
       "Test with curl",
-      `# sends one trace by hand, to see that the key and the address work
+      `# sends one trace and one log line by hand, to see that the key and the address work
 hex() { od -An -N$1 -tx1 /dev/urandom | tr -d ' \\n'; }
+trace=$(hex 16) span=$(hex 8) now=$(date +%s)
 curl ${http}/v1/traces \\
   -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' \\
-  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeSpans":[{"spans":[{"traceId":"'$(hex 16)'","spanId":"'$(hex 8)'","name":"my first trace","kind":2,"startTimeUnixNano":"'$(date +%s)'000000000","endTimeUnixNano":"'$(date +%s)'500000000"}]}]}]}'`,
+  -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeSpans":[{"spans":[{"traceId":"'$trace'","spanId":"'$span'","name":"my first trace","kind":2,"startTimeUnixNano":"'$now'000000000","endTimeUnixNano":"'$now'500000000"}]}]}]}'
+curl ${http}/v1/logs \\
+  -H 'Authorization: Bearer ${key}' -H 'Content-Type: application/json' \\
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"hello"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'$now'200000000","severityNumber":9,"severityText":"INFO","body":{"stringValue":"my first log line"},"traceId":"'$trace'","spanId":"'$span'"}]}]}]}'`,
     ),
   ];
 }

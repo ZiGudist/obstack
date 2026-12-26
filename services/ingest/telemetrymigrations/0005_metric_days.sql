@@ -57,16 +57,10 @@ ALTER INDEX metric_points_1m_pkey RENAME TO metric_points_1m_before_pkey;
 CREATE TABLE metric_points_1m (LIKE metric_points_1m_before INCLUDING ALL) PARTITION BY RANGE (bucket);
 
 -- Nothing is in these two yet.
-DROP TABLE metric_points_5m, metric_points_15m;
-CREATE TABLE metric_points_5m
-(
-    LIKE metric_points_1m_before,
-    first_minute bigint NOT NULL,
-    last_minute  bigint NOT NULL,
-    minutes      int    NOT NULL,
-    PRIMARY KEY (workspace_id, series_hash, bucket)
-) PARTITION BY RANGE (bucket);
+DROP TABLE metric_points_15m;
 CREATE TABLE metric_points_15m (LIKE metric_points_5m INCLUDING ALL) PARTITION BY RANGE (bucket);
+DROP TABLE metric_points_5m;
+CREATE TABLE metric_points_5m (LIKE metric_points_15m INCLUDING ALL) PARTITION BY RANGE (bucket);
 UPDATE metric_history SET filled_until = 0;
 
 -- What has no day of its own goes here, so that no insert depends on a job that ran.

@@ -7,7 +7,8 @@
 // usage counts, goes into the same batch. Either way it is one transaction and one
 // round trip, and either all of it is stored or nothing is. Running totals take a
 // second round trip in that transaction, to read what they are compared with
-// (counters.go). The statements are
+// (counters.go). Only the longer steps of a metric are not made here: internal/history
+// adds the minutes up once they are over. The statements are
 // files so that the web app's tests seed through these exact ones
 // (apps/web/src/server/testing) instead of a copy that could drift.
 package pgtelemetry

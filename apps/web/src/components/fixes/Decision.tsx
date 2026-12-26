@@ -158,7 +158,7 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
               ) : (
                 <>
                   <li>The agent may read {chosen ? <span className="font-mono text-[12px] wrap-anywhere text-ink">{chosen.name}</span> : "this one repository"} and no other, for this request only.</li>
-                  <li>The evidence on this page and the code go to Anthropic, which runs the agent and keeps data for up to 30 days.</li>
+                  <li>The evidence on this page and the code go to Anthropic, which runs the agent. It keeps what the model reads for up to 30 days. It also keeps a cached copy of the repository, and does not say for how long.</li>
                   <li>Nothing is written to the repository until you have read the change.</li>
                   <li>Stop ends it at any time.</li>
                 </>

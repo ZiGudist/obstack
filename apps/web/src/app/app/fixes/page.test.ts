@@ -49,7 +49,8 @@ test("beside the yes stands everything that is agreed to", () => {
   const source = component("Decision");
   for (const words of [
     "and no other, for this request only",
-    "go to Anthropic, which runs the agent and keeps data for up to 30 days",
+    "go to Anthropic, which runs the agent. It keeps what the model reads for up to 30 days",
+    "a cached copy of the repository, and does not say for how long",
     "Nothing is written to the repository until you have read the change",
     "Stop ends it at any time",
     "This repository is public, so everyone can read the pull request",

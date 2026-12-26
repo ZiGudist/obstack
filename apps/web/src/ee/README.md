@@ -13,8 +13,14 @@ without this folder's settings. It then opens requests with their evidence, and 
 to work on them.
 
 **Fixes is not released.** It is off on every server unless `OBSTACK_FIXES` is `on`. While it is
-off, no page or button shows it, nothing looks for problems and nothing is sent anywhere. Turning
-it off again does not end what is running and deletes nothing, so stop open work first.
+off, no page or button shows it, nothing looks for problems and nothing new is sent anywhere.
+
+**To turn it off again,** set `OBSTACK_FIXES` to `off` and leave the other settings of step 3 in
+place. Within five minutes obstack then stops every agent that is still at work, cancels its key
+and deletes its run, and it goes on emptying old evidence on its date. It can only do that with the
+settings that started the work, so remove those later. A server with none of these settings asks its
+database nothing. Requests that wait for an answer and pull requests that are open stay as they
+are, and go on when you turn it on again.
 
 | File | What it does |
 | --- | --- |
@@ -111,7 +117,7 @@ hosted agents use.
 | `OBSTACK_GITHUB_APP_CLIENT_ID` | "Client ID" on the app's page |
 | `OBSTACK_GITHUB_APP_CLIENT_SECRET` | The client secret |
 | `OBSTACK_GITHUB_APP_PRIVATE_KEY` | The whole `.pem` file. On one line, write its line ends as `\n` |
-| `ANTHROPIC_API_KEY` | The same key that Explain uses |
+| `ANTHROPIC_API_KEY` | A key of the agent's own workspace at the provider, see step 2. Give Explain its own key, see below |
 | `OBSTACK_FIX_AGENT_ID` | From the set-up script |
 | `OBSTACK_FIX_ENVIRONMENT_ID` | From the set-up script |
 
@@ -121,6 +127,10 @@ that this server has no agent. The private key, the client secret and the API ke
 The agent always uses `ANTHROPIC_API_KEY` and the provider's own address. It does not use
 `OBSTACK_EXPLAIN_API_KEY` or `OBSTACK_EXPLAIN_BASE_URL`, because those can belong to another
 company.
+
+**If this server also has Explain or the assistant,** set `OBSTACK_EXPLAIN_API_KEY` to a key of
+another workspace at the provider. Without it they use `ANTHROPIC_API_KEY` too, and stop working
+when the agent's workspace has reached its spending limit.
 
 **How many runs a workspace gets:** as many as it likes where plans are off
 (`OBSTACK_BILLING_MODE=off`). Everywhere else none, until somebody gives it a number for each
@@ -150,14 +160,28 @@ the model, so a run can end a little above the limit.
   the repository with it. obstack cancels the key when the run is over
 - through that key, the code of the repository
 
-The provider keeps the run, the evidence and the code it copied until they are deleted. obstack
-deletes them when the run is over. When the provider does not say whether a run started, obstack
-looks for it later by the number of the request, and does not start a second one before it knows.
-Hosted agents are not covered by the provider's zero data
-retention or HIPAA agreements.
+**What the provider keeps:**
+
+- the run with everything in it: the evidence, what the agent read and what it did. The provider
+  keeps this until it is deleted, and obstack deletes it when the run is over. By the provider's
+  documentation, that removes the run's record, its events and its machine, and the copy of the
+  code in that machine goes with it
+- a cached copy of the repository. The provider says that it caches repositories, so that the next
+  run starts faster. It does not say for how long, or that deleting a run empties the cache. So do
+  not promise anybody that the code is gone after a run
+- what goes to and from the model, for up to 30 days with the model the agent uses
+
+Hosted agents are not covered by the provider's zero data retention or HIPAA agreements.
+
+When the provider does not say whether a run started, obstack looks for it later by the number of
+the request, and does not start a second one before it knows.
 
 **To GitHub:** the change, the title and the text of the pull request, and nothing before an
 owner clicks "Open pull request".
+
+**What obstack asks GitHub before the yes:** which repositories an owner can choose from. For that
+it makes a key that can read names and settings of repositories and no code, and cancels it as soon
+as the list is read. The key that reads code is made after the yes.
 
 **What the agent's machine can reach:** the package registries listed in `fixes/setup.ts`, and
 nothing else. It has no web search and no other tools. Some registries also accept uploads, so

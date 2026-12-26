@@ -233,7 +233,7 @@ obstack is open core:
   for companies too.
 - The SDKs and the sample apps are under Apache-2.0, so you can use them in a
   closed app.
-- Any folder named `ee` is under a commercial licence. There are no paid
-  features in it today.
+- Any folder named `ee` is under a commercial licence. None of the code in it
+  is switched on today.
 
 [LICENSING.md](LICENSING.md) has the details.

@@ -272,7 +272,9 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   1. If the change adds a file to `services/ingest/pgmigrations` or
      `telemetrymigrations`, run step 2 from the merged commit. When in doubt, run it:
      it applies only what is missing. Ingest doesn't check the schema here, so
-     nothing else would stop you.
+     nothing else would stop you. **This goes first.** Ingest writes the column that
+     `telemetrymigrations/0006_span_environment.sql` adds, for example, and answers
+     every export of spans with `503` until that has run.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`

@@ -71,7 +71,7 @@ export default async function PublicDocsPage({
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-3.5 max-sm:px-4">
           <div className="flex items-center gap-3">
             <Link href="/" aria-label="obstack home">
-              <Wordmark bar />
+              <Wordmark bar="crowded" />
             </Link>
             {/*
               A LINK, not a label: this word is the only thing on a docs page

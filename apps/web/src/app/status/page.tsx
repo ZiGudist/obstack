@@ -107,7 +107,7 @@ export default async function StatusPage() {
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-5 py-3.5 max-sm:px-4">
           <div className="flex items-center gap-3">
             <Link href="/" aria-label="obstack home">
-              <Wordmark bar />
+              <Wordmark bar="crowded" />
             </Link>
             <span className="font-mono text-[11px] text-faint">status</span>
           </div>

@@ -28,8 +28,8 @@ export type PlanChange = PortalAnswer | { refused: "not-open" | "on-it" | "unkno
  * row: with a live subscription of any kind, a checkout would sell a second one beside
  * it. That workspace's row is put right first, which is where a payment heals that
  * neither the return nor the webhook told us of. Another plan is then chosen on the
- * subscription's own page at the rail, which moves the money and asks before it does.
- * That page is for the organization's owner, as it always is.
+ * subscription's own page at the rail, so we never move anybody's money. That page is
+ * for the organization's owner, as it always is.
  */
 export async function changePlan(
   { workspaceId, userId, planId, returnPath }: PlanRequest,

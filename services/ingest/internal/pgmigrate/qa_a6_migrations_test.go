@@ -79,8 +79,8 @@ func TestQAA6ConcurrentRunnersLeaveOneConsistentSchema(t *testing.T) {
 			t.Errorf("schema_migrations records %s %d times, want exactly 1", version, n)
 		}
 	}
-	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); n != 2 {
-		t.Errorf("plans holds %d rows after %d racing runners, want the 2 seeded by 0005", n, a6Runners)
+	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); n != 3 {
+		t.Errorf("plans holds %d rows after %d racing runners, want the 3 seeded by 0005 and 0026", n, a6Runners)
 	}
 	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM workspaces WHERE id = 'ws_demo'"); n != 1 {
 		t.Errorf("ws_demo continuity row present %d times, want exactly 1", n)

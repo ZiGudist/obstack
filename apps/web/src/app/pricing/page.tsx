@@ -45,14 +45,15 @@ const rows: [string, ...(number | string)[]][] = [
 ];
 
 const LINK = "text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current";
-const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium";
+/** Four cards beside each other are narrow: the words of a button still fit in one line. */
+const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium lg:px-1";
 /** As high as the longest one beside it, so that the buttons of a row stand in one line. */
 const NOTE = "mt-2.5 text-[13px] leading-relaxed text-mid sm:min-h-16 lg:min-h-21";
 const HEADING = "font-display text-[19px] font-semibold text-ink";
 
 function Plan(props: { name: string; price: string; per: string; items: string[]; main?: boolean; children: ReactNode }) {
   return (
-    <section className={`flex flex-col rounded-lg border bg-surface p-5 ${props.main ? "border-mid" : "border-line"}`}>
+    <section className={`flex flex-col rounded-lg border bg-surface p-5 lg:px-4 ${props.main ? "border-mid" : "border-line"}`}>
       <h2 className="text-[16px] font-semibold text-ink">{props.name}</h2>
       <p className="mt-1 text-[13.5px] text-mid">
         <span className="font-display text-[34px] leading-tight font-bold text-ink">{props.price}</span> {props.per}

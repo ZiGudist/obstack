@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, mock, test } from "node:test";
-import { getPool, queryRows, withTransaction } from "@/server/postgres";
+import { getPool, queryRows, withTransaction, type QueryRows } from "@/server/postgres";
 import { changePlan } from "./change";
 import { fakeBilling } from "./fake";
 import { checkPlans } from "./plan-check";
@@ -372,41 +372,29 @@ test("Scale at Polar before its row is in the database is no 500, and is put rig
 
 test("a workspace that pays is never sent to a second checkout, whatever it asks for", { skip }, async () => {
   await withWorkspaces(1, async (ws) => {
-    const tag = ws.slice("ws_bill_0_".length);
-    const [owner, member] = [`owner_${tag}`, `member_${tag}`];
-    await queryRows(`INSERT INTO "organization" ("id", "name", "slug", "createdAt") VALUES ($1, 'Test', $1, now())`, [`org_${ws}`]);
-    for (const [id, role] of [[owner, "owner"], [member, "member"]]) {
-      await queryRows(
-        `INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES ($1, 'Test', $1 || '@example.com', false, now(), now())`,
-        [id],
-      );
-      await queryRows(
-        `INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES ('m_' || $1, $2, $1, $3, now())`,
-        [id, `org_${ws}`, role],
-      );
-    }
+    // Who asks is answered here: other tests count the rows of the members' table while
+    // this one runs. The plan rows are the real ones.
+    const as = (role: string) =>
+      (async (sql: string, params: unknown[]) => {
+        if (!sql.includes('"member"')) return queryRows(sql, params);
+        return [{ role, polar_customer_id: (await rowOf(ws))?.polar_customer_id ?? null }];
+      }) as QueryRows;
     /** The rail with this subscription. It has a portal, and to open a checkout is the failure. */
     const rail = (state: SubscriptionState): BillingClient => ({
       ...answering(state),
       createCheckout: async () => assert.fail("a second checkout"),
       createPortalSession: async () => ({ url: "https://polar.sh/portal/x" }),
     });
-    const press = (planId: PaidPlan, state: SubscriptionState, userId = owner) =>
-      changePlan({ workspaceId: ws, userId, planId, returnPath: "/app/settings" }, queryRows, rail(state));
-    try {
-      const portal = { url: "https://polar.sh/portal/x" };
-      // Our row says free: neither the return nor the webhook reached us.
-      assert.deepEqual(await press("pro", on(ws, "pro")), { refused: "on-it" });
-      assert.equal(await planOf(ws), "pro", "and it is put right on the way");
-      assert.deepEqual(await press("scale", on(ws, "pro")), portal);
-      assert.deepEqual(await press("scale", on(ws, "pro", { endsAt: JAN_25 })), portal, "cancelled, but still paid for");
-      assert.deepEqual(await press("pro", on(ws, "scale")), portal);
-      assert.deepEqual(await press("scale", on(ws, "pro"), member), { refused: "not-owner" });
-      assert.deepEqual((await logging(() => press("scale", on(ws, null)))).result, { refused: "unknown-product" });
-    } finally {
-      await queryRows(`DELETE FROM "member" WHERE "organizationId" = $1`, [`org_${ws}`]);
-      await queryRows(`DELETE FROM "user" WHERE "id" = ANY($1)`, [[owner, member]]);
-      await queryRows(`DELETE FROM "organization" WHERE "id" = $1`, [`org_${ws}`]);
-    }
+    const press = (planId: PaidPlan, state: SubscriptionState, role = "owner") =>
+      changePlan({ workspaceId: ws, userId: "user_1", planId, returnPath: "/app/settings" }, as(role), rail(state));
+    const portal = { url: "https://polar.sh/portal/x" };
+    // Our row says free: neither the return nor the webhook reached us.
+    assert.deepEqual(await press("pro", on(ws, "pro")), { refused: "on-it" });
+    assert.equal(await planOf(ws), "pro", "and it is put right on the way");
+    assert.deepEqual(await press("scale", on(ws, "pro")), portal);
+    assert.deepEqual(await press("scale", on(ws, "pro", { endsAt: JAN_25 })), portal, "cancelled, but still paid for");
+    assert.deepEqual(await press("pro", on(ws, "scale")), portal);
+    assert.deepEqual(await press("scale", on(ws, "pro"), "member"), { refused: "not-owner" });
+    assert.deepEqual((await logging(() => press("scale", on(ws, null)))).result, { refused: "unknown-product" });
   });
 });

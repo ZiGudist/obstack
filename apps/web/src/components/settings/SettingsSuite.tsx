@@ -178,6 +178,8 @@ export interface LiveSettings {
   errorMessage: string | null;
   /** That message is about paying, so it opens the billing tab and says how to reach us. */
   billingError: boolean;
+  /** `?tab=billing`: a link from the prices, whose reader wants to upgrade. */
+  billingAsked: boolean;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -772,50 +774,7 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
         {billing.subscription && <Subscription subscription={billing.subscription} />}
       </Section>
 
-      <Section title="usage this period">
-        <Meter
-          label="events (spans + log records)"
-          used={billing.eventsUsed}
-          quota={billing.eventQuota}
-        />
-        {/* The same two numbers the trace panel's counter line shows and the
-            Explain route enforces — `server/explain/quota.ts` is the only place
-            either of them is read (D226). */}
-        <Meter
-          label="Explain runs"
-          used={billing.explainUsed}
-          quota={billing.explainQuota}
-        />
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
-          {billing.asOf ? `as of ${billing.asOf}` : "no events yet this period"}
-        </p>
-        <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-faint">
-          {overQuota
-            ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
-            : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
-        </p>
-        {/* Of today and not of the period, so it stands below both notes above. */}
-        <div className="mt-4">
-          {billing.seriesToday === null ? (
-            <p className="text-[12.5px] text-mid">
-              {SERIES_LABEL}: not known right now, of {billing.seriesLimit.toLocaleString("en-US")}
-            </p>
-          ) : (
-            <Meter label={SERIES_LABEL} used={billing.seriesToday} quota={billing.seriesLimit} />
-          )}
-          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
-        </div>
-      </Section>
-
-      <Section title="retention">
-        <div className="flex items-center justify-between">
-          <span className="text-[12.5px] text-mid">telemetry retention</span>
-          <span className="font-mono text-[12.5px] text-ink">
-            {billing.retentionDays} days · {billing.planName}
-          </span>
-        </div>
-      </Section>
-
+      {/* Above the meters: below them it was off the first screen, and people come here to press it. */}
       {upgrades.length > 0 && (
         <Section title="change plan">
           {upgrades.map((plan) => (
@@ -860,6 +819,50 @@ function LiveBillingTab({ live }: { live: LiveSettings }) {
           )}
         </Section>
       )}
+
+      <Section title="usage this period">
+        <Meter
+          label="events (spans + log records)"
+          used={billing.eventsUsed}
+          quota={billing.eventQuota}
+        />
+        {/* The same two numbers the trace panel's counter line shows and the
+            Explain route enforces — `server/explain/quota.ts` is the only place
+            either of them is read (D226). */}
+        <Meter
+          label="Explain runs"
+          used={billing.explainUsed}
+          quota={billing.explainQuota}
+        />
+        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+          {billing.asOf ? `as of ${billing.asOf}` : "no events yet this period"}
+        </p>
+        <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-faint">
+          {overQuota
+            ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
+            : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
+        </p>
+        {/* Of today and not of the period, so it stands below both notes above. */}
+        <div className="mt-4">
+          {billing.seriesToday === null ? (
+            <p className="text-[12.5px] text-mid">
+              {SERIES_LABEL}: not known right now, of {billing.seriesLimit.toLocaleString("en-US")}
+            </p>
+          ) : (
+            <Meter label={SERIES_LABEL} used={billing.seriesToday} quota={billing.seriesLimit} />
+          )}
+          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+        </div>
+      </Section>
+
+      <Section title="retention">
+        <div className="flex items-center justify-between">
+          <span className="text-[12.5px] text-mid">telemetry retention</span>
+          <span className="font-mono text-[12.5px] text-ink">
+            {billing.retentionDays} days · {billing.planName}
+          </span>
+        </div>
+      </Section>
     </>
   );
 }
@@ -1392,12 +1395,12 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   const router = useRouter();
   // A payment that did not work out is answered on the same tab.
   const [tab, setTab] = useState<Tab>(
-    live?.billing.upgraded || live?.billingError ? "Billing & usage" : "General",
+    live?.billing.upgraded || live?.billingError || live?.billingAsked ? "Billing & usage" : "General",
   );
   const show = (next: Tab) => {
     setTab(next);
     // It opened Billing & usage, and says so there for as long as the reader stays.
-    if (next !== "Billing & usage") forgetOpener(router, "upgraded");
+    if (next !== "Billing & usage") forgetOpener(router, "upgraded", "tab");
   };
   return (
     <div className="mx-auto max-w-3xl px-5 py-6">

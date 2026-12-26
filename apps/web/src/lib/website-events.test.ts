@@ -126,16 +126,19 @@ test("a sign-up link says where it was, once for each click", () => {
   click(["header"], "/signup");
   open("/pricing");
   click(["#pricing"], "https://app.example.com/signup");
+  click(["#pricing"], "https://app.example.com/signup?next=billing");
+  click(["#pricing"], "https://app.example.com/login?next=billing");
   assert.deepEqual(sent.map(({ name, data }) => [name, data]), [
     ["Sign-up clicked", { place: "top bar" }],
     ["Sign-up clicked", { place: "headline" }],
     ["Sign-up clicked", { place: "page end" }],
     ["Sign-up clicked", { place: "demo" }],
     ["Sign-up clicked", { place: "pricing" }],
+    ["Sign-up clicked", { place: "pricing" }],
   ]);
   stop();
   click(["header"], "/signup");
-  assert.equal(sent.length, 5);
+  assert.equal(sent.length, 6);
 });
 
 test("GitHub and Discord count, other links and the right button do not", () => {

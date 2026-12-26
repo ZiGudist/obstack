@@ -93,7 +93,7 @@ const demo =
   dataMode === "mock"
     ? {
         link: "Try the demo",
-        note: `No sign-up needed. The demo is the real interface, filled with ${SAMPLE_COPY}.`,
+        note: `A workspace is free and needs no card. The demo needs no sign-up: it is the real interface, filled with ${SAMPLE_COPY}.`,
         trace: "Open this run in the demo",
         infra: "Open Infrastructure in the demo",
         screens: "Open in the demo:",
@@ -394,8 +394,8 @@ export default function Landing() {
               lines are gone rather than invented. Scale has no catalog row and
               no product: it states intent and carries no specifics at all
               (D229). Self-hosted is different (D236) — running obstack yourself
-              is what ships today; only the supported paid tier is unbuilt, so
-              the planned label sits on the price, not on the tier. Explain runs
+              is what ships today and costs nothing, as `/pricing` says; only the
+              supported paid tier is unbuilt, and the note says that. Explain runs
               are a column too, and no card names them: on the hosted version
               Explain has no AI model yet, so they are no reason to buy. */}
             <p className="ground-lead">
@@ -410,6 +410,8 @@ export default function Landing() {
                 price: "$0",
                 per: "",
                 items: ["50k events/mo", "3,000 active metric series", "7-day retention"],
+                button: "Create your workspace",
+                to: "/signup",
               },
               {
                 name: "Pro",
@@ -417,6 +419,9 @@ export default function Landing() {
                 per: "/mo",
                 hot: true,
                 items: ["1M events/mo", "25,000 active metric series", "30-day retention"],
+                // As on `/pricing`, and it ends on the page with the upgrade (`lib/after-sign-in.ts`).
+                button: "Sign up, then upgrade",
+                to: "/signup?next=billing",
               },
               {
                 name: "Scale",
@@ -429,11 +434,11 @@ export default function Landing() {
               },
               {
                 name: "Self-hosted",
-                // The price is the paid tier's, and that is the only planned
-                // part: the bullets are things you can do this afternoon —
-                // the same obstack the hero says signing up runs, installed
-                // from the chart in this repo (docs' helm path).
-                price: "Planned",
+                // Its price said "Planned", which read as if self-hosting did not
+                // exist yet. Only the paid tier is planned: the bullets are things
+                // you can do this afternoon — the same obstack the hero says signing
+                // up runs, installed from the chart in this repo (docs' helm path).
+                price: "$0",
                 per: "",
                 note: "A supported paid tier is planned.",
                 items: [
@@ -445,8 +450,7 @@ export default function Landing() {
             ].map((t) => (
                 <div key={t.name} data-hot={t.hot || undefined}>
                   <h3>{t.name}</h3>
-                  {/* "Planned" is not a price, so it never reads like one: true of
-                      Scale's whole tier and of Self-hosted's paid one. */}
+                  {/* "Planned" is not a price, so it never reads like one. */}
                   <p className="plan-price" data-planned={t.price === "Planned" || undefined}>
                     {t.price}
                     {t.per && <span> {t.per}</span>}
@@ -463,6 +467,15 @@ export default function Landing() {
                       </li>
                     ))}
                   </ul>
+                  {t.to && (
+                    <Link
+                      href={appHref(t.to)}
+                      className="descent-button glass glass-press"
+                      data-size="small"
+                    >
+                      {t.button}
+                    </Link>
+                  )}
                 </div>
               ))}
             </div>

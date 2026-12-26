@@ -42,6 +42,6 @@ test("each surface that an address can open forgets it once it is closed", () =>
   assert.match(button, /onDone=\{close\}/);
 
   const settings = component("settings/SettingsSuite.tsx");
-  assert.match(settings, /const show = \(next: Tab\) => \{[^}]*forgetOpener\(router, "upgraded"\)/);
+  assert.match(settings, /const show = \(next: Tab\) => \{[^}]*forgetOpener\(router, "upgraded", "tab"\)/);
   assert.match(settings, /onClick=\{\(\) => show\(t\)\}/);
 });

@@ -800,6 +800,9 @@
   margin-top: 0.2rem;
   color: #3de6a0;
 }
+.plans .descent-button {
+  margin-top: 1.5rem;
+}
 @media (min-width: 900px) {
   .plans {
     grid-template-columns: repeat(4, 1fr);

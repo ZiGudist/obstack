@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext, type AfterSignIn } from "@/lib/after-sign-in";
 import { signUpWithWorkspace } from "@/server/auth";
 import { dataMode } from "@/server/data";
 import { signupErrorCode, type SignupErrorCode } from "./errors";
@@ -18,10 +19,10 @@ function codeFor(error: unknown): SignupErrorCode {
 }
 
 /**
- * `code` is a member of a literal union, so nothing a caller supplies can reach
- * the query string — that, and not escaping, is what keeps `?error=` inert.
+ * `code` and `next` are members of literal unions, so nothing a caller supplies can
+ * reach the query string — that, and not escaping, is what keeps `?error=` inert.
  */
-const back = (code: SignupErrorCode) => redirect(`/signup?error=${code}`);
+const back = (code: SignupErrorCode, next: AfterSignIn | null) => redirect(withNext("/signup", next, code));
 
 export async function signUp(formData: FormData): Promise<void> {
   // A tripwire, not a path: mock mode renders no form (D150), so a post that
@@ -39,7 +40,9 @@ export async function signUp(formData: FormData): Promise<void> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
-  if (!name || !email || !password) back("missing-fields");
+  const next = afterSignIn(formData.get(NEXT_PARAM));
+
+  if (!name || !email || !password) back("missing-fields", next);
 
   try {
     await signUpWithWorkspace({ name, email, password });
@@ -47,8 +50,8 @@ export async function signUp(formData: FormData): Promise<void> {
     // Nothing was left behind — the signup contract (D117) either builds the
     // user, the org and the workspace or none of them, so this is a retry, not
     // a half-finished account.
-    back(codeFor(error));
+    back(codeFor(error), next);
   }
 
-  redirect("/app");
+  redirect(pageAfterSignIn(next));
 }

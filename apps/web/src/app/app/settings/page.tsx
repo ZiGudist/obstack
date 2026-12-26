@@ -137,6 +137,7 @@ export default async function SettingsPage({
   searchParams: Promise<{
     error?: string | string[];
     upgraded?: string | string[];
+    tab?: string | string[];
     [CHECKOUT_RETURN_PARAM]?: string | string[];
   }>;
 }) {
@@ -297,6 +298,8 @@ export default async function SettingsPage({
     // The code from the URL is mapped to fixed copy and never rendered (D121).
     errorMessage: settingsErrorMessage(params.error),
     billingError: isBillingError(params.error),
+    // The one tab a link can open, which `lib/after-sign-in.ts` does.
+    billingAsked: params.tab === "billing",
   };
 
   return <SettingsSuite live={live} />;

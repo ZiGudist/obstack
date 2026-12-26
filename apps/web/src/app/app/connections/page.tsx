@@ -14,7 +14,7 @@ import {
 } from "@/server/ingest-health";
 import { asMinute } from "@/lib/format";
 import { shownRefusals } from "@/lib/key-refusals";
-import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
+import { demoIngestEndpoints, resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { connectedSources } from "@/mock/connectors";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
@@ -42,7 +42,7 @@ export const metadata: Metadata = { title: "Connections — obstack" };
  */
 export default async function ConnectionsPage() {
   if (dataMode !== "live") {
-    return <ConnectionsHub data={{ mode: "demo", sources: connectedSources }} />;
+    return <ConnectionsHub data={{ mode: "demo", sources: connectedSources }} endpoints={demoIngestEndpoints()} />;
   }
   await connection();
 

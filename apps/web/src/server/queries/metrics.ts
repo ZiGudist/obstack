@@ -352,8 +352,7 @@ function pgPasses(type: MetricType, agg: MetricAgg): PgPass[] {
  * OFFSET inside the join also make sure of. As a plain join, in a workspace that its
  * statistics do not know yet, Postgres read all the workspace's points again for each
  * series, and one chart ran past the 30 seconds a read may take. The series come in the
- * order of the key, in which the points were written: the next one's are on the same
- * pages.
+ * order of the key, so that the next one's points are close by in its index.
  *
  * `max(bounds)` is any of them: series that disagree on their bounds, but not on how
  * many there are, have no common histogram on either store.

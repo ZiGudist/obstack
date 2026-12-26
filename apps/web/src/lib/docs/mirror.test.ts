@@ -618,7 +618,7 @@ test("the retention constants are retention.go's and migration 0004's", () => {
 
 test("the pages say for how long metrics are kept by the minute, and what is kept after that", () => {
   assert.ok(flat(pages.retention).includes(`those are kept for **${METRIC_MINUTES_KEPT_DAYS} days**`), "/docs/retention");
-  for (const slug of ["retention", "billing-and-plans", "guides/prometheus-exporters", "self-hosting/install"]) {
+  for (const slug of ["retention", "billing-and-plans", "guides/prometheus-exporters", "self-hosting/install", "sdks/bring-your-own-otel"]) {
     const text = flat(page(slug));
     assert.ok(text.includes(`${METRIC_MINUTES_KEPT_DAYS} days`) && text.includes(`every ${METRIC_HISTORY_MINUTES} minutes`), `/docs/${slug}`);
   }

@@ -17,7 +17,9 @@ import type { Problem } from "./types";
  * - **The same place**, a service in an environment. An outage of its database is ten different
  *   errors and an alert.
  * - **An open request.** While one is open for a place, or for a problem's own key, what is new
- *   there goes into it.
+ *   there goes into it. That ends when its pull request is open: the change is written then, so
+ *   what begins after it is another problem and gets a request of its own. It also ends when the
+ *   request holds as many as it may.
  *
  * A key that a person said no to is quiet, and so is one whose fix was just merged:
  *
@@ -32,6 +34,9 @@ import type { Problem } from "./types";
  * may be one that a person left alone, or one whose fix did not help. It waits until nothing
  * urgent of its place is open, because it did not begin with that. The other way round nothing
  * waits: what begins beside a quiet request goes into it and makes it urgent.
+ *
+ * Going into a request is never silent for what is urgent. Everything urgent is told to people
+ * once, whatever request it goes into, and after that its repeats only move its count.
  */
 
 /** A request that still stands, and what it is about. */
@@ -40,14 +45,15 @@ export interface OpenRequest {
   environment: string;
   service: string;
   keys: string[];
-  isQuiet: boolean;
-  /** The problem that a person asked about, when it was not obstack that opened this. They need not be told of that one. */
-  askedFor: string | null;
+  /** Of those, the ones that people know of: they had a message about it, or asked for it themselves. */
+  told: string[];
+  /** Whether its pull request is open. */
+  isOpened: boolean;
 }
 
 export interface Decision {
   open: { main: Problem; joined: Problem[]; urgency: FixUrgency }[];
-  /** Also the problems whose key the request has already, so that their count and last time move on. `raises` is for the first urgent one in a quiet request. */
+  /** Also the problems whose key the request has already, so that their count and last time move on. `raises` is for what is urgent and nobody was told of yet. */
   join: { requestId: string; problem: Problem; raises: boolean }[];
 }
 
@@ -57,6 +63,9 @@ export interface WatchState {
   /** How many that obstack opened by itself nobody has answered yet. */
   waiting: Record<FixUrgency, number>;
 }
+
+/** What one request may gather. More than this is more than anybody reads on one page, so the next one gets a request of its own. */
+export const MAX_PROBLEMS = 50;
 
 /** More unanswered questions than this are not read any more. Urgent ones are counted apart, so that staging never holds back production. */
 export const MOST_WAITING = 10;
@@ -79,19 +88,21 @@ const weightiest = (a: Problem, b: Problem) =>
   byText(a.key, b.key);
 
 export function decide(problems: readonly Candidate[], state: WatchState, nowMs: number): Decision {
-  const all = eachOnce(problems);
-  const { holderOf, requestAt } = index(state.open);
+  const known = eachOnce(problems);
+  const { holderOf, requestAt, over } = index(state.open);
+  // Nothing goes with these any more, so they are the cause of nothing that is new either.
+  const all = known.filter((problem) => !over.has(problem.key));
   const isRecent = (problem: Problem) => problem.lastSeenAt.getTime() >= nowMs - HOUR_MS;
   const isUrgent = (problem: Problem) =>
     problem.environmentKind === "production" && (problem.source !== "error" || (isRecent(problem) && problem.isNew && problem.occurrences >= NEW_ERROR_TIMES));
 
   const join: Decision["join"] = [];
   const put = (requestId: string, problem: Problem) => {
-    const { isQuiet, askedFor } = state.open.find((request) => request.id === requestId)!;
-    join.push({ requestId, problem, raises: isQuiet && askedFor !== problem.key && isUrgent(problem) });
+    const { told } = state.open.find((request) => request.id === requestId)!;
+    join.push({ requestId, problem, raises: isUrgent(problem) && !told.includes(problem.key) });
   };
   const fresh: Candidate[] = [];
-  for (const problem of all) {
+  for (const problem of known) {
     const requestId = holderOf.get(problem.key);
     if (requestId !== undefined) put(requestId, problem);
     else if (!state.quiet.has(problem.key)) fresh.push(problem);
@@ -151,7 +162,8 @@ export function decide(problems: readonly Candidate[], state: WatchState, nowMs:
     const its = begun.length > 0 ? begun : families;
     const main = its.map(({ cause }) => cause).sort((a, b) => Number(isEnough(b)) - Number(isEnough(a)) || weightiest(a, b))[0];
     const others = [...its.flatMap(({ members }) => members), ...beside.filter((problem) => placeOf(problem) === place)];
-    const urgency: FixUrgency = its.some(({ drivers }) => drivers.some(isUrgent)) ? "now" : "quiet";
+    // All that goes in counts, also what has an open request in its own place: it is told here and nowhere else.
+    const urgency: FixUrgency = its.some(({ members }) => members.some(isUrgent)) ? "now" : "quiet";
     return { main: main as Problem, joined: others.filter((problem) => problem !== main).sort(weightiest) as Problem[], urgency };
   });
   open.sort(
@@ -161,11 +173,6 @@ export function decide(problems: readonly Candidate[], state: WatchState, nowMs:
       weightiest(a.main, b.main),
   );
   join.sort((a, b) => byText(a.requestId, b.requestId) || weightiest(a.problem, b.problem));
-  const raised = new Set<string>();
-  for (const one of join) {
-    one.raises &&= !raised.has(one.requestId);
-    if (one.raises) raised.add(one.requestId);
-  }
 
   const waiting = { ...state.waiting };
   return { open: open.filter(({ urgency }) => waiting[urgency]++ < MOST_WAITING), join };
@@ -179,14 +186,20 @@ function eachOnce(problems: readonly Candidate[]): Candidate[] {
   return [...once.values()].sort(weightiest);
 }
 
-function index(open: OpenRequest[]): { holderOf: Map<string, string>; requestAt: Map<string, string> } {
+/** Who has a key, where something new goes, and the keys of the requests that take in nothing new. */
+function index(open: OpenRequest[]): { holderOf: Map<string, string>; requestAt: Map<string, string>; over: Set<string> } {
   const holderOf = new Map<string, string>();
   const requestAt = new Map<string, string>();
+  const over = new Set<string>();
   for (const request of [...open].sort((a, b) => byText(a.id, b.id))) {
-    for (const key of request.keys) if (!holderOf.has(key)) holderOf.set(key, request.id);
-    if (!requestAt.has(placeOf(request))) requestAt.set(placeOf(request), request.id);
+    const takesMore = !request.isOpened && request.keys.length < MAX_PROBLEMS;
+    for (const key of request.keys) {
+      if (!holderOf.has(key)) holderOf.set(key, request.id);
+      if (!takesMore) over.add(key);
+    }
+    if (takesMore && !requestAt.has(placeOf(request))) requestAt.set(placeOf(request), request.id);
   }
-  return { holderOf, requestAt };
+  return { holderOf, requestAt, over };
 }
 
 /**

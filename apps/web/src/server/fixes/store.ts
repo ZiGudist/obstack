@@ -19,7 +19,7 @@ import type {
 import { OPEN_STATUSES } from "@/lib/fix-types";
 import { plansApply } from "@/server/plan-limits";
 import { lockWorkspace, type QueryRows, type TxQuery } from "@/server/postgres";
-import { MOST_WAITING, type OpenRequest, type WatchState } from "./decide";
+import { MAX_PROBLEMS, MOST_WAITING, type OpenRequest, type WatchState } from "./decide";
 import { kept, keptEnd } from "./text";
 import type { Problem } from "./types";
 
@@ -39,8 +39,6 @@ const isoOrNull = (date: Date | null) => date && date.toISOString();
 const name = (text: string) => text.replaceAll("\0", "").toWellFormed();
 
 const OPEN = [...OPEN_STATUSES];
-/** What one request may gather. A service that fails in more ways than this has one cause, and the page stays readable. */
-const MAX_PROBLEMS = 50;
 const MAX_NAMED_ENVIRONMENTS = 200;
 
 /** Another transaction has the row that a unique index allows once. */
@@ -198,7 +196,7 @@ export interface NewStep {
   detail?: string;
 }
 
-/** The record is only ever added to: there is no statement that changes or removes a step. */
+/** The record is only ever added to. No statement removes a step or changes what it says: only `emptyOldEvidence` takes the output of a command away. */
 export async function addSteps(workspaceId: string, requestId: string, steps: NewStep[], query: QueryRows): Promise<void> {
   if (steps.length === 0) return;
   await query(
@@ -229,8 +227,8 @@ export async function readWatchState(
 ): Promise<WatchState> {
   const [open, quiet, waiting] = await Promise.all([
     query<OpenRequest>(
-      `SELECT r.id, r.environment, r.service, array_agg(p.problem_key ORDER BY p.problem_key) AS keys, r.urgency = 'quiet' AS "isQuiet",
-              CASE WHEN r.opened_by IS NOT NULL THEN max(p.problem_key) FILTER (WHERE p.main) END AS "askedFor"
+      `SELECT r.id, r.environment, r.service, array_agg(p.problem_key ORDER BY p.problem_key) AS keys,
+              coalesce(array_agg(p.problem_key ORDER BY p.problem_key) FILTER (WHERE p.told), '{}') AS told, r.status = 'opened' AS "isOpened"
          FROM fix_requests r JOIN fix_problems p ON p.request_id = r.id AND p.live
         WHERE r.workspace_id = $1 AND r.status = ANY($2)
         GROUP BY r.id ORDER BY r.created_at, r.id`,
@@ -289,18 +287,23 @@ export interface NewRequest {
 /**
  * Opens a request, or answers with the open one that covers this problem already. The state is
  * read again under the workspace's lock, because gathering the evidence took a while. Null when
- * obstack may not ask any more: a no was said meanwhile, or enough is waiting.
+ * obstack may not ask any more: a no was said meanwhile, or enough is waiting. `beside` is how many
+ * problems went into a new one with the main one.
  */
-export async function openRequest(args: NewRequest, query: TxQuery): Promise<{ id: string; opened: boolean } | null> {
+export async function openRequest(args: NewRequest, query: TxQuery): Promise<{ id: string; opened: boolean; beside: number } | null> {
   const { workspaceId, main, urgency, openedBy } = args;
   await lockWorkspace(query, workspaceId);
   const covered = await openRequestFor(workspaceId, main.key, query);
-  if (covered) return { id: covered, opened: false };
-  const [beside] = await query<{ id: string }>(
-    `SELECT id FROM fix_requests WHERE workspace_id = $1 AND environment = $2 AND service = $3 AND status = ANY($4) ORDER BY created_at, id LIMIT 1`,
-    [workspaceId, name(main.environment), name(main.service), OPEN],
+  if (covered) return { id: covered, opened: false, beside: 0 };
+  // The one that `decide` would choose. Where a pull request is open the change is written, and what is new belongs to no part of it.
+  const [near] = await query<{ id: string }>(
+    `SELECT r.id FROM fix_requests r
+      WHERE r.workspace_id = $1 AND r.environment = $2 AND r.service = $3 AND r.status = ANY($4) AND r.status <> 'opened'
+        AND (SELECT count(*) FROM fix_problems p WHERE p.request_id = r.id) < $5
+      ORDER BY r.id LIMIT 1`,
+    [workspaceId, name(main.environment), name(main.service), OPEN, MAX_PROBLEMS],
   );
-  if (beside && (await joinProblem(workspaceId, beside.id, main, openedBy, query)) !== "gone") return { id: beside.id, opened: false };
+  if (near && (await joinProblem(workspaceId, near.id, main, openedBy, query)) !== "gone") return { id: near.id, opened: false, beside: 0 };
   if (openedBy === null) {
     const quiet = await query(`SELECT 1 ${QUIET} AND p.problem_key = $2 LIMIT 1`, [workspaceId, main.key]);
     if (quiet.length > 0 || (await countWaiting(workspaceId, query))[urgency] >= MOST_WAITING) return null;
@@ -324,18 +327,28 @@ export async function openRequest(args: NewRequest, query: TxQuery): Promise<{ i
       args.suggestedRepository,
     ],
   );
-  await insertProblem(workspaceId, id, main, true, query);
+  // A message about an urgent one speaks for all that is in it, and whoever asks for one needs no message about it.
+  await insertProblem(workspaceId, id, main, { main: true, told: openedBy !== null || urgency === "now" }, query);
   await addSteps(workspaceId, id, [{ by: openedBy === null ? "obstack" : { person: openedBy }, kind: "opened", text: args.why }], query);
-  for (const problem of args.joined.slice(0, MAX_PROBLEMS - 1)) await joinProblem(workspaceId, id, problem, null, query);
-  return { id, opened: true };
+  let beside = 0;
+  for (const problem of args.joined.slice(0, MAX_PROBLEMS - 1)) {
+    if ((await joinProblem(workspaceId, id, problem, null, query, urgency === "now")) === "joined") beside += 1;
+  }
+  return { id, opened: true, beside };
 }
 
 const seenTimes = (problem: Problem) => Math.max(1, Math.round(problem.occurrences) || 1);
 
-async function insertProblem(workspaceId: string, requestId: string, problem: Problem, main: boolean, query: TxQuery): Promise<boolean> {
+async function insertProblem(
+  workspaceId: string,
+  requestId: string,
+  problem: Problem,
+  { main, told }: { main: boolean; told: boolean },
+  query: TxQuery,
+): Promise<boolean> {
   const rows = await query(
-    `INSERT INTO fix_problems (request_id, workspace_id, problem_key, source, main, title, service, occurrences, trace_id, first_seen_at, last_seen_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ${main ? "" : "ON CONFLICT DO NOTHING"} RETURNING request_id`,
+    `INSERT INTO fix_problems (request_id, workspace_id, problem_key, source, main, title, service, occurrences, trace_id, first_seen_at, last_seen_at, told)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ${main ? "" : "ON CONFLICT DO NOTHING"} RETURNING request_id`,
     [
       requestId,
       workspaceId,
@@ -348,6 +361,7 @@ async function insertProblem(workspaceId: string, requestId: string, problem: Pr
       problem.traceId,
       problem.firstSeenAt,
       problem.lastSeenAt,
+      told,
     ],
   );
   return rows.length > 0;
@@ -356,6 +370,7 @@ async function insertProblem(workspaceId: string, requestId: string, problem: Pr
 /**
  * Writes down a problem beside the one a request is about, or, when the request has it already,
  * how often and when it was last seen. `gone` when the request is over, or holds as many as it may.
+ * `told` when the message that opens the request is about this one too.
  */
 export async function joinProblem(
   workspaceId: string,
@@ -363,6 +378,7 @@ export async function joinProblem(
   problem: Problem,
   askedBy: string | null,
   query: TxQuery,
+  told = askedBy !== null,
 ): Promise<"joined" | "seen" | "gone"> {
   await lockWorkspace(query, workspaceId);
   const [open] = await query<{ problems: number; title: string; service: string }>(
@@ -377,7 +393,7 @@ export async function joinProblem(
     [requestId, workspaceId, problem.key, seenTimes(problem), problem.lastSeenAt, problem.firstSeenAt, problem.traceId],
   );
   if (seen.length > 0) return "seen";
-  if (open.problems >= MAX_PROBLEMS || !(await insertProblem(workspaceId, requestId, problem, false, query))) return "gone";
+  if (open.problems >= MAX_PROBLEMS || !(await insertProblem(workspaceId, requestId, problem, { main: false, told }, query))) return "gone";
   await query(`UPDATE fix_requests SET updated_at = now() WHERE id = $1 AND workspace_id = $2`, [requestId, workspaceId]);
   // One failure often marks the step it happened in and the one around it, with the same words. A person reads those once.
   if (askedBy === null && kept(problem.title, 200) === open.title && name(problem.service) === open.service) return "joined";
@@ -395,21 +411,32 @@ export async function joinProblem(
 }
 
 /**
- * A quiet request that has got an urgent problem is urgent from then on. Answers where it stands,
- * so that it can be announced, or null when there is nothing new to say: it is urgent already, or
- * over, or this is the very problem that a person asked about.
+ * Marks urgent problems of an open request as told, and answers what there is to say: which of
+ * them nobody was told of before, where the request stands, and whether this is what makes it
+ * urgent. Null when there is nothing new to say. The mark and the message are written together,
+ * so of two watchers only one says it.
  */
-export async function makeUrgent(workspaceId: string, requestId: string, problem: Problem, query: TxQuery): Promise<FixStatus | null> {
-  const [row] = await query<{ status: FixStatus }>(
-    `UPDATE fix_requests r SET urgency = 'now', updated_at = now()
-      WHERE r.id = $1 AND r.workspace_id = $2 AND r.urgency = 'quiet' AND r.status = ANY($3)
-        AND (r.opened_by IS NULL OR NOT EXISTS (SELECT 1 FROM fix_problems p WHERE p.request_id = r.id AND p.main AND p.problem_key = $4))
-      RETURNING r.status`,
-    [requestId, workspaceId, OPEN, problem.key],
+export async function markTold(
+  workspaceId: string,
+  requestId: string,
+  problems: readonly Problem[],
+  query: TxQuery,
+): Promise<{ first: Problem; others: number; status: FixStatus; wasQuiet: boolean } | null> {
+  await lockWorkspace(query, workspaceId);
+  const rows = await query<{ problem_key: string }>(
+    `UPDATE fix_problems SET told = true WHERE request_id = $1 AND workspace_id = $2 AND problem_key = ANY($3) AND live AND NOT told RETURNING problem_key`,
+    [requestId, workspaceId, problems.map((problem) => problem.key)],
   );
-  if (!row) return null;
-  await addSteps(workspaceId, requestId, [{ by: "obstack", kind: "seen", text: `Urgent from now on, because of this one: ${problem.title}` }], query);
-  return row.status;
+  const news = new Set(rows.map((row) => row.problem_key));
+  const first = problems.find((problem) => news.has(problem.key));
+  if (!first) return null;
+  const [row] = await query<{ status: FixStatus; was_quiet: boolean }>(
+    `UPDATE fix_requests r SET urgency = 'now', updated_at = now() FROM (SELECT id, urgency FROM fix_requests WHERE id = $1 AND workspace_id = $2 FOR UPDATE) before
+      WHERE r.id = before.id RETURNING r.status, before.urgency = 'quiet' AS was_quiet`,
+    [requestId, workspaceId],
+  );
+  if (row.was_quiet) await addSteps(workspaceId, requestId, [{ by: "obstack", kind: "seen", text: `Urgent from now on, because of this one: ${first.title}` }], query);
+  return { first, others: news.size - 1, status: row.status, wasQuiet: row.was_quiet };
 }
 
 /**
@@ -751,8 +778,9 @@ export async function loadRequest(workspaceId: string, id: string, query: QueryR
       [id, workspaceId],
     ),
     query<{ id: string; at: Date; actor: FixRequest["steps"][number]["actor"]; who: string | null; kind: StepKind; text: string; detail: string }>(
-      `SELECT s.id::text AS id, s.at, s.actor, ${NAME("s.person_id")} AS who, s.kind, s.text, s.detail
-         FROM fix_steps s WHERE s.request_id = $1 AND s.workspace_id = $2 ORDER BY s.id`,
+      `SELECT s.id::text AS id, s.at, s.actor, ${NAME("s.person_id")} AS who, s.kind, s.text,
+              CASE WHEN r.evidence_expires_at > now() THEN s.detail ELSE '' END AS detail
+         FROM fix_steps s JOIN fix_requests r ON r.id = s.request_id WHERE s.request_id = $1 AND s.workspace_id = $2 ORDER BY s.id`,
       [id, workspaceId],
     ),
   ]);
@@ -863,9 +891,23 @@ export async function whyExpired(workspaceId: string, id: string, query: TxQuery
   return row?.old ? "old evidence" : null;
 }
 
-/** Empties what quotes telemetry the plan no longer keeps. */
+/**
+ * Empties what quotes telemetry the plan no longer keeps: the evidence, and what the agent's
+ * commands printed, which can hold lines of it. The date alone decides about the outputs, because
+ * an agent can still be at work when it comes.
+ */
 export async function emptyOldEvidence(query: QueryRows): Promise<void> {
   await query(`UPDATE fix_requests SET evidence = NULL WHERE evidence IS NOT NULL AND evidence_expires_at <= now()`);
+  await query(`UPDATE fix_steps s SET detail = '' FROM fix_requests r WHERE r.id = s.request_id AND s.detail <> '' AND r.evidence_expires_at <= now()`);
+}
+
+/** Requests whose agent is at work. Also the ones that somebody is moving on at this moment: whoever ends one takes its lock. */
+export async function requestsAtWork(limit: number, among: Among, query: QueryRows): Promise<Due[]> {
+  return query(
+    `SELECT id, workspace_id AS "workspaceId" FROM fix_requests
+      WHERE status = 'working' AND ($2::text[] IS NULL OR workspace_id = ANY($2)) ORDER BY created_at, id LIMIT $1`,
+    [limit, among],
+  );
 }
 
 /**

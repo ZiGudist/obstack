@@ -52,17 +52,17 @@ const load = async (place: Place, id: string) => {
   return request;
 };
 
-test("the record has no statement that changes or removes a step", () => {
+test("the record has no statement that changes or removes a step, except the one that empties outputs on their date", () => {
   const root = path.join(__dirname, "../..");
   const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
   assert.ok(files.length > 100);
   const writes: string[] = [];
   for (const file of files) {
     const text = readFileSync(path.join(root, file), "utf8");
-    if (/\b(?:UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|MERGE\s+INTO)\s+(?:ONLY\s+)?"?fix_steps\b/i.test(text)) writes.push(file);
+    for (const [found] of text.matchAll(/\b(?:UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|MERGE\s+INTO)\s+(?:ONLY\s+)?"?fix_steps\b[^`]*/gi)) writes.push(found);
     if (/\bINSERT\s+INTO\s+"?fix_steps\b[^`]*ON\s+CONFLICT/i.test(text)) writes.push(file);
   }
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["UPDATE fix_steps s SET detail = '' FROM fix_requests r WHERE r.id = s.request_id AND s.detail <> '' AND r.evidence_expires_at <= now()"]);
 });
 
 test("a request, its problem and its first line are there together", { skip }, () =>
@@ -99,6 +99,53 @@ test("two problems of one service become one request, and those of another envir
     assert.equal(made.filter((each) => each!.opened).length, 1);
     assert.equal((await load(a, made[0]!.id)).problems.length, 2);
     assert.notEqual(await opened(a, three), made[0]!.id);
+  }),
+);
+
+test("what is new goes into the open request of its service until the pull request is open", { skip }, () =>
+  withPlaces(async (a) => {
+    const id = await opened(a, problem());
+    await queryRows(
+      `UPDATE fix_requests SET status = 'opened', decided_by = 'x', decided_at = now(), repository = 'x', repository_id = '1', opened_pr_by = 'x', pr_url = 'https://example.test/1', pr_number = 1 WHERE id = $1`,
+      [id],
+    );
+    const next = await opened(a, problem());
+    assert.notEqual(next, id);
+    assert.deepEqual((await store.readWatchState(a.workspaceId, queryRows)).open.map((one) => [one.id, one.isOpened]), [[id, true], [next, false]]);
+    // The third one finds the one that still takes it, although the other is older.
+    assert.deepEqual(await open(a, problem()), { id: next, opened: false, beside: 0 });
+    // When that is full, there is another.
+    await withTransaction(async (query) => {
+      for (let n = 0; n < 60; n += 1) await store.joinProblem(a.workspaceId, next, problem(), null, query);
+    });
+    assert.equal((await open(a, problem()))!.opened, true);
+  }),
+);
+
+test("who was told of what: the message of an urgent request speaks for all of it, and a quiet one says nothing", { skip }, () =>
+  withPlaces(async (a) => {
+    const toldOf = async (id: string) => (await store.readWatchState(a.workspaceId, queryRows)).open.find((one) => one.id === id)!.told;
+    const tell = (id: string, ...problems: Problem[]) => withTransaction((query) => store.markTold(a.workspaceId, id, problems, query));
+    const [one, two, three] = [problem({ service: "urgent" }), problem({ service: "urgent" }), problem({ service: "urgent" })];
+    const urgent = await opened(a, one, { joined: [two] });
+    assert.deepEqual(await toldOf(urgent), [one.key, two.key].sort());
+    await withTransaction((query) => store.joinProblem(a.workspaceId, urgent, three, null, query));
+    assert.deepEqual(await toldOf(urgent), [one.key, two.key].sort());
+    // Of two that say it at once, one does.
+    const both = await Promise.all([tell(urgent, one, three), tell(urgent, one, three)]);
+    assert.deepEqual(both.filter(Boolean), [{ first: three, others: 0, status: "waiting", wasQuiet: false }]);
+
+    const [old, news, more] = [problem(), problem(), problem()];
+    const quiet = await opened(a, old, { urgency: "quiet", joined: [news, more] });
+    assert.deepEqual(await toldOf(quiet), []);
+    assert.deepEqual(await tell(quiet, news, more), { first: news, others: 1, status: "waiting", wasQuiet: true });
+    assert.equal((await load(a, quiet)).urgency, "now");
+    assert.equal(await tell(quiet, problem()), null, "one that is not in it");
+
+    const asked = problem({ service: "asked" });
+    assert.deepEqual(await toldOf(await opened(a, asked, { urgency: "quiet", openedBy: a.member.userId })), [asked.key]);
+    await end(a, quiet, "expired");
+    assert.equal(await tell(quiet, old), null, "it is over");
   }),
 );
 
@@ -301,6 +348,27 @@ test("evidence is gone after its date, from the page at once and from the table 
     assert.ok((await rowOf(id)).evidence);
     await store.emptyOldEvidence(queryRows);
     assert.equal((await rowOf(id)).evidence, null);
+  }),
+);
+
+test("what a command printed goes on the date of the evidence, and the rest of the step stays", { skip }, () =>
+  withPlaces(async (a) => {
+    const [old, recent] = [await opened(a, problem({ service: "old" })), await opened(a, problem({ service: "recent" }))];
+    const print = (id: string) => store.addSteps(a.workspaceId, id, [{ by: "agent", kind: "command", text: "npm test", detail: "a line of the log" }], queryRows);
+    const shown = async (id: string) => (await load(a, id)).steps.slice(1).map(({ text, detail }) => [text, detail]);
+    const stored = async (id: string) => (await queryRows<{ detail: string }>(`SELECT detail FROM fix_steps WHERE request_id = $1 AND kind = 'command' ORDER BY id`, [id])).map(({ detail }) => detail);
+    await print(old);
+    await print(recent);
+    assert.deepEqual(await shown(old), [["npm test", "a line of the log"]]);
+    await queryRows(`UPDATE fix_requests SET evidence_expires_at = now() - interval '1 second' WHERE id = $1`, [old]);
+    assert.deepEqual([await shown(old), await stored(old)], [[["npm test", ""]], ["a line of the log"]], "from the page at once");
+    await store.emptyOldEvidence(queryRows);
+    assert.deepEqual(await stored(old), [""]);
+    // An agent that was still at work when the date came.
+    await print(old);
+    await store.emptyOldEvidence(queryRows);
+    assert.deepEqual(await stored(old), ["", ""]);
+    assert.deepEqual(await shown(recent), [["npm test", "a line of the log"]]);
   }),
 );
 

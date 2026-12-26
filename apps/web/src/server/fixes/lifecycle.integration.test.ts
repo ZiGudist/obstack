@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { FixRequest } from "@/lib/fix-types";
 import { getPool, queryRows, withTransaction } from "@/server/postgres";
+import { decide } from "./decide";
 import * as lifecycle from "./lifecycle";
 import { seal } from "./seal";
 import * as store from "./store";
@@ -155,6 +156,61 @@ test("an urgent problem beside a quiet request makes it urgent, and is announced
   }),
 );
 
+test("a new urgent problem beside an urgent request is told once, and its repeats are silent", { skip }, () =>
+  withPlaces(async (a) => {
+    const world = makeWorld();
+    world.problems.decide = decide;
+    await withChannel(a);
+    const [first, second, third, rare] = ["first", "second", "third", "rare"].map((title) => problem({ title }));
+    const look = async (...problems: ReturnType<typeof problem>[]) => {
+      world.found.set(a.workspaceId, problems);
+      const before = (await told(a)).length;
+      for (let turn = 0; turn < 3; turn += 1) await lifecycle.watchWorkspace(a.workspaceId, world);
+      return (await told(a)).slice(before);
+    };
+    const seen = (one: ReturnType<typeof problem>, occurrences: number) => ({ ...one, occurrences });
+
+    assert.deepEqual(await look(first, seen(rare, 1)), [
+      { title: "Can obstack fix this? first", detail: "In shop, production. Seen 12 times in the last 24 hours. 1 other problem was seen with it. An owner says yes or no." },
+    ]);
+    assert.deepEqual(await look(seen(first, 900), rare), [], "the first message spoke for this one too");
+    assert.deepEqual(await look(first, second), [
+      { title: "New beside a request that waits for an answer: second", detail: "In shop, production. Seen 12 times in the last 24 hours. It was added to that request. An owner says yes or no." },
+    ]);
+    // What one look finds is one message, about the one that was seen most.
+    const [fourth, fifth] = [problem({ title: "fourth" }), problem({ title: "fifth", occurrences: 40 })];
+    assert.deepEqual((await look(first, second, third, fourth, fifth)).map(({ title, detail }) => [title, /2 other problems were seen with it\./.test(detail)]), [
+      ["New beside a request that waits for an answer: fifth", true],
+    ]);
+    const [{ id }, ...more] = await store.listRequests(a.workspaceId, queryRows);
+    assert.deepEqual([more, (await load(a, id)).problems.length], [[], 6]);
+
+    await lifecycle.approve(a.owner, id, { connectionId: await readyToFix(a), repositoryId: "101" }, world);
+    assert.deepEqual((await look(first, problem({ title: "while it works" }))).map(({ title }) => title), ["New beside a fix that is under way: while it works"]);
+  }),
+);
+
+test("an urgent problem that begins once the pull request is open gets a request and a message of its own", { skip }, pulled(async ({ a, world, id }) => {
+  world.problems.decide = decide;
+  await withChannel(a);
+  const [first] = world.found.get(a.workspaceId)!;
+  const [second, asked] = [problem({ title: "second" }), problem({ key: "error:abc", title: "asked", occurrences: 1 })];
+  world.found.set(a.workspaceId, [first, second]);
+  assert.deepEqual(await lifecycle.watchWorkspace(a.workspaceId, world), { opened: 1, joined: 0 });
+  await lifecycle.watchWorkspace(a.workspaceId, world);
+  const [next, ...others] = (await store.listRequests(a.workspaceId, queryRows)).filter((one) => one.id !== id);
+  assert.deepEqual([next.title, next.status, next.urgency, others], ["second", "waiting", "now", []]);
+  assert.deepEqual((await told(a)).map(({ title }) => title), ["Can obstack fix this? second"]);
+  assert.equal((await load(a, id)).problems.length, 1);
+
+  // A click on the Issues page does not lead to the change that is written already.
+  world.found.set(a.workspaceId, [first, second, asked]);
+  assert.equal(await lifecycle.requestFix(a.member, "abc", world), next.id);
+  await lifecycle.decline(a.owner, next.id);
+  const own = await lifecycle.requestFix(a.member, "abc", world);
+  assert.ok(![id, next.id].includes(own));
+}));
+
 test("an urgent problem that comes while the agent is at work is announced as one that it does not know of", { skip }, () =>
   withPlaces(async (a) => {
     const world = makeWorld();
@@ -170,7 +226,7 @@ test("an urgent problem that comes while the agent is at work is announced as on
     const [event, ...more] = await told(a);
     assert.deepEqual(more, []);
     assert.equal(event.title, "New beside a fix that is under way: An error in shop", "the alarm is not lost with its title");
-    assert.match(event.detail, /the agent began before it was seen/);
+    assert.match(event.detail, /the agent may have begun before it was seen/);
   }),
 );
 
@@ -994,6 +1050,29 @@ test("a second try that fails says so, and the button is there again", { skip },
   assert.equal((await load(a, id)).status, "stopped");
 }));
 
+test("a second try is not made for somebody who is not an owner any more", { skip }, made(async ({ a, world, id }) => {
+  const { openPullRequest } = world.host;
+  world.host.openPullRequest = async (...args) => {
+    await openPullRequest(...args);
+    throw new Error("the answer was lost");
+  };
+  await refused(lifecycle.openPullRequest(a.owner, id, world), /cannot say yet/);
+  world.host.openPullRequest = openPullRequest;
+  const role = (name: string) => queryRows(`UPDATE "member" SET role = $2 WHERE "userId" = $1`, [a.owner.userId, name]);
+  await role("member");
+  const before = world.host.calls.length;
+  await lifecycle.moveOn(a.workspaceId, id, world);
+  const request = await load(a, id);
+  assert.deepEqual([request.status, request.branch, world.host.calls.length], ["ready", null, before], "GitHub was asked nothing");
+  assert.match(request.steps.at(-1)!.text, /is not an owner of this workspace any more.*An owner can open it/);
+  await lifecycle.moveOn(a.workspaceId, id, world);
+  assert.equal((await load(a, id)).steps.length, request.steps.length);
+  // Somebody who is one finds the pull request that is there.
+  await role("owner");
+  await lifecycle.openPullRequest(a.owner, id, world);
+  assert.deepEqual([(await load(a, id)).status, world.host.pullRequests.size], ["opened", 1]);
+}));
+
 test("a connection that was made again opens the same repository", { skip }, made(async ({ a, world, id, connectionId }) => {
   await lifecycle.disconnect(a.owner, connectionId, world);
   await refused(lifecycle.openPullRequest(a.owner, id, world), /not connected to this repository any more/);
@@ -1114,6 +1193,53 @@ test("two turns at once do everything once", { skip }, approved(async ({ a, b, w
   assert.equal((await load(a, id)).status, "ready");
   assert.equal((await store.listRequests(b.workspaceId, queryRows)).length, 1);
   assert.equal((await lifecycle.tick(world, 5_000, both)).watched, 0, "not again before its time");
+}));
+
+// ------------------------------------------------------------ turned off again
+
+test("turned off while an agent works: it is ended, its key and its run too, and nothing new starts", { skip }, approved(async ({ a, b, world, id }) => {
+  const both = [a.workspaceId, b.workspaceId];
+  for (const workspaceId of both) await store.setWatching(workspaceId, true, queryRows);
+  world.found.set(b.workspaceId, [problem()]);
+  await store.addSteps(a.workspaceId, id, [{ by: "agent", kind: "command", text: "npm test", detail: "a line of the log" }], queryRows);
+  await change(id, "evidence_expires_at = now()");
+  assert.deepEqual(await lifecycle.windDown(world, 5_000, both), { stopped: 1, cleaned: 0, failed: 0 });
+  const request = await load(a, id);
+  assert.deepEqual([request.status, request.outcome], ["stopped", "Fixes was turned off on this server."]);
+  assert.deepEqual([request.steps.at(-1)!.kind, request.steps.at(-1)!.actor], ["stopped", "obstack"]);
+  await nothingLeft(world, id);
+  assert.equal(count(world, "forget"), 1);
+  assert.equal(await used(a), 1, "the agent ran");
+  assert.equal((await rowOf(id)).evidence, null);
+  assert.deepEqual(await queryRows(`SELECT 1 FROM fix_steps WHERE request_id = $1 AND detail <> ''`, [id]), []);
+  assert.deepEqual(await store.listRequests(b.workspaceId, queryRows), []);
+  assert.deepEqual(await lifecycle.windDown(world, 5_000, both), { stopped: 0, cleaned: 0, failed: 0 });
+}));
+
+test("turned off: what could not be ended is tried again, and what costs nothing stays as it is", { skip }, approved(async ({ a, world, id }) => {
+  world.found.get(a.workspaceId)!.push(problem({ service: "another" }));
+  await lifecycle.watchWorkspace(a.workspaceId, world);
+  const waiting = (await store.listRequests(a.workspaceId, queryRows)).find((one) => one.id !== id)!;
+  world.agent.before = (method) => {
+    if (method === "stop") throw new Error("no answer");
+  };
+  await lifecycle.windDown(world, 5_000, [a.workspaceId]);
+  assert.equal((await load(a, id)).status, "stopped");
+  assert.equal(world.agent.running.size, 1);
+  world.agent.before = () => undefined;
+  await change(id, "updated_at = now() - interval '2 minutes'");
+  assert.deepEqual(await lifecycle.windDown(world, 5_000, [a.workspaceId]), { stopped: 0, cleaned: 1, failed: 0 });
+  await nothingLeft(world, id);
+  assert.equal((await load(a, waiting.id)).status, "waiting");
+}));
+
+test("turned off: a pull request that is being opened or is open is left alone, and GitHub is not asked", { skip }, pulled(async ({ a, world, id }) => {
+  await change(id, "lease_until = NULL");
+  const before = world.host.calls.length;
+  assert.deepEqual(await lifecycle.windDown(world, 5_000, [a.workspaceId]), { stopped: 0, cleaned: 0, failed: 0 });
+  await queryRows(`UPDATE fix_requests SET status = 'ready', pr_url = NULL, pr_number = NULL WHERE id = $1`, [id]);
+  await lifecycle.windDown(world, 5_000, [a.workspaceId]);
+  assert.deepEqual([(await load(a, id)).status, world.host.calls.length], ["ready", before]);
 }));
 
 test("a workspace that fails is counted, and the others are looked at", { skip }, () =>

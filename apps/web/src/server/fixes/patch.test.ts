@@ -13,8 +13,9 @@ import { applyPatch, checkPatch, parsePatch, PatchRefusal, shownPatch } from "./
 
 let root: string;
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+// A commit starts git's own housekeeping, which goes on in the background and would change the folder while it is copied.
 const git = (cwd: string, args: string[], input?: string) =>
-  execFileSync("git", ["-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd, env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
 
 before(() => {
   root = mkdtempSync(path.join(tmpdir(), "obstack-patch-"));

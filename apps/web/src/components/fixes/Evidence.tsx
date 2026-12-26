@@ -16,7 +16,7 @@ export function Evidence({ evidence, beside, folded, copy }: { evidence: FixEvid
   if (!evidence) {
     return (
       <Panel title="Evidence">
-        <p className={LINE}>The evidence is no longer here. It quotes your telemetry, so it goes when your workspace no longer keeps that. The record below stays.</p>
+        <p className={LINE}>The evidence and what the agent’s commands printed are no longer here. They can quote your telemetry, so they go when your workspace no longer keeps that. The rest of the record stays.</p>
         {beside.length > 0 && (
           <div className="mt-4">
             <Beside problems={beside} />

@@ -51,3 +51,28 @@ test("the clock does not keep a server alive, and on Vercel there is none", asyn
     delete process.env.VERCEL;
   }
 });
+
+test("a server that turned it off again keeps a clock to end what is left, and one that never had it has none", async (t) => {
+  const { startFixesClock, CLOCK_MS } = await load();
+  mock.timers.enable({ apis: ["setInterval"] });
+  t.after(() => {
+    mock.timers.reset();
+    process.env.OBSTACK_FIXES = "on";
+    delete process.env.OBSTACK_FIX_AGENT_ID;
+  });
+  const turns: string[] = [];
+  const start = () => startFixesClock(async () => void turns.push("on"), async () => void turns.push("off"));
+  process.env.OBSTACK_FIXES = "off";
+  const off = start();
+  mock.timers.tick(CLOCK_MS);
+  assert.deepEqual(turns, ["off"]);
+  clearInterval(off);
+  // The setting was removed, and those of the agent are still there.
+  delete process.env.OBSTACK_FIXES;
+  process.env.OBSTACK_FIX_AGENT_ID = "agent_1";
+  const removed = start();
+  assert.ok(removed);
+  clearInterval(removed);
+  delete process.env.OBSTACK_FIX_AGENT_ID;
+  assert.equal(start(), undefined);
+});

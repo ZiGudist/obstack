@@ -101,7 +101,7 @@ export function makeWorld(over: { hostMode?: "github" | "fake"; agentMode?: "hos
         return {
           join: problems.flatMap((one) => {
             const request = covering(one.key);
-            return request ? [{ requestId: request.id, problem: one, raises: one.isNew && request.isQuiet && request.askedFor !== one.key }] : [];
+            return request ? [{ requestId: request.id, problem: one, raises: one.isNew && !request.told.includes(one.key) }] : [];
           }),
           open: problems.filter(({ key }) => !covering(key) && !quiet.has(key)).map((main) => ({ main, joined: [], urgency: main.isNew ? ("now" as const) : ("quiet" as const) })),
         };

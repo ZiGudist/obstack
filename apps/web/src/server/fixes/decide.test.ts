@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { environmentKind } from "@/lib/environments";
-import { decide, MOST_WAITING, type Decision, type OpenRequest, type WatchState } from "./decide";
+import { decide, MAX_PROBLEMS, MOST_WAITING, type Decision, type OpenRequest, type WatchState } from "./decide";
 import type { SeenProblem } from "./problems";
 import type { Problem } from "./types";
 
@@ -46,7 +46,7 @@ const state = (given: Partial<Omit<WatchState, "quiet">> & { quiet?: string[] } 
   quiet: new Set(given.quiet),
   waiting: { now: 0, quiet: 0, ...given.waiting },
 });
-const request = (id: string, keys: string[], service = "shop", environment = "production"): OpenRequest => ({ id, keys, service, environment, isQuiet: true, askedFor: null });
+const request = (id: string, keys: string[], service = "shop", environment = "production"): OpenRequest => ({ id, keys, service, environment, told: [], isOpened: false });
 
 /** What was decided, by keys alone. */
 const told = ({ open, join }: Decision) => ({
@@ -104,23 +104,60 @@ test("development opens nothing, whatever happens there", () => {
   ]);
 });
 
-test("what is urgent stays urgent when it goes into a request that was not", () => {
-  const quiet = { open: [request("fix_1", ["chronic"])] };
-  const found = [problem("chronic", { first: 1300, occurrences: 400, hoursSeen: 20 }), problem("outage", { occurrences: 900 }), problem("once", { occurrences: 1 }), alert("rule:1")];
-  const { open, join } = decide(found, state(quiet), NOW);
-  assert.deepEqual(open, []);
-  assert.deepEqual(Object.fromEntries(join.map(({ problem: one, raises }) => [one.key, raises])), { chronic: false, outage: true, once: false, "rule:1": false }, "one of them says it for all");
-  // Also one that the request has had since it was seen for the first time.
-  const known = decide([problem("chronic", { occurrences: 3 })], state(quiet), NOW);
-  assert.deepEqual(known.join.map(({ raises }) => raises), [true]);
-  const [shop, mail] = [request("fix_1", ["chronic"]), request("fix_2", ["queue"], "mail")];
-  const both = decide([problem("a"), problem("b"), problem("c", { service: "mail" }), problem("d", { service: "mail" })], state({ open: [shop, mail] }), NOW);
-  assert.deepEqual(both.join.filter(({ raises }) => raises).map(({ requestId }) => requestId), ["fix_1", "fix_2"], "each request once");
-  const staging = decide([problem("b", { environment: "staging" })], state({ open: [request("fix_1", ["b"], "shop", "staging")] }), NOW);
-  assert.deepEqual(staging.join.map(({ raises }) => raises), [false]);
-  const over = (change: Partial<OpenRequest>) => decide([problem("chronic")], state({ open: [{ ...request("fix_1", ["chronic"]), ...change }] }), NOW).join.map(({ raises }) => raises);
-  assert.deepEqual(over({ isQuiet: false }), [false], "it was said when that one was opened");
-  assert.deepEqual([over({ askedFor: "chronic" }), over({ askedFor: "another" })], [[false], [true]]);
+test("what is urgent is told once, whatever request it goes into", () => {
+  const raised = (problems: SeenProblem[], ...open: OpenRequest[]) => {
+    const decision = decide(problems, state({ open }), NOW);
+    assert.deepEqual(decision.open, []);
+    return decision.join.filter(({ raises }) => raises).map(({ requestId, problem: one }) => [requestId, one.key]);
+  };
+  const quiet = request("fix_1", ["chronic"]);
+  const chronic = problem("chronic", { first: 1300, occurrences: 400, hoursSeen: 20 });
+  assert.deepEqual(raised([chronic, problem("outage", { occurrences: 900 }), problem("once", { occurrences: 1 }), alert("rule:1")], quiet), [["fix_1", "outage"], ["fix_1", "rule:1"]]);
+
+  // Beside one that everybody was told of, a new and unrelated error is news as well.
+  const urgent = { ...request("fix_1", ["first"]), told: ["first"] };
+  assert.deepEqual(raised([problem("first"), problem("second"), alert("rule:1")], urgent), [["fix_1", "second"], ["fix_1", "rule:1"]]);
+  // After that all of it is known, and its repeats say nothing.
+  const all = ["first", "rule:1", "second"];
+  assert.deepEqual(raised([problem("first", { occurrences: 9000 }), problem("second"), alert("rule:1")], { ...urgent, keys: all, told: all }), []);
+
+  // One that the request has had since it was seen for the first time, and that is urgent only now. Also when its pull request is open.
+  for (const isOpened of [false, true]) {
+    const known = { ...request("fix_1", ["first", "grows"]), told: ["first"], isOpened };
+    assert.deepEqual(raised([problem("grows", { occurrences: 1 })], known), []);
+    assert.deepEqual(raised([problem("grows", { occurrences: 3 })], known), [["fix_1", "grows"]]);
+  }
+  const mail = request("fix_2", ["queue"], "mail");
+  assert.deepEqual(raised([problem("a"), problem("c", { service: "mail" })], quiet, mail), [["fix_1", "a"], ["fix_2", "c"]]);
+  assert.deepEqual(raised([problem("b", { environment: "staging" })], request("fix_1", ["b"], "shop", "staging")), []);
+});
+
+test("what begins once the pull request is open gets a request of its own", () => {
+  const opened = (keys: string[], service = "shop", environment = "production"): OpenRequest => ({ ...request("fix_1", keys, service, environment), told: keys, isOpened: true });
+  const open = [opened(["first"])];
+  assert.deepEqual(run([problem("first"), problem("second", { occurrences: 9 })], { open }), { open: [["second", [], "now"]], join: [["fix_1", "first"]] });
+  assert.deepEqual(run([problem("first"), alert("rule:1")], { open }).open, [["rule:1", [], "now"]]);
+  // Until then it goes with the open one.
+  assert.deepEqual(run([problem("second")], { open: [{ ...open[0], isOpened: false }] }), { open: [], join: [["fix_1", "second"]] });
+  // Too little to ask about is too little here as well.
+  assert.deepEqual(run([problem("second", { occurrences: 2 })], { open }), nothing);
+  assert.deepEqual(run([problem("second", { ...steady })], { open: [opened(["first"], "shop", "staging")] }).open, [["second", [], "quiet"]]);
+  // The new one is the one that others go into, and nothing is asked twice.
+  const both = [opened(["first"]), { ...request("fix_2", ["second"]), told: ["second"] }];
+  assert.deepEqual(run([problem("first"), problem("second"), problem("third")], { open: both }), { open: [], join: [["fix_1", "first"], ["fix_2", "second"], ["fix_2", "third"]] });
+
+  // The first error was there long before without the second, so the second is not one of its signs, also when they share a run.
+  const shared = [problem("first", { service: "ledger", runs: [["t1", 9]] }), problem("second", { runs: [["t1", 1]] })];
+  assert.deepEqual(run(shared, { open: [opened(["first"], "ledger")] }), { open: [["second", [], "now"]], join: [["fix_1", "first"]] });
+  const reversed = [problem("first", { runs: [["t1", 1]] }), problem("second", { service: "ledger", runs: [["t1", 9]] })];
+  assert.deepEqual(run(reversed, { open }), { open: [["second", [], "now"]], join: [["fix_1", "first"]] });
+});
+
+test("a request that holds as many as it may is not where the next one is lost", () => {
+  const keys = Array.from({ length: MAX_PROBLEMS }, (_, n) => `known${n}`);
+  const given = (count: number) => ({ open: [{ ...request("fix_1", keys.slice(0, count)), told: keys }] });
+  assert.deepEqual(run([problem("known0"), problem("new")], given(MAX_PROBLEMS)), { open: [["new", [], "now"]], join: [["fix_1", "known0"]] });
+  assert.deepEqual(run([problem("new")], given(MAX_PROBLEMS - 1)), { open: [], join: [["fix_1", "new"]] });
 });
 
 test("development is never the reason for, or a part of, a request about production", () => {
@@ -271,6 +308,9 @@ test("the cap: production first, then staging, and the rest waits", () => {
 test("urgent is what production needs, also when the cause names no environment", () => {
   const found = [problem("shop", { runs: [["t1", 1]] }), problem("ledger", { service: "ledger", environment: "", runs: [["t1", 3]] })];
   assert.deepEqual(run(found).open, [["ledger", ["shop"], "now"]]);
+  // Also when the shop has another request open, and this is the only one that tells of it.
+  const [shop, ledger] = [found[0], problem("ledger", { ...steady, service: "ledger", environment: "", runs: [["t1", 3]] })];
+  assert.deepEqual(run([shop, ledger], { open: [request("fix_1", ["x"])] }), { open: [["ledger", ["shop"], "now"]], join: [] });
 });
 
 /** Small and repeatable: a failure has to come back with the same seed. */
@@ -284,9 +324,10 @@ function random(seed: number): () => number {
   };
 }
 
-test("whatever comes in: one request for a place, a key in one request, nothing from development", () => {
+test("whatever comes in: one request for a place, a key in one request, nothing from development, and nothing urgent in silence", () => {
   let opened = 0;
   let joined = 0;
+  let news = 0;
   for (let seed = 1; seed <= 4000; seed++) {
     const next = random(seed);
     const pick = <T,>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
@@ -305,7 +346,10 @@ test("whatever comes in: one request for a place, a key in one request, nothing 
         runs: Array.from({ length: Math.floor(next() * 3) }, () => [pick(traces), Math.floor(next() * 4)] as [string, number]),
       }),
     );
-    const open = Array.from({ length: Math.floor(next() * 4) }, (_, i) => request(`fix_${i}`, [`k${Math.floor(next() * 14)}`, `x${i}`], pick(services), pick(environments)));
+    const open = Array.from({ length: Math.floor(next() * 4) }, (_, i) => {
+      const one = request(`fix_${i}`, [`k${Math.floor(next() * 14)}`, `x${i}`], pick(services), pick(environments));
+      return { ...one, told: next() < 0.5 ? one.keys : [], isOpened: next() < 0.3 };
+    });
     const given = state({ open, quiet: found.filter(() => next() < 0.15).map((one) => one.key), waiting: { now: pick([0, 0, 4, 9, 10]), quiet: pick([0, 0, 4, 9, 10]) } });
 
     const decision = decide(found, given, NOW);
@@ -313,10 +357,24 @@ test("whatever comes in: one request for a place, a key in one request, nothing 
     const place = (one: { environment: string; service: string }) => `${one.environment}|${one.service}`;
     const mains = decision.open.map(({ main }) => main);
     assert.equal(new Set(mains.map(place)).size, mains.length, why);
-    assert.ok(!mains.some((main) => open.some((one) => place(one) === place(main))), why);
+    assert.ok(!mains.some((main) => open.some((one) => !one.isOpened && place(one) === place(main))), why);
     const keys = [...decision.open.flatMap(({ main, joined: others }) => [main, ...others]), ...decision.join.map((one) => one.problem)].map((one) => one.key);
     assert.equal(new Set(keys).size, keys.length, why);
     const held = new Set(open.flatMap((one) => one.keys));
+    // Where the pull request is open nothing new goes in.
+    for (const { requestId, problem: one } of decision.join) assert.ok(held.has(one.key) || !open.find(({ id }) => id === requestId)!.isOpened, why);
+    // What is urgent and new is said, or asked about, unless a person answered it before or too much waits already.
+    const byKey = new Map(decision.join.map((one) => [one.problem.key, one]));
+    const isCapped = decision.open.filter(({ urgency }) => urgency === "now").length + given.waiting.now >= MOST_WAITING;
+    for (const one of decide(found, state(), NOW).open.filter(({ urgency }) => urgency === "now").map(({ main }) => main)) {
+      const isUrgent = one.source !== "error" || (one.isNew && one.occurrences >= 3 && one.lastSeenAt.getTime() >= NOW - 60 * MINUTE);
+      if (one.environmentKind !== "production" || !isUrgent || given.quiet.size > 0 || isCapped) continue;
+      const seen = byKey.get(one.key);
+      const wasTold = open.find(({ keys: names }) => names.includes(one.key))?.told.includes(one.key);
+      const isAsked = decision.open.some(({ main, joined: others, urgency }) => urgency === "now" && [main, ...others].some(({ key }) => key === one.key));
+      assert.ok(wasTold ? !seen?.raises : seen?.raises || isAsked, `${why}: ${one.key}`);
+      news += 1;
+    }
     for (const { main, joined: others } of decision.open) {
       for (const one of [main, ...others]) {
         assert.notEqual(one.environmentKind, "development", why);
@@ -338,15 +396,23 @@ test("whatever comes in: one request for a place, a key in one request, nothing 
 
     // The next look, with what was just done, does nothing new.
     const after = [
-      ...open.map((one) => ({ ...one, keys: [...one.keys, ...decision.join.filter(({ requestId }) => requestId === one.id).map((each) => each.problem.key)] })),
-      ...decision.open.map(({ main, joined: others }, i) => ({ ...request(`new_${i}`, [main, ...others].map((one) => one.key)), service: main.service, environment: main.environment })),
+      ...open.map((one) => {
+        const its = decision.join.filter(({ requestId }) => requestId === one.id);
+        return { ...one, keys: [...one.keys, ...its.map((each) => each.problem.key)], told: [...one.told, ...its.filter(({ raises }) => raises).map((each) => each.problem.key)] };
+      }),
+      ...decision.open.map(({ main, joined: others, urgency }, i) => {
+        const names = [main, ...others].map((one) => one.key);
+        return { ...request(`new_${i}`, names, main.service, main.environment), told: urgency === "now" ? names : [] };
+      }),
     ];
     const again = decide(found, { ...given, open: after, waiting: { now: 0, quiet: 0 } }, NOW);
     const isFull = (["now", "quiet"] as const).some((urgency) => decision.open.filter((one) => one.urgency === urgency).length + given.waiting[urgency] === MOST_WAITING);
     if (!isFull) assert.deepEqual(told(again).open, [], why);
+    // And what was said is not said again.
+    if (!isFull) assert.deepEqual(again.join.filter(({ raises }) => raises), [], why);
     opened += decision.open.length;
     joined += decision.join.length;
   }
   // The inputs have to reach both, or the test shows nothing.
-  assert.ok(opened > 3000 && joined > 3000, `${opened} opened, ${joined} joined`);
+  assert.ok(opened > 3000 && joined > 3000 && news > 250, `${opened} opened, ${joined} joined, ${news} urgent and new`);
 });

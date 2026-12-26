@@ -3,7 +3,7 @@ import type { FixStatus, FixUrgency, Repository } from "@/lib/fix-types";
 import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
-import { requireOwner } from "./access";
+import { isStillOwner, requireOwner } from "./access";
 import { checkPatch, PatchRefusal } from "./patch";
 import type { FixContext } from "./problems";
 import { fixerState, isScripted, realDeps, type Deps } from "./providers";
@@ -87,18 +87,30 @@ function why(problem: Problem, urgency: FixUrgency): string {
   return `obstack opened this: the same error ${times(problem.occurrences, "time")} in ${times(problem.hoursSeen, "different hour")}.`;
 }
 
-function announcement(problem: Problem, status: FixStatus): { title: string; detail: string } {
+/** `others` is how many more the same message speaks for, and `isKnown` whether people have heard of this request before. */
+function announcement(problem: Problem, { status, others, isKnown }: { status: FixStatus; others: number; isKnown: boolean }): { title: string; detail: string } {
   const where = [problem.service, problem.environment].filter(Boolean).join(", ");
-  const seen = `${where ? `In ${where}. ` : ""}${problem.source === "error" ? `Seen ${times(problem.occurrences, "time")} in the last 24 hours. ` : ""}`;
-  if (status === "waiting") return { title: `Can obstack fix this? ${problem.title}`, detail: `${seen}An owner says yes or no.` };
+  const seen = [
+    where && `In ${where}. `,
+    problem.source === "error" && `Seen ${times(problem.occurrences, "time")} in the last 24 hours. `,
+    others > 0 && `${times(others, "other problem")} ${others === 1 ? "was" : "were"} seen with it. `,
+  ].filter(Boolean).join("");
+  if (status === "waiting" && !isKnown) return { title: `Can obstack fix this? ${problem.title}`, detail: `${seen}An owner says yes or no.` };
+  if (status === "waiting") return { title: `New beside a request that waits for an answer: ${problem.title}`, detail: `${seen}It was added to that request. An owner says yes or no.` };
   // The agent works from what it was given, so nobody may think that this one is taken care of.
-  return { title: `New beside a fix that is under way: ${problem.title}`, detail: `${seen}It was added to that request, but the agent began before it was seen.` };
+  return { title: `New beside a fix that is under way: ${problem.title}`, detail: `${seen}It is in that request now, but the agent may have begun before it was seen.` };
 }
 
-/** An urgent problem that goes into a quiet request is said out loud, once, as if it had opened its own. */
-async function raise(workspaceId: string, requestId: string, problem: Problem, channelId: string | null, query: TxQuery): Promise<void> {
-  const status = await store.makeUrgent(workspaceId, requestId, problem, query);
-  if (status && channelId) await store.announce({ workspaceId, requestId, channelId, ...announcement(problem, status) }, query);
+/**
+ * What is urgent in an open request and was not told yet is said out loud, once. What one look
+ * finds for one request is one message: an outage is many errors in the same minutes. The title of
+ * the first one was checked, see `titleToSend`, so any other that has to stand for them goes without its own.
+ */
+async function raise(workspaceId: string, requestId: string, problems: readonly Problem[], channelId: string | null, query: TxQuery): Promise<void> {
+  const news = await store.markTold(workspaceId, requestId, problems, query);
+  if (!news || !channelId) return;
+  const first = news.first === problems[0] ? news.first : { ...news.first, title: titleWithout(news.first) };
+  await store.announce({ workspaceId, requestId, channelId, ...announcement(first, { ...news, isKnown: !news.wasQuiet }) }, query);
 }
 
 /** Opens one, with its message in the same transaction, so that neither is there without the other. */
@@ -106,8 +118,11 @@ async function openOnce(args: store.NewRequest, channelId: string | null): Promi
   try {
     return await withTransaction(async (query) => {
       const made = await store.openRequest(args, query);
-      if (made?.opened && channelId) await store.announce({ workspaceId: args.workspaceId, requestId: made.id, channelId, ...announcement(args.main, "waiting") }, query);
-      if (made && !made.opened && args.openedBy === null && args.urgency === "now") await raise(args.workspaceId, made.id, args.main, channelId, query);
+      if (made?.opened && channelId) {
+        const message = announcement(args.main, { status: "waiting", others: made.beside, isKnown: false });
+        await store.announce({ workspaceId: args.workspaceId, requestId: made.id, channelId, ...message }, query);
+      }
+      if (made && !made.opened && args.openedBy === null && args.urgency === "now") await raise(args.workspaceId, made.id, [args.main], channelId, query);
       return made;
     });
   } catch (error) {
@@ -128,16 +143,17 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
   const [{ retentionDays }, settings] = await Promise.all([getUsage(workspaceId, queryRows), store.readSettings(workspaceId, queryRows)]);
 
   const grown = new Set<string>();
-  for (const { requestId, problem: seen, raises } of decision.join) {
-    // It is about to be sent to people, so its title goes the way of every other one.
-    const problem = raises ? { ...seen, title: await titleToSend(ctx, seen, deps) } : seen;
-    const what = await withTransaction(async (query) => {
-      const joined = await store.joinProblem(workspaceId, requestId, problem, null, query);
-      // Also when the request is full: then the message is all that says it.
-      if (raises) await raise(workspaceId, requestId, problem, settings.channelId, query);
-      return joined;
+  for (const requestId of new Set(decision.join.map((one) => one.requestId))) {
+    const its = decision.join.filter((one) => one.requestId === requestId);
+    // The first one is about to be sent to people, so its title goes the way of every other one.
+    const first = its.find(({ raises }) => raises);
+    const title = first && (await titleToSend(ctx, first.problem, deps));
+    const seen = its.map((one) => (one === first ? { ...one, problem: { ...one.problem, title: title! } } : one));
+    await withTransaction(async (query) => {
+      for (const { problem } of seen) if ((await store.joinProblem(workspaceId, requestId, problem, null, query)) === "joined") grown.add(requestId);
+      // What did not get in, because the request filled up or ended meanwhile, is not told either. The next look finds it again.
+      if (first) await raise(workspaceId, requestId, seen.filter(({ raises }) => raises).map(({ problem }) => problem), settings.channelId, query);
     });
-    if (what === "joined") grown.add(requestId);
   }
   for (const requestId of grown) {
     await readAgain(workspaceId, requestId, found, retentionDays, deps).catch((error) => log("the evidence of a request could not be read again", error));
@@ -160,13 +176,16 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
   return { opened, joined: grown.size };
 }
 
+/** What is left to call a problem by when its own title may not be sent. A rule and a target were named by a person. */
+const titleWithout = (problem: Problem) => (problem.source === "error" ? `An error in ${problem.service || "a service"}` : problem.title);
+
 /** What a problem is called where nothing of a model call may be. When that cannot be found out, the alarm is worth more than its words. */
 async function titleToSend(ctx: FixContext, problem: Problem, deps: Deps): Promise<string> {
   try {
     return (await deps.problems.gather(ctx, problem, [])).title;
   } catch (error) {
     log("the title of an urgent problem could not be checked", error);
-    return problem.source === "error" ? `An error in ${problem.service || "a service"}` : problem.title;
+    return titleWithout(problem);
   }
 }
 
@@ -468,6 +487,15 @@ async function installationOf(row: RequestRow, deps: Deps, toWrite = false): Pro
   throw why;
 }
 
+/** On a row the caller holds. Its run and its key stay for `cleanUp`. */
+async function setStopped(held: RequestRow, outcome: string, step: { by: "obstack" | { person: string }; text: string }, query: TxQuery): Promise<void> {
+  const { workspaceId, id } = held;
+  // With a key and no run nobody can say yet, and `cleanUp` finds out.
+  const isStarting = held.status === "working" && !held.runRef && held.runSecret !== null;
+  if (held.status === "working" && !held.runRef && !isStarting) await store.giveBack(workspaceId, id, query);
+  await store.endRequest({ workspaceId, id, status: "stopped", outcome, isStarting, steps: [{ kind: "stopped", ...step }] }, query);
+}
+
 /** Anybody in the workspace may stop it. The row is locked, so whatever the agent answers after this finds it stopped. */
 export async function stop(session: SessionContext, id: string, deps: Deps = realDeps()): Promise<void> {
   const { workspaceId, userId } = session;
@@ -477,11 +505,7 @@ export async function stop(session: SessionContext, id: string, deps: Deps = rea
     if (held.status !== "working" && held.status !== "ready") throw tooLate(held.status);
     // It may be on the code host by now, and a stopped request would hide that.
     if (held.openedPrBy) throw new FixRefusal("The pull request is being opened. Look again in a few minutes.");
-    // With a key and no run nobody can say yet, and `cleanUp` finds out.
-    const isStarting = held.status === "working" && !held.runRef && held.runSecret !== null;
-    if (held.status === "working" && !held.runRef && !isStarting) await store.giveBack(workspaceId, id, query);
-    const text = held.status === "working" ? "Stopped the agent." : "Put the change aside.";
-    await store.endRequest({ workspaceId, id, status: "stopped", outcome: "Somebody stopped it.", isStarting, steps: [{ by: { person: userId }, kind: "stopped", text }] }, query);
+    await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped the agent." : "Put the change aside." }, query);
   });
   // An agent can take half a minute to come to rest. The person need not wait for that: what is not done by then, the scheduler finishes.
   await within(5_000, cleanUp(workspaceId, id, deps)).catch((error) => log("what a run left could not be read", error));
@@ -598,21 +622,31 @@ async function openFor(row: RequestRow, person: string, deps: Deps): Promise<voi
   });
 }
 
-/** Finishes a pull request whose click was cut off. After this second try the button is there again. */
+/**
+ * Finishes a pull request whose click was cut off. After this second try the button is there again.
+ * Whoever clicked may have lost the right to since then, so that is asked again before anything is sent.
+ */
 async function resumeOpening(workspaceId: string, id: string, deps: Deps): Promise<void> {
   const row = await store.claim(workspaceId, id, "ready", LEASE_SECONDS, queryRows);
   if (!row?.openedPrBy) return;
+  const giveUp = async (text: string) => {
+    if (!(await store.setOpening(row, null, null, queryRows))) return;
+    await store.addSteps(workspaceId, id, [{ by: "obstack", kind: "note", text }], queryRows);
+    await store.release(row, 0, queryRows);
+  };
+  if (!(await isStillOwner(workspaceId, row.openedPrBy, queryRows))) {
+    return giveUp("Whoever asked for the pull request is not an owner of this workspace any more, so obstack did not try again. An owner can open it: if it is there already, obstack finds it.");
+  }
   try {
     await openFor(row, row.openedPrBy, deps);
   } catch (error) {
     const refused = error instanceof FixRefusal;
     if (!refused) log(`the pull request of request ${id} may not have been opened`, error);
-    const text = refused
-      ? `The pull request was not opened. ${error.message}`
-      : "GitHub did not answer, so obstack cannot say whether the pull request is open. Open it again: if it is there already, obstack finds it.";
-    if (!(await store.setOpening(row, null, null, queryRows))) return;
-    await store.addSteps(workspaceId, id, [{ by: "obstack", kind: "note", text }], queryRows);
-    await store.release(row, 0, queryRows);
+    await giveUp(
+      refused
+        ? `The pull request was not opened. ${error.message}`
+        : "GitHub did not answer, so obstack cannot say whether the pull request is open. Open it again: if it is there already, obstack finds it.",
+    );
   }
 }
 
@@ -696,14 +730,46 @@ async function expire(workspaceId: string, id: string): Promise<void> {
   });
 }
 
-export interface TickReport {
-  moved: number;
-  cleaned: number;
-  expired: number;
-  watched: number;
-  /** Things that threw. The log has them. */
-  failed: number;
+type Report<Part extends string> = Record<Part | "failed", number>;
+
+/** How one turn does its parts: nothing begins after its share of the time, and what throws is counted, logged and left to the next turn. */
+function turnWith<Part extends string>(report: Report<Part>, budgetMs: number) {
+  const began = Date.now();
+  const inTime = (share: number) => Date.now() - began < budgetMs * share;
+  const failed = (what: string, error: unknown) => {
+    report.failed += 1;
+    log(what, error);
+  };
+  return {
+    inTime,
+    /** Four at a time, and one that fails is one that fails. */
+    async each<T>(items: T[], share: number, count: Part, work: (item: T) => Promise<unknown>): Promise<void> {
+      const waiting = [...items];
+      const worker = async () => {
+        for (let item = waiting.shift(); item !== undefined && inTime(share); item = waiting.shift()) {
+          try {
+            await work(item);
+            (report as Record<Part, number>)[count] += 1;
+          } catch (error) {
+            failed("one part of a turn failed", error);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, worker));
+    },
+    listed: <T>(read: Promise<T[]>): Promise<T[]> =>
+      read.catch((error) => {
+        failed("a turn could not read what is due", error);
+        return [];
+      }),
+    async finish(turn: Promise<void>): Promise<void> {
+      if (!(await within(budgetMs * 1.15, turn))) console.warn("[fixes] a turn ran out of time, and the next one goes on from there");
+    },
+  };
 }
+
+/** `failed` counts the things that threw. The log has them. */
+export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched">;
 
 /**
  * One turn of everything that nobody has to click. What has started comes first, then looking
@@ -711,33 +777,8 @@ export interface TickReport {
  * going a little later is left to the claim that it holds.
  */
 export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<TickReport> {
-  const began = Date.now();
   const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, failed: 0 };
-  const inTime = (share: number) => Date.now() - began < budgetMs * share;
-
-  /** Four at a time, and one that fails is one that fails. */
-  async function each<T>(items: T[], share: number, count: Exclude<keyof TickReport, "failed">, work: (item: T) => Promise<unknown>): Promise<void> {
-    const waiting = [...items];
-    const worker = async () => {
-      for (let item = waiting.shift(); item !== undefined && inTime(share); item = waiting.shift()) {
-        try {
-          await work(item);
-          report[count] += 1;
-        } catch (error) {
-          report.failed += 1;
-          log("one part of a turn failed", error);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: 4 }, worker));
-  }
-  const listed = <T>(read: Promise<T[]>): Promise<T[]> =>
-    read.catch((error) => {
-      report.failed += 1;
-      log("a turn could not read what is due", error);
-      return [];
-    });
-
+  const { inTime, each, listed, finish } = turnWith(report, budgetMs);
   const turn = async () => {
     await each(await listed(store.requestsToMove(200, among, queryRows)), 0.6, "moved", ({ workspaceId, id }) => moveOn(workspaceId, id, deps));
     await each(await listed(store.runsToCleanUp(50, among, queryRows)), 0.7, "cleaned", ({ workspaceId, id, old }) => cleanUp(workspaceId, id, deps, old));
@@ -758,7 +799,33 @@ export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: s
     // Only now, or this same turn would take them again.
     for (const claimed of unread) await listed(store.notLookedAt(claimed, queryRows).then(() => []));
   };
+  await finish(turn());
+  return report;
+}
 
-  if (!(await within(budgetMs * 1.15, turn()))) console.warn("[fixes] a turn ran out of time, and the next one goes on from there");
+export type WindDownReport = Report<"stopped" | "cleaned">;
+
+/**
+ * One turn where Fixes was turned off after it was on. An agent that is still at work is stopped,
+ * what a run left at its host and its key are ended, and evidence still goes on its date. Nothing is
+ * looked for, started or opened. A request that waits for a person, and a pull request that is open,
+ * cost nothing and stay as they are.
+ */
+export async function windDown(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<WindDownReport> {
+  const report: WindDownReport = { stopped: 0, cleaned: 0, failed: 0 };
+  const { each, listed, finish } = turnWith(report, budgetMs);
+  const turn = async () => {
+    await listed(store.emptyOldEvidence(queryRows).then(() => []));
+    await each(await listed(store.requestsAtWork(200, among, queryRows)), 0.7, "stopped", async ({ workspaceId, id }) => {
+      await withTransaction(async (query) => {
+        const held = await store.lockRequest(workspaceId, id, query);
+        if (held?.status !== "working") return;
+        await setStopped(held, "Fixes was turned off on this server.", { by: "obstack", text: "Stopped the agent, because Fixes was turned off on this server." }, query);
+      });
+      await cleanUp(workspaceId, id, deps);
+    });
+    await each(await listed(store.runsToCleanUp(50, among, queryRows)), 1, "cleaned", ({ workspaceId, id, old }) => cleanUp(workspaceId, id, deps, old));
+  };
+  await finish(turn());
   return report;
 }

@@ -56,9 +56,9 @@ CREATE TABLE IF NOT EXISTS git_connections
 --   expired
 --
 -- evidence quotes telemetry, so it must not outlive what the plan keeps: it is emptied
--- at evidence_expires_at. The request and its steps stay, because they are the record of
--- who agreed to what and what was done. JSON and not JSONB, as in 0018: JSONB refuses the
--- stray NULs and half characters that log lines carry.
+-- at evidence_expires_at, and so is every detail of its steps. The request and its steps
+-- stay, because they are the record of who agreed to what and what was done. JSON and not
+-- JSONB, as in 0018: JSONB refuses the stray NULs and half characters that log lines carry.
 --
 -- run_secret is the sealed key the running agent reads the repository with, kept only so
 -- that it can be cancelled when the work ends, and emptied then. lease_until is the claim
@@ -140,7 +140,8 @@ CREATE INDEX IF NOT EXISTS fix_requests_connection_id_idx
 -- What a request is about: the problem it was opened for, and those seen beside it while
 -- it is open, which join it instead of opening another. live is true while the request is
 -- open, and the partial index on it is what makes "one problem, one open request" a rule
--- of the database and not of the code that writes to it.
+-- of the database and not of the code that writes to it. told is true once people know of
+-- it: a message said it, or one of them asked for it. An urgent one is said once.
 CREATE TABLE IF NOT EXISTS fix_problems
 (
     request_id    TEXT NOT NULL REFERENCES fix_requests (id) ON DELETE CASCADE,
@@ -150,6 +151,7 @@ CREATE TABLE IF NOT EXISTS fix_problems
     live          BOOLEAN NOT NULL DEFAULT true,
     -- The one the request was opened for.
     main          BOOLEAN NOT NULL,
+    told          BOOLEAN NOT NULL DEFAULT false,
     title         TEXT NOT NULL,
     service       TEXT NOT NULL DEFAULT '',
     occurrences   BIGINT NOT NULL DEFAULT 1 CHECK (occurrences >= 1),
@@ -165,7 +167,9 @@ CREATE INDEX IF NOT EXISTS fix_problems_workspace_id_problem_key_idx
     ON fix_problems (workspace_id, problem_key);
 
 -- The record: everything that was asked, agreed and done, in order. Rows are only ever
--- added. person_id is a soft reference to the library-shaped "user" table, as in 0018.
+-- added. detail is what a command printed. It can quote telemetry, so it is emptied with
+-- the evidence, at evidence_expires_at of its request. person_id is a soft reference to
+-- the library-shaped "user" table, as in 0018.
 CREATE TABLE IF NOT EXISTS fix_steps
 (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -183,6 +187,8 @@ CREATE TABLE IF NOT EXISTS fix_steps
 );
 
 CREATE INDEX IF NOT EXISTS fix_steps_request_id_id_idx ON fix_steps (request_id, id);
+-- What is still to be emptied.
+CREATE INDEX IF NOT EXISTS fix_steps_detail_idx ON fix_steps (request_id) WHERE detail <> '';
 
 -- How many fixes the hosted agent may do for a workspace each month. No row means none
 -- where plans apply. It is a table of its own and not a column of plans, because the first

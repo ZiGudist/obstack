@@ -1,7 +1,7 @@
 import "server-only";
 import { dataMode } from "@/server/data";
-import { tick } from "./lifecycle";
-import { fixesOn } from "./switch";
+import { tick, windDown } from "./lifecycle";
+import { fixesOn, fixesWasSetUp } from "./switch";
 
 export const CLOCK_MS = 5 * 60 * 1000;
 
@@ -9,10 +9,12 @@ export const CLOCK_MS = 5 * 60 * 1000;
  * Looks for problems every five minutes on a server that stays up, so that a self-hosted install
  * needs no scheduler. On Vercel an idle server is frozen and its timers with it, so Vercel's own
  * scheduler calls `/api/fixes/tick` there. Two servers do no harm: every turn claims its work in
- * the database first.
+ * the database first. A server that turned Fixes off again keeps the clock, to end what is left.
  */
-export function startFixesClock(turn: () => Promise<unknown> = tick): NodeJS.Timeout | undefined {
-  if (!fixesOn() || dataMode !== "live" || process.env.VERCEL) return undefined;
+export function startFixesClock(on: () => Promise<unknown> = tick, off: () => Promise<unknown> = windDown): NodeJS.Timeout | undefined {
+  if (dataMode !== "live" || process.env.VERCEL) return undefined;
+  const turn = fixesOn() ? on : fixesWasSetUp() ? off : undefined;
+  if (!turn) return undefined;
   let busy = false;
   const timer = setInterval(() => {
     if (busy) return;

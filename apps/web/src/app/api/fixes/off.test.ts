@@ -26,15 +26,31 @@ test("only the word on turns it on", async () => {
   delete process.env.OBSTACK_FIXES;
 });
 
-test("off: the scheduler does nothing, whoever calls, and no clock starts", async () => {
+test("off: the scheduler's address does not exist, the scheduler hears that nothing ran, and no clock starts", async () => {
   const { GET } = await import("./tick/route");
-  for (const headers of [undefined, { authorization: "Bearer a-secret-of-the-scheduler" }]) {
-    const response = await GET(new Request("https://obstack.example.test/api/fixes/tick", { headers }));
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ran: false, reason: "Fixes is off on this server" });
+  const call = (authorization?: string) => GET(new Request("https://obstack.example.test/api/fixes/tick", { headers: authorization ? { authorization } : {} }));
+  for (const wrong of [undefined, "Bearer another-secret", "a-secret-of-the-scheduler"]) {
+    const response = await call(wrong);
+    assert.deepEqual([response.status, await response.text()], [404, ""]);
   }
+  const response = await call("Bearer a-secret-of-the-scheduler");
+  assert.equal(response.status, 200);
+  // No count of anything: that would have asked a database, and there is none here.
+  assert.deepEqual(await response.json(), { ran: false });
   const { startFixesClock } = await import("@/server/fixes/clock");
   assert.equal(startFixesClock(), undefined);
+});
+
+test("off after it was on: only the scheduler's call looks for what is left", async (t) => {
+  t.after(() => delete process.env.OBSTACK_FIXES);
+  const said = t.mock.method(console, "error", () => {});
+  process.env.OBSTACK_FIXES = "off";
+  const { GET } = await import("./tick/route");
+  assert.equal((await GET(new Request("https://obstack.example.test/api/fixes/tick"))).status, 404);
+  assert.equal(said.mock.callCount(), 0, "nobody else makes this server ask its database");
+  const response = await GET(new Request("https://obstack.example.test/api/fixes/tick", { headers: { authorization: "Bearer a-secret-of-the-scheduler" } }));
+  // It asked the database, and there is none here.
+  assert.deepEqual(await response.json(), { ran: false, stopped: 0, cleaned: 0, failed: 3 });
 });
 
 test("off: there is no way back from GitHub, and no action does anything", async () => {

@@ -151,3 +151,12 @@ test("endpoint placeholders: both overridden — both steps render the configure
   assert.ok(joined.includes(both.http) && joined.includes(both.grpc));
   assert.equal(/127\.0\.0\.1:(4317|4318)/.test(joined), false, "no loopback under a full override");
 });
+
+test("Escape closes the dialog, and the card that opened it has the focus again", () => {
+  assert.match(modalCode, /e\.key === "Escape" && onClose\(\)/);
+  const hub = readFileSync(path.join(import.meta.dirname, "ConnectionsHub.tsx"), "utf8");
+  // From the click and not `document.activeElement`: Safari does not focus a button that is clicked.
+  assert.match(hub, /opener\.current = e\.currentTarget;\s*setOpen\(c\);/);
+  assert.match(hub, /setOpen\(null\);\s*opener\.current\?\.focus\(\);/);
+  assert.match(hub, /onClose=\{close\}/);
+});

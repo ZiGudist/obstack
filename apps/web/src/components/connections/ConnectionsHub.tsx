@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import type { ConnectedSource } from "@/mock/types";
@@ -146,6 +146,12 @@ export function ConnectionsHub({
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Connector | null>(null);
+  // The card behind the dialog, which gets the focus back when that closes.
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(null);
+    opener.current?.focus();
+  };
   const resolvedEndpoints: ModalEndpoints = endpoints ?? {
     http: OTLP_HTTP_ENDPOINT,
     grpc: OTLP_GRPC_ENDPOINT,
@@ -365,7 +371,10 @@ export function ConnectionsHub({
                 >
                   <button
                     type="button"
-                    onClick={() => setOpen(c)}
+                    onClick={(e) => {
+                      opener.current = e.currentTarget;
+                      setOpen(c);
+                    }}
                     aria-label={c.name}
                     className="absolute inset-0 rounded-lg"
                   />
@@ -421,7 +430,7 @@ export function ConnectionsHub({
       )}
 
       {open && (
-        <ConnectModal connector={open} endpoints={resolvedEndpoints} onClose={() => setOpen(null)} />
+        <ConnectModal connector={open} endpoints={resolvedEndpoints} onClose={close} />
       )}
     </div>
   );

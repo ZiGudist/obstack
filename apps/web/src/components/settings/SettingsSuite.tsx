@@ -911,11 +911,8 @@ function PlanNotes({ billing: { planName, plans, soldYearly } }: { billing: Live
       )}
       {has("polar") && (
         <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
-          The button opens your page at Polar, where you change the plan. It counts from that moment.{" "}
-          {soldYearly
-            ? "If you pay monthly, the difference for the rest of the month is on your next invoice. If you pay yearly, " +
-              "Polar settles it at once. To go from monthly to yearly, cancel, and upgrade again when the month is over."
-            : "The difference for the rest of the month is on your next invoice."}
+          The button opens your page at Polar, where you change the plan{soldYearly && ", or between monthly and yearly"}. It
+          counts from that moment, and Polar settles the difference at once.
         </p>
       )}
       {has("owner") && (

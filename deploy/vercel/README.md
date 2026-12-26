@@ -150,18 +150,17 @@ appear. In [Polar](https://polar.sh), in the organisation's own dashboard:
    workspace that pays for any other product gets none: its plan stays as it is and the
    log says so.
 
-   The monthly products need the visibility `public`, because the customer's page offers
-   no others to change to. The yearly ones need `private`: they are sold by the app's
-   checkout alone. With the setting below, somebody who goes from yearly Pro to yearly
-   Scale would have Scale at once, and would pay the difference up to a year later.
+   All of them need the visibility `public`, because the customer's page offers no others
+   to change to.
 
    In the organisation's settings, one subscription per customer (no multiple
-   subscriptions), and customers may change their plan themselves, prorated on the next
-   invoice. That is how a workspace goes from Pro to Scale and back: the app sends the
-   owner to that page and never opens a second checkout. A change from a yearly plan to a
-   monthly one is settled at once instead: that is what Polar does when the interval
-   changes. The website, the docs and `/terms` say all this, so change these settings and
-   those pages together.
+   subscriptions), and customers may change their plan themselves. That is how a workspace
+   goes from Pro to Scale and back, and between monthly and yearly: the app sends the owner
+   to that page and never opens a second checkout. Under **Proration** choose "Prorate &
+   charge now". With "on next invoice", somebody who goes from yearly Pro to yearly Scale
+   would have Scale at once, and would pay the difference up to a year later. The website,
+   the docs and `/terms` say how a change is paid, so change these settings and those pages
+   together.
 2. An organisation access token with these scopes and no others:
 
    | scope | what for |
@@ -349,9 +348,10 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      Nobody can buy a draft.
   2. Set `POLAR_PRODUCT_PRO_YEARLY` and `POLAR_PRODUCT_SCALE_YEARLY` on the web app
      project. A build made before that doesn't have them: redeploy.
-  3. Make both products `private` in Polar. Never `public`, see **Payment**. Only the
-     app's checkout sells a private product, so nobody can buy one yet.
-  4. Put the web app live. Its settings offer **Pay yearly** from now on.
+  3. Put the web app live. Its settings offer **Pay yearly** from now on, and the button
+     fails until the next step.
+  4. In Polar, set **Proration** to "Prorate & charge now", see **Payment**, and then make
+     both products `public`. In this order: the customer's page offers them from that moment.
   5. Put the website live. Its pages tell people to press **Pay yearly**.
 
   To go back, make both products `draft` first. If somebody pays yearly already, keep an

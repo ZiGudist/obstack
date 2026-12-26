@@ -192,6 +192,142 @@ test("masking twice changes nothing", () => {
   }
 });
 
+const HEX_KEY = HEX + "7b1e90c4d8f25a36";
+
+test("a secret that a sentence tells is hidden, and the sentence stays", () => {
+  const X = MIXED.slice(0, 12);
+  const cases: [string, string][] = [
+    [`the admin password is ${X}`, "the admin password is [hidden: password]"],
+    [`password is: ${X}`, "password is: [hidden: password]"],
+    [`Password for shop: ${X}`, "Password for shop: [hidden: password]"],
+    [`the password was ${X}`, "the password was [hidden: password]"],
+    [`use the token ${X}`, "use the token [hidden: token]"],
+    [`secret is '${X}'`, "secret is '[hidden: secret]'"],
+    [`logged in with password ${X}`, "logged in with password [hidden: password]"],
+    [`your API key is ${HEX_KEY}`, "your API key is [hidden: API key]"],
+    // What stands around it.
+    ["The password is hunter2.", "The password is [hidden: password]."],
+    ["the password (hunter2) was wrong", "the password ([hidden: password]) was wrong"],
+    ["the password is **hunter2**, keep it", "the password is **[hidden: password]**, keep it"],
+    ["password is \u201chunter2\u201d now", "password is \u201c[hidden: password]\u201d now"],
+    ['{"msg":"the password is hunter2","n":1}', '{"msg":"the password is [hidden: password]","n":1}'],
+    ['{\\"msg\\":\\"the password is hunter2\\"}', '{\\"msg\\":\\"the password is [hidden: password]\\"}'],
+    [`Your temporary password is:\n\n  ${X}\n\nChange it.`, "Your temporary password is:\n\n  [hidden: password]\n\nChange it."],
+    ["new password is:\\nhunter2\\nbye", "new password is:\\n[hidden: password]\\nbye"],
+    // What stands between.
+    ['the password for user "bob" is hunter2', 'the password for user "bob" is [hidden: password]'],
+    ["Password for the admin user: hunter2", "Password for the admin user: [hidden: password]"],
+    ["password of the shop database has been reset to hunter2", "password of the shop database has been reset to [hidden: password]"],
+    ["password changed from hunter2 to hunter3", "password changed from [hidden: password] to [hidden: password]"],
+    ["reset the password to hunter2 for bob", "reset the password to [hidden: password] for bob"],
+    ["the token used was ab12cd34", "the token used was [hidden: token]"],
+    ["the passwords are hunter2 and hunter3, in that order", "the passwords are [hidden: password] and [hidden: password], in that order"],
+    ["dbPassword is still hunter2", "dbPassword is still [hidden: password]"],
+    ["credentials are admin/hunter2", "credentials are [hidden: credential]"],
+    // Without letters and digits both.
+    ["the password is Winter!Storm", "the password is [hidden: password]"],
+    ["the passcode is 482133", "the passcode is [hidden: password]"],
+    [`the token is ${"qZtLxVbNcRmWsYdKfHgJp"}`, "the token is [hidden: token]"],
+    ["the password is 'swordfish'", "the password is '[hidden: password]'"],
+    ["the passphrase is 'correct horse battery staple'", "the passphrase is '[hidden: password]'"],
+    // A known shape keeps its own name.
+    [`the token is ${TOKENS[2][1]} and ab12cd34`, "the token is [hidden: GitHub token] and [hidden: token]"],
+  ];
+  for (const [text, wanted] of cases) {
+    assert.equal(maskSecrets(text), wanted);
+    assert.equal(maskSecrets(wanted), wanted);
+  }
+});
+
+test("what a sentence says about a secret stays readable", () => {
+  const same = [
+    "the password is wrong",
+    "password is required",
+    "token is expired",
+    "the secret was not found",
+    "The password is incorrect. 3 attempts left.",
+    "password is too short (minimum is 8 characters)",
+    "the password must be at least 12 characters",
+    "password is 8 characters long, and 12 are needed",
+    "the password was 90 days old",
+    "the password is 1024 bits long, and was 86400 seconds old",
+    "the password is set, and the user is active",
+    "the password was changed 14 days ago by user42",
+    'DB_PASSWORD is set ("disabling network access for the user app")',
+    "NEW_TOKEN Token=0304",
+    "the password is 'required'",
+    "password is \"not set\"",
+    'the password is " + password + "',
+    "token is 15m old and was refreshed 3 times",
+    "the token is valid until 2026-12-26T20:57:04Z",
+    "the token was 2026-12-26T20:57:04Z",
+    "max token is 128k, and the prompt has 131072",
+    "the token is RS256-signed, and the password is SHA-256 hashed",
+    "the token is JWT, the secret is base64 and the key is utf-8",
+    "API key is v2, access token v1beta1 is gone",
+    "the secret is in /run/secrets/db1",
+    "the secret is /run/secrets/db1",
+    "the token is DB_TOKEN_2 in the environment",
+    "the token is req.headers.token",
+    "Password for user: ann83",
+    "invalid password for user=ann83 ip=203.0.113.5",
+    "invalid password for account ann83: status=401",
+    "Password for shop: ORA-28000: the account is locked",
+    "could not refresh the token for shop: AADSTS70008: The refresh token has expired",
+    "token for request 8f3ab2c1 expired, trace is 4bf92f3577b34da6a3ce929d0e0e4736",
+    "the token for ann83 expired and the request was 8f3ab2c1",
+    "no token for ann83 and the request was 8f3ab2c1",
+    "no token for order 83ab41c2: timeout after 30s",
+    "sent the token to worker42",
+    "the password to server12 was asked for twice",
+    "Failed password for root from 203.0.113.5 port 51234 ssh2",
+    "Failed password for invalid user admin from 203.0.113.5 port 51234 ssh2",
+    "Accepted password for deploy from 203.0.113.5 port 4711 ssh2",
+    "fatal: could not read Password for 'https://github.com': terminal prompts disabled",
+    'FATAL: password authentication failed for user "app2"',
+    "ERROR 1045 (28000): Access denied for user 'app'@'10.0.0.7' (using password: YES)",
+    'MountVolume.SetUp failed for volume "certs": secret "shop-tls-2" not found',
+    "secret shop-db-v2 not found in namespace shop",
+    'secrets "registry-login1" is forbidden: User "system:serviceaccount:shop:api" cannot get it',
+    "secret order-service-7d9f8b6c5-x2x9z was rotated",
+    "refresh token job42 started, token bucket1 is full",
+    "rate limit: login 10/min, password 5/min",
+    "used 1204 tokens, 812 of them cached",
+    "SyntaxError: Unexpected token a1b2c3 in JSON at position 12",
+    "* send the API key ([2b75b49](https://github.com/acme/shop/commit/2b75b497792ab23c7cac350829354a0027a93246))",
+    "no longer needs a token [`36c0220`](https://github.com/acme/shop/commit/36c0220)",
+    "change the password (D710), never its secret (D487/D491)",
+    "func open(name string, password *uint16, token [16]byte) error",
+    "function isComma(found): found is CommaToken; // token is CommaToken$1",
+    "authenticationMD5Password AuthenticationMD5Password",
+  ];
+  for (const text of same) assert.equal(maskSecrets(text), text);
+});
+
+test("in a change, a sentence stops only what is certain", () => {
+  for (const [text, name] of [
+    [`+  // the admin password is ${MIXED}`, "password"],
+    [`+  log("logged in with password ${MIXED}");`, "password"],
+    [`+  # Password for shop: ${MIXED}`, "password"],
+    [`+  // use the token ${MIXED}`, "token"],
+    [`+  Your API key is ${HEX_KEY}.`, "API key"],
+  ])
+    assert.deepEqual(findSecrets(text), [name], text);
+  for (const text of [
+    // Short, or made up: `maskSecrets` hides these, and the page asks a person to look.
+    "+  // the admin password is hunter2",
+    "+  expect(log).toContain('the token is ab12cd34');",
+    "+  // the password is example-password-1234",
+    "+  the password is 'correct horse battery staple'",
+    // Behind the bare name, digits and a to f are mostly a commit, a trace or a digest.
+    `+  // see the token ${HEX_KEY}`,
+    "+* send the token ([2b75b497792ab23c7cac](https://github.com/acme/shop/commit/2b75b497792ab23c7cac350829354a0027a93246))",
+    `+  // the secret is sha256:${HEX_KEY}${HEX_KEY}`,
+    "+  // the token is process.env.TOKEN_2",
+  ])
+    assert.deepEqual(findSecrets(text), [], text);
+});
+
 test("a finding is certain: examples, types and names in a code change are none", () => {
   const fine = [
     "+  password: string;",
@@ -290,6 +426,21 @@ const HOSTILE: Record<string, string> = {
   "webhook starts": "hooks.slack.com/services/",
   "bot numbers": "123456789:AA",
   percent: "%3D",
+  "told values": "password is a1b2 ",
+  "told links": "password is ",
+  "told links and lines": "password is:\n",
+  "told states": "password has been reset ",
+  "told fillers": "password is now still ",
+  "told places": "password for ",
+  "told long places": "password for a b c d e ",
+  "told places and dots": "password for a.b.c.,;: ",
+  "told directions": "reset the token to ",
+  "told rows": "password is hunter2 and hunter3, ",
+  "told quotes": "password is '",
+  "told brackets": "password (((",
+  "names side by side": "token token ",
+  "told names": "tokens1 ",
+  "link words": " is",
   commas: "a,",
   semicolons: ";a=",
   brackets: "[",
@@ -300,7 +451,7 @@ const HOSTILE: Record<string, string> = {
 
 test("hostile text of 200,000 characters takes no longer than other text", { timeout: 120_000 }, () => {
   const slow: string[] = [];
-  const wraps = ["password: ", '"token":"', "cookie: ", "https://u:", "authorization: digest "];
+  const wraps = ["password: ", "the password is ", "password for ", '"token":"', "cookie: ", "https://u:", "authorization: digest "];
   for (const [index, [name, piece]] of Object.entries(HOSTILE).entries()) {
     const text = piece.repeat(Math.ceil(200_000 / piece.length)).slice(0, 200_000);
     for (const [kind, hostile] of [

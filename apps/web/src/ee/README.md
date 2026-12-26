@@ -144,7 +144,10 @@ ON CONFLICT (workspace_id) DO UPDATE SET monthly = EXCLUDED.monthly;
 ## What a run costs
 
 You pay the provider for the tokens and $0.08 for each hour the agent runs. We expect most runs
-to cost between $1 and $3. **That is an estimate from list prices, not a measurement.**
+to cost between $1 and $3. **That is an estimate from list prices, not a measurement.** So far
+there are three measured runs, all on one very small repository: $0.13, $0.10, and $0.05 for one
+that was stopped early. A larger repository gives the agent more to read, so do not plan with
+those.
 
 Each run has a limit of $5, which the provider keeps itself. It looks between two requests to
 the model, so a run can end a little above the limit.

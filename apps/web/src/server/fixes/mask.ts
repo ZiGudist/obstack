@@ -46,10 +46,11 @@ export function maskField(name: string, value: string): string {
 /**
  * A whole key block first, because it has lines and quotes of its own. Then what a name
  * beside it gives away, because that also covers a value of no known shape. The shapes go
- * last, for a secret that stands alone.
+ * next, for a secret that stands alone. A sentence comes after them, because what it says of
+ * a secret is the least sure, and a known shape has the better name.
  */
 function run(text: string, hide: Hide): string {
-  return [keyBlocks, urlLogins, headers, namedValues, xmlValues, jwts, shapes, bearers, cards, emails].reduce((now, pass) => pass(now, hide), text);
+  return [keyBlocks, urlLogins, headers, namedValues, xmlValues, jwts, shapes, bearers, toldValues, cards, emails].reduce((now, pass) => pass(now, hide), text);
 }
 
 // ------------------------------------------------------------- key blocks
@@ -466,6 +467,160 @@ function emails(text: string, hide: Hide): string {
     // `logo@2x.png` is a file, and git@github.com is where a repository is.
     FILE_ENDINGS.test(ending) || address.startsWith("git@") ? address : hide("email", address, () => false),
   );
+}
+
+// ------------------------------------------------------- told in a sentence
+
+const TOLD = new RegExp(`${NOT_IN_MARK}(?<!unexpected )(?:${groups({ password: NAMES.password, secret: NAMES.secret, key: NAMES.key, token: NAMES.token, credential: NAMES.credential })})s?\\d{0,3}(?![\\w-])`, "gi");
+const GAP = String.raw`[ \t]{1,3}`;
+const SIGN = String.raw`[ \t]{0,3}(?:=>|->|[:=])`;
+const anyOf = (words: string) => String.raw`${GAP}(?:${words.replaceAll(" ", "|")})(?![\w'’-])`;
+/** One word of `for the shop database`. A comma or an `and` begins something else. */
+const PLACE_WORD = String.raw`(?!(?:and|but|or|so|because|while|when|if|which|that|then|failed|expired|rejected|denied|invalid)(?![\w-]))(?:[^\s,;.:=]|[,;.:=](?=[^\s,;.:=])){1,60}`;
+/** From the name to its value: `is`, `for shop:`, `of the admin has been changed to`. Every part of it has an upper bound. */
+const LINK = new RegExp(
+  String.raw`[\\"'\`)\]*]{0,3}` +
+    `(?<noun>${anyOf("value string hash used given provided entered sent received below")})?` +
+    `(?<place>${anyOf("for of to on at in from")}(?:${GAP}${PLACE_WORD}){1,5}?)?` +
+    `(?<state>(?:${anyOf("has have had will should must now not set reset changed updated rotated")}){0,4})` +
+    `(?:(?<verb>(?:${anyOf("is was are were be been equals to")}|${GAP}changed${GAP}from(?![\\w'’-]))(?:${anyOf("now still not actually currently just again really probably simply only set reset changed updated rotated be been to from as")}){0,4})(?<sign>${SIGN})?|${SIGN})` +
+    String.raw`(?:[ \t]|\r?\n|\\[nrt]){1,8}`,
+  "yi",
+);
+/** `password hunter2`, with nothing between the two. */
+const BESIDE = /[\\"'`)\]*]{0,3}[ \t]{1,8}/y;
+const ONE_MORE = /[\\"'`)\]*]{0,3}(?:,?[ \t]{1,3}(?:and|or|to)|,)[ \t]{1,3}/y;
+/** Only after one of these is `the token to X` about its value, and not about where it goes. */
+const SETS = /\b(?:re)?(?:set|sets|setting|chang(?:e|ed|es|ing)|updat(?:e|ed|es|ing)|rotat(?:e|ed|es|ing)|switch(?:ed|es|ing)?)\b[^.:;\n]*$/i;
+/** `password for user: ann83` names the user, and `password for the admin user: …` does not. */
+const WHOSE = new RegExp(
+  String.raw`(?:^|\s)(?<before>\S{1,60}\s{1,3})?(?:user|username|account|login|email|e-mail|member|person|client|customer|tenant|org|organization|team|workspace|project|role|name|id|uid|key|type|` +
+    String.raw`host|hostname|ip|address|server|node|pod|container|cluster|namespace|region|device|service|app|application|database|db|schema|url|uri|path|route|endpoint|domain|realm|` +
+    String.raw`request|trace|span|session|order|job|task|run|message|event|status|code|error|version|commit|build|release|line|column|position|index|step|attempt)$`,
+  "i",
+);
+const ARTICLE = /^(?:the|this|that|your|my|our|his|her|their|\S+['’]s|admin|root|new)\s/i;
+
+/**
+ * What a sentence tells: `the admin password is …`, `Password for shop: …`, `use the token …`.
+ * Most of what stands there says how a secret is and not what it is, so here a value has to
+ * look like one.
+ */
+function toldValues(text: string, hide: Hide): string {
+  const bareEnd = remembered(text, endOfBare);
+  let out = "";
+  let from = 0;
+  TOLD.lastIndex = 0;
+  for (let match = TOLD.exec(text); match; match = TOLD.exec(text)) {
+    const { label } = named(match.groups!);
+    const name = match.index + match[0].length;
+    let isLinked = true;
+    let start = linkedFrom(text, match.index, name);
+    if (start === null) {
+      isLinked = false;
+      BESIDE.lastIndex = name;
+      if (!BESIDE.test(text)) continue;
+      start = BESIDE.lastIndex;
+    }
+    // `is X and Y`, `from X to Y`. A value that is hidden already leads on to the next one too.
+    for (;;) {
+      const value = readTold(text, start, bareEnd);
+      const words = text.slice(value.start, value.end);
+      if (!ONLY_MARK.test(words)) {
+        if (!isTold(words, { label, isLinked, quoted: value.quoted, after: text.slice(value.end, value.end + 24) })) break;
+        const certain = () => isCertain(words) && !(isLinked ? /^(?:sha\d{1,3}|md5)[:-]/i : /^[0-9a-f-]+$/i).test(words);
+        out += text.slice(from, value.start) + hide(label, words, certain);
+        from = value.end;
+      }
+      TOLD.lastIndex = Math.max(value.end, name);
+      ONE_MORE.lastIndex = value.end;
+      if (!ONE_MORE.test(text)) break;
+      start = ONE_MORE.lastIndex;
+    }
+  }
+  return out + text.slice(from);
+}
+
+/** Where the value begins when the words after the name lead to one, or null. */
+function linkedFrom(text: string, index: number, name: number): number | null {
+  LINK.lastIndex = name;
+  const link = LINK.exec(text);
+  if (!link) return null;
+  const { noun, place, state, verb, sign } = link.groups!;
+  if (verb === undefined) {
+    // A sign right behind the name is `namedValues`' to read.
+    if (!(noun || place || state)) return null;
+    const whose = place === undefined ? null : WHOSE.exec(place);
+    if (whose && !ARTICLE.test(whose.groups!.before ?? "")) return null;
+  } else if (sign === undefined) {
+    if (/^\s+to$/i.test(verb) && !state && !SETS.test(text.slice(Math.max(0, index - 60), index))) return null;
+    // `the password is set` is all there is to say.
+    if (/(?:set|changed|updated|rotated)$/i.test(verb)) return null;
+  }
+  return LINK.lastIndex;
+}
+
+/** The value without what the sentence puts around it. */
+function readTold(text: string, from: number, bareEnd: (from: number) => number): Value {
+  let start = from;
+  while (start < from + 3 && /[(*“‘«]/.test(text[start] ?? "")) start++;
+  const value = readValue(text, start, bareEnd);
+  if (value.quoted) return value;
+  while (value.end > value.start && /[.,;)*”’»]/.test(text[value.end - 1])) value.end--;
+  return value;
+}
+
+/** Methods, formats and types with a number in their name: `the token is RS256-signed`. */
+const TECHNICAL =
+  /^(?:rfc-?\d{3,5}|\*?u?(?:int|float)\d{1,3}|0x[0-9a-f]{1,8}|sha-?\d{1,3}|md\d|[hrep]s\d{3}|base-?\d{2}(?:url)?|utf-?\d{1,2}|oauth-?\d(?:\.\d)?|argon2(?:id?|d)?|bcrypt|scrypt|pbkdf2|aes-?\d{3}(?:-?[a-z]{3})?|rsa-?\d{3,4}|ed25519|x25519|p-?\d{3}|secp\d{3}[a-z]\d|x\.?509(?:v\d)?|pkcs#?\d{1,2}|tls-?v?\d(?:\.\d)?|http\/?\d(?:\.\d)?|ipv[46]|[23]fa|k8s|s3|ec2|h2|v?\d{1,4}(?:\.\d{1,6}){1,3}|v\d{1,4}(?:(?:alpha|beta|rc)\d{0,2})?)(?:-[a-z]{2,20})?$/i;
+/** `15m`, `128k`, `3rd`, `5/min`. */
+const AMOUNT = /^[~<>≈+-]?\d{1,12}(?:[.,]\d{1,6})?(?:\/[a-z0-9/]{1,20}|(?:ms|s|secs?|m|mins?|h|hrs?|d|days?|w|y|k|kb|kib|mb|mib|b|gb|gib|bits?|bytes?|chars?|x|st|nd|rd|th|am|pm|%)(?:\/[a-z]{1,10})?)$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}(?:$|[T ])/;
+const UNIT = /^[ \t-]{1,3}(?:ms|milli|s\b|sec|min|h\b|hour|day|week|month|year|char|byte|bit|digit|letter|symbol|word|attempt|time|retr|of\b|entr|token|key|user|request|item|row|%)/i;
+
+/** An address, the text of a link, a path, `--flag`, `[32]byte`, and `CommaToken$1`, a name that a bundler made. */
+const SOMETHING_ELSE = /:\/\/|\]\(|^(?:[A-Za-z]:\\|[~.]{0,2}\/|--[a-z]|-[a-z]$|\d{0,5}\])|^[a-z_]+\$\d{1,2}$/i;
+
+/** Whether what stands here is a secret and not a word about one. */
+function isTold(raw: string, { label, isLinked, quoted, after }: { label: string; isLinked: boolean; quoted: boolean; after: string }): boolean {
+  const value = raw.replace(/[!?]{1,3}$/, "");
+  const isPassword = label === "password";
+  if (value.length < (isPassword ? 4 : 6) || value.length > 4_096 || value.trim() !== value) return false;
+  // `for shop: ORA-28000: the account is locked`
+  if (!quoted && value.endsWith(":")) return false;
+  if (isTemplate(value) || isCode(value) || value.includes("[hidden: ")) return false;
+  if (SOMETHING_ELSE.test(value) || /^["'`]?\]\(/.test(after)) return false;
+  // `status=401`. A password can have such a sign as well, but then mostly with a capital before it.
+  if ((isLinked ? /^[a-z_]{2,40}=[^=]/ : /^[A-Za-z_]{2,40}=[^=]/).test(value)) return false;
+  // `(D350)` is a number in a list. Behind an `is` it could be a password.
+  if (!isLinked && /^[A-Z]{1,4}-?\d{1,6}(?:\/[A-Z]{1,4}-?\d{1,6})*$/.test(value)) return false;
+  if (TECHNICAL.test(value) || AMOUNT.test(value) || DATE.test(value)) return false;
+  // DB_PASSWORD_2 is where a secret is, and not what it is.
+  if (/^[A-Z][A-Z0-9]{0,30}(?:_[A-Z0-9]{1,30}){1,8}$/.test(value)) return false;
+  if (/\s/.test(value)) return quoted && isPassword && isLinked && !SENTENCE.test(value) && !/^(?:not|no|too|must|should|has|have|only|very|still|already|\W)(?![a-z])/i.test(value);
+
+  if (/^\d+$/.test(value)) return isLinked && value.length >= (isPassword ? 4 : 7) && !UNIT.test(after);
+  if (/\d/.test(value) && /\p{L}/u.test(value)) return isPassword ? isLinked || !/[a-z\d]Password$/.test(value) : !isName(value, isLinked);
+  if (isPassword && isLinked && /[\p{L}\d][@#$%^&*!+=~]+[\p{L}\d]/u.test(value)) return true;
+  if (!/^[A-Za-z]+$/.test(value)) return false;
+  // Letters alone are a secret when no words are in them: qZtLxVbNcRmW, but not newAccessToken.
+  const humps = value.match(/[A-Z]?[a-z]+|[A-Z]+/g)!.length;
+  if (humps === 1 ? value.length >= 24 : value.length >= 10 && value.length / humps < 3) return true;
+  return quoted && isPassword && isLinked && !PLAIN_WORDS.has(value.toLowerCase()) && !STATES.has(value.toLowerCase());
+}
+
+/** What a password can be besides itself, where quotes stand around the word. */
+const STATES = new Set(
+  "not no too must should is are was has have only very weak strong short long simple same different correct right good known unknown new old plain encrypted encoded hashed stored saved used unused reset ready active inactive temporary read write admin".split(" "),
+);
+
+/** `shop-db-tls-2`, `job42`: what a secret or a token is called. A long part without a word in it is no name. */
+function isName(value: string, isLinked: boolean): boolean {
+  if (isWords(value)) return true;
+  if (isLinked) return false;
+  if (/^[A-Za-z]{2,30}\d{1,3}$/.test(value)) return true;
+  const parts = value.split(/[-_./:]/);
+  return parts.some((part) => /^[A-Za-z]?[a-z]{2,30}$/.test(part)) && parts.every((part) => part.length < 12 || !/\d/.test(part));
 }
 
 // ---------------------------------------------------------------- how certain

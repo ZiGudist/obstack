@@ -1,9 +1,8 @@
 import "server-only";
 import { lockWorkspace, withTransaction, type QueryRows, type TxQuery } from "@/server/postgres";
 import { getBilling } from "./client";
-import { productSetting } from "./products";
+import { PRODUCT_SETTINGS } from "./products";
 import {
-  PAID_PLANS,
   PLAN_FREE,
   UnknownCheckout,
   type BillingClient,
@@ -97,7 +96,7 @@ export async function setWorkspacePlan(
 export function whyNoPlan(workspaceId: string, { planId, productId, subscriptionId }: SubscriptionState): string {
   const which = `${quoteId(String(subscriptionId))} of ${quoteId(workspaceId)}`;
   return planId === null
-    ? `${which} is for the product ${quoteId(String(productId))}, which is in none of ${PAID_PLANS.map(productSetting).join(", ")}`
+    ? `${which} is for the product ${quoteId(String(productId))}, which is in none of ${PRODUCT_SETTINGS.join(", ")}`
     : `${which} is for ${planId}, and that plan or that workspace isn't in the database`;
 }
 

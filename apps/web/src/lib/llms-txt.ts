@@ -3,7 +3,7 @@ import { SDK_INSTALL } from "@/components/onboarding/snippets";
 import { INTEGRATE_PATH } from "./agent-prompt";
 import { DISCORD_URL, GITHUB_URL } from "./community";
 import { legalPagesLive } from "./legal";
-import { HOSTED_PLANS } from "./plans";
+import { HOSTED_PLANS, yearlyPrice } from "./plans";
 import { siteOrigin } from "./site";
 
 /** A docs section, with what `llms.txt` says about each page. */
@@ -62,7 +62,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "",
     link({
       title: "Pricing",
-      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. What each includes, and what happens at a limit.`,
+      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. Paid for a whole year it is $${yearlyPrice(HOSTED_PLANS.pro.priceUsd).toLocaleString("en-US")} and $${yearlyPrice(HOSTED_PLANS.scale.priceUsd).toLocaleString("en-US")}. What each includes, and what happens at a limit.`,
       path: "/pricing",
     }),
     link({ title: "Contact", description: "Questions, faults and security reports.", path: "/contact" }),

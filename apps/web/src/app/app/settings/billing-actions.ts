@@ -1,7 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { BillingNotConfigured, PAID_PLANS, changePlan, openPortal, type PlanChange } from "@/server/billing";
+import {
+  BillingNotConfigured,
+  PAID_PLANS,
+  billingInterval,
+  changePlan,
+  openPortal,
+  type PlanChange,
+} from "@/server/billing";
 import { dataMode } from "@/server/data";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
@@ -19,10 +26,11 @@ import type { SettingsErrorCode } from "./errors";
  *
  * Authorization is the same shape the rest of settings keeps (D148): a Server
  * Function is reachable by a direct POST, so the workspace comes from the
- * session on the server and the client names a PLAN — never a tenant, never a
- * price, never a Polar id. What the plan means (quota, retention, price) is a
- * row in `plans` and is never restated here (D163), which is also how the plan
- * id gets validated: by existing in that table.
+ * session on the server and the client names a PLAN and whether to pay by the
+ * month or the year — never a tenant, never a price, never a Polar id. What the
+ * plan means (quota, retention, price) is a row in `plans` and is never restated
+ * here (D163), which is also how the plan id gets validated: by existing in that
+ * table.
  *
  * No money is computed anywhere on this path. Polar is the merchant of record —
  * it owns the price, the tax and the invoice (D110), and this action's whole
@@ -132,7 +140,8 @@ export async function startCheckout(formData: FormData): Promise<void> {
     // nothing. One that pays has this button only in a tab from before it did, or when
     // both the return and the webhook missed us, and then the button is where that heals.
     const { workspaceId, userId } = session;
-    to = whereTo(await changePlan({ workspaceId, userId, planId, returnPath: SETTINGS_PATH }, queryRows));
+    const every = billingInterval(formData.get("every"));
+    to = whereTo(await changePlan({ workspaceId, userId, planId, every, returnPath: SETTINGS_PATH }, queryRows));
   } catch (error) {
     to = billingFailure("start checkout", error, "checkout-failed");
   }

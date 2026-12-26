@@ -192,6 +192,50 @@ test("a subscription made by hand in Polar is found by the customer's external i
   assert.equal((await billing.getSubscriptionState("ws_a")).active, true);
 });
 
+test("the live subscriptions come a hundred at a time, each with its workspace and its date", async () => {
+  const end = "2027-01-25T21:14:03Z";
+  const pages = [
+    [{ ...subscription("active", "ws_a"), current_period_end: end }, subscription("past_due", "ws_second", "ws_first")],
+    // The last is one that Polar should have filtered out itself.
+    [subscription("trialing", null, "ws_by_hand"), subscription("active", null), subscription("canceled", "ws_over")],
+  ];
+  const { sent, billing } = polar(({ url }) =>
+    Response.json({
+      items: pages[Number(url.searchParams.get("page")) - 1],
+      pagination: { total_count: 5, max_page: pages.length },
+    }),
+  );
+  const live = await billing.listLiveSubscriptions();
+  assert.deepEqual(
+    live.map(({ workspaceId, subscriptionId, renewsAt }) => [workspaceId, subscriptionId, renewsAt]),
+    [
+      ["ws_a", "sub_ws_a", new Date(end)],
+      ["ws_second", "sub_ws_second", null],
+      ["ws_by_hand", "sub_none", null],
+      [null, "sub_none", null],
+    ],
+  );
+  assert.equal(sent.length, 2);
+  assert.equal(`${sent[0].method} ${sent[0].url.pathname}`, "GET /v1/subscriptions/");
+  assert.equal(sent[0].url.searchParams.get("limit"), "100");
+  assert.deepEqual(sent[0].url.searchParams.getAll("status"), ["active", "trialing", "past_due"]);
+});
+
+test("a subscription has ended when Polar says so of that one, and in no other case", async () => {
+  const answered = (response: () => Response) => polar(response).billing.hasEnded("sub_1");
+  for (const status of ["canceled", "unpaid", "incomplete", "incomplete_expired", "paused", "trial_ended"]) {
+    assert.equal(await answered(() => Response.json(subscription(status, "ws_a"))), true, status);
+  }
+  for (const status of ["active", "trialing", "past_due", "something_new"]) {
+    assert.equal(await answered(() => Response.json(subscription(status, "ws_a"))), false, status);
+  }
+  // What the token of another Polar account gets.
+  assert.equal(await answered(() => Response.json({ error: "x", detail: "x" }, { status: 404 })), false);
+  for (const status of [401, 403, 429, 500, 503]) {
+    await assert.rejects(answered(() => new Response("no", { status })), String(status));
+  }
+});
+
 test("a delivery is accepted however its secret was made, and refused when it is not signed by it", async () => {
   const { billing } = polar(() => list([]));
   const event = { type: "subscription.active", data: subscription("active", "ws_a") };

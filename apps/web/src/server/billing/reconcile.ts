@@ -258,6 +258,66 @@ export async function convergePlan(
   return withTransaction((query) => syncPlanFromRail(workspaceId, query, billing));
 }
 
+/** A workspace's plan row as it stands. Every column but the first is null where it has none. */
+export interface StoredPlan {
+  id: string;
+  plan_id: string | null;
+  polar_customer_id: string | null;
+  polar_subscription_id: string | null;
+  renews_at: Date | null;
+  ends_at: Date | null;
+}
+
+/** Read by workspace, so that one without a plan row is a row and one that was deleted is none. */
+export const STORED_PLAN_SQL = `
+  SELECT w.id, p.plan_id, p.polar_customer_id, p.polar_subscription_id, p.renews_at, p.ends_at
+    FROM workspaces w
+    LEFT JOIN workspace_plans p ON p.workspace_id = w.id`;
+
+/** Does the row say what this live subscription says? Then writing it again would change nothing. */
+export function holds(stored: StoredPlan, live: SubscriptionState): boolean {
+  const at = (date: Date | null | undefined) => date?.getTime() ?? null;
+  return (
+    stored.plan_id === PLAN_PRO &&
+    stored.polar_customer_id === live.customerId &&
+    stored.polar_subscription_id === live.subscriptionId &&
+    at(stored.renews_at) === at(live.renewsAt) &&
+    at(stored.ends_at) === at(live.endsAt)
+  );
+}
+
+/** What checking one workspace came to: nothing to do, no clear answer, or a plan row written. */
+export type Recheck = "right" | "unclear" | { from: string; to: string };
+
+/**
+ * Converge one workspace that nobody rang a bell for (`plan-check.ts`). The same read
+ * and the same write under the same lock as `syncPlanFromRail`, and one rule more:
+ *
+ * NO PLAN IS TAKEN AWAY BECAUSE A SUBSCRIPTION WASN'T FOUND. A bell is about one
+ * workspace that Polar itself named. This runs by the clock and over all of them, so
+ * a token of the wrong Polar account, which finds nothing and reports no error, would
+ * put every customer on Free, and the next clean-up would delete their older data. So
+ * Polar has to know the very subscription in the row, and say that it is over.
+ *
+ * It follows that a plan given by hand, which has no subscription, is never touched.
+ */
+export async function recheckPlan(workspaceId: string, billing: BillingClient = getBilling()): Promise<Recheck> {
+  return withTransaction(async (query) => {
+    await lockWorkspace(query, workspaceId);
+    const [stored] = await query<StoredPlan>(`${STORED_PLAN_SQL} WHERE w.id = $1`, [workspaceId]);
+    if (!stored) return "right"; // Deleted a moment ago: there is no plan to be wrong.
+
+    const now = await billing.getSubscriptionState(workspaceId);
+    if (now.active) {
+      if (holds(stored, now)) return "right";
+    } else {
+      if (!stored.polar_subscription_id) return "right";
+      if (!(await billing.hasEnded(stored.polar_subscription_id))) return "unclear";
+    }
+    return { from: stored.plan_id ?? PLAN_FREE, to: await setWorkspacePlan(workspaceId, now, query) };
+  });
+}
+
 /**
  * `JSON.stringify` quotes and escapes `\n`/`\r`, but passes U+2028 LINE
  * SEPARATOR and U+2029 PARAGRAPH SEPARATOR through verbatim — both are
@@ -266,8 +326,8 @@ export async function convergePlan(
  * (B2-3). Escaping them closes the last two ways a caller-supplied id forges a
  * `[billing] ` line.
  */
-function quoteId(checkoutId: string): string {
-  return JSON.stringify(checkoutId)
+export function quoteId(id: string): string {
+  return JSON.stringify(id)
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
 }

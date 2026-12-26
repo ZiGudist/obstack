@@ -8,6 +8,7 @@ import {
   type CheckoutRequest,
   type CheckoutState,
   type CreatedCheckout,
+  type LiveSubscription,
   type PortalRequest,
   type SubscriptionState,
   type UsageEvent,
@@ -75,6 +76,9 @@ const checkouts = new Map<string, CheckoutState>();
  */
 const subscriptions = new Map<string, SubscriptionState>();
 
+/** The ids of those that are over. The rail remembers them, and can so be asked whether one ended. */
+const ended = new Set<string>();
+
 /**
  * Drive the fake's rail state the way Polar's own lifecycle would: an active
  * upgrade sets an entitled subscription, a `null` clears it (the revocation
@@ -82,6 +86,8 @@ const subscriptions = new Map<string, SubscriptionState>();
  * reach for this to stage the sequences a real Polar account would go through.
  */
 export function setFakeSubscription(workspaceId: string, state: SubscriptionState | null): void {
+  const before = subscriptions.get(workspaceId)?.subscriptionId;
+  if (before && before !== state?.subscriptionId) ended.add(before);
   if (state) subscriptions.set(workspaceId, state);
   else subscriptions.delete(workspaceId);
 }
@@ -136,6 +142,14 @@ export const fakeBilling: BillingClient = {
 
   async getSubscriptionState(workspaceId: string): Promise<SubscriptionState> {
     return subscriptions.get(workspaceId) ?? { active: false, customerId: null, subscriptionId: null };
+  },
+
+  async listLiveSubscriptions(): Promise<LiveSubscription[]> {
+    return [...subscriptions].filter(([, state]) => state.active).map(([workspaceId, state]) => ({ ...state, workspaceId }));
+  },
+
+  async hasEnded(subscriptionId: string): Promise<boolean> {
+    return ended.has(subscriptionId);
   },
 
   /** The fake has no page of its own, so its "portal" is the way back from one. */

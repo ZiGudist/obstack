@@ -9,6 +9,7 @@ import {
   type CheckoutRequest,
   type CheckoutState,
   type CreatedCheckout,
+  type LiveSubscription,
   type PortalRequest,
   type SubscriptionState,
   type UsageEvent,
@@ -93,7 +94,20 @@ function checkoutStatus(status: string): CheckoutState["status"] {
  * dunning itself. Everything else — canceled, revoked, unpaid, incomplete,
  * paused — is over.
  */
-const ENTITLED_STATUS = new Set(["active", "trialing", "past_due"]);
+const ENTITLED_STATUS = new Set<models.SubscriptionStatus>(["active", "trialing", "past_due"]);
+
+/**
+ * And the ones that are over, by name and not as "all others": a status that this
+ * code has never heard of is no clear answer, and `hasEnded` needs a clear one.
+ */
+const ENDED_STATUS = new Set<models.SubscriptionStatus>([
+  "canceled",
+  "unpaid",
+  "incomplete",
+  "incomplete_expired",
+  "paused",
+  "trial_ended",
+]);
 
 /** A date of Polar's. One that can't be read is no date, because no date may cost a customer the plan. */
 function dateOf(raw: string | null): Date | null {
@@ -195,10 +209,28 @@ export function createPolarBilling(mode: PolarMode): BillingClient {
       for (const search of searches) {
         for await (const subscription of client.subscriptions.iterList({ ...search, limit: 100 })) {
           if (workspaceOf(subscription) !== workspaceId) continue;
-          if (ENTITLED_STATUS.has(String(subscription.status))) return entitled(subscription);
+          if (ENTITLED_STATUS.has(subscription.status)) return entitled(subscription);
         }
       }
       return { active: false, customerId: null, subscriptionId: null };
+    },
+
+    async listLiveSubscriptions(): Promise<LiveSubscription[]> {
+      const live: LiveSubscription[] = [];
+      for await (const subscription of client.subscriptions.iterList({ status: [...ENTITLED_STATUS], limit: 100 })) {
+        if (!ENTITLED_STATUS.has(subscription.status)) continue;
+        live.push({ ...entitled(subscription), workspaceId: workspaceOf(subscription) });
+      }
+      return live;
+    },
+
+    async hasEnded(subscriptionId: string): Promise<boolean> {
+      try {
+        return ENDED_STATUS.has((await client.subscriptions.get(subscriptionId)).status);
+      } catch (error) {
+        if (error instanceof errors.ResourceNotFound || error instanceof errors.HTTPValidationError) return false;
+        throw error;
+      }
     },
 
     async createPortalSession(request: PortalRequest): Promise<{ url: string }> {

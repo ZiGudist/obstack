@@ -122,7 +122,7 @@ retention job may use 270.
 | `OBSTACK_BILLING_MODE` | `polar`. Never `fake` or `polar-sandbox` in production |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar, see **Payment** below |
 | `POLAR_PRODUCT_PRO` | the id of the Pro plan's product in Polar. It is not a secret |
-| `CRON_SECRET` | another new value, for the usage report job |
+| `CRON_SECRET` | another new value, for the job that reports usage and checks the plans |
 | `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
 | `OBSTACK_PUBLIC_MCP_ENDPOINT` | `https://app.obstack.dev/mcp`, with the `/mcp`. Without it the app tells people to connect to `http://localhost:3000/mcp` |
 
@@ -142,7 +142,7 @@ appears. In [Polar](https://polar.sh), in the organisation's own dashboard:
    | scope | what for |
    |---|---|
    | `checkouts:write` | open a checkout and read it back |
-   | `subscriptions:read` | which plan a workspace is on |
+   | `subscriptions:read` | which plan a workspace is on, and the plan check |
    | `customer_sessions:write` | **Manage subscription** in the settings |
    | `events:write` | the usage report |
 
@@ -163,6 +163,14 @@ appears. In [Polar](https://polar.sh), in the organisation's own dashboard:
 Polar's SDK needs Node 24 or newer: check the project's Node.js version. Polar removes
 API version `2026-10` in April 2027. Before then, change the import in
 `apps/web/src/server/billing/polar.ts` and the endpoint's API version together.
+
+Webhooks can stop: Polar switches an endpoint off after ten failures in a row. So the
+job that reports usage also compares every plan with Polar's list of live subscriptions,
+at minute 0 and minute 30 of each hour, and puts right what differs. While nothing
+differs that is one request to Polar per hundred subscriptions, and no line in the log.
+It takes Pro away only when Polar says that the very subscription has ended. So a wrong
+or expired token changes nobody's plan, and neither does an outage. A plan that you gave by
+hand, without a subscription, is left alone.
 
 A refund does not end a subscription. To take Pro away with it, cancel the subscription
 in Polar as well, immediately and not at the end of the period.
@@ -276,8 +284,12 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
 - **Logs worth an alert:** `export not stored`, `cron tick failed`, and `usage counts
   not written` (with telemetry in Postgres, only counts that are never billed).
   In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
-  row Polar switches the endpoint off) and `names no workspace` (somebody has a
-  subscription that changed no plan).
+  row Polar switches the endpoint off), `names no workspace` (somebody has a
+  subscription that changed no plan) and `plan check`. That one never logs when all is
+  well: `corrected` means that a webhook didn't come, or not yet, `could not` that
+  Polar or Postgres didn't answer, `left` that Polar doesn't know a subscription that
+  pays for a plan here, and `gives nobody a plan` that somebody pays for a workspace
+  that is gone or was never named.
   **Search for the text, not the level:** Vercel files ingest's ERROR lines as level
   info, so a filter on errors finds none of them.
 

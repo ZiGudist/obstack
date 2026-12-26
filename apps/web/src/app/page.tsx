@@ -16,12 +16,22 @@ import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref, appHost } from "@/lib/app-href";
 import { DISCORD_URL, GITHUB_URL } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
+import { HOSTED_PLANS, shortNumber, type PlanNumbers } from "@/lib/plans";
 import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { pageMetadata } from "@/lib/site";
 import { homeStructuredData } from "@/lib/structured-data";
 import { dataMode } from "@/server/data";
 import "./descent.css";
 import "./descent-looks.css";
+
+const { free, pro, scale } = HOSTED_PLANS;
+
+/** What the card of a hosted plan lists. Explain runs are left out: see the comment at the prices. */
+const included = (plan: PlanNumbers) => [
+  `${shortNumber(plan.events)} events/mo`,
+  `${plan.series.toLocaleString("en-US")} active metric series`,
+  `${plan.retentionDays}-day retention`,
+];
 
 const DESCRIPTION =
   "Logs, metrics, traces and alerts for your servers, containers and Kubernetes, and for your AI agents: from the " +
@@ -400,50 +410,47 @@ export default function Landing() {
 
           <section id="pricing" className="ground-section" data-ground="night">
             <h2 className="pressure">Pricing</h2>
-          {/* Free and Pro are the two rows of the `plans` catalog, restated by
-              hand — every number here is a column of it (D226: the landing stays
-              copy, verified true at review, rather than reaching across the
-              D106 fence into Postgres). Seats were never a column, so the seat
-              lines are gone rather than invented. Scale has no catalog row and
-              no product: it states intent and carries no specifics at all
-              (D229). Self-hosted is different (D236) — running obstack yourself
-              is what ships today and costs nothing, as `/pricing` says; only the
-              supported paid tier is unbuilt, and the note says that. Explain runs
-              are a column too, and no card names them: on the hosted version
-              Explain has no AI model yet, so they are no reason to buy. */}
+          {/* Free, Pro and Scale are the rows of the `plans` catalog, and every
+              number here is a column of it, from `lib/plans.ts` (D226: the landing
+              doesn't reach across the D106 fence into Postgres; the fence test holds
+              that file to the migrations). Seats were never a column, so the seat
+              lines are gone rather than invented. Self-hosted is different (D236) —
+              running obstack yourself is what ships today and costs nothing, as
+              `/pricing` says; only the supported paid tier is unbuilt, and the note
+              says that. Explain runs are a column too, and no card names them: on the
+              hosted version Explain has no AI model yet, so they are no reason to buy. */}
             <p className="ground-lead">
-              Free and Pro are the plans the product carries today, and you can self-host obstack today for
-              nothing. Scale is what we intend to build. It has no numbers yet, because there is nothing behind
-              it to quote. <Link href="/pricing">See what an event is and what happens at a limit</Link>
+              We host obstack for you on Free, Pro or Scale, and you can self-host it today for nothing. Scale takes
+              more events than Pro and twice the metric series, and keeps data for as long.{" "}
+              <Link href="/pricing">See what an event is and what happens at a limit</Link>
             </p>
             <div className="plans">
             {[
               {
                 name: "Free",
-                price: "$0",
+                price: `$${free.priceUsd}`,
                 per: "",
-                items: ["50k events/mo", "3,000 active metric series", "7-day retention"],
+                items: included(free),
                 button: "Create your workspace",
                 to: "/signup",
               },
               {
                 name: "Pro",
-                price: "$49",
+                price: `$${pro.priceUsd}`,
                 per: "/mo",
                 hot: true,
-                items: ["1M events/mo", "25,000 active metric series", "30-day retention"],
+                items: included(pro),
                 // As on `/pricing`, and it ends on the page with the upgrade (`lib/after-sign-in.ts`).
                 button: "Sign up, then upgrade",
                 to: "/signup?next=billing",
               },
               {
                 name: "Scale",
-                price: "Planned",
-                per: "",
-                soon: true,
-                // Two items, not three: a support commitment is not something
-                // this product has anywhere to make (D325).
-                items: ["Higher event volume", "Longer retention"],
+                price: `$${scale.priceUsd}`,
+                per: "/mo",
+                items: included(scale),
+                button: "Sign up, then upgrade",
+                to: "/signup?next=billing",
               },
               {
                 name: "Self-hosted",
@@ -463,19 +470,15 @@ export default function Landing() {
             ].map((t) => (
                 <div key={t.name} data-hot={t.hot || undefined}>
                   <h3>{t.name}</h3>
-                  {/* "Planned" is not a price, so it never reads like one. */}
-                  <p className="plan-price" data-planned={t.price === "Planned" || undefined}>
+                  <p className="plan-price">
                     {t.price}
                     {t.per && <span> {t.per}</span>}
                   </p>
-                  {t.soon && <p className="plan-note">Not built yet.</p>}
                   {t.note && <p className="plan-note">{t.note}</p>}
                   <ul>
                     {t.items.map((i) => (
-                      <li key={i} data-soon={t.soon || undefined}>
-                        {/* A tick means "you get this"; a planned tier gets a dash,
-                            so the list reads as intent, not inventory. */}
-                        {t.soon ? <span aria-hidden>–</span> : <Check aria-hidden />}
+                      <li key={i}>
+                        <Check aria-hidden />
                         {i}
                       </li>
                     ))}

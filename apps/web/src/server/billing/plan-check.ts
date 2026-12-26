@@ -1,6 +1,7 @@
 import "server-only";
 import { queryRows, type QueryRows } from "@/server/postgres";
 import { getBilling } from "./client";
+import { ruling } from "./products";
 import { STORED_PLAN_SQL, holds, quoteId, recheckPlan, type StoredPlan } from "./reconcile";
 import type { BillingClient } from "./types";
 
@@ -9,7 +10,8 @@ import type { BillingClient } from "./types";
  * because the two ways a plan changes both need somebody to ring: the customer who
  * comes back from paying, and Polar's webhook. Polar switches a webhook off after ten
  * failures in a row, and from then on a customer who closed the tab pays for Free, and
- * one who cancelled keeps Pro for ever.
+ * one who cancelled keeps the paid plan for ever. It is also what finds somebody who
+ * moved to another plan on Polar's own page.
  *
  * It costs one request to Polar as long as nothing is wrong: the list of all live
  * subscriptions, a hundred at a time, held against our plan rows. The list only says
@@ -67,10 +69,15 @@ export async function checkPlans(query: QueryRows, billing: BillingClient): Prom
     console.error(`[billing] plan check: a live subscription gives nobody a plan: ${each.join(", ")}`);
   }
 
-  const differing = stored.filter((row) => !live.some((one) => one.workspaceId === row.id && holds(row, one)));
+  const differing = stored.filter((row) => {
+    const its = live.filter(({ workspaceId }) => workspaceId === row.id);
+    const planId = ruling(its)?.planId;
+    return !its.some((one) => one.planId === planId && holds(row, one));
+  });
   const corrected: string[] = [];
   const dates: string[] = [];
   const unclear: string[] = [];
+  const noPlan: string[] = [];
   const failed: string[] = [];
   for (const { id } of differing.slice(0, MAX_WORKSPACES)) {
     if (failed.length === MAX_FAILURES) break;
@@ -79,6 +86,7 @@ export async function checkPlans(query: QueryRows, billing: BillingClient): Prom
       const result = await recheckPlan(id, billing);
       if (result === "unclear") unclear.push(name);
       else if (result === "right") continue;
+      else if ("noPlan" in result) noPlan.push(result.noPlan);
       else if (result.from === result.to) dates.push(name);
       else corrected.push(`${name} from ${result.from} to ${result.to}`);
     } catch (error) {
@@ -98,6 +106,11 @@ export async function checkPlans(query: QueryRows, billing: BillingClient): Prom
     console.error(
       `[billing] plan check left ${unclear.length} on the plan they have: ${unclear.join(", ")}. ` +
         `Polar shows no live subscription for them, and doesn't say that the one we know has ended`,
+    );
+  }
+  if (noPlan.length > 0) {
+    console.error(
+      `[billing] plan check left ${noPlan.length} on the plan they have, and they pay for something else: ${noPlan.join(", ")}`,
     );
   }
   if (failed.length > 0) {

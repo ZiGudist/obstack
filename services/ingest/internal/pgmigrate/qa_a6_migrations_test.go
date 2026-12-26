@@ -79,8 +79,8 @@ func TestQAA6ConcurrentRunnersLeaveOneConsistentSchema(t *testing.T) {
 			t.Errorf("schema_migrations records %s %d times, want exactly 1", version, n)
 		}
 	}
-	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); n != 2 {
-		t.Errorf("plans holds %d rows after %d racing runners, want the 2 seeded by 0005", n, a6Runners)
+	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM plans"); n != 3 {
+		t.Errorf("plans holds %d rows after %d racing runners, want the 3 seeded by 0005 and 0026", n, a6Runners)
 	}
 	if n := queryInt64(ctx, t, dsn, "SELECT count(*) FROM workspaces WHERE id = 'ws_demo'"); n != 1 {
 		t.Errorf("ws_demo continuity row present %d times, want exactly 1", n)
@@ -175,7 +175,7 @@ func TestQAA6InheritedFilesAreUndriftedByS33(t *testing.T) {
 
 	// The versions, in the order Run applies them.
 	got := queryText(ctx, t, dsn, "SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")
-	const want = "0001_workspaces,0002_saved_views,0003_auth,0004_api_keys,0005_metering,0006_explain_quota,0007_health_windows,0008_metrics_health,0009_dashboards,0010_alerts,0011_change_events,0012_slos,0013_incidents,0014_api_key_scope,0015_active_workspaces,0016_user_avatars,0017_rate_limits,0018_agent,0019_account_issuer_default,0020_counter_baselines,0021_metric_types,0022_last_refusal,0023_series_limit,0024_alert_rule_groups,0025_subscription_dates"
+	const want = "0001_workspaces,0002_saved_views,0003_auth,0004_api_keys,0005_metering,0006_explain_quota,0007_health_windows,0008_metrics_health,0009_dashboards,0010_alerts,0011_change_events,0012_slos,0013_incidents,0014_api_key_scope,0015_active_workspaces,0016_user_avatars,0017_rate_limits,0018_agent,0019_account_issuer_default,0020_counter_baselines,0021_metric_types,0022_last_refusal,0023_series_limit,0024_alert_rule_groups,0025_subscription_dates,0026_scale_plan"
 	if got != want {
 		t.Errorf("applied set = %q, want %q", got, want)
 	}

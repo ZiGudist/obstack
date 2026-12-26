@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import * as React from "react";
 import { Client, type QueryResultRow } from "pg";
+import { HOSTED_PLANS } from "@/lib/plans";
 import { getPool, queryRows, type QueryRows } from "./postgres";
 import { getUsage, listPlans } from "./usage";
 
@@ -231,9 +232,18 @@ test("D163: the seeded catalog is the plan catalog of record", { skip }, async (
   // this sprint's user notice. Nothing in TypeScript defines them — this read is
   // the whole definition reaching the product, so it is pinned here. The hosted free
   // plan takes fewer series; that is set in its database and not by a migration.
+  const { scale } = HOSTED_PLANS;
   assert.deepEqual(await listPlans(queryRows), [
     { id: "free", name: "Free", eventQuota: 50000, seriesLimit: 25000, retentionDays: 7, priceUsdMonth: 0 },
     { id: "pro", name: "Pro", eventQuota: 1000000, seriesLimit: 25000, retentionDays: 30, priceUsdMonth: 49 },
+    {
+      id: "scale",
+      name: "Scale",
+      eventQuota: scale.events,
+      seriesLimit: scale.series,
+      retentionDays: scale.retentionDays,
+      priceUsdMonth: scale.priceUsd,
+    },
   ]);
 });
 

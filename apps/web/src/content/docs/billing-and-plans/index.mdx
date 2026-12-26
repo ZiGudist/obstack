@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "Plans and billing",
-  description: "The two plans that exist, what an event is, how many metric series a plan takes, and what happens at the limits.",
+  description: "The three plans that exist, what an event is, how many metric series a plan takes, and what happens at the limits.",
 };
 
 # Plans and billing
@@ -9,17 +9,21 @@ This page is about the hosted obstack. [Your own install](/docs/self-hosting/ins
 has no plans, no quotas and nothing to pay. Only the metric series have a limit there
 too: 25,000 for each workspace.
 
-Two plans exist. These five columns are the whole catalog — every number below
+Three plans exist. These five columns are the whole catalog — every number below
 is a column in the product's own plan table, and nothing in the product defines
 a plan anywhere else.
 
-| | Free | Pro |
-|---|---|---|
-| Price | $0 | $49 / month |
-| Events per month | 50,000 | 1,000,000 |
-| Active metric series | 3,000 | 25,000 |
-| Retention | 7 days | 30 days |
-| Explain runs per month | 20 | 200 |
+| | Free | Pro | Scale |
+|---|---|---|---|
+| Price | $0 | $49 / month | $199 / month |
+| Events per month | 50,000 | 1,000,000 | 5,000,000 |
+| Active metric series | 3,000 | 25,000 | 50,000 |
+| Retention | 7 days | 30 days | 30 days |
+| Explain runs per month | 20 | 200 | 1,000 |
+
+Scale takes more events than Pro and twice the metric series, and has more Explain runs.
+It keeps data for as long as Pro. No plan has single sign-on, an uptime guarantee or
+a promise about how fast we answer.
 
 On the hosted obstack, [Explain](/docs/explain) restates the trace. It isn't connected to
 an AI model yet. When you run obstack yourself, you can connect your own.
@@ -27,10 +31,9 @@ an AI model yet. When you run obstack yourself, you can connect your own.
 A workspace that has never touched billing is on free, with no row having to
 exist for it.
 
-**There is no Scale plan, no per-event overage and no seat count in the catalog
-today.** If you have seen a third tier, a price per additional block of events,
-or a seat limit quoted anywhere, it is not something this product charges or
-enforces.
+**There is no per-event overage and no seat count in the catalog today.** If you
+have seen a price per additional block of events or a seat limit quoted anywhere,
+it is not something this product charges or enforces.
 
 ## What counts as an event
 
@@ -89,12 +92,31 @@ The upgrade form names a plan and nothing else — the workspace comes from your
 session on the server and the price comes from Polar's own checkout, so neither
 is forgeable from the page.
 
-If the **Billing & usage** tab says that Pro isn't open for payment yet, there is no
+If the **Billing & usage** tab says that a plan isn't open for payment yet, there is no
 button to press and nothing can be charged. [Contact us](/contact).
+
+## Changing between Pro and Scale
+
+The **Billing & usage** tab has a button for the other plan. Only the organization's owner
+sees it. It opens your own page at Polar, and you change the plan there. There is no
+second checkout and no second subscription.
+
+The new plan counts at once, and the difference for the rest of the month is on your next
+invoice. The month's events are held against the plan you have now: a workspace that goes
+from Scale to Pro with more events that month than Pro takes is over the quota, and is
+sampled until the month ends. No data is deleted for it, because both plans keep it for as
+long.
+
+For metrics, all series that are already active that day go on until 00:00 UTC. If they are
+as many as Pro takes or more, a new one is refused until then. After that the count starts
+again, up to Pro's limit.
+
+If you have cancelled, Polar changes no plan. Take the cancellation back on the same page
+first.
 
 ## Renewing, cancelling and going back to Free
 
-Pro renews every month until you cancel. To cancel:
+Pro and Scale renew every month until you cancel. To cancel:
 
 1. Open **Settings**, then **Billing & usage**.
 2. Press **Manage subscription**. It opens your own page at Polar.
@@ -105,7 +127,7 @@ the invoices. You can also reach it without obstack: open
 [polar.sh/obstack/portal](https://polar.sh/obstack/portal) with the email address you
 paid with.
 
-After you cancel, Pro stays until the end of the month you paid for. If a renewal
-fails, Pro stays while Polar tries the card again, for up to three weeks. After that
+After you cancel, your plan stays until the end of the month you paid for. If a renewal
+fails, it stays while Polar tries the card again, for up to three weeks. After that
 the workspace is on Free, with Free's limits. **Data older than 7 days is deleted
-at the next daily clean-up**, and coming back to Pro later does not bring it back.
+at the next daily clean-up**, and paying again later does not bring it back.

@@ -29,6 +29,7 @@ function planWrites() {
   const query = async <Row>(sql: string, params: unknown[] = []): Promise<Row[]> => {
     if (sql.includes("workspace_plans")) {
       writes.push({ workspaceId: String(params[0]), planId: String(params[1]) });
+      return [{ plan_id: params[1] }] as Row[];
     }
     return [] as Row[];
   };
@@ -72,7 +73,7 @@ test("B2-2: a replayed subscription.active does not undo the revocation that fol
   const active = normalizeWebhook(JSON.parse(delivery("subscription.active")));
   const revoked = normalizeWebhook(JSON.parse(delivery("subscription.revoked")));
 
-  setFakeSubscription(WS, { active: true, customerId: `cus_${WS}`, subscriptionId: "sub_qa_a2" });
+  setFakeSubscription(WS, { active: true, planId: "pro", customerId: `cus_${WS}`, subscriptionId: "sub_qa_a2" });
   await applyWebhook(active, query);
   assert.deepEqual(writes.at(-1), { workspaceId: WS, planId: "pro" }, "precondition: active ⇒ pro");
 

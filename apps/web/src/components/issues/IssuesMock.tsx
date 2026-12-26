@@ -3,8 +3,8 @@
  * body moved here VERBATIM — same imports, same `statusStyle`, same inline
  * `Spark`, same markup — so the rendered DOM in mock mode is byte-identical to
  * what it was before the page learned to branch. It reads
- * `@/mock/issues` itself, exactly as the page did. Where the server has Fixes,
- * each row also has the "Fix this" button of the live page.
+ * `@/mock/issues` itself, exactly as the page did. Where the server has Horus,
+ * each row also has the "Ask Horus to fix this" button of the live page.
  */
 
 import Link from "next/link";

@@ -9,7 +9,7 @@ import { FixRefusal, type CodeHost, type FixAgent, type Installation, type PullR
  * in this module's memory, which a test reads; what a person sees is worked out from the run's
  * own name, so a dev server can restart in the middle of a run.
  */
-export const SCRIPTED_NOTICE = "This is a scripted test run. No agent read your code, and nothing is changed on GitHub.";
+export const SCRIPTED_NOTICE = "This is a scripted test run. Horus did not read your code, and nothing is changed on GitHub.";
 
 const FILES: Record<string, string> = {
   "package.json": `{
@@ -155,7 +155,7 @@ export function createFakeCodeHost(mode: CodeHost["mode"] = "fake"): FakeCodeHos
     installUrl: () => `${BACK}?${new URLSearchParams({ installation_id: FAKE_INSTALLATION, setup_action: "install" })}`,
     async installations(code, only) {
       await called("installations", code, only);
-      if (code !== "fake") throw new FixRefusal("GitHub did not confirm who you are. Start again from the Fixes page.");
+      if (code !== "fake") throw new FixRefusal("GitHub did not confirm who you are. Start again from the Horus page.");
       return host.installationsNow.filter(({ installationId }) => only === undefined || installationId === only);
     },
     async repositories(installationId, hostUserId) {

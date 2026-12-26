@@ -63,7 +63,7 @@ test("errors in the store become one request, a change, and a verdict", async (t
     assert.deepEqual([request.status, request.urgency, request.service, request.environmentKind, request.occurrences], ["waiting", "now", "shop", "production", 12]);
     const { evidence } = (await store.loadRequest(workspaceId, request.id, queryRows))!;
     assert.ok(evidence!.runs[0].text.includes("Cannot read properties"));
-    assert.equal((await queryRows(`SELECT 1 FROM alert_events WHERE workspace_id = $1 AND link = $2`, [workspaceId, `/app/fixes/${request.id}`])).length, 1);
+    assert.equal((await queryRows(`SELECT 1 FROM alert_events WHERE workspace_id = $1 AND link = $2`, [workspaceId, `/app/horus/${request.id}`])).length, 1);
 
     // The same error from the Issues page leads to the same request, and to none from elsewhere.
     const { issues } = await listIssues(forWorkspace(workspaceId));

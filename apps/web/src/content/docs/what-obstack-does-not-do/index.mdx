@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "What obstack does not do",
-  description: "The twenty-nine absences, written down so you do not have to discover them.",
+  description: "The thirty absences, written down so you do not have to discover them.",
 };
 
 # What obstack does not do
@@ -188,7 +188,9 @@ alert rule tells anyone.
 {/* M7 */}
 
 **There are no evals, no security redaction, no pipelines, no audit log, no SSO
-and no SOC 2** — the same applies: what you see on those surfaces is sample data.
+and no SOC 2** — the same applies: what you see on those surfaces is sample data. Two
+things exist for [Horus](/docs/horus) only: obstack takes passwords and keys out of the
+evidence of a request, and it keeps a record of every step of that request.
 
 **[The agent](/docs/agent) changes nothing by itself.** It reads, and it suggests
 an incident or an alert rule that a person opens or dismisses. It does not
@@ -197,6 +199,13 @@ nothing. It talks through your browser while obstack is open, so it cannot call
 you or wake you. It does not patrol: it starts when somebody asks or when an
 alert fires while somebody has obstack open, and it does not run at all on a
 deployment with no AI model connected.
+
+**[A fix from Horus](/docs/horus) is never merged or deployed by obstack.** It ends as a draft pull
+request that a person asked for twice: with a yes, and again after reading the change. It
+works with GitHub only, one repository for each request, and it does not touch the files
+that decide what your CI runs. On the hosted obstack, Horus can't prepare fixes in every
+workspace yet. Where it can't, a request ends with evidence that you can give to your own coding
+agent. It is not a promise about your uptime, and we name no number for it.
 
 {/* D226/D163 */}
 
@@ -208,10 +217,11 @@ a promise about how fast we answer.
 {/* D273 as ruled said "or polls"; the quickstart polls (POLL_MS) — manager-ratified 2026-08-30 */}
 
 **Nothing tails or streams.** No data surface updates by itself; refreshing is a
-button you press. There are two exceptions. The quickstart's first-trace panel
+button you press. There are three exceptions. The quickstart's first-trace panel
 polls a status route until your first trace links and then stops. The bell asks
 once a minute whether an alert has fired and whether the agent has looked into
-it.
+it. The page of [a request from Horus](/docs/horus) shows its steps while it works, and stops
+when it is done.
 
 {/* D714 — no email transport anywhere (U4), so there is no link anyone could deliver */}
 

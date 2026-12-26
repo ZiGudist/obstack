@@ -15,7 +15,7 @@ type Result = "connected" | "asked" | "not_owner" | "expired" | "refused" | "fai
 const go = (location: string, cookie?: string) =>
   new Response(null, { status: 303, headers: { location, "cache-control": "no-store", ...(cookie === undefined ? {} : { "set-cookie": cookie }) } });
 /** Always to the same page of this app, whatever the address asked for. */
-const back = (result: Result) => go(`/app/fixes?github=${result}#github`);
+const back = (result: Result) => go(`/app/horus?github=${result}#github`);
 
 const leaving = (value: string, seconds: number) => `${LEFT}=${value}; Path=${LEFT_OPTIONS.path}; Max-Age=${seconds}; HttpOnly; SameSite=Lax`;
 
@@ -71,7 +71,7 @@ export async function GET(request: Request): Promise<Response> {
       }
       // Our page says why.
     }
-    return go(`/app/fixes?${new URLSearchParams({ choose: sealChoice(accounts, session) })}#github`);
+    return go(`/app/horus?${new URLSearchParams({ choose: sealChoice(accounts, session) })}#github`);
   } catch (error) {
     console.error("[fixes] a code host could not be connected:", error);
     return back(error instanceof FixRefusal ? "refused" : "failed");

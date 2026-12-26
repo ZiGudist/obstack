@@ -35,10 +35,10 @@ test("the body says what was wrong, what changed, what was tested, what is not c
     "- `npm test`: passed",
     "- `npm run lint`: failed",
     "- Whether the item should",
-    "Prepared by obstack",
+    "Prepared by Horus, an agent of obstack",
     "A person in your team approved",
     "does not merge it or deploy it",
-    "(https://app.example.test/app/fixes/fix_1)",
+    "(https://app.example.test/app/horus/fix_1)",
   ]) {
     assert.ok(body.includes(part), part);
   }
@@ -55,9 +55,9 @@ test("without the app's own address there is no link", () => {
 test("an agent that left things out still gets an honest body, and a title", () => {
   const { title, body } = text({ title: " \n ", summary: "", cause: "", tests: [], unsure: ["", " "] });
   assert.equal(title, "Fix a problem in shop");
-  assert.match(body, /The agent did not say/);
-  assert.match(body, /The agent ran no tests/);
-  assert.match(body, /The agent named nothing/);
+  assert.match(body, /Horus did not say/);
+  assert.match(body, /Horus ran no tests/);
+  assert.match(body, /Horus named nothing/);
 });
 
 test("the title is one line of at most 120 characters", () => {

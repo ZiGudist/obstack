@@ -178,8 +178,44 @@ test("both pages say there is no AI model for as long as the docs do", async () 
   given(OURS, ADDRESS);
   const docs = readFileSync(path.join(process.cwd(), "src/content/docs/explain/index.mdx"), "utf8");
   assert.match(docs, /The hosted obstack runs Explain in fake mode\s+today/, "a model is connected: change /terms and /privacy too");
-  assert.match((await terms()).words, /The hosted app has no AI model connected\./);
-  assert.match((await privacy()).words, /the hosted app has no AI model connected, so no customer data goes to one\./);
+  assert.match((await terms()).words, /Explain and the agent have no AI model connected in the hosted app\./);
+  assert.match((await privacy()).words, /Explain and the agent have no AI model connected in the hosted app, so they send no customer data to one\./);
+});
+
+test("both pages say what Horus sends and keeps, as the app, the docs and the code do", async () => {
+  given(OURS, ADDRESS);
+  const read = (file: string) => readFileSync(path.join(process.cwd(), "src", file), "utf8").replace(/\s+/g, " ");
+  const page = await privacy();
+  // What is said before the yes, and in the docs, is said here too.
+  const docs = read("content/docs/horus/index.mdx");
+  const form = read("components/fixes/Decision.tsx");
+  for (const text of [page.words, docs, form]) {
+    assert.match(text, /go to Anthropic, which runs (?:the agent|Horus)/);
+    assert.match(text, /for up to 30 days/);
+    assert.match(text, /its checks for misuse flag it/);
+    assert.match(text, /cached copy of the repository/);
+  }
+  for (const text of [page.words, docs]) {
+    assert.match(text, /up to 2 years/);
+    assert.match(text, /not complete\. For example/, "nobody may think that every secret is found");
+  }
+  assert.match(page.words, /Horus does, once an owner of your workspace says yes/);
+  assert.match((await terms()).words, /with an AI agent that Anthropic runs.*obstack never merges or deploys it\. The agent can be wrong/);
+
+  // The numbers are the code's.
+  const { CONNECT_MS } = await import("@/server/fixes/seal");
+  assert.match(page.words, new RegExp(`for ${CONNECT_MS / 60_000} minutes that you left for GitHub`));
+  assert.match(page.words, /try again for a week/);
+  assert.match(read("server/fixes/store.ts"), /updated_at < now\(\) - interval '7 days' AS old/, "how long a deletion is tried again has changed: change /privacy too");
+});
+
+test("the privacy page counts its cookies and its companies right", async () => {
+  given(OURS, ADDRESS);
+  const { words } = await privacy();
+  const cookies = /We use four cookies: ?(.*?)\.Your browser also/.exec(words);
+  assert.equal(cookies?.[1].split(";").length, 4);
+  assert.equal(words.match(/\(USA\)/g)?.length, 5);
+  assert.match(words, /All five are American companies/);
 });
 
 test("a build shows both pages with every link to them, or neither and none", (t) => {

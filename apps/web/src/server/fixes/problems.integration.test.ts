@@ -157,7 +157,7 @@ live("a title is one line, without a secret and of whole characters; the future 
   assert.ok(!JSON.stringify(found).includes("not yours"));
 });
 
-live("an owner's answer decides what an environment is, and 'Fix this' takes the worst one", async () => {
+live("an owner's answer decides what an environment is, and the button on Issues takes the worst one", async () => {
   const { readProblems, findProblem, readErrorKey } = await problems();
   const ctx = await context();
   const { key } = (await readProblems(ctx)).find((problem) => problem.environment === "dev")!;

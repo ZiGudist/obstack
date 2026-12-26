@@ -643,6 +643,19 @@ test("ANTHROPIC_API_KEY alone is the configured cloud path", () => {
   }
 });
 
+test("the key of Horus alone does not turn Explain on, and nothing outside its folder reads it", async () => {
+  process.env.OBSTACK_FIX_API_KEY = "test-value";
+  try {
+    assert.equal(createAnthropicExplain().unavailable()?.reason, "not-configured");
+  } finally {
+    delete process.env.OBSTACK_FIX_API_KEY;
+  }
+  const src = path.join(import.meta.dirname, "../..");
+  const readers = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => /(?<!\.test)\.tsx?$/.test(file) && readFileSync(path.join(src, file), "utf8").includes("OBSTACK_FIX_API_KEY"));
+  assert.deepEqual(readers.sort(), ["ee/fixes/agent.ts", "ee/fixes/setup.ts"]);
+});
+
 /** Runs one Explain against a stand-in for the Messages API and returns what was sent and streamed. */
 async function sentTo(env: Record<string, string>, stopReason = "end_turn") {
   const realFetch = globalThis.fetch;

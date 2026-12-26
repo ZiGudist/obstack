@@ -97,7 +97,7 @@ func (f *Filler) DropMinutes(ctx context.Context, until int64) error {
 // drop runs do while nobody reads, writes or fills the table, and with every late point
 // filled that was stored before.
 func (f *Filler) drop(ctx context.Context, table string, do func(tx pgx.Tx) error) (err error) {
-	p := &pass{Filler: f, filled: map[int64]int64{}}
+	p := &pass{Filler: f, waits: true, filled: map[int64]int64{}}
 	for try := range dropTries {
 		if try > 0 {
 			select {

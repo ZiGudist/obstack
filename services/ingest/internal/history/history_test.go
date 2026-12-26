@@ -573,6 +573,32 @@ func TestMinutesAreDroppedOnceTheyAreFilled(t *testing.T) {
 	}
 }
 
+// A drop waits for the pass that is at work, and the pass leaves the rest to the next one.
+func TestDropTakesItsTurn(t *testing.T) {
+	ctx, db := open(t)
+	now := dbNow(ctx, t, db)
+	giveDays(ctx, t, db, 10)
+	old := time.Unix(0, daysAgo(now, 9)).Add(12 * time.Hour)
+	send(ctx, t, db, old, old.Add(time.Hour))
+	f := New(db)
+	fill(ctx, t, f)
+	p := &pass{Filler: f, filled: map[int64]int64{}}
+	dropped := make(chan error, 1)
+	if err := p.locked(ctx, func(pgx.Tx, map[int64]state) error {
+		go func() { dropped <- f.DropMinutes(ctx, daysAgo(now, 7)) }()
+		time.Sleep(2 * time.Second)
+		return f.Fill(ctx) // another pass has nothing to do meanwhile, and says so without an error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-dropped; err != nil {
+		t.Fatal(err)
+	}
+	if n := len(minutesNow(ctx, t, db)); n != 0 {
+		t.Errorf("%d minutes are left", n)
+	}
+}
+
 // until are the telemetry migrations up to one, as a release before it applied them.
 func until(t *testing.T, last string) fs.FS {
 	t.Helper()

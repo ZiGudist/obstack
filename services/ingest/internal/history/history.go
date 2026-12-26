@@ -126,8 +126,8 @@ func (f *Filler) fill(ctx context.Context) error {
 	if err := p.begin(ctx); err != nil {
 		return err
 	}
-	// A day that cannot be made is no reason to stop: its minutes have the default
-	// partition, and the history does not depend on it.
+	// A day that cannot be made is no reason to stop: until it is, its rows have the
+	// default partition.
 	missed := p.makeDaysAhead(ctx)
 	if err := waitForWriters(ctx, f.pool); err != nil {
 		return errors.Join(missed, err)
@@ -153,7 +153,7 @@ func (f *Filler) fill(ctx context.Context) error {
 // FillLate fills again what got a point late, all of it. The retention job calls it before
 // it drops the minutes of a day.
 func (f *Filler) FillLate(ctx context.Context) error {
-	p := &pass{Filler: f, days: map[metricDay]bool{}, filled: map[int64]int64{}}
+	p := &pass{Filler: f, waits: true, days: map[metricDay]bool{}, filled: map[int64]int64{}}
 	if err := p.begin(ctx); err != nil {
 		return err
 	}
@@ -180,6 +180,9 @@ func (d noDay) Error() string { return fmt.Sprintf("%s has no day %d", d.table, 
 // pass is what one pass knows.
 type pass struct {
 	*Filler
+	// waits has it wait for another pass to end its transaction, instead of leaving the
+	// work to it.
+	waits bool
 	// now is the database's clock when the pass began.
 	now int64
 	// days are those that exist, and those that could not be made.
@@ -208,14 +211,24 @@ func (p *pass) begin(ctx context.Context) error {
 	return nil
 }
 
-func (p *pass) makeDaysAhead(ctx context.Context) (err error) {
+// makeDaysAhead makes the next days of the three tables. That of today or tomorrow has to
+// be there, and the others have more passes to come.
+func (p *pass) makeDaysAhead(ctx context.Context) (missed error) {
 	today := p.now - p.now%day
-	for i := range int64(daysAhead + 1) {
-		if d := (metricDay{"metric_points_1m", today + i*day}); !p.days[d] {
-			err = errors.Join(err, p.makeDay(ctx, d))
+	for table, ahead := range map[string]int64{"metric_points_1m": daysAhead, "metric_points_5m": 1, "metric_points_15m": 1} {
+		for i := range ahead + 1 {
+			d := metricDay{table, today + i*day}
+			if p.days[d] {
+				continue
+			}
+			if err := p.makeDay(ctx, d); err != nil && table == "metric_points_1m" && i < 2 {
+				missed = errors.Join(missed, err)
+			} else if err != nil {
+				slog.Warn("a day of a metric table could not be made; the next pass tries again", "error", err)
+			}
 		}
 	}
-	return err
+	return missed
 }
 
 // makeDay makes the table of one day. It gives up behind a long read, because whoever
@@ -282,7 +295,11 @@ func (s state) line() int64 {
 // of their own: READ COMMITTED shows each statement what was committed when it began.
 func (p *pass) locked(ctx context.Context, do func(tx pgx.Tx, states map[int64]state) error) error {
 	return inTx(ctx, p.pool, "5s", func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "SELECT FROM telemetry.metric_history_job ORDER BY step_minutes FOR UPDATE SKIP LOCKED")
+		lock := "SELECT FROM telemetry.metric_history_job ORDER BY step_minutes FOR UPDATE"
+		if !p.waits {
+			lock += " SKIP LOCKED"
+		}
+		tag, err := tx.Exec(ctx, lock)
 		if err != nil {
 			return err
 		}

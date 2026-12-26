@@ -84,7 +84,8 @@ data lives.
   lives in the URL.
 - The total is the **exact FILTERED total**: a count over the same grouped,
   filtered predicate the page uses (`SELECT count() FROM (<grouped, filtered
-  subquery>)` live; `matched.length` mock) — never the page length, never an
+  subquery>)` live, or `count(*) OVER ()` on the page itself for a text on
+  Postgres; `matched.length` mock) — never the page length, never an
   unfiltered read.
 - **Deterministic order**: trace start descending, then trace id ascending as
   the mandatory tie-break — offset paging over a tie-unstable sort returns

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
-import { HOSTED_PLANS } from "@/lib/plans";
+import { HOSTED_PLANS, shortNumber } from "@/lib/plans";
 import { servers } from "@/mock/servers";
 
 // run with: npm test --workspace apps/web
@@ -74,11 +74,11 @@ const marketingFiles = readdirSync(MARKETING)
 // ─────────────────────────────────────────────────────────── (a) the pricing mirror
 
 /**
- * The seed is the product's own answer to "what does a plan include", and the
- * landing restates it by hand (D226: the page stays copy rather than reaching
- * across the D106 fence into Postgres at render). Restating by hand is exactly
- * what drifts, so both sides are parsed and compared as NUMBERS — the page's
- * "50k" is asserted to expand to the seed's 50000 rather than to look like it.
+ * The seed is the product's own answer to "what does a plan include", and `lib/plans.ts`
+ * restates it once for every page that sells (D226: the pages stay copy rather than
+ * reaching across the D106 fence into Postgres at render). Restating is exactly what
+ * drifts, so that file and the docs' table are held to the migrations here, and the
+ * front page and `/pricing` may type no number of a plan by hand.
  */
 interface PlanNumbers {
   events: number;
@@ -88,9 +88,10 @@ interface PlanNumbers {
   priceUsd: number;
 }
 
-function seedPlans(): { Free: PlanNumbers; Pro: PlanNumbers } {
-  const metering = read(path.join(REPO_ROOT, "services/ingest/pgmigrations/0005_metering.sql"));
-  const quota = read(path.join(REPO_ROOT, "services/ingest/pgmigrations/0006_explain_quota.sql"));
+function seedPlans(): Record<keyof typeof HOSTED_PLANS, PlanNumbers> {
+  const migration = (name: string) => read(path.join(REPO_ROOT, "services/ingest/pgmigrations", name));
+  const metering = migration("0005_metering.sql");
+  const quota = migration("0006_explain_quota.sql");
 
   const row = (id: string, name: string) => {
     const m = new RegExp(`\\('${id}',\\s*'${name}',\\s*(\\d+),\\s*(\\d+),\\s*(\\d+)\\)`).exec(metering);
@@ -101,18 +102,25 @@ function seedPlans(): { Free: PlanNumbers; Pro: PlanNumbers } {
   assert.ok(explain, "the Explain quota seed no longer carries both plans in the shape this test reads");
 
   // The page sells the hosted plans, and the hosted free one is lowered in its database.
-  const series = /series_limit INT NOT NULL DEFAULT (\d+)/.exec(
-    read(path.join(REPO_ROOT, "services/ingest/pgmigrations/0023_series_limit.sql")),
-  );
+  const series = /series_limit INT NOT NULL DEFAULT (\d+)/.exec(migration("0023_series_limit.sql"));
   assert.ok(series, "0023 no longer gives every plan a series limit in the shape this test reads");
   const hosted = /UPDATE plans SET series_limit = (\d+) WHERE id = '"'free'"'/.exec(
     read(path.join(REPO_ROOT, "deploy/vercel/README.md")),
   );
   assert.ok(hosted, "deploy/vercel/README.md no longer sets the hosted free plan's series limit");
 
+  // Scale came later, in a file of its own. It names no series limit, so it has 0023's.
+  const scale =
+    /\(id, name, event_quota, retention_days, price_usd_month, explain_quota\)\s*VALUES \('scale', 'Scale', (\d+), (\d+), (\d+), (\d+)\)/.exec(
+      migration("0026_scale_plan.sql"),
+    );
+  assert.ok(scale, "0026 no longer adds Scale in the shape this test reads");
+  const [events, retentionDays, priceUsd, explainRuns] = scale.slice(1).map(Number);
+
   return {
-    Free: { ...row("free", "Free"), series: Number(hosted[1]), explainRuns: Number(explain[1]) },
-    Pro: { ...row("pro", "Pro"), series: Number(series[1]), explainRuns: Number(explain[2]) },
+    free: { ...row("free", "Free"), series: Number(hosted[1]), explainRuns: Number(explain[1]) },
+    pro: { ...row("pro", "Pro"), series: Number(series[1]), explainRuns: Number(explain[2]) },
+    scale: { events, retentionDays, priceUsd, series: Number(series[1]), explainRuns },
   };
 }
 
@@ -120,60 +128,41 @@ function seedPlans(): { Free: PlanNumbers; Pro: PlanNumbers } {
 function tierBlock(name: string): string {
   const start = PAGE.indexOf(`name: "${name}",`);
   assert.ok(start > 0, `the pricing block no longer has a ${name} tier`);
-  const end = PAGE.indexOf("},", start);
+  const end = PAGE.indexOf("},\n", start);
   assert.ok(end > start, `the ${name} tier object never closes`);
   return PAGE.slice(start, end);
 }
 
-const stringsIn = (block: string) => [...block.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
-
-/** "50k" -> 50000, "1M" -> 1000000, "200" -> 200. The page's formatting, undone. */
-function expand(text: string): number {
-  const m = /^(\d+(?:\.\d+)?)([kM]?)$/.exec(text);
-  assert.ok(m, `"${text}" is not a number the pricing block formats`);
-  const scale = m[2] === "M" ? 1_000_000 : m[2] === "k" ? 1_000 : 1;
-  return Number(m[1]) * scale;
-}
-
-function pagePlan(name: string): Omit<PlanNumbers, "explainRuns"> {
-  const block = tierBlock(name);
-  const items = stringsIn(block);
-  const find = (re: RegExp) => {
-    const hit = items.map((i) => re.exec(i)).find(Boolean);
-    assert.ok(hit, `the ${name} tier has no item matching ${re}`);
-    return hit![1];
-  };
-  const price = /price: "\$(\d+)"/.exec(block);
-  assert.ok(price, `the ${name} tier's price is no longer a dollar figure`);
-  return {
-    events: expand(find(/^([\d.]+[kM]?) events/)),
-    series: Number(find(/^([\d,]+) active metric series$/).replaceAll(",", "")),
-    retentionDays: Number(find(/^(\d+)-day retention$/)),
-    priceUsd: Number(price[1]),
-  };
-}
-
-test("(a) the two priced tiers restate the plans seed, number for number", () => {
+test("(a) lib/plans.ts restates the plans seed, number for number", () => {
   const seed = seedPlans();
-  // Both directions in one assertion: a page number that drifts fails, and so
-  // does a seed that changes without the page following it.
-  // Explain runs are the one number a card leaves out: no AI model is behind Explain
-  // on the hosted version yet (`/docs/explain`), so they are nothing to sell.
-  for (const name of ["Free", "Pro"] as const) {
-    const { explainRuns, ...shown } = seed[name];
-    assert.ok(explainRuns > 0, "the seed parse found no Explain runs");
-    assert.deepEqual(pagePlan(name), shown, `the ${name} tier no longer matches the plans seed`);
-    assert.doesNotMatch(tierBlock(name), /explain/i, `the ${name} tier sells Explain`);
-  }
+  assert.deepEqual(HOSTED_PLANS, seed, "lib/plans.ts no longer matches the plans seed");
+  // The falsification: with either side unread, both would be empty and equal.
+  assert.ok(seed.free.events > 0 && seed.pro.events > seed.free.events && seed.scale.events > seed.pro.events);
+  // What every page says of Scale: Pro for more events, and the same in the other two.
+  assert.equal(seed.scale.series, seed.pro.series);
+  assert.equal(seed.scale.retentionDays, seed.pro.retentionDays);
+});
 
-  // The falsification: the parse must be capable of disagreeing. If either side
-  // stopped being read, both would be `{}` and deepEqual would pass on nothing.
-  assert.ok(seed.Free.events > 0 && seed.Pro.events > seed.Free.events, "the seed parse returned nothing usable");
+test("(a) the three hosted tiers of the front page take their numbers from lib/plans.ts", () => {
+  for (const [name, id] of [["Free", "free"], ["Pro", "pro"], ["Scale", "scale"]]) {
+    // Comments stripped first: a decision ledger reference is not a quoted figure.
+    const block = tierBlock(name).replace(/\/\/[^\n]*/g, "");
+    assert.ok(block.includes(`price: \`$\${${id}.priceUsd}\``), `the ${name} tier's price isn't its plan's`);
+    assert.ok(block.includes(`items: included(${id})`), `the ${name} tier doesn't list its plan`);
+    assert.doesNotMatch(block, /\d/, `the ${name} tier types a number by hand`);
+    // Explain runs are the one number a card leaves out: no AI model is behind Explain
+    // on the hosted version yet (`/docs/explain`), so they are nothing to sell.
+    assert.doesNotMatch(block, /explain/i, `the ${name} tier sells Explain`);
+  }
+  const included = /const included = [\s\S]*?\n\];/.exec(PAGE)?.[0] ?? "";
+  for (const column of ["events", "series", "retentionDays"]) assert.ok(included.includes(`plan.${column}`), column);
+  assert.doesNotMatch(included, /explain|\d/i);
+
+  assert.deepEqual([20, 200, 1_000, 3_000, 50_000, 1_000_000, 2_500_000].map(shortNumber), ["20", "200", "1k", "3k", "50k", "1M", "2.5M"]);
 });
 
 test("(a) the pricing page and the docs page say the same numbers as the plans seed", () => {
   const seed = seedPlans();
-  assert.deepEqual(HOSTED_PLANS, { free: seed.Free, pro: seed.Pro }, "lib/plans.ts no longer matches the plans seed");
 
   // The page types none of them itself. Comments and class names are not what a visitor reads.
   const words = PRICING.replace(/\/\*[\s\S]*?\*\//g, "").replace(/className=("[^"]*"|\{[^}]*\})/g, "");
@@ -195,9 +184,9 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
   for (const list of [docs, words.replaceAll("&apos;", "'")]) assert.match(list, /isn't connected to\s+an AI model yet/);
 
   const row = (label: string) => {
-    const cells = new RegExp(`^\\| ${label} \\| ([^|]+) \\| ([^|]+) \\|$`, "m").exec(docs);
+    const cells = new RegExp(`^\\| ${label} \\| ([^|]+) \\| ([^|]+) \\| ([^|]+) \\|$`, "m").exec(docs);
     assert.ok(cells, `the docs' plan table has no row "${label}"`);
-    return [cells[1], cells[2]].map((cell) => Number(cell.replace(/[$,]|( \/ month| days)$/g, "")));
+    return cells.slice(1).map((cell) => Number(cell.replace(/[$,]|( \/ month| days)$/g, "")));
   };
   const table = {
     priceUsd: row("Price"),
@@ -206,24 +195,20 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
     retentionDays: row("Retention"),
     explainRuns: row("Explain runs per month"),
   };
-  for (const [column, plan] of [seed.Free, seed.Pro].entries()) {
+  for (const [column, plan] of [seed.free, seed.pro, seed.scale].entries()) {
     assert.deepEqual(Object.fromEntries(Object.entries(table).map(([name, cells]) => [name, cells[column]])), plan);
   }
 });
 
-test("(a) Scale quotes no number, because the seed has no Scale row", () => {
-  // Free and Pro are rows in `plans`; Scale is intent with nothing behind it
-  // (D229). A tier with no catalog row may not carry a figure a customer could
-  // hold anyone to — not an event count, not a retention window, not a price.
-  // Comments stripped first: a decision ledger reference is not a quoted
-  // figure, and the rule is about what the tier RENDERS.
-  const block = tierBlock("Scale").replace(/\/\/[^\n]*/g, "");
-  assert.ok(!/\d/.test(block), `the Scale tier quotes a figure it has nothing behind: ${block}`);
-  assert.ok(block.includes('price: "Planned"'), "Scale stopped saying its price is planned");
-
-  // And the seed really does lack it, which is the reason for the rule above.
-  const metering = read(path.join(REPO_ROOT, "services/ingest/pgmigrations/0005_metering.sql"));
-  assert.ok(!/'scale'/i.test(metering), "the plans seed grew a Scale row — the tier can now carry numbers");
+test("(a) no page says that Scale has what no plan has", () => {
+  // Single sign-on, an uptime figure and support with a promise: the usual contents of a
+  // third plan, and none of them exists here.
+  const block = tierBlock("Scale");
+  for (const file of [block, PRICING, read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
+    for (const sentence of file.replace(/\s+/g, " ").split(/(?<=[.?!]) /).filter((s) => /\bscale\b/i.test(s))) {
+      assert.doesNotMatch(sentence, /sso|single sign-on|uptime|priority|support/i);
+    }
+  }
 });
 
 // ──────────────────────────────── (b) the banned-claims registry, per surface

@@ -121,7 +121,7 @@ retention job may use 270.
 | `BETTER_AUTH_URL`, `OBSTACK_APP_URL` | both `https://app.obstack.dev` |
 | `OBSTACK_BILLING_MODE` | `polar`. Never `fake` or `polar-sandbox` in production |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET` | from Polar, see **Payment** below |
-| `POLAR_PRODUCT_PRO` | the id of the Pro plan's product in Polar. It is not a secret |
+| `POLAR_PRODUCT_PRO`, `POLAR_PRODUCT_SCALE` | the ids of the two plans' products in Polar, two different ones. They are not secret |
 | `CRON_SECRET` | another new value, for the job that reports usage and checks the plans |
 | `OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT` | `https://ingest.obstack.dev` |
 | `OBSTACK_PUBLIC_MCP_ENDPOINT` | `https://app.obstack.dev/mcp`, with the `/mcp`. Without it the app tells people to connect to `http://localhost:3000/mcp` |
@@ -130,13 +130,23 @@ Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
 
-**Payment.** Until all three `POLAR_*` settings are there, the app shows no Upgrade
-button and says that Pro isn't open for payment yet. Set them, redeploy, and the button
-appears. In [Polar](https://polar.sh), in the organisation's own dashboard:
+**Payment.** Until the token and the webhook secret are there, the app shows no Upgrade
+button and says that the plans aren't open for payment yet. A plan whose product isn't
+set has no button either, and closes no other plan. Set them, redeploy, and the buttons
+appear. In [Polar](https://polar.sh), in the organisation's own dashboard:
 
-1. One product, recurring every month, with one fixed price: what `plans` says Pro
-   costs. Any live subscription of the organisation puts its workspace on Pro, so do not
-   sell anything else there.
+1. One product for each paid plan, recurring every month, with one fixed price: what
+   `plans` says that plan costs. The product of a live subscription decides the plan, so
+   a workspace that pays for any other product gets none: its plan stays as it is and the
+   log says so. Both products need the visibility `public`, because the customer's page
+   offers no others.
+
+   In the organisation's settings, one subscription per customer (no multiple
+   subscriptions), and customers may change their plan themselves, prorated on the next
+   invoice. That is how a workspace goes from Pro to Scale and back: the app sends the
+   owner to that page and never opens a second checkout. The website and `/terms` say
+   that the new plan counts at once and that the difference is on the next invoice, so
+   change these settings and those pages together.
 2. An organisation access token with these scopes and no others:
 
    | scope | what for |
@@ -168,11 +178,12 @@ Webhooks can stop: Polar switches an endpoint off after ten failures in a row. S
 job that reports usage also compares every plan with Polar's list of live subscriptions,
 at minute 0 and minute 30 of each hour, and puts right what differs. While nothing
 differs that is one request to Polar per hundred subscriptions, and no line in the log.
-It takes Pro away only when Polar says that the very subscription has ended. So a wrong
+It finds a change between Pro and Scale too. It takes a paid plan away only when Polar
+says that the very subscription has ended. So a wrong
 or expired token changes nobody's plan, and neither does an outage. A plan that you gave by
 hand, without a subscription, is left alone.
 
-A refund does not end a subscription. To take Pro away with it, cancel the subscription
+A refund does not end a subscription. To take the plan away with it, cancel the subscription
 in Polar as well, immediately and not at the end of the period.
 
 To prove to Google Search Console that the website is yours, choose its **HTML tag**
@@ -273,6 +284,11 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
      `telemetrymigrations`, run step 2 from the merged commit. When in doubt, run it:
      it applies only what is missing. Ingest doesn't check the schema here, so
      nothing else would stop you.
+
+     `0026_scale_plan` is the exception: apply it **after** the web app of the same
+     release is live. The app offers what is in `plans`, and an older one would show
+     "Upgrade to Scale" without being able to sell it. The other way round is safe: until
+     the row is there the app shows no Scale.
   2. Promote the newest finished build of ingest, then those of the web app and
      the website.
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
@@ -289,7 +305,10 @@ four jobs once from the project's Cron Jobs settings. All must answer `200`.
   well: `corrected` means that a webhook didn't come, or not yet, `could not` that
   Polar or Postgres didn't answer, `left` that Polar doesn't know a subscription that
   pays for a plan here, and `gives nobody a plan` that somebody pays for a workspace
-  that is gone or was never named.
+  that is gone or was never named. `changed no plan` and `pay for something else` mean
+  that a live subscription is for a product in neither `POLAR_PRODUCT_PRO` nor
+  `POLAR_PRODUCT_SCALE`, or for a plan that isn't in the database yet: that workspace
+  keeps the plan it had.
   **Search for the text, not the level:** Vercel files ingest's ERROR lines as level
   info, so a filter on errors finds none of them.
 

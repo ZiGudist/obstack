@@ -14,9 +14,9 @@ import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-25";
+const LAST_CHANGED = "2026-12-26";
 
-const { free, pro } = HOSTED_PLANS;
+const { free, pro, scale } = HOSTED_PLANS;
 const n = (value: number) => value.toLocaleString("en-US");
 
 // Without the page, its 404 does not name it either.
@@ -70,7 +70,7 @@ export default function TermsPage() {
           </li>
           <li>We don&apos;t check email addresses, and there is no way to reset a forgotten password today.</li>
           <li>
-            People you invite can do almost everything in your workspace, including upgrading it to Pro. Only the owner can
+            People you invite can do almost everything in your workspace, including upgrading it from Free. Only the owner can
             invite. The app can&apos;t remove a member yet, so invite only people you trust, and write to us if somebody
             has to leave.
           </li>
@@ -102,13 +102,13 @@ export default function TermsPage() {
       <LegalPart id="plans" title="5. Plans and limits">
         <LegalTable
           numbers
-          head={["", "Free", "Pro"]}
+          head={["", "Free", "Pro", "Scale"]}
           rows={[
-            ["Price", `$${free.priceUsd}`, `US$${pro.priceUsd} a month`],
-            ["Events a month", n(free.events), n(pro.events)],
-            ["Active metric series", n(free.series), n(pro.series)],
-            ["Data is kept for", `${free.retentionDays} days`, `${pro.retentionDays} days`],
-            ["Explain runs a month", n(free.explainRuns), n(pro.explainRuns)],
+            ["Price", `$${free.priceUsd}`, `US$${pro.priceUsd} a month`, `US$${scale.priceUsd} a month`],
+            ["Events a month", n(free.events), n(pro.events), n(scale.events)],
+            ["Active metric series", n(free.series), n(pro.series), n(scale.series)],
+            ["Data is kept for", `${free.retentionDays} days`, `${pro.retentionDays} days`, `${scale.retentionDays} days`],
+            ["Explain runs a month", n(free.explainRuns), n(pro.explainRuns), n(scale.explainRuns)],
           ]}
         />
         <p>
@@ -137,24 +137,29 @@ export default function TermsPage() {
       <LegalPart id="payment" title="6. Paying, renewing and cancelling">
         <ul>
           <li>
-            <strong>Polar sells Pro to you.</strong> Polar Software, Inc. is the seller (&ldquo;merchant of record&rdquo;).
+            <strong>Polar sells Pro and Scale to you.</strong> Polar Software, Inc. is the seller (&ldquo;merchant of record&rdquo;).
             It takes your payment, handles sales tax or VAT, and gives you the invoice. Polar&apos;s{" "}
             <a href={POLAR_BUYER_TERMS_URL}>Buyer Terms</a> are for the payment. These terms are for obstack itself.
           </li>
           <li>
-            <strong>Pro renews every month.</strong> You are charged US${pro.priceUsd} each month until you cancel.
+            <strong>Both renew every month.</strong> You are charged US${pro.priceUsd} for Pro or US${scale.priceUsd} for
+            Scale each month until you cancel.
             Depending on your country, tax is already in that price or is added to it. Polar shows the total before you
             pay.
           </li>
           <li>
             <strong>You can cancel at any time.</strong> The owner does it in Settings, under Billing &amp; usage. Or
             cancel on <a href={POLAR_PORTAL_URL}>Polar&apos;s customer page</a>, with the email address you paid with. You
-            keep Pro until the end of the month you paid for. Then your workspace goes to Free, and the next daily clean-up
+            keep your plan until the end of the month you paid for. Then your workspace goes to Free, and the next daily clean-up
             deletes data older than {free.retentionDays} days.
           </li>
           <li>
-            <strong>If a renewal payment fails,</strong> Polar tries again for up to three weeks. Pro stays on during that
-            time. If no payment works, your workspace goes to Free.
+            <strong>You can change between Pro and Scale.</strong> The owner does it in the same place, on Polar&apos;s
+            page. The new plan counts at once, and Polar puts the difference for the rest of the month on your next invoice.
+          </li>
+          <li>
+            <strong>If a renewal payment fails,</strong> Polar tries again for up to three weeks. Your plan stays on during
+            that time. If no payment works, your workspace goes to Free.
           </li>
         </ul>
       </LegalPart>
@@ -162,7 +167,7 @@ export default function TermsPage() {
       <LegalPart id="refunds" title="7. Refunds">
         <p>
           Ask within 14 days of your first payment and you get all of it back. You don&apos;t have to give a reason, and
-          Pro ends with the refund. We don&apos;t refund later months, unless the law says we must or{" "}
+          your plan ends with the refund. We don&apos;t refund later months, unless the law says we must or{" "}
           <a href="#ending">section 10</a> applies.
         </p>
         <p>
@@ -197,13 +202,13 @@ export default function TermsPage() {
             We may change obstack and these terms. If a change takes away something important or raises the price, we say so
             in the <Link href="/changelog">changelog</Link> at least 30 days before.
           </li>
-          <li>You can stop at any time: cancel Pro, revoke your keys, and ask us to delete your account.</li>
+          <li>You can stop at any time: cancel your plan, revoke your keys, and ask us to delete your account.</li>
           <li>
             We may end the hosted version, or your account, with 30 days&apos; notice. It can be sooner if you break these
             terms or the law demands it.
           </li>
           <li>
-            If we end Pro during a month you paid for, and you didn&apos;t break these terms, you get the unused part back.
+            If we end a plan during a month you paid for, and you didn&apos;t break these terms, you get the unused part back.
           </li>
         </ul>
       </LegalPart>

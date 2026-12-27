@@ -7,8 +7,8 @@ export const frontmatter = {
 # Company sign-in
 
 With company sign-in, also called single sign-on, people open obstack through the
-provider where your company manages its accounts. Close an account there, and that
-person is out of obstack within 24 hours.
+provider where your company manages its accounts. Close an account there, and
+whoever came in with it is out of obstack within 24 hours.
 
 It works with OpenID Connect, which Google Workspace, Microsoft Entra, Okta and Keycloak
 all speak. There is no SAML.
@@ -159,9 +159,10 @@ using their password.
 
 ## When somebody leaves
 
-Close their account at your provider. They are out of obstack within 24 hours. To have them out at
-the next click, [remove them](/docs/accounts-and-access#removing-a-member-and-leaving) in
-**Settings → Members**.
+Close their account at your provider. If they came in with it, they are out of obstack within 24
+hours. To have them out at the next click, [remove them](/docs/accounts-and-access#removing-a-member-and-leaving)
+in **Settings → Members**. Do that too for a member who still has a password, as people have who
+never signed in with the company.
 
 Somebody whom you removed can't come back by themselves, even if your provider still lets them
 in. They need a new invitation.

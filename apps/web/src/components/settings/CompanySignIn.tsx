@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Check, Copy } from "lucide-react";
 import {
@@ -253,6 +253,15 @@ function Setup({ company, callbackUrl, pending, run }: { company: CompanySignInV
 export function CompanySignIn({ state, result }: { state: CompanySignInState; result: SignInResult | "tested" | null }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const said = useRef<HTMLParagraphElement>(null);
+  // The answer is at the top of the section. The button can be a screen below it on a phone, and
+  // the way back from a test opens the page at its start.
+  useEffect(() => {
+    if (error && !pending) said.current?.scrollIntoView({ block: "center" });
+  }, [error, pending]);
+  useEffect(() => {
+    if (result) said.current?.scrollIntoView({ block: "center" });
+  }, [result]);
   const run: Run = (work, done) =>
     start(async () => {
       try {
@@ -281,17 +290,17 @@ export function CompanySignIn({ state, result }: { state: CompanySignInState; re
         </Link>
       </p>
       {error && (
-        <p role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+        <p ref={said} role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
           {error}
         </p>
       )}
       {!error && result === "tested" && (
-        <p role="status" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-ok)" }}>
+        <p ref={said} role="status" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-ok)" }}>
           The test passed. {company?.on ? "" : "You can turn company sign-in on now."}
         </p>
       )}
       {!error && result && result !== "tested" && (
-        <p role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+        <p ref={said} role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
           The test didn&rsquo;t pass. {SIGN_IN_RESULTS[result]}
         </p>
       )}

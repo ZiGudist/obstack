@@ -15,6 +15,7 @@ import { asRequest, Browser, sentTo, startDns, startProviders } from "./testing"
 import { GET, POST, companyCallback, isAllowedEndpoint } from "@/app/api/auth/[...all]/route";
 import { removeTeammate } from "@/app/app/settings/actions";
 import * as actions from "@/app/app/settings/company-actions";
+import { SETTINGS_ERRORS } from "@/app/app/settings/errors";
 import * as login from "@/app/login/actions";
 import { signUp } from "@/app/signup/actions";
 import { SETUP_PROBLEMS } from "@/lib/company-sign-in";
@@ -718,20 +719,32 @@ test("rule 10: a company's session ends after a day, however active it is", { sk
 });
 
 test("rule 11: the new actions have limits", { skip }, async () => {
-  const { owner, domain } = await company({ on: false });
-  let answer: string | null = null;
-  for (let tries = 0; tries < 40 && answer !== SETUP_PROBLEMS["rate-limited"]; tries++) {
-    answer = (await act(owner, () => actions.checkCompanyDomain())).error;
-  }
-  assert.equal(answer, SETUP_PROBLEMS["rate-limited"]);
-
+  const { owner, domain, orgId } = await company({ on: false });
+  const ip = `10.9.8.${count}`;
   const browser = new Browser();
-  Object.defineProperty(browser, "headers", { get: () => new Headers({ "x-forwarded-for": `10.9.8.${count}` }) });
-  let page: string | null = null;
-  for (let tries = 0; tries < 110 && page !== "/login?error=rate_limited"; tries++) {
-    page = await sentTo(() => asRequest(browser, () => login.signInWithCompany(form({ email: `mia@${domain}` }))));
+  Object.defineProperty(browser, "headers", { get: () => new Headers({ "x-forwarded-for": ip }) });
+  const callback = () => asRequest(browser, () => GET(new Request(`http://localhost:3000/api/auth/sso/callback/${orgId}`)));
+  const slow = "/login?error=rate_limited";
+
+  const limits: [key: string, max: number, refused: () => Promise<boolean>][] = [
+    [`company-setup:${owner.userId}`, 30, async () => (await act(owner, () => actions.checkCompanyDomain())).error === SETUP_PROBLEMS["rate-limited"]],
+    [`members:${owner.userId}`, 30, async () => (await act(owner, () => removeTeammate("nobody"))).error === SETTINGS_ERRORS["member-rate-limited"]],
+    [`company-login:${ip}`, 100, async () => (await sentTo(() => asRequest(browser, () => login.signInWithCompany(form({ email: `mia@${domain}` }))))) === slow],
+    [`company-callback:${ip}`, 100, async () => (await callback()).headers.get("location") === slow],
+  ];
+  for (const [key, max, refused] of limits) {
+    // Written, not spent: a test beside this one sets the limiter's clock forward, and the
+    // limiter then clears away what would be over by that time.
+    for (const [used, expected] of [[max - 1, false], [max, true]] as const) {
+      await queryRows(
+        `INSERT INTO rate_limits (key, hits, expires_at) VALUES ($1, array_fill(now(), ARRAY[$2::int]), now() + interval '1 day')
+         ON CONFLICT (key) DO UPDATE SET hits = EXCLUDED.hits, expires_at = EXCLUDED.expires_at`,
+        [key, used],
+      );
+      assert.equal(await refused(), expected, `${key} after ${used}`);
+    }
   }
-  assert.equal(page, "/login?error=rate_limited");
+  await queryRows(`DELETE FROM rate_limits WHERE key LIKE '%:' || $1`, [ip]);
 });
 
 test("somebody who was removed does not come back through the company's sign-in", { skip }, async () => {

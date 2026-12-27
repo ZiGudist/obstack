@@ -127,6 +127,19 @@ test("a ticket is opened with its description, and what stands in the way is a s
   assert.equal(checkLinks("[Horus](/app/horus)", new Set()), "[Horus](/app/horus)");
 });
 
+test("a suggested ticket links to what this conversation read, and without a team in Linear there is none", async () => {
+  process.env.BETTER_AUTH_URL = "https://obstack.example.test";
+  const input = { title: "Checkout fails", description: `Since Monday: [a run](/app/traces/${TRACE_ID}), [another](/app/traces/${"0".repeat(32)}).` };
+  const { proposed, events } = await run(scripted(use("query_traces", {}, "a"), use("propose_linear_ticket", input), say("I suggested a ticket.")), "make a ticket", undefined, withTickets({ place: async () => TEAM }));
+  assert.deepEqual(proposed, [
+    { kind: "linear_ticket", team: TEAM, app: "https://obstack.example.test", input: { title: "Checkout fails", description: `Since Monday: [a run](https://obstack.example.test/app/traces/${TRACE_ID}), another.` } },
+  ]);
+  assert.equal(events.filter((event) => event.type === "proposal").length, 1);
+
+  assert.deepEqual(await runTool("propose_linear_ticket", input, ctx), { text: "not connected", refused: true });
+  assert.equal((await runTool("propose_linear_ticket", { title: "\u200b", description: "d" }, withTickets({ place: async () => TEAM }))).refused, true);
+});
+
 test("nothing behind an API key knows Linear", () => {
   assert.deepEqual(Object.keys(TOOL_DEFINITIONS).filter((name) => /linear|ticket/.test(name)), []);
   const folder = path.join(import.meta.dirname, "../mcp");
@@ -311,7 +324,7 @@ test("what an alert says reaches the model without a claim that it was measured"
 
 test("the agent has no tool that changes anything or shows a credential", async () => {
   const names = AGENT_TOOLS.map((tool) => tool.name);
-  assert.equal(names.length, 19);
+  assert.equal(names.length, 20);
   assert.ok(!names.includes("issue_ingest_key"));
   const model = scripted(use("issue_ingest_key", { name: "x" }), say("ok"));
   await run(model);

@@ -79,7 +79,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
       record.steps.push(...steps);
       for (const step of steps) yield { type: "step", step: { ...step } };
 
-      const outcomes = await Promise.all(calls.map((block) => runSafely(block.name, block.input, input.ctx)));
+      const outcomes = await Promise.all(calls.map((block) => runSafely(block.name, block.input, input.ctx, backed)));
       signal.throwIfAborted();
       const results: ModelBlock[] = [];
       for (const [i, outcome] of outcomes.entries()) {
@@ -127,9 +127,9 @@ function endedEarly(reason: string | null): string {
 }
 
 /** A tool that breaks is one failed read, not a failed conversation. */
-async function runSafely(name: string, args: unknown, ctx: AgentContext): Promise<ToolOutcome> {
+async function runSafely(name: string, args: unknown, ctx: AgentContext, backed: ReadonlySet<string>): Promise<ToolOutcome> {
   try {
-    return await runTool(name, args, ctx);
+    return await runTool(name, args, ctx, backed);
   } catch (error) {
     console.error(`[agent] ${name} failed:`, error);
     return { text: "obstack could not complete this read.", refused: true };

@@ -37,7 +37,9 @@ import { LinearProblem, type Ticket } from "@/server/linear/types";
 import type { McpContext } from "@/server/mcp/context";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import type { LogSearchResult } from "@/server/queries/logs";
+import { appOrigin } from "@/server/sso/switch";
 import type { ModelTool } from "./model";
+import { ticketDraft } from "./ticket-text";
 import type { Tickets } from "./tickets";
 
 /**
@@ -488,9 +490,35 @@ const proposeAlertRule = z.object({
   channelId: z.string().optional().describe("where it notifies; leave out unless you were told which channel to use"),
 });
 
+const proposeTicket = z.object({
+  title: z.string().trim().min(1).max(200).describe("what is wrong, in one line"),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe("Markdown: what is wrong, since when, how often, the evidence with links to the obstack pages you read, and what to check after the fix. No secrets and no personal data"),
+});
+
+async function runTicketProposal(input: unknown, { tickets }: AgentContext, backed: ReadonlySet<string>): Promise<ToolOutcome> {
+  const parsed = proposeTicket.safeParse(input);
+  if (!parsed.success) return { text: badInput(parsed.error), refused: true };
+  const app = appOrigin();
+  const draft = ticketDraft(parsed.data, backed, app);
+  if (!draft.title || !draft.description) return { text: "INVALID_INPUT: the title or the description has nothing in it that a person can read", refused: true };
+  try {
+    const team = await tickets.place();
+    return { text: WAITING, refused: false, proposal: { kind: "linear_ticket", input: draft, team, app } };
+  } catch (error) {
+    if (error instanceof LinearProblem) return { text: error.message, refused: true };
+    throw error;
+  }
+}
+
+const WAITING = "Proposed. The engineer now sees it as a card and decides. Nothing has changed yet.";
+
 async function runProposal(name: string, input: unknown, ctx: McpContext): Promise<ToolOutcome> {
   const refused = (text: string): ToolOutcome => ({ text, refused: true });
-  const waiting = "Proposed. The engineer now sees it as a card and decides. Nothing has changed yet.";
 
   if (name === "propose_incident") {
     const parsed = proposeIncident.safeParse(input);
@@ -498,7 +526,7 @@ async function runProposal(name: string, input: unknown, ctx: McpContext): Promi
     const started = Date.parse(parsed.data.startedAt);
     if (!Number.isFinite(started) || started > ctx.nowMs + 60_000) return refused("startedAt must be an ISO instant that is not in the future");
     const input_ = { ...parsed.data, startedAt: new Date(started).toISOString() };
-    return { text: waiting, refused: false, proposal: { kind: "incident", input: input_ as Extract<AgentProposalInput, { kind: "incident" }>["input"] } };
+    return { text: WAITING, refused: false, proposal: { kind: "incident", input: input_ as Extract<AgentProposalInput, { kind: "incident" }>["input"] } };
   }
 
   const parsed = proposeAlertRule.safeParse(input);
@@ -517,7 +545,7 @@ async function runProposal(name: string, input: unknown, ctx: McpContext): Promi
   }
   const { name: ruleName, severity } = parsed.data;
   return {
-    text: waiting,
+    text: WAITING,
     refused: false,
     proposal: { kind: "alert_rule", channelName: channel.name, input: { name: ruleName, severity, condition: condition.condition, channelId: channel.id, runbook: null } },
   };
@@ -565,6 +593,12 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
     description: "Suggest an alert rule over a trace signal, a metric or a count of log lines. For servers, containers or nodes make one metric rule with groupBy, and not one rule for each of them. The engineer sees a card and decides; this creates nothing by itself.",
     input_schema: schema(proposeAlertRule),
   },
+  {
+    name: "propose_linear_ticket",
+    description:
+      "Suggest a ticket in Linear for the team that this workspace chose. Call search_linear_tickets first, so that no second ticket is made for the same thing: when there is one, name it instead. Write for somebody who was not here: what is wrong, since when, how often, the evidence with links to the obstack pages you read, and what to check after the fix. The engineer sees a card and decides; this makes no ticket by itself.",
+    input_schema: schema(proposeTicket),
+  },
 ];
 
 const isRead = (name: string): name is ReadTool => Object.hasOwn(READS, name);
@@ -575,6 +609,7 @@ const OWN: Record<string, { label: string; detail: (args: Args) => string }> = {
   get_linear_ticket: { label: "Opened a ticket in Linear", detail: (a) => words(a.ticket) },
   propose_incident: { label: "Suggested an incident", detail: (a) => words(a.title) },
   propose_alert_rule: { label: "Suggested an alert rule", detail: (a) => words(a.name) },
+  propose_linear_ticket: { label: "Suggested a ticket", detail: (a) => words(a.title) },
 };
 
 /** The line the page shows while a tool runs. */
@@ -588,8 +623,10 @@ export function describeStep(id: string, name: string, input: unknown): AgentSte
   return { id, label, layer: "tool", detail: clip(detail(args), 120), state: "running" };
 }
 
-export async function runTool(name: string, input: unknown, ctx: AgentContext): Promise<ToolOutcome> {
+/** `backed`: what the evidence in this conversation has led to so far, for the links in a ticket. */
+export async function runTool(name: string, input: unknown, ctx: AgentContext, backed: ReadonlySet<string> = new Set()): Promise<ToolOutcome> {
   if (isTicketRead(name)) return runTicketRead(name, input, ctx);
+  if (name === "propose_linear_ticket") return runTicketProposal(input, ctx, backed);
   if (name === "propose_incident" || name === "propose_alert_rule") return runProposal(name, input, ctx);
   if (!isRead(name)) return { text: `There is no tool called "${clip(name, 60)}".`, refused: true };
 

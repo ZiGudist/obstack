@@ -6,13 +6,21 @@ import { useRouter } from "next/navigation";
 import type { AgentProposal } from "@/lib/agent-types";
 import { formatAlertCondition } from "@/lib/alert-types";
 import { decideProposal } from "./actions";
+import { AgentText } from "./AgentText";
+import { EvidenceLink } from "./EvidenceLink";
+
+const WORDS: Record<AgentProposal["kind"], { name: string; button: string }> = {
+  incident: { name: "Suggested incident", button: "Open incident" },
+  alert_rule: { name: "Suggested alert rule", button: "Add alert rule" },
+  linear_ticket: { name: "Suggested ticket", button: "Create ticket" },
+};
 
 /** A change the agent suggests. The button is the only thing that makes it happen. */
 export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentProposal; demo: boolean; onDecided: (proposal: AgentProposal) => void }) {
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const router = useRouter();
-  const incident = proposal.kind === "incident";
+  const words = WORDS[proposal.kind];
 
   const decide = async (approve: boolean) => {
     setProblem("");
@@ -32,21 +40,33 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
   };
 
   return (
-    <section className="glass glass-panel rounded-2xl p-4" aria-label={incident ? "Suggested incident" : "Suggested alert rule"}>
-      <p className="text-[12.5px] text-mid">{incident ? "Suggested incident" : "Suggested alert rule"}</p>
-      <h3 className="mt-0.5 text-[15px] font-semibold text-ink">{incident ? proposal.input.title : proposal.input.name}</h3>
-      {proposal.kind === "incident" ? (
+    <section className="glass glass-panel rounded-2xl p-4" aria-label={words.name}>
+      <p className="text-[12.5px] text-mid">{words.name}</p>
+      <h3 className="mt-0.5 text-[15px] font-semibold break-words text-ink">{proposal.kind === "alert_rule" ? proposal.input.name : proposal.input.title}</h3>
+      {proposal.kind === "incident" && (
         <>
           {proposal.input.summary && <p className="mt-1.5 text-[13.5px] leading-relaxed whitespace-pre-line text-mid">{proposal.input.summary}</p>}
           <p className="mt-1.5 text-[12.5px] text-faint">
             {proposal.input.severity}, since {proposal.input.startedAt.slice(0, 16).replace("T", " ")} UTC
           </p>
         </>
-      ) : (
+      )}
+      {proposal.kind === "alert_rule" && (
         <>
           <p className="mt-1.5 font-mono text-[12px] text-mid">{formatAlertCondition(proposal.input.condition)}</p>
           <p className="mt-1.5 text-[12.5px] text-faint">
             {proposal.input.severity}, sent to {proposal.channelName}
+          </p>
+        </>
+      )}
+      {proposal.kind === "linear_ticket" && (
+        <>
+          <div role="region" aria-label="The ticket's text" tabIndex={0} className="mt-2.5 max-h-80 overflow-y-auto rounded-xl border border-line px-3.5 py-3 break-words">
+            {/* In Linear a link to obstack has the whole address, and here it is a page of this app. */}
+            <AgentText text={proposal.app ? proposal.input.description.replaceAll(`](${proposal.app}/app`, "](/app") : proposal.input.description} live />
+          </div>
+          <p className="mt-2 text-[12.5px] text-faint">
+            Goes to the team {proposal.team.name} ({proposal.team.key}) in Linear.
           </p>
         </>
       )}
@@ -60,7 +80,7 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
             className="glass glass-press rounded-full px-4 py-1.5 text-[13px] font-medium text-bg disabled:opacity-60"
             style={{ "--glass-tint": "var(--bright, rgb(255 255 255 / 0.88))", "--glass-solid": "var(--bright, #ffffff)" } as React.CSSProperties}
           >
-            {incident ? "Open incident" : "Add alert rule"}
+            {words.button}
           </button>
           <button type="button" disabled={working} onClick={() => decide(false)} className="rounded-full px-3 py-1.5 text-[13px] text-mid hover:bg-raised hover:text-ink">
             Dismiss
@@ -69,10 +89,23 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
       )}
       {proposal.status === "approved" && (
         <p className="mt-3 text-[13px] text-ok">
-          {incident ? "Incident opened. " : "Alert rule added. "}
-          <Link href={incident ? `/app/incidents/${proposal.resultId}` : "/app/alerts"} className="underline underline-offset-[3px]">
-            {incident ? "See the incident" : "See your alert rules"}
-          </Link>
+          {proposal.kind === "linear_ticket" ? (
+            <>
+              Ticket {proposal.resultId} made.{" "}
+              {proposal.resultHref && (
+                <EvidenceLink href={proposal.resultHref} className="underline underline-offset-[3px]">
+                  Open it in Linear
+                </EvidenceLink>
+              )}
+            </>
+          ) : (
+            <>
+              {proposal.kind === "incident" ? "Incident opened. " : "Alert rule added. "}
+              <Link href={proposal.kind === "incident" ? `/app/incidents/${proposal.resultId}` : "/app/alerts"} className="underline underline-offset-[3px]">
+                {proposal.kind === "incident" ? "See the incident" : "See your alert rules"}
+              </Link>
+            </>
+          )}
         </p>
       )}
       {proposal.status === "dismissed" && <p className="mt-3 text-[13px] text-faint">Dismissed</p>}

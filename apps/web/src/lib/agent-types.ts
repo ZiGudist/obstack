@@ -1,5 +1,7 @@
 import type { AlertCondition, AlertSeverity } from "./alert-types";
 import type { IncidentSeverity } from "./incident-types";
+import { linearHref } from "./linear-text";
+import type { LinearTeam } from "./linear-types";
 import type { Unfinished } from "./metrics-types";
 import type { TopReason } from "./span-tree";
 import type { Layer, SpanStatus } from "./types";
@@ -50,13 +52,23 @@ export type AgentProposalInput =
       kind: "alert_rule";
       input: { name: string; condition: AlertCondition; severity: AlertSeverity; channelId: string; runbook: string | null };
       channelName: string;
+    }
+  | {
+      kind: "linear_ticket";
+      /** Word for word what Linear is sent. */
+      input: { title: string; description: string };
+      team: LinearTeam;
+      /** This app's address, which the links in the description begin with. */
+      app: string | null;
     };
 
 export type AgentProposal = AgentProposalInput & {
   id: string;
   status: "pending" | "approved" | "dismissed";
-  /** The incident or rule the approval made. */
+  /** The incident, the rule or the ticket's number that the approval made. */
   resultId: string | null;
+  /** The ticket in Linear. */
+  resultHref?: string | null;
 };
 
 export type AgentOutcome = "running" | "answered" | "stopped" | "failed" | "refused";
@@ -145,6 +157,10 @@ export function panelLinks(panel: AgentPanel): string[] {
 export const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]+`)/;
 export const LINK = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
+/** Whether a link may stay one: the evidence led there, or it is a page of obstack. Outside obstack only a ticket in Linear can be evidence. */
+export const isBacked = (href: string, backed: ReadonlySet<string>): boolean =>
+  (backed.has(href) && (href.startsWith("/app") || linearHref(href) === href)) || LINKABLE_PAGES.has(href.split(/[?#]/)[0]);
+
 /** A link the evidence does not back becomes its own words. Code is left alone. */
 export function checkLinks(answer: string, backed: ReadonlySet<string>): string {
   return answer
@@ -152,9 +168,7 @@ export function checkLinks(answer: string, backed: ReadonlySet<string>): string 
     .map((part, i) =>
       i % 2 === 1
         ? part
-        : part.replace(LINK, (whole, label: string, href: string) =>
-            backed.has(href) || LINKABLE_PAGES.has(href.split(/[?#]/)[0]) ? whole : label,
-          ),
+        : part.replace(LINK, (whole, label: string, href: string) => (isBacked(href, backed) ? whole : label)),
     )
     .join("");
 }

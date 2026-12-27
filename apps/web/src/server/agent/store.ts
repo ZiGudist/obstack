@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { clip } from "@/lib/agent-panels";
 import type { AgentInbox, AgentOutcome, AgentPanel, AgentProposal, AgentProposalInput, AgentThread, AgentThreadSummary, AgentTurn, InboxItem } from "@/lib/agent-types";
 import type { AlertSeverity } from "@/lib/alert-types";
@@ -137,9 +137,18 @@ export async function listThreads(workspaceId: string, userId: string, query: Qu
   return (await query<SummaryRow>(`${SUMMARY} ORDER BY t.updated_at DESC, t.id LIMIT 50`, [workspaceId, userId])).map(toSummary);
 }
 
-type ProposalRow = { id: string; turn_id: string; kind: AgentProposal["kind"]; input: Record<string, unknown>; status: AgentProposal["status"]; result_id: string | null };
+type ProposalRow = {
+  id: string;
+  turn_id: string;
+  kind: AgentProposal["kind"];
+  input: Record<string, unknown>;
+  status: AgentProposal["status"];
+  result_id: string | null;
+  result_url: string | null;
+};
+const PROPOSAL = `p.id, p.turn_id, p.kind, p.input, p.status, p.result_id, p.result_url`;
 const toProposal = (row: ProposalRow) =>
-  ({ id: row.id, kind: row.kind, ...row.input, status: row.status, resultId: row.result_id }) as unknown as AgentProposal;
+  ({ id: row.id, kind: row.kind, ...row.input, status: row.status, resultId: row.result_id, ...(row.result_url ? { resultHref: row.result_url } : {}) }) as unknown as AgentProposal;
 
 export async function loadThread(workspaceId: string, userId: string, id: string, query: QueryRows): Promise<AgentThread | null> {
   const [row] = await query<SummaryRow>(`${SUMMARY} AND t.id = $3`, [workspaceId, userId, id]);
@@ -150,7 +159,7 @@ export async function loadThread(workspaceId: string, userId: string, id: string
       [id, workspaceId],
     ),
     query<ProposalRow>(
-      `SELECT id, turn_id, kind, input, status, result_id FROM agent_proposals WHERE thread_id = $1 AND workspace_id = $2 ORDER BY created_at, id`,
+      `SELECT ${PROPOSAL} FROM agent_proposals p WHERE p.thread_id = $1 AND p.workspace_id = $2 ORDER BY p.created_at, p.id`,
       [id, workspaceId],
     ),
   ]);
@@ -179,21 +188,23 @@ export async function addProposal(
   const id = newId("prp");
   const { kind, ...input } = args.proposal;
   await query(
-    `INSERT INTO agent_proposals (id, workspace_id, thread_id, turn_id, kind, input) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [id, args.workspaceId, args.threadId, args.turnId, kind, JSON.stringify(input)],
+    `INSERT INTO agent_proposals (id, workspace_id, thread_id, turn_id, kind, input, issue_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, args.workspaceId, args.threadId, args.turnId, kind, JSON.stringify(input), kind === "linear_ticket" ? randomUUID() : null],
   );
   return { ...args.proposal, id, status: "pending", resultId: null };
 }
 
-/** The pending proposal, held until the transaction ends, so two clicks cannot both act on it. */
-export async function lockProposal(workspaceId: string, userId: string, id: string, query: TxQuery): Promise<AgentProposal | null> {
+type TicketProposal = Extract<AgentProposal, { kind: "linear_ticket" }>;
+
+/** The pending proposal, held until the transaction ends, so two clicks cannot both act on it. A ticket is none of these, because Linear is never asked inside a transaction. */
+export async function lockProposal(workspaceId: string, userId: string, id: string, query: TxQuery): Promise<Exclude<AgentProposal, TicketProposal> | null> {
   const [row] = await query<ProposalRow>(
-    `SELECT p.id, p.turn_id, p.kind, p.input, p.status, p.result_id
+    `SELECT ${PROPOSAL}
        FROM agent_proposals p JOIN agent_threads t ON t.id = p.thread_id
-      WHERE ${READABLE} AND p.id = $3 FOR UPDATE OF p`,
+      WHERE ${READABLE} AND p.id = $3 AND p.kind <> 'linear_ticket' FOR UPDATE OF p`,
     [workspaceId, userId, id],
   );
-  return row ? toProposal(row) : null;
+  return row ? (toProposal(row) as Exclude<AgentProposal, TicketProposal>) : null;
 }
 
 export async function settleProposal(
@@ -204,6 +215,50 @@ export async function settleProposal(
     `UPDATE agent_proposals SET status = $3, result_id = $4, decided_by = $5, decided_at = now() WHERE id = $1 AND workspace_id = $2 AND status = 'pending'`,
     [args.id, args.workspaceId, args.status, args.resultId, args.userId],
   );
+}
+
+export interface SuggestedTicket {
+  proposal: TicketProposal;
+  /** The id that the ticket has in Linear, or will have. */
+  issueId: string;
+  /** Linear was asked to make it before, so it may be there. */
+  wasAsked: boolean;
+}
+
+/** Null when it is no ticket, or this person can't see it. */
+export async function readTicket(workspaceId: string, userId: string, id: string, query: QueryRows): Promise<SuggestedTicket | null> {
+  const [row] = await query<ProposalRow & { issue_id: string; asked_at: Date | null }>(
+    `SELECT ${PROPOSAL}, p.issue_id, p.asked_at
+       FROM agent_proposals p JOIN agent_threads t ON t.id = p.thread_id
+      WHERE ${READABLE} AND p.id = $3 AND p.kind = 'linear_ticket'`,
+    [workspaceId, userId, id],
+  );
+  return row ? { proposal: toProposal(row) as TicketProposal, issueId: row.issue_id, wasAsked: row.asked_at !== null } : null;
+}
+
+/** Written before Linear is asked, so that whoever comes after a lost answer looks first. False when it is not open any more. */
+export async function setTicketAsked(workspaceId: string, id: string, query: QueryRows): Promise<boolean> {
+  const rows = await query(`UPDATE agent_proposals SET asked_at = coalesce(asked_at, now()) WHERE id = $2 AND workspace_id = $1 AND status = 'pending' RETURNING id`, [workspaceId, id]);
+  return rows.length > 0;
+}
+
+/** Linear has the ticket. That also ends a suggestion which somebody dismissed while it was being made. */
+export async function setTicketMade(args: { workspaceId: string; userId: string; id: string; identifier: string; url: string | null }, query: QueryRows): Promise<void> {
+  await query(
+    `UPDATE agent_proposals SET status = 'approved', result_id = $3, result_url = $4, decided_by = $5, decided_at = now()
+      WHERE id = $2 AND workspace_id = $1 AND kind = 'linear_ticket' AND status <> 'approved'`,
+    [args.workspaceId, args.id, args.identifier, args.url, args.userId],
+  );
+}
+
+/** `isLookedFor`: Linear has just said that the ticket is not there. Without that, one that Linear was asked for stays open. */
+export async function dismissTicket(args: { workspaceId: string; userId: string; id: string; isLookedFor: boolean }, query: QueryRows): Promise<boolean> {
+  const rows = await query(
+    `UPDATE agent_proposals SET status = 'dismissed', decided_by = $3, decided_at = now()
+      WHERE id = $2 AND workspace_id = $1 AND kind = 'linear_ticket' AND status = 'pending' AND (asked_at IS NULL OR $4) RETURNING id`,
+    [args.workspaceId, args.id, args.userId, args.isLookedFor],
+  );
+  return rows.length > 0;
 }
 
 // ------------------------------------------------------------------- alerts

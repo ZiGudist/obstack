@@ -66,7 +66,8 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
   const [changed, setChanged] = useState(false);
   const [understood, setUnderstood] = useState(true);
   const [spoken, setSpoken] = useState("");
-  const [copied, setCopied] = useState(false);
+  /** What the copy button says after a click, for a moment. */
+  const [copied, setCopied] = useState<"Copied" | "The link is in the address bar" | null>(null);
   const list = useRef<HTMLUListElement>(null);
 
   const prices = useMemo(() => new Map(providers.flatMap((provider) => provider.models).map((model) => [model.name, model])), [providers]);
@@ -107,7 +108,7 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
 
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    const timer = setTimeout(() => setCopied(null), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
 
@@ -134,10 +135,11 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(`${location.origin}${location.pathname}?${address}`);
-      setCopied(true);
+      setCopied("Copied");
       setSpoken("Link copied.");
     } catch {
       history.replaceState(null, "", `?${address}`);
+      setCopied("The link is in the address bar");
       setSpoken("This browser did not let the page copy. The link is in the address bar.");
     }
   };
@@ -303,8 +305,8 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
             {models.length === MOST_MODELS ? `${MOST_MODELS} models at most` : "Add a model"}
           </button>
           <button type="button" onClick={copy} disabled={!address} className={`${BUTTON} disabled:opacity-50`}>
-            {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-ok" /> : <Link2 aria-hidden className="h-3.5 w-3.5" />}
-            {copied ? "Copied" : "Copy a link to this"}
+            {copied === "Copied" ? <Check aria-hidden className="h-3.5 w-3.5 text-ok" /> : <Link2 aria-hidden className="h-3.5 w-3.5" />}
+            {copied ?? "Copy a link to this"}
           </button>
         </div>
       </section>

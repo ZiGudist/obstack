@@ -7,8 +7,8 @@ import type { ModelPrice, Provider } from "./llm-cost";
  * embeds the same file and puts its prices on every call, so nothing here changes a price.
  *
  * The list is made to recognise a call, and a person wants to choose a model. So it has rows
- * nobody would look for: one model under five Bedrock ids, a dated version beside the name
- * without a date, and rows that only say "we have no price for this". `whyLeftOut` is the
+ * nobody would look for: one model under five Bedrock ids, a second name for the same
+ * thing, and rows that only say "we have no price for this". `whyLeftOut` is the
  * rule that takes those away. It goes by what a row says and never by a list of models, so
  * a model that gets a row tomorrow is on the page with the next build.
  */
@@ -42,18 +42,27 @@ const PROVIDERS: { name: string; page: string; family: RegExp }[] = [
 /** Many hosts sell these, each at a price of its own, and a row does not say which host's it has. */
 const PRICE_DEPENDS_ON_THE_HOST = /^(deepseek|mistral|llama)-/;
 
+/** The ending of a second name: a date (`-2024-05-13`, `-20250514`, `-0613`), or Anthropic's `-0`. */
+const SECOND_NAME = /-(\d{4}(-\d\d-\d\d)?|\d{8}|0)$/;
+
 /** Why a row is not on the page, or null for one that is. */
 export function whyLeftOut(row: Row): string | null {
   const { match } = row;
-  const samePriceAs = (other: Row | undefined) =>
-    other?.input_per_mtok === row.input_per_mtok && other?.output_per_mtok === row.output_per_mtok;
+  const first = byName.get(match.replace(SECOND_NAME, ""));
+  const isSecondName =
+    first !== undefined &&
+    first.match !== match &&
+    first.input_per_mtok === row.input_per_mtok &&
+    first.output_per_mtok === row.output_per_mtok &&
+    first.cache_read_per_mtok === row.cache_read_per_mtok &&
+    first.cache_write_per_mtok === row.cache_write_per_mtok;
 
   if (row.unpriced) return "we have no price for it";
   if (rows.some((other) => match.endsWith(`.${other.match}`))) return "a cloud's name for a model on the list";
   if (!row.output_per_mtok) return "it writes no text";
   if (/-tts(-|$)/.test(match)) return "it speaks, and its output is sound";
-  if (/-\d{4}(-|$)/.test(match)) return "a dated version";
-  if (match.endsWith("-0") && samePriceAs(byName.get(match.slice(0, -2)))) return "another name for a model on the list";
+  // A version with a price of its own stays: under the other name it would show a wrong one.
+  if (isSecondName) return "another name for a model on the list";
   if (PRICE_DEPENDS_ON_THE_HOST.test(match)) return "its price depends on the host";
   if (!PROVIDERS.some(({ family }) => family.test(match))) return "we don't know who sells it";
   return null;

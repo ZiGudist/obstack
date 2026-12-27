@@ -124,8 +124,9 @@ export default function LlmCostCalculatorPage() {
           <LlmPriceTable providers={PRICED_MODELS} />
           <div className="mt-4 max-w-[70ch] text-[13.5px] leading-relaxed text-mid [&>p]:mt-2">
             <p>
-              A name is the start of the model&apos;s name in the API. An ending that changes no price, such as a date, is
-              left off. The list also has older models with their last known price, and some of them can no longer be called.
+              A name stands for the model and its dated versions. A version that costs something else has a line of its own,
+              or none if we have no price for it. The list also has older models with their last known price, and some of
+              them can no longer be called.
             </p>
             <p>
               Not here: models for speech, images and embeddings, models we have no price for, and those of DeepSeek, Mistral

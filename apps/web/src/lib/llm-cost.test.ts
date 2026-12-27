@@ -78,11 +78,24 @@ test("a row that is not on the page is left out for a reason", () => {
   assert.equal(why("us.anthropic.claude-opus-5"), "a cloud's name for a model on the list");
   assert.equal(why("text-embedding-3-small"), "it writes no text");
   assert.equal(why("gemini-2.5-pro-preview-tts"), "it speaks, and its output is sound");
-  assert.equal(why("gpt-4o-2024-05-13"), "a dated version");
   assert.equal(why("claude-opus-4-0"), "another name for a model on the list");
   assert.equal(why("llama-3.1-8b"), "its price depends on the host");
+  // A date is a second name only while it changes no price.
+  for (const dated of ["gpt-4o-2024-11-20", "gpt-4o-20241120", "gpt-4o-1120"]) {
+    assert.equal(whyLeftOut({ ...rowOf.get("gpt-4o")!, match: dated }), "another name for a model on the list", dated);
+    assert.equal(whyLeftOut({ ...rowOf.get("gpt-4o")!, match: dated, cache_read_per_mtok: 9 }), null, dated);
+  }
+  assert.equal(why("gpt-4o-2024-05-13"), null);
   // A version is not a date, and these are models of their own.
   for (const match of ["gpt-4o", "gpt-4-32k", "claude-opus-4-5", "gemini-3.1-flash-lite"]) assert.equal(why(match), null, match);
+});
+
+test("a dated version that is not on the page costs what the name on the page costs", () => {
+  for (const row of list.prices.filter((row) => !row.unpriced && !names.includes(row.match) && /^(gpt-|o\d|claude-|gemini-)/.test(row.match))) {
+    if (!row.output_per_mtok || row.match.includes("-tts")) continue;
+    const stands = shown.filter(({ name }) => row.match.startsWith(name)).sort((a, b) => b.name.length - a.name.length)[0];
+    assert.deepEqual([stands?.input, stands?.output, stands?.read], [row.input_per_mtok, row.output_per_mtok, row.cache_read_per_mtok], row.match);
+  }
 });
 
 test("what the page says about the list is so", () => {

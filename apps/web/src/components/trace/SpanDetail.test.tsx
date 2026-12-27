@@ -51,6 +51,16 @@ test("no attribute's value is cut off, and a long one can be opened", () => {
   }
 });
 
+test("a model call that came without its texts says so, and one that has either shows both", () => {
+  const texts = (prompt: string, completion: string) => {
+    const seen = elements(SpanDetail({ span: { ...span({}), llm: { model: "m", prompt, completion } }, range: "24h" })).map((e) => e.props.children).flat();
+    return [seen.includes("No prompt or answer came with this call."), seen.filter((text) => text === "(empty)").length, seen.includes("prompt")];
+  };
+  assert.deepEqual(texts("", ""), [true, 0, false]);
+  assert.deepEqual(texts("Hello", ""), [false, 1, true]);
+  assert.deepEqual(texts("Hello", "Hi"), [false, 0, true]);
+});
+
 test("each attribute of a span leads to the traces that carry the same value, unless no address can hold it", () => {
   const attrs = { "user.id": "42", "db.rows": 12, "input.value": "x".repeat(600), empty: "", lines: "a\nb" };
   const links = (node: ReactNode) => elements(node).flatMap((e) => (typeof e.props.href === "string" ? [[e.props["aria-label"], e.props.href, e.props.prefetch]] : []));

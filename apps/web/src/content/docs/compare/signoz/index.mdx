@@ -1,0 +1,99 @@
+export const frontmatter = {
+  title: "obstack and SigNoz",
+  searchTitle: "obstack vs SigNoz: differences and when to use each",
+  description: "SigNoz does more and is far more mature. obstack is smaller, can run on Postgres alone and has a free hosted plan. Checked on SigNoz's own pages.",
+};
+
+# obstack vs SigNoz
+
+These two are close. Both are open source, both take traces, logs and metrics over
+OpenTelemetry, and both show AI agents beside the services they call. SigNoz is older and
+does more: choose it for query languages, dashboards, alerts in many places, long history
+or a lot of data. Choose obstack for something small: an install that can run on Postgres
+alone, or a hosted plan that is free.
+
+*We make obstack. Everything about SigNoz here was checked on SigNoz's own pages on
+2026-12-27. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | SigNoz | obstack |
+|---|---|---|
+| Licence | [MIT](https://github.com/SigNoz/signoz/blob/main/LICENSE), except its enterprise folders, which need [a paid licence](https://github.com/SigNoz/signoz/blob/main/ee/LICENSE) in production | AGPL-3.0 for the core, Apache-2.0 for the SDKs. The `ee` folders need [a paid licence](https://github.com/ZiGudist/obstack/blob/master/LICENSING.md) in production here too |
+| What you run | [SigNoz, a collector, ClickHouse, ClickHouse Keeper and Postgres](https://signoz.io/docs/install/docker/), with at least 4 GB of memory. ClickHouse [is always needed](https://signoz.io/docs/manage/administrator-guide/configuration/relational-database/) | web, ingest, Postgres, and [ClickHouse unless you leave it out](/docs/guides/opentelemetry-postgres), with [at least 3 GB](/docs/self-hosting/install) |
+| OpenTelemetry | traces, logs and metrics, [over HTTP and gRPC](https://signoz.io/docs/ingestion/self-hosted/overview/) | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
+| Asking questions | a query builder, [PromQL](https://signoz.io/docs/userguide/write-a-prom-query-with-new-format/) for metrics, and [ClickHouse SQL](https://signoz.io/docs/userguide/writing-clickhouse-traces-query/) | filters and text search. No query language |
+| Dashboards | [many kinds of panel](https://signoz.io/docs/dashboards/panel-types/), maps and heatmaps among them, and [ready-made ones](https://signoz.io/docs/dashboards/dashboard-templates/overview/) | four kinds: a chart over time, one number, a top list and a table |
+| AI agents | [tokens, cost, latency, errors and tool calls](https://signoz.io/docs/ai-observability/), and a run [read as a conversation](https://signoz.io/docs/ai-observability-thread-view/) | prompts, steps, tool calls, tokens and cost, on the same trace as the rest |
+| Prices of the models | known in its cloud. On your own server [you add them, or run a script](https://signoz.io/docs/ai-observability-model-pricing/) that copies them from OpenRouter | [a list](/docs/guides/llm-cost-per-request) comes with it, also on your own server. A model that is newer than the list shows as unpriced |
+| Evaluations and prompt versions | ["via integrations"](https://signoz.io/observability-for-ai-native-companies/) | no |
+| Service levels and incidents | we found no page for either. [A formula](https://signoz.io/docs/querying/multi-query-analysis/) can show how many requests met a target | both are built in |
+| Alerts | on [metrics, logs, traces, exceptions and anomalies](https://signoz.io/docs/alerts-management/alert-types/), to [Slack, PagerDuty, Opsgenie, Microsoft Teams, email or a webhook](https://signoz.io/docs/setup-alerts-notification/) | on the error rate, latency, metrics, log lines and data that stops, to Slack or a webhook |
+| Single sign-on | [Google in every edition](https://signoz.io/docs/manage/administrator-guide/sso/overview/), SAML and OIDC in its cloud and Enterprise | no |
+| An AI that looks into a problem | [Noz](https://signoz.io/docs/ai/noz/), in its cloud | [an agent](/docs/agent) on your own server, with your own key. On the hosted version it is not connected yet |
+| MCP server | [reads and writes](https://signoz.io/docs/ai/signoz-mcp-server/) | [reads only](/docs/mcp), except for creating an ingest key |
+| How long data is kept | [up to a year](https://signoz.io/docs/userguide/retention-period/) in its cloud, and metrics for 13 months. On your own server you choose | [up to 90 days](/docs/retention) on your own server, 30 on the hosted version |
+| Hosted, free | [a trial of 30 days](https://signoz.io/) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$49 a month, which is also the first $49 of what you send](https://signoz.io/pricing/) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
+
+The two hosted plans count different things:
+
+- **Traces and logs.** SigNoz counts their size: [$0.40 for each GB](https://signoz.io/pricing/)
+  that it keeps for 30 days, so $49 is about 120 GB. obstack counts spans and log lines, and
+  takes 1,000,000. Each would have to be about 120 KB before that is as much. For a lot of
+  traces or logs, SigNoz costs less.
+- **Metrics.** SigNoz counts samples. In [its own example](https://signoz.io/pricing/), 10,000
+  series sent every 30 seconds cost $86.40 a month. obstack counts series, and $49 includes
+  25,000. It keeps less of each: [one value a minute](/docs/retention#metrics-by-the-minute-for-7-days),
+  and after 7 days one for every 15 minutes.
+- **When you send more.** SigNoz [charges the same prices](https://signoz.io/pricing/) for what
+  is above the $49, and you can [set limits](https://signoz.io/docs/cost-control/ingestion-limits/).
+  obstack's price stays the same, but past the limit it keeps only
+  [one trace in ten](/docs/billing-and-plans) until the month ends.
+
+## Choose SigNoz when
+
+- you send many gigabytes, or want to keep them for longer than 90 days;
+- you have more than 25,000 active metric series. obstack stops there, also on your own
+  server, and at 50,000 on its largest plan;
+- a filter is not enough, and you want PromQL, SQL or
+  [a formula over two metrics](https://signoz.io/docs/querying/multi-query-analysis/);
+- you want dashboards made to measure;
+- alerts must reach email, PagerDuty or Microsoft Teams;
+- you need single sign-on, [roles that you define](https://signoz.io/docs/manage/administrator-guide/iam/roles/),
+  [SOC 2](https://signoz.io/pricing/) or an [audit log](https://signoz.io/docs/audit-logs/overview/),
+  which is in its cloud and its Enterprise edition. obstack has none of these;
+- you want an MIT licence, which asks less of you than AGPL does.
+
+It is also far more mature. SigNoz has had
+[releases since May 2021](https://github.com/SigNoz/signoz/releases/tag/0.2.0), and obstack
+became public in December 2026. Some basics are still missing in obstack: a forgotten
+password [can't be reset](/docs/what-obstack-does-not-do), and new log lines do not appear
+by themselves, as they can [in SigNoz](https://signoz.io/pricing/). If you choose for a whole
+company, start with SigNoz.
+
+## Choose obstack when
+
+- you have a few services, and want as little as possible to run: with Postgres alone it is
+  [three containers, and quick up to a few million spans and log lines](/docs/guides/opentelemetry-postgres);
+- your project is small, and a free hosted plan with 7 days of history is enough;
+- you want a hosted price that does not depend on how much you send;
+- you want the cost of each model call on your own server from the first day;
+- you want service levels and incidents ready made, in the same tool.
+
+A trace that joins the request, the model call, the logs and the pod is no reason to prefer
+either: [SigNoz has it](https://signoz.io/docs/userguide/span-details/) too.
+
+## Try both
+
+Both take standard OpenTelemetry, so your code does not tie you to one. Run an OpenTelemetry
+Collector with one exporter for each, and compare them with your own data. The
+[quickstart](/docs/quickstart#send-your-first-trace) has the settings for obstack.
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [Run obstack yourself](/docs/self-hosting/install)
+- [obstack and Grafana](/docs/compare/grafana), [Datadog](/docs/compare/datadog)
+  or [Langfuse](/docs/compare/langfuse)

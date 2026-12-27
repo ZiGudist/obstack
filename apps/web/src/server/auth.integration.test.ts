@@ -425,7 +425,7 @@ test("D120 owner pin: a member-role row in a second org with an OLDER workspace 
     );
     assert.ok(order.sorts_first, "the fixture must sort first by id to be a probe");
     assert.equal(
-      (await resolveSessionContext(stranger.userId, queryRows)).workspaceId,
+      (await resolveSessionContext(stranger.userId, queryRows))?.workspaceId,
       stranger.workspaceId,
     );
   });

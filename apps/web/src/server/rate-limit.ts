@@ -37,7 +37,16 @@ import type { QueryRows } from "@/server/postgres";
  * never absent on that path — the session gate runs first — so the fail-open
  * branch is unreachable for them too.
  */
-export type RateLimitAction = "signup" | "login" | "mcp" | "password" | "email";
+export type RateLimitAction =
+  | "signup"
+  | "login"
+  | "mcp"
+  | "password"
+  | "email"
+  | "company-login"
+  | "company-callback"
+  | "company-setup"
+  | "members";
 
 type Policy = { max: number; windowMs: number };
 
@@ -47,6 +56,13 @@ const POLICIES: Record<RateLimitAction, Policy> = {
   mcp: { max: MCP_RATE_LIMIT.max, windowMs: MCP_RATE_LIMIT.windowMs },
   password: { max: 5, windowMs: 10 * 60 * 1000 },
   email: { max: 5, windowMs: 60 * 60 * 1000 },
+  // By address, as `login` is, but nothing secret is tried here, only the way to a provider and
+  // back. A whole company comes from one address, and all of it signs in again every morning.
+  "company-login": { max: 100, windowMs: 10 * 60 * 1000 },
+  "company-callback": { max: 100, windowMs: 10 * 60 * 1000 },
+  // By user. Each of these makes this server ask another one, or takes somebody out.
+  "company-setup": { max: 30, windowMs: 10 * 60 * 1000 },
+  members: { max: 30, windowMs: 10 * 60 * 1000 },
 };
 
 /**

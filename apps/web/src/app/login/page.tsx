@@ -9,7 +9,8 @@ import { noAccountYet } from "@/server/account";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
-import { logIn } from "./actions";
+import { ssoOn } from "@/server/sso/switch";
+import { logIn, signInWithCompany } from "./actions";
 import { loginErrorMessage } from "./errors";
 
 export const metadata: Metadata = { title: "Sign in — obstack" };
@@ -165,6 +166,13 @@ export default async function LoginPage({
           >
             Sign in
           </button>
+          {/* The same form, because it asks for the same address. No password is needed here,
+              so the browser must not ask for one. */}
+          {ssoOn() && (
+            <button type="submit" formAction={signInWithCompany} formNoValidate className={POINTER}>
+              Sign in with your company
+            </button>
+          )}
         </form>
 
         <p className="mt-6 text-[13.5px] text-mid">

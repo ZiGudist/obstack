@@ -10,6 +10,7 @@ import { listMemberships, listOwnSessions, readAccount } from "@/server/account"
 import { listAvatarEtags } from "@/server/avatars";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
+import { waysToSignIn } from "@/server/sso/store";
 import { accountFeedback } from "./errors";
 
 export const metadata: Metadata = { title: "Account — obstack" };
@@ -101,9 +102,10 @@ export default async function AccountPage({
   const account = await readAccount(requestHeaders);
   if (!account) redirect("/login");
 
-  const [sessions, memberships, avatars] = await Promise.all([
+  const [sessions, memberships, ways, avatars] = await Promise.all([
     listOwnSessions(account.userId, queryRows),
     listMemberships(account.userId, queryRows),
+    waysToSignIn(account.userId, queryRows),
     listAvatarEtags([account.userId], queryRows),
   ]);
   const avatarEtag = avatars.get(account.userId);
@@ -131,6 +133,7 @@ export default async function AccountPage({
         email: account.email,
         memberSince: asDay(account.createdAt),
         avatar: avatarEtag ? avatarPath(account.userId, avatarEtag) : null,
+        ...ways,
       }}
       sessions={sessionViews}
       memberships={membershipViews}

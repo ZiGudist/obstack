@@ -22,13 +22,12 @@ import { demoSuggestions } from "@/mock/agent";
 import { usage as mockUsage } from "@/mock/workspace";
 import { agentMode } from "@/server/agent/provider";
 import { dataMode } from "@/server/data";
-import { getAuth } from "@/server/auth";
 import { listAvatarEtags } from "@/server/avatars";
 import { forWorkspace } from "@/server/clickhouse";
 import { fixesOn } from "@/server/fixes/switch";
 import { queryRows } from "@/server/postgres";
 import { sentTraces } from "@/server/queries/overview";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, getSignedIn } from "@/server/session";
 import { getUsage, nextPlan, resetsOn } from "@/server/usage";
 import { listWorkspaceChoices } from "@/server/workspaces";
 
@@ -90,7 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // (D114), so the one line of chrome that names a person reads the user
   // record beside it rather than a second copy of it living in the context.
   const user = session
-    ? (await getAuth().api.getSession({ headers: await headers() }))?.user
+    ? (await getSignedIn(await headers()))?.user
     : null;
   // The live-mode guard (D114): no session, no shell — and no page below it
   // either. It has to be a redirect rather than a hidden tree, because a

@@ -37,6 +37,8 @@ export const ACCOUNT_ERRORS = {
   "email-invalid": "That email address isn't valid. Use a full address like you@example.com.",
   "email-same": "That's already the address on this account.",
   "email-taken": "That email already has an account. Sign in with it, or choose another address.",
+  "email-company":
+    "Only a company's own sign-in can give that address, or change it. Your address stays as it was.",
   "email-rate-limited": "Too many email changes for this account. Try again later.",
   "password-missing": "Enter your current password, and the new one twice.",
   "password-mismatch": "The two new passwords don't match. Type the new one twice, the same way.",
@@ -47,6 +49,10 @@ export const ACCOUNT_ERRORS = {
   "password-rate-limited": "Too many password attempts for this account. Try again later.",
   "session-not-found":
     "That session isn't one of this account's, or it has already ended. Reload the page to see the current list.",
+  "organization-company": "You sign in with your company, so an owner has to remove you.",
+  "organization-owner": "You're the only owner there. An organization always has one.",
+  "organization-not-found": "You aren't a member there any more.",
+  "organization-rate-limited": "Too many tries. Wait ten minutes and try again.",
   "avatar-missing": "Choose a picture to upload — a PNG, JPEG or WebP.",
   "avatar-too-large": `That picture is too large. Use one under ${Math.floor(AVATAR_MAX_BYTES / 1024)} KB.`,
   "avatar-not-image": "That file isn't a PNG, JPEG or WebP image.",
@@ -70,6 +76,7 @@ export const ACCOUNT_NOTICES = {
   sessions: "Every other session is signed out.",
   avatar: "Your picture is updated.",
   "avatar-removed": "Your picture is removed. Your initials show instead.",
+  "organization-left": "You left the organization. An owner there can invite you again.",
 } as const;
 
 export type AccountNoticeCode = keyof typeof ACCOUNT_NOTICES;
@@ -116,6 +123,7 @@ export function sectionOf(code: string): AccountSection {
   const word = code.split("-")[0];
   if (word === "name" || word === "email" || word === "password" || word === "avatar") return word;
   if (word === "session" || word === "sessions") return "sessions";
+  if (word === "organization") return "organizations";
   return "account";
 }
 
@@ -150,8 +158,9 @@ export function accountFeedback(params: {
  * a `"use server"` module may export nothing but async functions and a mapping
  * trapped there cannot be tested at all (D133).
  *
- * Two families reach it. Our own four — `EmailTaken` and `UnknownSession`
- * (`server/account.ts`), `AvatarTooLarge` and `AvatarNotImage`
+ * Two families reach it. Our own six — `EmailTaken` and `UnknownSession`
+ * (`server/account.ts`), `CompanyAddress` (`server/sso/rules.ts`), `MemberRefusal`
+ * (`server/members.ts`), `AvatarTooLarge` and `AvatarNotImage`
  * (`server/avatars.ts`) — matched by `name`, like the `APIError` check, so no
  * error class is imported to be matched against. And better-auth's `APIError`,
  * whose machine-readable `body.code` is what the arms read:
@@ -159,8 +168,8 @@ export function accountFeedback(params: {
  * - `INVALID_PASSWORD`, `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG` are
  *   `/change-password`'s three refusals a person can act on
  *   (`routes/update-user.mjs`); `CREDENTIAL_ACCOUNT_NOT_FOUND` is deliberately
- *   generic — every account here has a password, so it names nothing a reader
- *   can do differently.
+ *   generic — the page offers no password form to an account without one, so it
+ *   names nothing a reader can do differently.
  * - `VALIDATION_ERROR` with the `[body.newEmail]` prefix is `/change-email`'s
  *   body schema refusing a malformed address (MEASURED at 1.7.31 with this
  *   config: it fires before the session middleware, and the field is named
@@ -177,6 +186,17 @@ export function accountFeedback(params: {
 export function accountErrorCode(error: unknown): AccountErrorCode {
   const named = error as { name?: string; body?: { code?: string; message?: string } } | null;
   if (named?.name === "EmailTaken") return "email-taken";
+  if (named?.name === "CompanyAddress") return "email-company";
+  if (named?.name === "MemberRefusal") {
+    switch ((error as { problem?: string }).problem) {
+      case "company-account":
+        return "organization-company";
+      case "last-owner":
+        return "organization-owner";
+      case "not-a-member":
+        return "organization-not-found";
+    }
+  }
   if (named?.name === "UnknownSession") return "session-not-found";
   // `server/avatars.ts`'s two refusals (D718): the store's CHECKs stated as classes.
   if (named?.name === "AvatarTooLarge") return "avatar-too-large";

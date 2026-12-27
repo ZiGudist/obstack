@@ -499,7 +499,7 @@ test("D717: a choice moves the session to a workspace the person belongs to, and
 
   await t.test("switching back to the owned workspace is an ordinary switch", async () => {
     await setActiveWorkspace(gina.userId, gina.workspaceId, queryRows);
-    assert.equal((await resolveSessionContext(gina.userId, queryRows)).workspaceId, gina.workspaceId);
+    assert.equal((await resolveSessionContext(gina.userId, queryRows))?.workspaceId, gina.workspaceId);
   });
 });
 

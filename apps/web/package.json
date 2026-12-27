@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.117.1",
+    "@better-auth/sso": "1.7.31",
     "@clickhouse/client": "^1.23.1",
     "@mdx-js/loader": "3.1.1",
     "@mdx-js/react": "3.1.1",

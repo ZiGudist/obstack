@@ -35,7 +35,7 @@ test("both links under a paid plan on /pricing lead to the upgrade, which is the
   assert.deepEqual(asked.map(([, form]) => form), ["/signup", "/login"]);
   for (const [, , name] of asked) assert.ok(afterSignIn(name), `/pricing asks for "${name}", which is not on the list`);
 
-  assert.match(source("app/app/settings/page.tsx"), /billingAsked: params\.tab === "billing"/);
+  assert.match(source("app/app/settings/page.tsx"), /asked: params\.tab === "billing" \? "Billing & usage"/);
   const suite = source("components/settings/SettingsSuite.tsx");
   const live = suite.slice(suite.indexOf("function LiveBillingTab("));
   assert.ok(live.indexOf('title="change plan"') < live.indexOf('title="usage this period"'), "the meters push the button off the screen");

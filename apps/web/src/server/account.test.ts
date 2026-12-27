@@ -124,6 +124,7 @@ test("D712: a code lands in the section its first word names, and the generic me
     "email-invalid": "email",
     "email-same": "email",
     "email-taken": "email",
+    "email-company": "email",
     "email-rate-limited": "email",
     "password-missing": "password",
     "password-mismatch": "password",
@@ -133,6 +134,10 @@ test("D712: a code lands in the section its first word names, and the generic me
     "password-long": "password",
     "password-rate-limited": "password",
     "session-not-found": "sessions",
+    "organization-company": "organizations",
+    "organization-owner": "organizations",
+    "organization-not-found": "organizations",
+    "organization-rate-limited": "organizations",
     "avatar-missing": "avatar",
     "avatar-too-large": "avatar",
     "avatar-not-image": "avatar",
@@ -147,6 +152,7 @@ test("D712: a code lands in the section its first word names, and the generic me
     sessions: "sessions",
     avatar: "avatar",
     "avatar-removed": "avatar",
+    "organization-left": "organizations",
   };
   for (const [code, section] of Object.entries(expectedErrorSections)) {
     assert.equal(sectionOf(code), section, code);

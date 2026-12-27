@@ -1,5 +1,9 @@
 import { toNextJsHandler } from "better-auth/next-js";
+import { answerCallback } from "@/ee/sso";
 import { getAuth } from "@/server/auth";
+import { queryRows } from "@/server/postgres";
+import { checkRateLimit, getClientIp } from "@/server/rate-limit";
+import { ssoOn } from "@/server/sso/switch";
 
 /**
  * better-auth mounts 52 endpoints under this segment at 1.7.31 — sign-up, org
@@ -22,6 +26,11 @@ import { getAuth } from "@/server/auth";
  * real pending invitation, and zero row deltas, in
  * `server/invites.integration.test.ts`, against bodies the same file proves are
  * live ammunition by firing them with the guard bypassed.
+ *
+ * With `OBSTACK_SSO=on` there is a third door, and it opens for GET only: the
+ * address that a company's provider sends people back to. The plugin behind it
+ * mounts thirteen more endpoints, for registering providers and for SAML, and
+ * they stay shut like the rest.
  */
 const ALLOWED_ENDPOINTS = new Set(["get-session", "sign-out"]);
 
@@ -57,6 +66,16 @@ export function isAllowedEndpoint(url: string): boolean {
 }
 
 /**
+ * The organization whose provider sends somebody back here, or null for every
+ * other request. Matched as it is written, with no decoding and no other
+ * spelling: a provider sends people to the exact address it was given.
+ */
+export function companyCallback(url: string): string | null {
+  if (!ssoOn()) return null;
+  return /^\/api\/auth\/sso\/callback\/([A-Za-z0-9]{1,64})$/.exec(new URL(url).pathname)?.[1] ?? null;
+}
+
+/**
  * The handler is resolved per request rather than at module load so that a
  * mock-mode build, which has no Postgres and no secret, still compiles this
  * route (D114) — and so that a refused request never constructs it at all,
@@ -66,6 +85,12 @@ export function isAllowedEndpoint(url: string): boolean {
 const handler = toNextJsHandler((request: Request) => getAuth().handler(request));
 
 export async function GET(request: Request): Promise<Response> {
+  const orgId = companyCallback(request.url);
+  if (orgId) {
+    const { allowed } = await checkRateLimit("company-callback", await getClientIp(), queryRows);
+    if (!allowed) return new Response(null, { status: 303, headers: { location: "/login?error=rate_limited" } });
+    return answerCallback(getAuth(), orgId, request);
+  }
   if (!isAllowedEndpoint(request.url)) return Response.json(REFUSAL, { status: 404 });
   return handler.GET(request);
 }

@@ -1,4 +1,5 @@
 import { RateLimitedError } from "@/server/rate-limit";
+import { CompanySignInRequired } from "@/server/sso/rules";
 
 /**
  * The closed vocabulary of `/signup?error=` (D121). The action emits a CODE and
@@ -25,6 +26,7 @@ export const SIGNUP_ERRORS = {
   "password-short": "That password is too short. Use at least 8 characters.",
   "password-long": "That password is too long. Use at most 128 characters.",
   rate_limited: "Too many attempts from this address. Try again later.",
+  "company-required": "People with that address sign in with their company. Go to Sign in, enter the address and choose “Sign in with your company”.",
   "signup-failed": "Signup failed. Nothing was created — please try again.",
 } as const;
 
@@ -68,6 +70,7 @@ export function signupErrorCode(error: unknown): SignupErrorCode {
   // better-auth's `signUpEmail` is ever reached — checked first and by
   // `instanceof` because this class is never anything but our own throw.
   if (error instanceof RateLimitedError) return "rate_limited";
+  if (error instanceof CompanySignInRequired) return "company-required";
 
   const api = error as { name?: string; body?: { code?: string; message?: string } } | null;
   if (api?.name === "APIError") {

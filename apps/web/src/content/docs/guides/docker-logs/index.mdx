@@ -100,7 +100,8 @@ arrives, read `docker logs obstack-docker-logs`:
 - **Service**: the container's name.
 - **Level**: read from the line where the line states one, such as `level=error`,
   `"level":"error"` or `ERROR`. All others are kept as info.
-- **Time**: the last hour, 6 hours or 24 hours.
+- **Time**: from the last hour to as far back as [your workspace keeps its
+  data](/docs/retention#how-far-back-you-can-look).
 
 Save a search as a view to open it again. Click a line to see all of it, with the
 machine and the stream it came from.

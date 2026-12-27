@@ -3,10 +3,8 @@ import { offeredRanges, readServerRange, serverNameFrom } from "@/lib/server-his
 import { windowSpan } from "@/lib/server-words";
 import { alertEvents, alertRules } from "@/mock/intelligence";
 import { serverPage } from "@/mock/servers";
+import { SAMPLE_DAYS } from "@/mock/workspace";
 import { ServerView, UnknownServer } from "./ServerView";
-
-/** The days the demo's servers have: enough for every range. */
-const SAMPLE_DAYS = 30;
 
 /** The demo's page of one server: the live page's own component, over a sample server (`mock/servers.ts`). */
 export async function ServerMock({

@@ -1,5 +1,6 @@
 import { between, hexId, mulberry32, pick } from "./rand";
 import type { K8sEvent, LogRecord, Span, Trace } from "@/lib/types";
+import { SAMPLE_DAYS } from "./workspace";
 
 /** Fixed anchor so SSR and client render identically. */
 export const NOW = Date.parse("2026-08-09T13:40:00.000Z");
@@ -602,15 +603,21 @@ const makers: Record<Shape, typeof makePlainTrace> = {
   worker: makeWorkerTrace,
 };
 
-export function generateTraces(count: number): Trace[] {
-  const rng = mulberry32(20260809);
+const HOUR_MS = 3_600_000;
+
+/** Spread over the last ~6 hours, denser recently. */
+const lately = (rng: () => number) => Math.pow(rng(), 1.6) * 6 * HOUR_MS;
+
+/** Spread over the rest of what the demo keeps, from a day ago on. */
+export const beforeToday = (rng: () => number) => 24 * HOUR_MS + rng() * (SAMPLE_DAYS - 1) * 24 * HOUR_MS;
+
+export function generateTraces(count: number, seed = 20260809, age = lately): Trace[] {
+  const rng = mulberry32(seed);
   const out: Trace[] = [];
   for (let i = 0; i < count; i++) {
     const route = weightedRoute(rng);
     const id = hexId(rng, 16);
-    // spread over the last ~6 hours, denser recently
-    const ageMs = Math.pow(rng(), 1.6) * 6 * 3600_000;
-    const startedAt = NOW - ageMs;
+    const startedAt = NOW - age(rng);
     out.push(makers[route.shape](rng, id, route, startedAt));
   }
   return out.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));

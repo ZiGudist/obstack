@@ -66,6 +66,7 @@ const RENDER_ORDER = [
   "2026-12-27-sessions",
   "2026-12-27-nginx-mysql-and-the-journal",
   "2026-12-27-more-framework-guides",
+  "2026-12-27-look-back",
   "2026-12-27-long-prompts-cost-more",
   "2026-12-27-llm-cost-calculator",
   "2026-12-27-horus-refused-changes",

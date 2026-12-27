@@ -25,17 +25,10 @@
 import type { SavedViewFilters } from "@/server/saved-views";
 import type { Severity } from "@/lib/types";
 import type { LogFilter } from "@/server/data";
+import { lookBackMs, readLookBack, type LookBack } from "./look-back";
 
 /** The surface these parameters belong to; every link and navigation goes here. */
 export const LOGS_PATH = "/app/logs";
-
-/**
- * The time ranges the bar offers, in hours back from the reference clock (D50 —
- * the clock is per mode and belongs to the facade, not to this module).
- */
-export const LOG_RANGE_HOURS = { "1h": 1, "6h": 6, "24h": 24 } as const;
-
-export type LogRange = keyof typeof LOG_RANGE_HOURS;
 
 /**
  * The one product-wide default (D50), stated here as a label because the header
@@ -43,11 +36,7 @@ export type LogRange = keyof typeof LOG_RANGE_HOURS;
  * `DEFAULT_TRACE_RANGE_MS` so the label and the query can never mean different
  * windows, and so the two surfaces cannot drift into separate "6h"s.
  */
-export const DEFAULT_LOG_RANGE: LogRange = "6h";
-
-export function logRangeMs(range: LogRange): number {
-  return LOG_RANGE_HOURS[range] * 3_600_000;
-}
+export const DEFAULT_LOG_RANGE: LookBack = "6h";
 
 /**
  * The severity floor vocabulary, weakest first — the index in this array IS the
@@ -79,7 +68,8 @@ export interface LogsFilters {
   /** The sender's `host.name`, a server's or a device's. A server's row on Infrastructure leads here with it. */
   host: string;
   onTrace: boolean;
-  range: LogRange;
+  /** Back from the reference clock (D50). The page shortens it to what the workspace keeps. */
+  range: LookBack;
   /** Takes the place of `range`. The bar can leave it, and only a link sets it. */
   span: LogSpan | null;
 }
@@ -103,8 +93,8 @@ function one(value: UrlParam): string {
   return ((Array.isArray(value) ? value[0] : value) ?? "").trim();
 }
 
-/** The longest window there is to ask for, which holds for a link as for the bar. */
-export const MAX_SPAN_MS = logRangeMs("24h");
+/** The longest window a link can ask for. */
+export const MAX_SPAN_MS = lookBackMs("30d");
 
 /** Times from here on are outside what a store can hold. */
 const LAST_MS = Date.UTC(2200, 0);
@@ -118,9 +108,12 @@ function parseSpan(from: string, to: string): LogSpan | null {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** "24 Dec". */
+export const utcDay = (ms: number): string => `${new Date(ms).getUTCDate()} ${MONTHS[new Date(ms).getUTCMonth()]}`;
+
 /** "24 Dec, 20:55 to 21:00 UTC". A window that ends on another day than it starts names both. */
 export function spanLabel({ fromMs, toMs }: LogSpan): string {
-  const day = (ms: number) => `${new Date(ms).getUTCDate()} ${MONTHS[new Date(ms).getUTCMonth()]}, `;
+  const day = (ms: number) => `${utcDay(ms)}, `;
   const minute = (ms: number) => new Date(ms).toISOString().slice(11, 16);
   return `${day(fromMs)}${minute(fromMs)} to ${day(toMs) === day(fromMs) ? "" : day(toMs)}${minute(toMs)} UTC`;
 }
@@ -129,17 +122,11 @@ export function spanLabel({ fromMs, toMs }: LogSpan): string {
  * A URL's parameters as the bar's filter set. Every unparseable or absent value
  * falls back to `EMPTY_LOGS_FILTERS`, so a hand-typed link can be wrong but
  * never renders a broken bar — and never reaches the query layer as a broken
- * bound.
- *
- * `Object.hasOwn`, never `range in LOG_RANGE_HOURS`: `in` walks the prototype
- * chain, so `?range=toString` resolved to `Function.prototype.toString`, made
- * the window `NaN` and 500'd the route in live mode (silently emptied it in
- * mock) instead of falling back to the default. Same reason severity is checked
- * against the array's contents rather than a lookup.
+ * bound. Severity is checked against the array's contents: a lookup in an object
+ * also finds `toString`.
  */
 export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
   const sev = one(params.sev);
-  const range = one(params.range);
   return {
     q: one(params.q),
     sev: SEVERITY_ORDER.includes(sev as Severity) ? (sev as Severity) : DEFAULT_LOG_SEVERITY,
@@ -148,7 +135,7 @@ export function parseLogsUrl(params: Record<string, UrlParam>): LogsFilters {
     pod: one(params.pod),
     host: one(params.host),
     onTrace: one(params.onTrace) === "1",
-    range: Object.hasOwn(LOG_RANGE_HOURS, range) ? (range as LogRange) : DEFAULT_LOG_RANGE,
+    range: readLookBack(one(params.range)) ?? DEFAULT_LOG_RANGE,
     span: parseSpan(one(params.from), one(params.to)),
   };
 }
@@ -216,7 +203,7 @@ export function toLogFilter(filters: LogsFilters): LogFilter {
     pod: filters.pod,
     host: filters.host,
     onTraceOnly: filters.onTrace,
-    rangeMs: logRangeMs(filters.range),
+    rangeMs: lookBackMs(filters.range),
     span: filters.span ?? undefined,
   };
 }

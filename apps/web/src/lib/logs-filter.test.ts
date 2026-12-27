@@ -9,9 +9,7 @@ import {
   DEFAULT_LOG_RANGE,
   DEFAULT_LOG_SEVERITY,
   EMPTY_LOGS_FILTERS,
-  LOG_RANGE_HOURS,
   SEVERITY_ORDER,
-  logRangeMs,
   logsHref,
   logsSearchString,
   logsViewFilters,
@@ -21,6 +19,7 @@ import {
   toLogFilter,
   type LogsFilters,
 } from "./logs-filter";
+import { LOOK_BACKS, lookBackMs } from "./look-back";
 import type { Severity } from "./types";
 
 /** Shared with the evaluator's Go tests. */
@@ -114,10 +113,9 @@ function label(value: HostileUrlValue): string {
  * This contract has no NUMERIC parameter, so D68's numeric-bounds clause has
  * nothing to bind to directly — but the parse DERIVES one number, the time
  * window, and that is precisely where the measured failure was: `?range=
- * toString` under `range in LOG_RANGE_HOURS` walked the prototype chain to a
- * Function, made `since_ms` NaN and 500'd the route in live mode. So `rangeMs`
- * is asserted finite and positive for every value in every parameter, and
- * restoring `in` turns this test red.
+ * toString`, looked up in an object, found a Function, made `since_ms` NaN and
+ * 500'd the route in live mode. So `rangeMs` is asserted finite and positive for
+ * every value in every parameter.
  */
 const CLOSED_PARAMS = ["sev", "range", "onTrace", "from", "to"] as const;
 const OPEN_PARAMS = ["q", "service", "namespace", "pod", "host"] as const;
@@ -157,7 +155,6 @@ test("D68 totality: no corpus value in any parameter escapes the contract's doma
       // (b) in-domain: the closed fields hold a member of their vocabulary AND,
       // because no corpus value is a legal member, their default.
       assert.ok(SEVERITY_ORDER.includes(parsed.sev), `${at} left sev outside its vocabulary: ${parsed.sev}`);
-      assert.ok(Object.hasOwn(LOG_RANGE_HOURS, parsed.range), `${at} left range outside its vocabulary: ${parsed.range}`);
       assert.equal(parsed.sev, DEFAULT_LOG_SEVERITY, `${at} did not fall back to the default severity`);
       assert.equal(parsed.range, DEFAULT_LOG_RANGE, `${at} did not fall back to the default range`);
       assert.equal(parsed.onTrace, false, `${at} did not fall back to the default on-trace toggle`);
@@ -202,7 +199,7 @@ test("D65: a repeated or padded parameter still parses to one trimmed value", ()
 
 test("D50: the logs default window is the SAME product-wide 6h the traces list uses", () => {
   assert.equal(
-    logRangeMs(DEFAULT_LOG_RANGE),
+    lookBackMs(DEFAULT_LOG_RANGE),
     DEFAULT_TRACE_RANGE_MS,
     "the two surfaces drifted into different 6h defaults while both headers claim one bound",
   );
@@ -250,8 +247,8 @@ test("an alert's link opens the lines it counted: the evaluator writes the addre
 
 test("a fixed window is one the page can read, or none", () => {
   const span = (from: string, to: string) => parseLogsUrl({ from, to }).span;
-  assert.notEqual(span("2026-12-24T20:00:00Z", "2026-12-25T20:00:00Z"), null, "24 hours, as the bar has");
-  assert.equal(span("2026-12-24T20:00:00Z", "2026-12-25T20:00:01Z"), null, "longer than any range");
+  assert.notEqual(span("2026-11-24T20:00:00Z", "2026-12-24T20:00:00Z"), null, "30 days");
+  assert.equal(span("2026-11-24T20:00:00Z", "2026-12-24T20:00:01Z"), null, "longer than any page links to");
   assert.equal(span("2026-12-24T21:00:00Z", "2026-12-24T20:00:00Z"), null, "backwards");
   assert.equal(span("2026-12-24T21:00:00Z", ""), null, "half");
   assert.equal(span("+099999-01-01T00:00:00Z", "+099999-01-01T01:00:00Z"), null, "past what a store can hold");
@@ -352,7 +349,7 @@ test("D65: the bar's dropdowns are generated from the contract, so they cannot o
   // Both option lists are derived in `LogsExplorer` from these two exports; if
   // either vocabulary grew a value the parser rejects, the control would set a
   // filter the page silently throws away.
-  for (const range of Object.keys(LOG_RANGE_HOURS)) {
+  for (const range of [...LOOK_BACKS, "14d", "90d"]) {
     assert.equal(parseLogsUrl({ range }).range, range, `the bar offers ${range} but the parser rejects it`);
   }
   for (const sev of SEVERITY_ORDER) {

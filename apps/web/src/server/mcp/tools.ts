@@ -32,16 +32,16 @@ import { readIncidentTimeline } from "@/server/incident-timeline";
 import { getIncident, listIncidents } from "@/server/incidents";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { REFUSAL_DAYS, getIngestHealth, getRefusals, type KeyHealth, type KeyRefusals } from "@/server/ingest-health";
+import { searchedRangeMs } from "@/server/look-back";
 import { ok, refusal, type McpContext, type McpToolResult } from "@/server/mcp/context";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { compareContainers, queryInfraSnapshot } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
 import type { LogSearchResult } from "@/server/queries/logs";
 import { listMetricCatalog, queryMetricSeries } from "@/server/queries/metrics";
-import { postgresTelemetry, ReadTimeout, unlessLate } from "@/server/telemetry-store";
+import { ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { queryServerPage } from "@/server/queries/server-history";
 import { queryTopology } from "@/server/queries/topology";
-import { splitSearchTerms } from "@/server/queries/traces";
 import { readSloSilence } from "@/server/slo-silence";
 import { listSlos } from "@/server/slos";
 import { getUsage } from "@/server/usage";
@@ -82,24 +82,11 @@ async function guard(tool: McpToolName, store: string, read: () => Promise<McpTo
 
 /** The bound every window shares: 30 days, the longest retention any plan holds (D693). */
 const RANGE_MS_MAX = 30 * 24 * 60 * 60 * 1000;
-/**
- * The most that a trace search with text goes back on Postgres. It reads every prompt
- * and log line of its window: at 5 million events a month, 30 days of them took about
- * as long as the 30 seconds a read may take, or longer, and then there was no answer.
- * Attributes alone have no such limit: over the same 30 days they took about 10 at most.
- */
-const TEXT_RANGE_MS_MAX = 7 * 24 * 60 * 60 * 1000;
 /** The list bound the trace page uses (`TRACE_PAGE_SIZE`), applied to the two lists the stores floor but do not cap. */
 const LIST_MAX = 200;
 const asObject = (value: unknown) => value as Record<string, unknown>;
 
 // ---------------------------------------------------------------- the reads
-
-/** The window that `query_traces` searches when it is asked for this one. */
-export function searchedRangeMs(rangeMs: number | undefined, q: string | undefined): number | undefined {
-  const cut = rangeMs !== undefined && rangeMs > TEXT_RANGE_MS_MAX && splitSearchTerms(q ?? "").length > 0 && postgresTelemetry();
-  return cut ? TEXT_RANGE_MS_MAX : rangeMs;
-}
 
 /** Under the 300 characters that the assistant keeps of a string. */
 function searchedOnly(rangeMs: number, nowMs: number): string {
@@ -161,12 +148,13 @@ const getTrace: ToolDefinition<{ id: string }> = {
 const SERVERS_WAIT_MS = 2_000;
 
 /** The answer with the servers, and with the services and pods of the chosen one. `hosts` is null when they took too long. */
-async function withServers({ servers, late, ...found }: LogSearchResult) {
+async function withServers({ servers, late, namesCut, ...found }: LogSearchResult) {
   let timer: NodeJS.Timeout | undefined;
   const waited = new Promise<null>((resolve) => (timer = setTimeout(resolve, SERVERS_WAIT_MS, null)));
   const known = late ? await Promise.race([late, waited]) : servers;
   clearTimeout(timer);
-  return { ...found, hosts: null, ...known };
+  const notes = ["namespaces, services and pods: only those of these lines, because listing all of them took too long. A shorter range has them all"];
+  return { ...(namesCut && !known ? { notes } : {}), ...found, hosts: null, ...known };
 }
 
 const searchLogs: ToolDefinition<{

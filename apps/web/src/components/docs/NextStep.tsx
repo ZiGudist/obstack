@@ -16,11 +16,11 @@ export function NextStep({ section }: { section: string }) {
   if (!appHost()) return null;
   const { events, retentionDays } = HOSTED_PLANS.free;
   const selfHosting = section === "Self-hosting";
+  const title = selfHosting ? "Rather not run it yourself?" : "Try it with your own data";
   return (
-    <aside data-next-step="" aria-labelledby="next-step" className="mt-12 max-w-[46rem] rounded-xl border border-line-strong bg-surface p-5 sm:p-6">
-      <h2 id="next-step" className="font-display text-[1.25rem] font-semibold text-ink">
-        {selfHosting ? "Rather not run it yourself?" : "Try it with your own data"}
-      </h2>
+    <aside data-next-step="" aria-label={title} className="mt-12 max-w-[46rem] rounded-xl border border-line-strong bg-surface p-5 sm:p-6">
+      {/* No id: on a docs page every one of those belongs to a heading of the text (`doc-links.test.ts`). */}
+      <h2 className="font-display text-[1.25rem] font-semibold text-ink">{title}</h2>
       <p className="mt-2 text-[14px] leading-relaxed text-mid">
         {selfHosting ? "We host obstack too. " : ""}A workspace is free and needs no card. It takes {events.toLocaleString("en-US")} events
         a month, keeps them for {retentionDays} days, and gives you the API key and the address that the guides ask for.

@@ -161,6 +161,17 @@
 // and semconv has no name for it. Without it a write is priced as the default one,
 // and so is a write that OpenAI keeps for 12 hours.
 //
+// # Long prompts (span attributes)
+//
+// Some models cost more when the prompt of a request is long. Its length is the
+// input count, and the cached tokens too when that count leaves them out. Where
+// nothing settles whether it does, the input count alone decides, so a prompt that
+// is long only with its cached tokens pays the lower price.
+//
+// The limit is for one request, and an llm span is one request, but for OpenAI
+// Codex: it reports a turn, with the tokens of all its requests added up
+// (codex.turn.token_usage.total_tokens). A turn always pays the lower price.
+//
 // # Gateways (span attributes)
 //
 // A gateway bills the call, so its figure beats our estimate, and beats a price

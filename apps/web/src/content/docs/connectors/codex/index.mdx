@@ -123,6 +123,9 @@ In our runs, tokens and cached tokens were the same as the totals Codex printed.
 
 - **One turn counts as one call.** Codex makes several model calls in a turn. The
   Costs page counts them as one, with the tokens of all of them.
+- **A turn never gets the higher price for long prompts.** OpenAI charges more for a
+  call with more than 272,000 input tokens. A turn does not say how long the prompt of
+  each of its calls was, so if one was over that, the cost here is too low.
 - **Cost is obstack's estimate**, from the tokens and OpenAI's list prices, with
   cached input at its own price. Codex reports no cost. With a ChatGPT sign-in it
   is not what you pay.

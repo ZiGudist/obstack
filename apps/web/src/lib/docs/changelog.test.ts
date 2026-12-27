@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  CHANGELOG_KINDS,
   changelogManifest,
   formatEntryDate,
   slugDate,
@@ -65,6 +66,7 @@ const RENDER_ORDER = [
   "2026-12-27-sessions",
   "2026-12-27-nginx-mysql-and-the-journal",
   "2026-12-27-more-framework-guides",
+  "2026-12-27-long-prompts-cost-more",
   "2026-12-27-llm-cost-calculator",
   "2026-12-27-horus-refused-changes",
   "2026-12-27-horus",
@@ -210,8 +212,8 @@ test("D323: frontmatter is complete, literal, and agrees with the file name", ()
     assert.ok(date, `${entry.slug}: frontmatter.date is missing or is not a "YYYY-MM-DD" string literal`);
     assert.match(block, /title:\s*"[^"]+"/, `${entry.slug}: frontmatter.title is missing or is not a plain string literal`);
     assert.ok(
-      kind === "new" || kind === "improved",
-      `${entry.slug}: frontmatter.kind is ${JSON.stringify(kind)} — the page has a colour for "new" and "improved" only`,
+      CHANGELOG_KINDS.some((known) => known === kind),
+      `${entry.slug}: frontmatter.kind is ${JSON.stringify(kind)} — the page has a colour for ${CHANGELOG_KINDS.join(", ")} only`,
     );
     // The date rule's other half: the name and the frontmatter cannot tell
     // different stories, or the directory listing and the rendered page

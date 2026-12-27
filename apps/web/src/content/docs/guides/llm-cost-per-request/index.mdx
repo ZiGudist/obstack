@@ -47,6 +47,21 @@ If the call went through a gateway that reports its own charge, obstack uses tha
 charge: [OpenRouter](/docs/gateways/openrouter), [LiteLLM](/docs/gateways/litellm)
 and the [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway).
 
+Some models cost more when the prompt is very long, and then the whole call does, not
+only the part above the limit. obstack does the same: when the input of a call is over
+the limit that the provider sets, with cached tokens counted, all of its tokens get the
+higher price. The [price list](/llm-cost-calculator#prices) shows these models with both
+prices. The cost of such a call can still be too low in two cases:
+
+- the span does not make clear what was cached, or whether its input count holds
+  that, so obstack goes by the input count alone;
+- the span is a whole turn of [OpenAI Codex](/docs/connectors/codex). It has the tokens
+  of several calls added up, and not how long each prompt was, so it gets the lower price.
+
+A price in your workspace's own `pricing_overrides` goes before the price in obstack's
+list. It is one price for input and one for output, with no cache price and no higher
+price for long prompts.
+
 A model that obstack has no price for is shown as **unpriced**, never as $0. A call
 that is known to cost nothing, such as one to a `:free` model at OpenRouter, is
 shown as $0.00.

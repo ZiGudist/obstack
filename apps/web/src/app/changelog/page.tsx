@@ -30,7 +30,7 @@ import { pageMetadata } from "@/lib/site";
 
 export const metadata = pageMetadata({
   title: "Changelog — obstack",
-  description: "What is new and improved in obstack, entry by entry, with the date of each.",
+  description: "What is new, improved and fixed in obstack, entry by entry, with the date of each.",
   path: "/changelog",
 });
 
@@ -43,6 +43,7 @@ export const metadata = pageMetadata({
 const KIND_COLOR: Record<ChangelogKind, string> = {
   new: "var(--color-api)",
   improved: "var(--color-agent)",
+  fixed: "var(--color-ok)",
 };
 
 export default async function ChangelogPage() {

@@ -137,7 +137,8 @@ marked as quiet, but only an alert rule tells anyone.
 
 **obstack does not guess a price** — a model with no row in its price table or
 your workspace's `pricing_overrides` is counted as unpriced on the cost page,
-never as $0.
+never as $0. A price in `pricing_overrides` is one for input and one for output:
+it has no cache price and no higher price for long prompts.
 
 {/* M6, as it stands after S7.4 */}
 

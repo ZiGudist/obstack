@@ -5,15 +5,20 @@
  */
 
 /** USD for a million tokens, as the price list has them. */
-export interface ModelPrice {
-  /** The model's name in the provider's API. */
-  name: string;
+export interface Prices {
   input: number;
   output: number;
   /** Input read from the provider's cache. Missing where the list has no such price. */
   read?: number;
   /** Input written to it. Missing where writing costs what ordinary input costs. */
   write?: number;
+}
+
+export interface ModelPrice extends Prices {
+  /** The model's name in the provider's API. */
+  name: string;
+  /** What the whole call costs when its input is more than `over` tokens. Missing for a model with one price. */
+  long?: Prices & { over: number };
 }
 
 export interface Provider {
@@ -31,13 +36,18 @@ export interface CallTokens {
   output: number;
 }
 
+/** The prices a call pays. With exactly `over` tokens it still pays the first ones. */
+export const pricesFor = (model: ModelPrice, inputTokens: number): Prices =>
+  model.long && inputTokens > model.long.over ? model.long : model;
+
 /**
  * What a call costs in USD. It has to be what ingest puts on the span of the same call
  * (`Rate.cost`, services/ingest/internal/pricing/pricing.go), and
  * `testdata/calculator-fixtures.json` there holds the two together. Without a cache price
  * the whole input is ordinary input, there and here.
  */
-export function costOfCall({ input: price, output, read = price }: ModelPrice, tokens: CallTokens): number {
+export function costOfCall(model: ModelPrice, tokens: CallTokens): number {
+  const { input: price, output, read = price } = pricesFor(model, tokens.input);
   return ((tokens.input - tokens.cached) * price + tokens.cached * read + tokens.output * output) / 1_000_000;
 }
 
@@ -64,13 +74,6 @@ export const LIMITS: Record<keyof Usage, { min: number; max: number }> = {
 export const USAGE_FIELDS = Object.keys(LIMITS) as (keyof Usage)[];
 
 export const DAYS_A_MONTH = 30;
-
-/**
- * From here on a call can cost more than the list says: some models have a higher price
- * for long prompts, and the list has one price a model. The lowest such limit on the pages
- * of the three providers was 100,000 tokens in December 2026.
- */
-export const LONG_PROMPT = 100_000;
 
 /** Made-up numbers to start from. The first is what the page opens with. */
 export const EXAMPLES: { name: string; usage: Usage }[] = [

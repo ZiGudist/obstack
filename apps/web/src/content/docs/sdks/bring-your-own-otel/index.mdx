@@ -73,6 +73,10 @@ Keep these in mind:
   Anthropic's SDKs, obstack's SDKs, AI SDK 6 and Claude Code do. Every other
   write is priced as five minutes, so its cost can be too low. So can a Claude
   Code request that wrote both kinds, because its span names only one.
+- **A very long prompt can cost more.** Some models have a higher price above a
+  number of input tokens, for the whole call, and cached tokens count towards it.
+  obstack uses that price. In the calls above that do not say what was cached, it
+  goes by the input count alone, so their cost can be too low.
 - **One call needs one instrumentation.** Two libraries watching the same client
   send two spans, and obstack counts both. Anthropic's SDKs trace themselves
   once OpenTelemetry is set up, from 1.14.0 on Python and 0.134.0 on TypeScript,
@@ -283,6 +287,8 @@ when a span of your own says how much of it was cached
 (`gen_ai.usage.cache_read.input_tokens`). Some tools count the cached tokens
 inside the input count and some beside it, so obstack uses the cached count only
 from tools it has checked, such as [those above](#tools-that-work-as-they-are).
+The input count also decides whether the call pays a model's higher price for
+very long prompts.
 
 ## What one request emits
 

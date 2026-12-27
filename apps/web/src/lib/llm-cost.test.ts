@@ -16,21 +16,24 @@ import {
   writeAddress,
   type Choice,
 } from "./llm-cost";
-import { FIRST_MODELS, PRICED_MODELS, PRICES_AS_OF, whyLeftOut } from "./llm-prices";
+import { asPrice, FIRST_MODELS, PRICED_MODELS, PRICES_AS_OF, whyLeftOut } from "./llm-prices";
 
 // run with: npm test --workspace apps/web
 
 const PRICING = path.resolve(import.meta.dirname, "../../../../services/ingest");
 const read = (file: string) => readFileSync(path.join(PRICING, file), "utf8");
 
-interface Row {
-  match: string;
-  unpriced?: boolean;
+interface RowPrices {
   input_per_mtok?: number;
   output_per_mtok?: number;
   cache_read_per_mtok?: number;
   cache_write_per_mtok?: number;
   cache_write_1h_per_mtok?: number;
+}
+interface Row extends RowPrices {
+  match: string;
+  unpriced?: boolean;
+  long_prompt?: RowPrices & { over_tokens: number };
 }
 const list = JSON.parse(read("pricing/prices.json")) as { as_of: string; prices: Row[] };
 const rowOf = new Map(list.prices.map((row) => [row.match, row]));
@@ -44,24 +47,35 @@ test("a call costs what ingest puts on its span", () => {
   let onThePage = 0;
   for (const { model, usd, ...tokens } of calls) {
     // Ingest prices more than the page shows, so for a Bedrock id the row itself is asked.
-    const row = rowOf.get(model)!;
     const price = shown.find(({ name }) => name === model);
     if (price) onThePage++;
-    const cost = costOfCall(price ?? { name: model, input: row.input_per_mtok!, output: row.output_per_mtok!, read: row.cache_read_per_mtok }, tokens);
+    const cost = costOfCall(price ?? asPrice(rowOf.get(model)!), tokens);
     assert.ok(Math.abs(cost - usd) < 1e-9, `${model}: ${cost} here, and ${usd} at ingest`);
   }
   assert.ok(onThePage >= 10, `only ${onThePage} calls to models on the page were compared`);
+  // Each limit there is has a call at it, which still pays the lower prices, and one a token over it.
+  for (const over of new Set(list.prices.flatMap(({ long_prompt }) => long_prompt?.over_tokens ?? []))) {
+    for (const input of [over - 1, over, over + 1]) {
+      assert.ok(calls.some((call) => call.input === input && rowOf.get(call.model)!.long_prompt?.over_tokens === over), `no call with ${input} tokens`);
+    }
+  }
 });
 
 test("every model on the page has the price of its own row, and none is without a price", () => {
   assert.equal(PRICES_AS_OF, list.as_of);
-  for (const { name, input, output, read, write } of shown) {
+  for (const { name, input, output, read, write, long } of shown) {
     const row = rowOf.get(name);
     assert.ok(row && !row.unpriced, `${name} is on the page and has no price on the list`);
     assert.deepEqual(
       [input, output, read, write],
       [row.input_per_mtok, row.output_per_mtok, row.cache_read_per_mtok, row.cache_write_per_mtok],
       name,
+    );
+    const second = row.long_prompt;
+    assert.deepEqual(
+      long && [long.over, long.input, long.output, long.read, long.write],
+      second && [second.over_tokens, second.input_per_mtok, second.output_per_mtok, second.cache_read_per_mtok, second.cache_write_per_mtok],
+      `${name}, for a long prompt`,
     );
   }
   assert.equal(new Set(names).size, names.length, "a model is on the page twice");
@@ -84,6 +98,8 @@ test("a row that is not on the page is left out for a reason", () => {
   for (const dated of ["gpt-4o-2024-11-20", "gpt-4o-20241120", "gpt-4o-1120"]) {
     assert.equal(whyLeftOut({ ...rowOf.get("gpt-4o")!, match: dated }), "another name for a model on the list", dated);
     assert.equal(whyLeftOut({ ...rowOf.get("gpt-4o")!, match: dated, cache_read_per_mtok: 9 }), null, dated);
+    const long_prompt = { over_tokens: 9, input_per_mtok: 9, output_per_mtok: 90 };
+    assert.equal(whyLeftOut({ ...rowOf.get("gpt-4o")!, match: dated, long_prompt }), null, dated);
   }
   assert.equal(why("gpt-4o-2024-05-13"), null);
   // A version is not a date, and these are models of their own.
@@ -94,20 +110,25 @@ test("a dated version that is not on the page costs what the name on the page co
   for (const row of list.prices.filter((row) => !row.unpriced && !names.includes(row.match) && /^(gpt-|o\d|claude-|gemini-)/.test(row.match))) {
     if (!row.output_per_mtok || row.match.includes("-tts")) continue;
     const stands = shown.filter(({ name }) => row.match.startsWith(name)).sort((a, b) => b.name.length - a.name.length)[0];
-    assert.deepEqual([stands?.input, stands?.output, stands?.read], [row.input_per_mtok, row.output_per_mtok, row.cache_read_per_mtok], row.match);
+    assert.deepEqual({ ...stands, name: row.match }, asPrice(row), row.match);
   }
 });
 
 test("what the page says about the list is so", () => {
-  for (const row of list.prices) {
-    const { match, input_per_mtok: input = 0, cache_write_per_mtok: write, cache_write_1h_per_mtok: hour } = row;
-    if (write) assert.ok(Math.abs(write / input - 1.25) < 1e-9, `${match}: writing to the cache is not 1.25 times input`);
-    if (hour) assert.ok(match.includes("claude-") && Math.abs(hour / input - 2) < 1e-9, `${match}: an hour in the cache is not twice input`);
-
+  for (const { match, long_prompt: long, ...row } of list.prices) {
     const [, profile, model] = /^(?:(\w+)\.)?anthropic\.(.+)$/.exec(match) ?? [];
     const own = rowOf.get(model);
-    // Opus 4.1 is the one model that costs the same in a region.
-    if (own) assert.ok(Math.abs(input / own.input_per_mtok! - (profile === "global" || model === "claude-opus-4-1" ? 1 : 1.1)) < 1e-9, match);
+    assert.equal(!own || own.long_prompt?.over_tokens === long?.over_tokens, true, `${match}: another limit than Anthropic's own`);
+
+    for (const [prices, ownPrices] of [[row, own], [long, own?.long_prompt]] as [RowPrices?, RowPrices?][]) {
+      const { input_per_mtok: input = 0, cache_write_per_mtok: write, cache_write_1h_per_mtok: hour } = prices ?? {};
+      if (write) assert.ok(Math.abs(write / input - 1.25) < 1e-9, `${match}: writing to the cache is not 1.25 times input`);
+      if (hour) assert.ok(match.includes("claude-") && Math.abs(hour / input - 2) < 1e-9, `${match}: an hour in the cache is not twice input`);
+      // Opus 4.1 is the one model that costs the same in a region.
+      if (ownPrices) assert.ok(Math.abs(input / ownPrices.input_per_mtok! - (profile === "global" || model === "claude-opus-4-1" ? 1 : 1.1)) < 1e-9, match);
+    }
+    // "Some models cost more when a prompt is long": of every token, or at least of none less.
+    if (long) assert.ok(long.input_per_mtok! > row.input_per_mtok! && long.output_per_mtok! > row.output_per_mtok!, match);
   }
 });
 
@@ -118,6 +139,13 @@ test("a request, a day and a month are so many calls", () => {
   // No price for cached input: it is ordinary input.
   assert.equal(costsOf({ name: "x", input: 2, output: 10 }, usage).call, 3);
   assert.equal(cachedTokens({ ...usage, input: 333, cached: 50 }), 167);
+});
+
+test("a long prompt pays the second price for all of its tokens, and not at the limit", () => {
+  const model = { name: "x", input: 2, output: 10, read: 0.2, long: { over: 1_000_000, input: 4, output: 15, read: 0.4 } };
+  const usage = { input: 1_000_000, output: 100_000, cached: 50, calls: 1, requests: 1 };
+  assert.equal(Number(costsOf(model, usage).call.toFixed(6)), 2.1);
+  assert.equal(Number(costsOf(model, { ...usage, input: 1_000_002 }).call.toFixed(6)), 3.700004);
 });
 
 test("no small cost reads as free, and a column lines up", () => {

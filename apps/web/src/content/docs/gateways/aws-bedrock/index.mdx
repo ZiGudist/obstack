@@ -62,8 +62,13 @@ both.
 | an application inference profile, or provisioned throughput | no: its ARN does not say which model it is |
 | `apac.` and GovCloud ids | no: they are not in the price list |
 
+Claude Haiku 5.5 costs more in a call whose prompt is over 100,000 tokens, and obstack
+uses AWS's prices for that. AWS does not say whether cached tokens count towards the
+limit. obstack counts them, as Anthropic does.
+
 An application inference profile can get a price of its own: a `pricing_overrides`
-row whose match is the full ARN.
+row whose match is the full ARN. That is one price for input and one for output, with no
+cache price and no higher price for long prompts.
 
 ## Limits
 

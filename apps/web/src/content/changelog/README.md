@@ -78,9 +78,10 @@ export const frontmatter = {
 
 - `date` — **required**, `YYYY-MM-DD`, per the date rule above. It is the sort
   key for the whole page.
-- `kind` — **required**, `"new"` or `"improved"`. It picks the badge. A third
-  value needs a colour in `src/app/changelog/page.tsx` and a widened union in
-  `src/lib/docs/changelog.ts`; TypeScript will say so.
+- `kind` — **required**, `"new"`, `"improved"` or `"fixed"`. It picks the badge.
+  `"fixed"` is for something that gave a wrong answer. Another value goes in
+  `CHANGELOG_KINDS` in `src/lib/docs/changelog.ts` and needs a colour in
+  `src/app/changelog/page.tsx`; TypeScript will say so.
 - `title` — **required**, a plain string literal.
 
 The body is the note itself: one paragraph of prose, no heading. The title

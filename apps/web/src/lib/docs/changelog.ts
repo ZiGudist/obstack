@@ -15,8 +15,9 @@ import { changelogManifest, type ChangelogManifestEntry } from "@/content/change
 
 export type { ChangelogManifestEntry };
 
-/** The badge on an entry. A third value needs a colour in the page too. */
-export type ChangelogKind = "new" | "improved";
+/** The badges an entry can have. Another one needs a colour in the page too. */
+export const CHANGELOG_KINDS = ["new", "improved", "fixed"] as const;
+export type ChangelogKind = (typeof CHANGELOG_KINDS)[number];
 
 /** The frontmatter contract every entry exports. See `src/content/changelog/README.md`. */
 export interface ChangelogFrontmatter {

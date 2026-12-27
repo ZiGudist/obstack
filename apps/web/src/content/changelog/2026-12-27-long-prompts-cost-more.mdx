@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "fixed",
+  title: "Calls with very long prompts have their real cost",
+};
+
+Some models cost more when a prompt is very long, and then the whole call does. obstack had one price for each model, the one for shorter prompts, so it recorded such calls too low: at about half of their cost for most of the models, and at a fifth for Claude Haiku 5.5. This is about Claude Haiku 5.5 above 100,000 tokens, also on Amazon Bedrock, Gemini 3.1 Pro above 200,000, and most OpenAI models from GPT-5.4 on above 272,000. Cached tokens count towards the limit. New calls now get the right cost. Calls that are already stored keep the cost they have. The [price list](/llm-cost-calculator#prices) shows both prices, and the calculator uses them. What can still be too low is in [how obstack works it out](/docs/guides/llm-cost-per-request#how-obstack-works-it-out).

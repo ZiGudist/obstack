@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  CHANGELOG_KINDS,
   changelogManifest,
   sortNewestFirst,
   type ChangelogFrontmatter,
@@ -52,7 +53,7 @@ async function importEntry(entry: ChangelogManifestEntry): Promise<LoadedChangel
     !frontmatter ||
     typeof frontmatter.date !== "string" ||
     typeof frontmatter.title !== "string" ||
-    (frontmatter.kind !== "new" && frontmatter.kind !== "improved")
+    !CHANGELOG_KINDS.some((kind) => kind === frontmatter.kind)
   ) {
     // Unreachable through a green suite — `changelog.test.ts` requires all
     // three on every manifested entry — so this is the build-time shout for

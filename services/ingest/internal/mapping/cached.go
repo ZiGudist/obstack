@@ -41,6 +41,10 @@ const (
 
 	attrAIProviderMetadata = "ai.response.providerMetadata"
 	attrClaudeCodeCacheTTL = "cache_ttl"
+
+	// attrCodexTurnTokens is on the one span that our Collector file for OpenAI Codex
+	// keeps of a turn (deploy/collector/connectors/codex.yaml).
+	attrCodexTurnTokens = "codex.turn.token_usage.total_tokens"
 )
 
 // cacheCounting is how a producer's input count treats cached tokens.
@@ -160,6 +164,7 @@ func atLeast(version, floor string) bool {
 // the input count: a wrong guess would be further off than that.
 func tokensUsed(scope pcommon.InstrumentationScope, attrs pcommon.Map, call modelCall) pricing.Usage {
 	used := pricing.Usage{Input: int64(call.inputTokens), Output: int64(call.outputTokens)}
+	_, used.ManyRequests = attrs.Get(attrCodexTurnTokens)
 	for _, names := range cachedNames {
 		// Another convention's cached counts belong to another input count.
 		if _, _, ok := firstAttr(attrs, names.input...); !ok || attrUint32(attrs, names.input...) != call.inputTokens {

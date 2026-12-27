@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { CALLBACK } from "./client";
-import { NotAccepted, SaidNo, type Linear, type LinearTeam, type LinearWorkspace, type Tokens } from "./types";
+import { NotAccepted, SaidNo, type Issue, type Linear, type LinearTeam, type LinearWorkspace, type NewIssue, type Tokens } from "./types";
 
 /**
  * A stand-in for Linear, for tests and for running the product without it. Like the one for the
@@ -18,6 +18,8 @@ export interface FakeLinear extends Linear {
   after: (method: Method) => void | Promise<void>;
   workspaceNow: LinearWorkspace;
   teamsNow: LinearTeam[];
+  /** What was made, by id. A test changes the state of one here. */
+  readonly made: Map<string, Issue & Pick<NewIssue, "teamId" | "title" | "description">>;
   /** Keys that open something. */
   readonly live: Set<string>;
   /** The pair that each refresh token was replaced by. */
@@ -52,6 +54,7 @@ export function createFakeLinear(): FakeLinear {
     after: () => undefined,
     workspaceNow: { id: "3b0c6f0e-53a4-4f0f-8f0e-1d6c2a9b7e11", name: "demo" },
     teamsNow: TEAMS,
+    made: new Map(),
     live: new Set(),
     replaced: new Map(),
     available: () => true,
@@ -85,6 +88,21 @@ export function createFakeLinear(): FakeLinear {
       answers("teams", [accessToken], () => {
         opens(accessToken);
         return fake.teamsNow;
+      }),
+    createIssue: (accessToken, issue) =>
+      answers("createIssue", [accessToken, issue], () => {
+        opens(accessToken);
+        const team = fake.teamsNow.find(({ id }) => id === issue.teamId);
+        if (!team || fake.made.has(issue.id)) throw new SaidNo("Linear did not allow this.");
+        const identifier = `${team.key}-${fake.made.size + 1}`;
+        const made = { ...issue, identifier, url: `https://linear.app/demo/issue/${identifier}`, state: { name: "Todo", type: "unstarted" }, trashed: false };
+        fake.made.set(issue.id, made);
+        return made;
+      }),
+    issues: (accessToken, ids) =>
+      answers("issues", [accessToken, ids], () => {
+        opens(accessToken);
+        return ids.flatMap((id) => fake.made.get(id) ?? []);
       }),
   };
   return fake;

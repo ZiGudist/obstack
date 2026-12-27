@@ -1,6 +1,7 @@
 import { dataMode } from "@/server/data";
 import { isOwner } from "@/server/fixes/access";
 import { fixesOn } from "@/server/fixes/switch";
+import { letGo } from "@/server/fixes/ticket-store";
 import { connect, isState, theLinear } from "@/server/linear/connect";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
@@ -30,7 +31,7 @@ export async function GET(request: Request): Promise<Response> {
   const code = asked.get("code") ?? "";
   if (!/^[\w.~-]{1,500}$/.test(code)) return back("failed");
   try {
-    await connect(session, code, linear);
+    await connect(session, code, linear, (linearId, query) => letGo(session.workspaceId, linearId, query));
     return back("connected");
   } catch (error) {
     console.error("[linear] a workspace could not be connected:", error);

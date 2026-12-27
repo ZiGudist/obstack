@@ -7,7 +7,7 @@ import { loadFix } from "./actions";
 import { Change, Refused } from "./Change";
 import { Answer, Ending, Reading, Working } from "./Decision";
 import { Evidence } from "./Evidence";
-import { EnvironmentBadge, LINK, StateWords, UrgentBadge } from "./parts";
+import { EnvironmentBadge, LINK, StateWords, Ticket, UrgentBadge } from "./parts";
 import { Record } from "./Record";
 import { agentCanWork, agoInWords, besideOf, howOften, isUrgent, showHidden } from "./words";
 
@@ -111,7 +111,7 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
 }
 
 function Head({ request, nowMs, stateRef, jump }: { request: FixRequest; nowMs: number; stateRef: React.Ref<HTMLParagraphElement>; jump: boolean }) {
-  const { title, service, environment, environmentKind, lastSeenAt, repository, baseBranch, openedBy } = request;
+  const { title, service, environment, environmentKind, lastSeenAt, repository, baseBranch, openedBy, ticket } = request;
   return (
     <section aria-label="What broke" className="rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -135,6 +135,11 @@ function Head({ request, nowMs, stateRef, jump }: { request: FixRequest; nowMs: 
               , from the branch <span className="font-mono text-[12px] text-ink">{baseBranch}</span>
             </>
           )}
+        </p>
+      )}
+      {ticket && (
+        <p className="mt-0.5 text-[13px] leading-relaxed wrap-anywhere text-mid">
+          Linear: <Ticket ticket={ticket} />
         </p>
       )}
       {jump && (

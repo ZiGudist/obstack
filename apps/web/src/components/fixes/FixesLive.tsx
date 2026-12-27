@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { FixesPage, FixRequestSummary } from "@/lib/fix-types";
-import { EnvironmentBadge, StateWords, UrgentBadge } from "./parts";
+import { EnvironmentBadge, StateWords, Ticket, UrgentBadge } from "./parts";
 import { FixSettings, Watching, type Choice } from "./FixSettings";
 import { agoInWords, fixerInWords, groupRequests, howOften, isUrgent, LOOKS_EVERY_MINUTES } from "./words";
 
@@ -101,7 +101,7 @@ function Group({ title, requests, nowMs, none }: { title: string; requests: FixR
 
 /** The link lies over the whole row, so that its name is the title and not every word in it. */
 function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) {
-  const { id, title, service, environment, environmentKind, lastSeenAt } = request;
+  const { id, title, service, environment, environmentKind, lastSeenAt, ticket } = request;
   const urgent = isUrgent(request);
   return (
     <article
@@ -124,6 +124,12 @@ function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) 
       <p className="mt-1 text-[12.5px] leading-relaxed text-faint">
         {howOften(request)}, last seen {agoInWords(lastSeenAt, nowMs)}
       </p>
+      {ticket && (
+        // Above the link that lies over the row.
+        <p className="relative z-10 mt-1 w-fit max-w-full text-[12.5px] leading-relaxed wrap-anywhere text-mid">
+          <Ticket ticket={ticket} />
+        </p>
+      )}
     </article>
   );
 }

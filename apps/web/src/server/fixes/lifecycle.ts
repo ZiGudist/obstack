@@ -12,6 +12,8 @@ import { refusedChange } from "./refused";
 import { seal, unseal } from "./seal";
 import * as store from "./store";
 import type { RequestRow } from "./store";
+import { claimConnections, ticketsToMake } from "./ticket-store";
+import { lookAfterTickets, makeTicket } from "./tickets";
 import { FixRefusal, UnclearStart, type Problem, type RunOutput } from "./types";
 
 /**
@@ -237,6 +239,8 @@ export async function requestFix(session: SessionContext, fingerprint: string, d
     false,
   );
   if (!made) throw new Error("a person's request was turned away as if obstack had made it");
+  // Whoever asked waits for the request and not for Linear. Without somebody who waits for it, the next turn makes the ticket.
+  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear));
   // It went into a request that is open there already, and whoever says yes to that one reads about this one too.
   if (!made.opened) await deps.problems.read(ctx).then((found) => readAgain(workspaceId, made.id, found, retentionDays, deps)).catch((error) => log("the evidence of a request could not be read again", error));
   return made.id;
@@ -793,35 +797,49 @@ function turnWith<Part extends string>(report: Report<Part>, budgetMs: number, g
 }
 
 /** `failed` counts the things that threw. The log has them. */
-export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched">;
+export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "followed" | "tickets">;
 
 /**
  * One turn of everything that nobody has to click. What has started comes first, then looking
- * for new problems with the time that is left. Nothing begins after `budgetMs`, and what is still
- * going a little later is left to the claim that it holds.
+ * for new problems with the time that is left. After `budgetMs` only tickets are still begun, and
+ * what is going a little later is left to the claim that it holds.
  */
 export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<TickReport> {
-  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, failed: 0 };
+  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, failed: 0 };
+  const { linear } = deps;
   const { inTime, each, listed, finish } = turnWith(report, budgetMs, deps.goOn);
   const turn = async () => {
     await each(await listed(store.requestsToMove(200, among, queryRows)), 0.6, "moved", ({ workspaceId, id }) => moveOn(workspaceId, id, deps));
     await each(await listed(store.runsToCleanUp(50, among, queryRows)), 0.7, "cleaned", ({ workspaceId, id, old }) => cleanUp(workspaceId, id, deps, old));
     await each(await listed(store.requestsToExpire(200, among, queryRows)), 0.75, "expired", ({ workspaceId, id }) => expire(workspaceId, id));
     await listed(store.emptyOldEvidence(queryRows).then(() => []));
-    // A few at a time: a workspace that was claimed and not reached would wait for the next turn.
-    const unread: store.Claimed[] = [];
-    while (inTime(1)) {
-      const due = await listed(store.claimWorkspaces(4, among, queryRows));
-      if (due.length === 0) break;
-      await each(due, Infinity, "watched", (claimed) =>
-        watchWorkspace(claimed.workspaceId, deps).catch((error) => {
-          unread.push(claimed);
-          throw error;
-        }),
-      );
-    }
-    // Only now, or this same turn would take them again.
-    for (const claimed of unread) await listed(store.notLookedAt(claimed, queryRows).then(() => []));
+    const watch = async () => {
+      // A few at a time: a workspace that was claimed and not reached would wait for the next turn.
+      const unread: store.Claimed[] = [];
+      while (inTime(1)) {
+        const due = await listed(store.claimWorkspaces(4, among, queryRows));
+        if (due.length === 0) break;
+        await each(due, Infinity, "watched", (claimed) =>
+          watchWorkspace(claimed.workspaceId, deps).catch((error) => {
+            unread.push(claimed);
+            throw error;
+          }),
+        );
+      }
+      // Only now, or this same turn would take them again.
+      for (const claimed of unread) await listed(store.notLookedAt(claimed, queryRows).then(() => []));
+    };
+    const follow = async () => {
+      while (linear.available() && inTime(1)) {
+        const due = await listed(claimConnections(4, among, queryRows));
+        if (due.length === 0) break;
+        await each(due, Infinity, "followed", (workspaceId) => lookAfterTickets(workspaceId, linear));
+      }
+    };
+    // Beside each other: a Linear that does not answer takes no time from the looking, and a slow store none from Linear.
+    await Promise.all([watch(), follow()]);
+    // What was found just now has its ticket in the same turn. A little time is kept for this, or a server with much to look at would never get here.
+    if (linear.available()) await each(await listed(ticketsToMake(200, among, queryRows)), 1.1, "tickets", ({ workspaceId, id }) => makeTicket(workspaceId, id, linear));
   };
   await finish(turn());
   return report;

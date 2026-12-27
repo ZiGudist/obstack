@@ -19,6 +19,34 @@ export interface Linear {
   workspace(accessToken: string): Promise<LinearWorkspace>;
   /** The teams that can take an issue. */
   teams(accessToken: string): Promise<LinearTeam[]>;
+  /** A new issue, under an id that the caller has chosen. Linear refuses one that is there already. */
+  createIssue(accessToken: string, issue: NewIssue): Promise<Issue>;
+  /** At most `MOST_ISSUES` at once. One that is not among the answers was deleted, or the app can't see it. */
+  issues(accessToken: string, ids: readonly string[]): Promise<Issue[]>;
+}
+
+/** What `issues` can be asked for in one request. */
+export const MOST_ISSUES = 50;
+
+export interface NewIssue {
+  /** A UUID v4. */
+  id: string;
+  teamId: string;
+  title: string;
+  /** Markdown. */
+  description: string;
+}
+
+export interface Issue {
+  id: string;
+  /** "ENG-12". It changes when somebody moves the issue to another team. */
+  identifier: string;
+  /** Null when what Linear sent is no address of its own. */
+  url: string | null;
+  /** The state's name is the team's own word, "In Review". Its type is one of Linear's: "started". */
+  state: { name: string; type: string };
+  /** Somebody deleted it, and Linear still keeps it for a while. */
+  trashed: boolean;
 }
 
 export interface Tokens {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { endPool, withPlaces, type Place } from "@/server/fixes/testing";
 import { queryRows } from "@/server/postgres";
-import { connect, disconnect, openConnection, use } from "./connect";
+import { connect, disconnect, openConnection, withKey } from "./connect";
 import { createFakeLinear, type FakeLinear } from "./fake";
 import { readConnection, readKeys, setTeam } from "./store";
 import { NoAnswer, NotAccepted, NOT_ACCEPTED } from "./types";
@@ -110,10 +110,10 @@ test("the next keys are asked for again when their answer got lost, and nothing 
     const before = await row(a);
     // Linear has replaced them, so it may refuse the ones that are here. That is not the end.
     linear.live.delete(old!.accessToken);
-    await assert.rejects(use(old!, (key) => linear.teams(key)), NotAccepted);
+    await assert.rejects(withKey(old!, (key) => linear.teams(key)), NotAccepted);
     assert.equal((await shown(a))!.isBroken, false);
     await ages(a, 600);
-    await assert.rejects(use(old!, (key) => linear.teams(key)), NotAccepted);
+    await assert.rejects(withKey(old!, (key) => linear.teams(key)), NotAccepted);
     assert.equal((await shown(a))!.isBroken, false, "nor once the claim is over");
 
     linear.after = () => undefined;
@@ -163,14 +163,14 @@ test("a key that Linear refuses breaks the connection only while it is still the
     const old = (await openConnection(a.workspaceId, linear))!;
     await join(a);
     linear.live.delete(old.accessToken);
-    await assert.rejects(use(old, (key) => linear.teams(key)), NotAccepted);
+    await assert.rejects(withKey(old, (key) => linear.teams(key)), NotAccepted);
     assert.equal((await shown(a))!.isBroken, false, "it was connected again meanwhile");
 
     const now = (await openConnection(a.workspaceId, linear))!;
-    await assert.rejects(use(now, away), NoAnswer);
+    await assert.rejects(withKey(now, away), NoAnswer);
     assert.equal((await shown(a))!.isBroken, false, "an outage is no end");
     linear.live.clear();
-    await assert.rejects(use(now, (key) => linear.teams(key)), NotAccepted);
+    await assert.rejects(withKey(now, (key) => linear.teams(key)), NotAccepted);
     assert.equal((await shown(a))!.isBroken, true);
   }),
 );

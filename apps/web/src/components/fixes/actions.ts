@@ -13,11 +13,12 @@ import { isFixId, loadFixPage } from "@/server/fixes/page-data";
 import { providers, requestDeps } from "@/server/fixes/providers";
 import { openChoice, signState } from "@/server/fixes/seal";
 import * as store from "@/server/fixes/store";
+import { forgetRefusals, letGo } from "@/server/fixes/ticket-store";
 import { FixRefusal } from "@/server/fixes/types";
 import * as linear from "@/server/linear/connect";
 import { setTeam } from "@/server/linear/store";
 import { LinearProblem } from "@/server/linear/types";
-import { queryRows } from "@/server/postgres";
+import { queryRows, withTransaction } from "@/server/postgres";
 import { fixesOn } from "@/server/fixes/switch";
 import { getSessionContext, type SessionContext } from "@/server/session";
 
@@ -144,7 +145,7 @@ async function readTeams(session: SessionContext) {
   const at = theLinear();
   const access = await linear.openConnection(session.workspaceId, at);
   if (!access) throw new FixRefusal("Linear is not connected. Connect it first.");
-  return { access, teams: await linear.use(access, (key) => at.teams(key)) };
+  return { access, teams: await linear.withKey(access, (key) => at.teams(key)) };
 }
 
 export async function listLinearTeams(): Promise<{ ok: true; teams: LinearTeam[] } | Refused> {
@@ -155,7 +156,12 @@ export async function chooseLinearTeam(teamId: string): Promise<ActionResult> {
   return acting(async (session) => {
     const { access, teams } = await readTeams(session);
     const team = teams.find(({ id }) => id === teamId);
-    if (!team || !(await setTeam(session.workspaceId, access.linearId, team, queryRows))) throw new FixRefusal("obstack can't see this team in Linear. Choose another one.");
+    const isSet = team && (await withTransaction(async (query) => {
+      if (!(await setTeam(session.workspaceId, access.linearId, team, query))) return false;
+      await forgetRefusals(session.workspaceId, query);
+      return true;
+    }));
+    if (!isSet) throw new FixRefusal("obstack can't see this team in Linear. Choose another one.");
   });
 }
 
@@ -163,7 +169,7 @@ export async function chooseLinearTeam(teamId: string): Promise<ActionResult> {
 export async function disconnectLinear(): Promise<{ ok: true; confirmed: boolean } | Refused> {
   return acting(async (session) => {
     await requireOwner(session, queryRows);
-    const ended = await linear.disconnect(session.workspaceId, theLinear());
+    const ended = await linear.disconnect(session.workspaceId, theLinear(), (query) => letGo(session.workspaceId, null, query));
     if (!ended) throw new FixRefusal("Linear is not connected.");
     return ended;
   });
@@ -189,7 +195,7 @@ export async function listRepositories(): Promise<{ ok: true; repositories: Repo
 export async function requestFix(fingerprint: string): Promise<{ ok: true; id: string } | Refused> {
   return acting(async (session) => {
     if (!isId(fingerprint)) throw new FixRefusal("This error does not exist.");
-    return { id: await lifecycle.requestFix(session, fingerprint) };
+    return { id: await lifecycle.requestFix(session, fingerprint, requestDeps()) };
   });
 }
 

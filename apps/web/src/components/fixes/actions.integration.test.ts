@@ -243,6 +243,28 @@ test("an owner connects Linear, chooses a team and disconnects it again, and the
   }),
 );
 
+test("the scheduler makes the tickets, and both pages show them", { skip }, () =>
+  withPlaces(async (a) => {
+    await connectLinear(a);
+    assert.deepEqual(await actions.chooseLinearTeam(fakeLinear.teamsNow[1].id), { ok: true });
+    const id = await openOne(a);
+    assert.equal("ticket" in (await loadFixesPage(a.owner)).requests[0], false);
+    const answer = await ticks.GET(new Request("https://app.example.test/api/fixes/tick", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));
+    const { followed, tickets, failed } = await answer.json();
+    assert.deepEqual([followed, tickets, failed], [1, 1, 0]);
+    const { ticket } = (await loadFixesPage(a.member)).requests[0];
+    assert.deepEqual([ticket?.identifier.slice(0, 4), ticket?.status], ["ENG-", "Todo"]);
+    session = a.member;
+    assert.deepEqual((await actions.loadFix(id))?.request.ticket, ticket);
+    delete process.env.OBSTACK_FIXES_SCRIPTED;
+    try {
+      assert.equal("ticket" in (await loadFixesPage(a.owner)).requests[0], false, "without the settings nothing of it shows");
+    } finally {
+      process.env.OBSTACK_FIXES_SCRIPTED = "1";
+    }
+  }),
+);
+
 test("a server without the two settings has no Linear on its page and in no action", { skip }, () =>
   withPlaces(async (a) => {
     await connectLinear(a);

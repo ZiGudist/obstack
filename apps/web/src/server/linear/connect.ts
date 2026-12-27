@@ -166,7 +166,7 @@ export async function openConnection(workspaceId: string, at: Linear): Promise<A
 }
 
 /** Asks Linear something. When it doesn't take the key any more, that is written down and thrown on. */
-export async function use<T>(access: Access, work: (accessToken: string) => Promise<T>): Promise<T> {
+export async function withKey<T>(access: Access, work: (accessToken: string) => Promise<T>): Promise<T> {
   try {
     return await work(access.accessToken);
   } catch (error) {

@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { FixEvidence } from "@/lib/fix-types";
+import { createFakeLinear, type FakeLinear } from "@/server/linear/fake";
 import { getPool, queryRows } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { createFakeCodeHost, createFakeFixAgent, FAKE_INSTALLATION, FAKE_PERSON, type FakeCodeHost, type FakeFixAgent } from "./fake";
@@ -76,6 +77,7 @@ export const EVIDENCE: FixEvidence = { facts: [{ label: "Seen", value: "12 times
 export interface World extends Deps {
   host: FakeCodeHost;
   agent: FakeFixAgent;
+  linear: FakeLinear;
   /** What the telemetry says now, for each workspace. */
   found: Map<string, SeenProblem[]>;
   /** What is seen after a merge. */
@@ -90,6 +92,7 @@ export function makeWorld(over: { hostMode?: "github" | "fake"; agentMode?: "hos
   const world: World = {
     host: createFakeCodeHost(over.hostMode ?? "github"),
     agent: createFakeFixAgent(over.agentMode ?? "hosted", 0),
+    linear: createFakeLinear(),
     found: new Map(),
     after: { problem: false, traffic: true },
     problems: {

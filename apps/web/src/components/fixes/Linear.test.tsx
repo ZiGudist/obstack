@@ -26,6 +26,8 @@ const load = loader._load;
 loader._load = function (request, ...rest) {
   if (request === "react") return { ...(load.call(this, request, ...rest) as object), useId: () => "id", useState: () => [teams, (next: unknown) => (teams = next)] };
   if (request === "next/navigation") return { useRouter: () => ({ replace: (href: string) => calls.push(["to", href]), refresh: () => calls.push(["drawn again"]) }) };
+  // Drawing icons needs a browser's React.
+  if (request === "lucide-react") return {};
   if (request === "./actions") {
     return new Proxy({}, {
       get: (_, name) => async (...args: unknown[]) => {
@@ -34,10 +36,12 @@ loader._load = function (request, ...rest) {
       },
     });
   }
-  if (request === "./parts") return { Panel: ({ children }: { children: unknown }) => children, Problem: () => null, useFixAction: () => ({ run, pending: false, problem: "" }) };
+  if (request === "./parts") return { ...(load.call(this, request, ...rest) as object), Panel: ({ children }: { children: unknown }) => children, Problem: () => null, useFixAction: () => ({ run, pending: false, problem: "" }) };
   return load.call(this, request, ...rest);
 };
-const { Linear } = createRequire(__filename)("./Linear") as typeof import("./Linear");
+const requireHere = createRequire(__filename);
+const { Linear } = requireHere("./Linear") as typeof import("./Linear");
+const { Ticket } = requireHere("./parts") as typeof import("./parts");
 (globalThis as { window?: unknown }).window = { location: { assign: (url: string) => calls.push(["away to", url]) } };
 
 function drawn(node: unknown, out: (Element | string)[] = []): (Element | string)[] {
@@ -129,4 +133,13 @@ test("everybody can read it, and only an owner has a button", () => {
     if (connection?.problem) assert.match(text, /It is over\./);
   }
   assert.match(show({ ...CONNECTED, team: null }, { isOwner: false }).text, /An owner of this workspace has to choose the team/);
+});
+
+test("a ticket is a link only when its address is Linear's, and says no status that nobody knows", () => {
+  const ticket = (over = {}) => drawn(Ticket({ ticket: { identifier: "ENG-12", url: "https://linear.app/demo/issue/ENG-12", status: "In Progress", ...over } }));
+  const link = (parts: ReturnType<typeof ticket>) => parts.filter((part) => typeof part === "object").find(({ type }) => type === "a")?.props;
+  assert.equal(words(ticket()), "ENG-12 · In Progress");
+  assert.deepEqual([link(ticket())!.href, link(ticket())!["aria-label"]], ["https://linear.app/demo/issue/ENG-12", "ENG-12 in Linear"]);
+  assert.equal(words(ticket({ status: null })), "ENG-12");
+  for (const url of [null, "javascript:alert(1)", "https://example.test/linear.app"]) assert.deepEqual([link(ticket({ url })), words(ticket({ url }))], [undefined, "ENG-12 · In Progress"]);
 });

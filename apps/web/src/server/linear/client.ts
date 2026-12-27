@@ -2,15 +2,15 @@ import "server-only";
 import { z } from "zod";
 import { clip } from "@/lib/agent-panels";
 import { UNSEEN } from "@/lib/fix-text";
+import { linearHref } from "@/lib/linear-text";
 import { appOrigin } from "@/server/sso/switch";
-import { NoAnswer, NotAccepted, SaidNo, type Linear, type Tokens } from "./types";
+import { MOST_ISSUES, NoAnswer, NotAccepted, SaidNo, type Issue, type Linear, type Tokens } from "./types";
 
 /**
  * Linear, through an OAuth app that acts as itself. The only file that calls it.
  *
  * It asks for two permissions: to read, and to create issues. What is not here is on purpose:
- * nothing changes, closes or deletes an issue. `client.test.ts` holds the list of every request
- * this file can send.
+ * nothing changes, closes or deletes an issue. `client.test.ts` holds the list of what is here.
  */
 
 /** Where Linear is and how long one request may take. Only a test gives another one: a setting could send keys elsewhere. */
@@ -62,6 +62,18 @@ const WorkspaceAnswer = z.object({ organization: z.object({ id: Id, name: Name }
 const TeamsAnswer = z.object({
   teams: z.object({ nodes: z.array(z.object({ id: Id, key: Name, name: Name, retiredAt: z.string().nullish(), archivedAt: z.string().nullish() })) }),
 });
+
+const IssueShape = z.object({
+  id: Id,
+  identifier: z.string().regex(/^\w{1,20}-\d{1,10}$/),
+  url: z.string().transform(linearHref),
+  trashed: z.boolean().nullish(),
+  state: z.object({ name: Name, type: z.string().regex(/^\w{1,40}$/) }),
+});
+const ISSUE = "id identifier url trashed state { name type }";
+const IssuesAnswer = z.object({ issues: z.object({ nodes: z.array(IssueShape) }) });
+const CreatedAnswer = z.object({ issueCreate: z.object({ success: z.boolean(), issue: IssueShape.nullish() }) });
+const issueOf = ({ trashed, ...issue }: z.infer<typeof IssueShape>): Issue => ({ ...issue, trashed: trashed ?? false });
 
 interface Answer {
   status: number;
@@ -205,6 +217,34 @@ export function createLinear(hosts: Hosts = LINEAR): Linear {
         .filter((team) => !team.retiredAt && !team.archivedAt)
         .map(({ id, key, name }) => ({ id, key, name: name || key }))
         .toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+    },
+
+    async createIssue(accessToken, { id, teamId, title, description }) {
+      const { issueCreate } = await ask(
+        "making a ticket",
+        accessToken,
+        `mutation ($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { ${ISSUE} } } }`,
+        { input: { id, teamId, title, description } },
+        CreatedAnswer,
+      );
+      if (!issueCreate.success) throw new SaidNo("Linear did not make the ticket.");
+      // It says that it did. The next turn finds the issue by its id.
+      if (!issueCreate.issue) throw new NoAnswer(BUSY);
+      return issueOf(issueCreate.issue);
+    },
+
+    async issues(accessToken, ids) {
+      if (ids.length === 0) return [];
+      if (ids.length > MOST_ISSUES) throw new Error(`Linear is asked for ${MOST_ISSUES} issues at most`);
+      const { issues } = await ask(
+        "reading tickets",
+        accessToken,
+        // An issue that Linear has put away by itself is still one, and it is still done.
+        `query ($ids: [ID!], $first: Int!) { issues(filter: { id: { in: $ids } }, first: $first, includeArchived: true) { nodes { ${ISSUE} } } }`,
+        { ids, first: MOST_ISSUES },
+        IssuesAnswer,
+      );
+      return issues.nodes.map(issueOf);
     },
   };
 }

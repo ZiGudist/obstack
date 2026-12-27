@@ -4,7 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronRight, Copy } from "lucide-react";
 import type { EnvironmentKind } from "@/lib/environments";
-import type { FixRequestSummary } from "@/lib/fix-types";
+import type { FixRequestSummary, FixTicket } from "@/lib/fix-types";
+import { linearHref } from "@/lib/linear-text";
 import { DEMO_ANSWER, environmentInWords, stateColor, stateInWords } from "./words";
 
 /** The pieces that the list of requests, a request and the settings share. */
@@ -44,6 +45,23 @@ export function UrgentBadge() {
 
 export function StateWords({ request }: { request: Pick<FixRequestSummary, "status" | "verdict"> }) {
   return <span style={{ color: stateColor(request) }}>{stateInWords(request)}</span>;
+}
+
+/** A request's ticket: its number, which leads to Linear, and where it stands there. Everything in it is Linear's text, so its address is looked at once more. */
+export function Ticket({ ticket: { identifier, url, status } }: { ticket: FixTicket }) {
+  const href = linearHref(url);
+  return (
+    <>
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${identifier} in Linear`} className={`font-mono text-[12px] text-ink ${LINK}`}>
+          {identifier}
+        </a>
+      ) : (
+        <span className="font-mono text-[12px] text-ink">{identifier}</span>
+      )}
+      {status && ` · ${status}`}
+    </>
+  );
 }
 
 export function Panel({ title, id, action, children }: { title: string; id?: string; action?: React.ReactNode; children: React.ReactNode }) {

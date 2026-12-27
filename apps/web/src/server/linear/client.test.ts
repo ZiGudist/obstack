@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
@@ -68,11 +69,15 @@ const failure = async (work: Promise<unknown>): Promise<LinearProblem> => {
   return thrown;
 };
 const GOOD = { access_token: ACCESS, token_type: "Bearer", expires_in: 86399, scope: "read issues:create", refresh_token: REFRESH };
+const NEW = { id: "0b7c0a5e-2f1d-4a37-9d6e-6a1c5b3e9f00", teamId: "team-1", title: "A title", description: "Some words" };
+const ISSUE = { id: NEW.id, identifier: "ENG-12", url: "https://linear.app/demo/issue/ENG-12/a-title", trashed: null, state: { name: "Todo", type: "unstarted" } };
 const calls: Record<string, () => Promise<unknown>> = {
   exchange: () => at.exchange("the-code"),
   refresh: () => at.refresh(REFRESH),
   workspace: () => at.workspace(ACCESS),
   teams: () => at.teams(ACCESS),
+  createIssue: () => at.createIssue(ACCESS, NEW),
+  issues: () => at.issues(ACCESS, [NEW.id]),
 };
 
 test("Linear is there only with both settings and an address of our own", () => {
@@ -174,6 +179,44 @@ test("the workspace and the teams, with names that are only text", async () => {
   assert.deepEqual(teams[0], { id: "eng", key: "ENG", name: "Engineering" });
   assert.ok(teams[2].name.length < 110);
   assert.deepEqual(asked.map(({ path, authorization, type }) => [path, authorization, type]), Array(2).fill(["/graphql", `Bearer ${ACCESS}`, "application/json"]));
+});
+
+test("a ticket is made under our own id, in the team, and nothing else is set", async () => {
+  reply = () => [200, { data: { issueCreate: { success: true, issue: ISSUE } } }];
+  assert.deepEqual(await at.createIssue(ACCESS, NEW), { ...ISSUE, trashed: false });
+  const { query, variables } = asked[0].fields as unknown as { query: string; variables: unknown };
+  assert.match(query, /^mutation \(\$input: IssueCreateInput!\) \{ issueCreate\(input: \$input\) /);
+  assert.deepEqual(variables, { input: NEW });
+  reply = () => [200, { data: { issueCreate: { success: false, issue: null } } }];
+  assert.ok((await failure(at.createIssue(ACCESS, NEW))) instanceof SaidNo);
+  // It says that it did, and nobody can say what. Whoever looks for the id finds out.
+  reply = () => [200, { data: { issueCreate: { success: true, issue: null } } }];
+  assert.ok((await failure(at.createIssue(ACCESS, NEW))) instanceof NoAnswer);
+});
+
+test("tickets are read together, also the ones put away, and their texts are only texts", async () => {
+  const over = { identifier: "ENG-13", url: "https://linear.app.example.test/x", trashed: true, state: { name: ` In \u202e\n${"x".repeat(5_000)}`, type: "started" } };
+  reply = () => [200, { data: { issues: { nodes: [ISSUE, { ...ISSUE, ...over }] } } }];
+  const [first, second] = await at.issues(ACCESS, [NEW.id, "another"]);
+  assert.deepEqual(first, { ...ISSUE, trashed: false });
+  assert.deepEqual([second.url, second.trashed], [null, true]);
+  assert.match(second.state.name, /^In x+…$/);
+  assert.ok(second.state.name.length < 110);
+  const { query, variables } = asked[0].fields as unknown as { query: string; variables: unknown };
+  assert.match(query, /issues\(filter: \{ id: \{ in: \$ids \} \}, first: \$first, includeArchived: true\)/);
+  assert.deepEqual(variables, { ids: [NEW.id, "another"], first: 50 });
+  assert.deepEqual([await at.issues(ACCESS, []), asked.length], [[], 1], "nothing is asked for nothing");
+  await assert.rejects(at.issues(ACCESS, Array(51).fill("x")), /at most/);
+  for (const wrong of [{ identifier: "<b>" }, { state: null }, { state: { name: "x", type: "a b" } }]) {
+    reply = () => [200, { data: { issues: { nodes: [{ ...ISSUE, ...wrong }] } } }];
+    assert.ok((await failure(at.issues(ACCESS, [NEW.id]))) instanceof NoAnswer);
+  }
+});
+
+test("every question to Linear reads something or makes an issue, and none changes or deletes one", () => {
+  const source = readFileSync(new URL("./client.ts", import.meta.url), "utf8");
+  assert.deepEqual(source.match(/mutation [^{]*\{ \w+/g), ["mutation ($input: IssueCreateInput!) { issueCreate"]);
+  assert.deepEqual([...source.matchAll(/"\/(?:oauth|graphql)[\w/]*"/g)].map(([path]) => path).toSorted(), ['"/graphql"', '"/oauth/revoke"', '"/oauth/token"', '"/oauth/token"']);
 });
 
 test("ending the access ends both keys, and one that is over already is fine", async () => {

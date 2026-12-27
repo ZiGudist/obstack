@@ -81,7 +81,7 @@ const inCode = (text: string) => {
 };
 
 /** The app's own address, from the setting sign-in uses, as `server/integrate.ts` finds it. */
-function requestUrl(requestId: string): string | null {
+export function requestUrl(requestId: string): string | null {
   const url = process.env.BETTER_AUTH_URL;
   return url && URL.canParse(url) ? `${new URL(url).origin}/app/horus/${encodeURIComponent(requestId)}` : null;
 }

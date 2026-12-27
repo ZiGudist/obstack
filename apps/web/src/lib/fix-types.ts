@@ -97,6 +97,16 @@ export interface RefusedChange extends FixResult {
   refused: string;
 }
 
+/** A request's ticket in Linear. */
+export interface FixTicket {
+  /** "ENG-12". */
+  identifier: string;
+  /** Its page in Linear. */
+  url: string | null;
+  /** Where it stands there, or null when obstack does not know that at this moment. */
+  status: string | null;
+}
+
 export interface FixRequestSummary {
   id: string;
   status: FixStatus;
@@ -113,6 +123,8 @@ export interface FixRequestSummary {
   repository: string | null;
   prUrl: string | null;
   verdict: FixVerdict | null;
+  /** Only where this server is set up for Linear and the request has one. */
+  ticket?: FixTicket;
 }
 
 export interface FixRequest extends FixRequestSummary {

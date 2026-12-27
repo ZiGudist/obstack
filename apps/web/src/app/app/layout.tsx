@@ -14,7 +14,9 @@ import { LeadProvider } from "@/components/home/Lead";
 import { FloatingAgent } from "@/components/agent/FloatingAgent";
 import { WorkspaceProvider } from "@/state/workspace-store";
 import { avatarPath } from "@/lib/account-types";
+import { BILLING_PAGE } from "@/lib/after-sign-in";
 import { LIVE_SUGGESTIONS } from "@/lib/agent-types";
+import { usageBannerNotice } from "@/lib/usage-notice";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
 import { demoSuggestions } from "@/mock/agent";
 import { usage as mockUsage } from "@/mock/workspace";
@@ -27,7 +29,7 @@ import { fixesOn } from "@/server/fixes/switch";
 import { queryRows } from "@/server/postgres";
 import { sentTraces } from "@/server/queries/overview";
 import { getSessionContext } from "@/server/session";
-import { getUsage, resetsOn } from "@/server/usage";
+import { getUsage, nextPlan, resetsOn } from "@/server/usage";
 import { listWorkspaceChoices } from "@/server/workspaces";
 
 /**
@@ -40,6 +42,8 @@ const MOCK_BANNER: UsageBannerProps = {
   eventsUsed: mockUsage.events.used,
   eventQuota: mockUsage.events.quota,
   resets: mockUsage.resetsOn,
+  nextPlan: "Pro",
+  href: "/pricing",
 };
 
 /**
@@ -56,12 +60,14 @@ const MOCK_BANNER: UsageBannerProps = {
 async function liveBanner(workspaceId: string): Promise<UsageBannerProps | null> {
   const usage = await getUsage(workspaceId, queryRows);
   // Nothing to run out of, so nothing to warn about (`server/plan-limits.ts`).
-  if (usage.eventQuota === null) return null;
+  if (usage.eventQuota === null || !usageBannerNotice(usage.eventsUsed, usage.eventQuota)) return null;
   return {
     planName: usage.planName,
     eventsUsed: usage.eventsUsed,
     eventQuota: usage.eventQuota,
     resets: resetsOn(usage.periodStart),
+    nextPlan: (await nextPlan(usage.planId, "eventQuota", queryRows))?.name ?? null,
+    href: BILLING_PAGE,
   };
 }
 

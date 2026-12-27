@@ -1465,6 +1465,13 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   const [tab, setTab] = useState<Tab>(
     live?.billing.upgraded || live?.billingError || live?.billingAsked ? "Billing & usage" : "General",
   );
+  // The banner's link leads here too, and Settings may be open on another tab already.
+  const isAsked = live?.billingAsked ?? false;
+  const [wasAsked, setWasAsked] = useState(isAsked);
+  if (isAsked !== wasAsked) {
+    setWasAsked(isAsked);
+    if (isAsked) setTab("Billing & usage");
+  }
   const show = (next: Tab) => {
     setTab(next);
     // It opened Billing & usage, and says so there for as long as the reader stays.

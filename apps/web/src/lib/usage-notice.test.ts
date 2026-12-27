@@ -1,36 +1,10 @@
 import assert from "node:assert/strict";
-import Module, { createRequire } from "node:module";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { usageBannerNotice } from "@/lib/usage-notice";
 
 // run with: npm test --workspace apps/web
 //
-// The usage banner's show-or-not math, driven directly. `UsageBanner.tsx` is a
-// `"use client"` module and the runner is pinned to `--conditions react-server`
-// (D54(ii)): its top-level `next/link` and `lucide-react` imports both call
-// `createContext`, which that React build does not have, so the module cannot be
-// imported the way `TracesSearch.test.tsx` describes. The decision under test is
-// pure, though — `usageBannerNotice(used, quota)` touches neither of those — so
-// this file stubs the two poison specifiers at the CJS `require` seam tsx compiles
-// the imports to, loads the module, and asserts the function alone. The component
-// body (the hooks, the JSX) is never run; only the exported predicate is.
-//
-// The patch is scoped to two specifiers and delegates everything else, and node's
-// test runner gives each test file its own child process, so nothing here reaches
-// another suite.
-const origLoad = (Module as unknown as { _load: (r: string, ...a: unknown[]) => unknown })._load;
-(Module as unknown as { _load: (r: string, ...a: unknown[]) => unknown })._load = function (
-  request: string,
-  ...rest: unknown[]
-) {
-  if (request === "next/link") return { __esModule: true, default: () => null };
-  if (request === "lucide-react") return { __esModule: true, X: () => null };
-  return origLoad.call(this, request, ...rest);
-};
-
-const { usageBannerNotice } = createRequire(fileURLToPath(import.meta.url))(
-  "./UsageBanner.tsx",
-) as typeof import("./UsageBanner");
+// The usage banner's show-or-not math.
 
 // B5-1: a zero or absent quota is degenerate — the divide is Infinity or NaN, not
 // a percentage. The banner must render nothing rather than "Infinity% used" or a

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
+import { usageBannerNotice } from "@/lib/usage-notice";
 
 /**
  * The shell's quota line, prop-fed and deliberately incurious about where its
@@ -27,43 +28,13 @@ export interface UsageBannerProps {
    * visitor's after it, so the layout formats this one in UTC and sends a string.
    */
   resets: string;
+  /** The next bigger plan, by name. Null on the biggest one. */
+  nextPlan: string | null;
+  /** Where the plans are: Billing & usage, and the public prices for the demo's reader, who has no plan. */
+  href: string;
 }
 
-/** Loud enough to matter, quiet enough to ignore: the banner appears from 70% on. */
-const NOTICE_AT_PCT = 70;
-
-/** The banner's numbers when it should show, or null when it should not. */
-export interface UsageNotice {
-  /** The percentage to print — rounded for display, never for the decision below. */
-  pct: number;
-  /**
-   * AT the quota, not past it — the same comparison the tab and Go's over-quota
-   * SELECT make (D163). Not clamped, because a workspace 33% over its plan should
-   * be told that and not shown a tidy 100%.
-   */
-  overQuota: boolean;
-}
-
-/**
- * The whole show-or-not decision, pulled out of the component so it can be tested
- * without a DOM (D54(ii) — a `"use client"` component cannot be rendered under the
- * runner, but a pure function it calls can be imported and driven).
- *
- * Two honesty guards live here. A zero or absent quota is degenerate: dividing by
- * it is Infinity or NaN, not a percentage, so it suppresses rather than paint
- * "Infinity% used" or raise a false "sampling active" (B5-1). And the threshold is
- * compared against the UNROUNDED ratio: at 69.5% a rounded percentage reads 70 and
- * would raise the banner half a point early, so rounding is for the display alone
- * (B5-2).
- */
-export function usageBannerNotice(eventsUsed: number, eventQuota: number): UsageNotice | null {
-  if (!(eventQuota > 0)) return null;
-  const ratio = eventsUsed / eventQuota;
-  if (ratio * 100 < NOTICE_AT_PCT) return null;
-  return { pct: Math.round(ratio * 100), overQuota: eventsUsed >= eventQuota };
-}
-
-export function UsageBanner({ planName, eventsUsed, eventQuota, resets }: UsageBannerProps) {
+export function UsageBanner({ planName, eventsUsed, eventQuota, resets, nextPlan, href }: UsageBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   const notice = usageBannerNotice(eventsUsed, eventQuota);
   if (dismissed || !notice) return null;
@@ -95,10 +66,10 @@ export function UsageBanner({ planName, eventsUsed, eventQuota, resets }: UsageB
           : `resets ${resets} · at 100% ingestion degrades to sampling, never a hard cut`}
       </span>
       <Link
-        href="/app/settings"
-        className="ml-auto font-mono text-[11px] text-mid underline decoration-line underline-offset-2 hover:text-ink"
+        href={href}
+        className="ml-auto shrink-0 font-mono text-[11px] text-mid underline decoration-line underline-offset-2 hover:text-ink"
       >
-        upgrade
+        {nextPlan ? `upgrade to ${nextPlan}` : "see usage"}
       </Link>
       <button
         type="button"

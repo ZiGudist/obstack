@@ -13,8 +13,7 @@ import { refusalNote, sourceErrors } from "@/lib/key-refusals";
 // (D54(ii)): its top-level `next/link` and `lucide-react` imports both call
 // `createContext`, which that React build does not have. The decisions under
 // test are pure, so this file stubs the two poison specifiers at the CJS
-// `require` seam tsx compiles the imports to — the `qa-a5-banner.test.tsx`
-// pattern — loads the module, and asserts the exported functions alone. The
+// `require` seam tsx compiles the imports to, loads the module, and asserts the exported functions alone. The
 // component body is never run; the rendered markup is pinned by source
 // assertions where a fact has no function to ask (there is no DOM harness in
 // this repo, D54(iii)).

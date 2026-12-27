@@ -5,7 +5,7 @@ import * as React from "react";
 import { Client, type QueryResultRow } from "pg";
 import { HOSTED_PLANS } from "@/lib/plans";
 import { getPool, queryRows, type QueryRows } from "./postgres";
-import { getUsage, listPlans } from "./usage";
+import { getUsage, listPlans, nextPlan } from "./usage";
 
 // run with: docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres ingest
 // then:     OBSTACK_TEST_POSTGRES_DSN=postgres://obstack:obstack_postgres_dev@127.0.0.1:5432/obstack \
@@ -245,6 +245,17 @@ test("D163: the seeded catalog is the plan catalog of record", { skip }, async (
       priceUsdMonth: scale.priceUsd,
     },
   ]);
+});
+
+test("the next plan is the cheapest one that takes more of what is running out", { skip }, async () => {
+  const next = async (planId: string, more: "eventQuota" | "seriesLimit") => (await nextPlan(planId, more, queryRows))?.name ?? null;
+  assert.equal(await next("free", "eventQuota"), "Pro");
+  assert.equal(await next("pro", "eventQuota"), "Scale");
+  // The catalog gives Free and Pro the same series here, so Pro would be no help.
+  assert.equal(await next("free", "seriesLimit"), "Scale");
+  assert.equal(await next("pro", "seriesLimit"), "Scale");
+  assert.equal(await next("scale", "eventQuota"), null);
+  assert.equal(await next("scale", "seriesLimit"), null);
 });
 
 test("a workspace with no plan row and no events is on free, at zero", { skip }, async () => {

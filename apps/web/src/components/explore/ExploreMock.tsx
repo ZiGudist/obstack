@@ -90,7 +90,7 @@ function AskedMetrics() {
   const { offered, query } = readExploreUrl(params, serverCatalog);
   if (!params.host || !query) return <SampleMetrics />;
   return (
-    <ExploreLive catalog={offered} query={query} result={serverSeries(query)} seriesCap={Infinity} capReached={false} dashboards={null} />
+    <ExploreLive catalog={offered} query={query} result={serverSeries(query)} seriesCap={Infinity} capReached={false} biggerPlan={null} dashboards={null} />
   );
 }
 

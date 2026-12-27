@@ -305,7 +305,7 @@ export default function PricingPage() {
             where you put it.
           </Question>
           <Question q="What is missing?">
-            There is no single sign-on and there are no evaluations of your agents&apos; answers. There is also no password
+            Single sign-on isn&apos;t part of these plans, and there are no evaluations of your agents&apos; answers. There is also no password
             reset by email, and nobody can reset a password for you, so keep yours in a password manager. On the hosted
             version, obstack&apos;s own agent answers no questions yet, because no AI model is connected. Read{" "}
             <Link href="/docs/what-obstack-does-not-do" className={LINK}>

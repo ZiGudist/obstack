@@ -30,10 +30,18 @@ INSERT INTO fix_allowances (workspace_id, monthly)
 VALUES (:'workspace', :fixes)
 ON CONFLICT (workspace_id) DO UPDATE SET monthly = EXCLUDED.monthly, updated_at = now();
 
+-- Company sign-in belongs to the organization, so to all of its workspaces.
+INSERT INTO sso_allowances (org_id)
+SELECT org_id FROM workspaces WHERE id = :'workspace'
+ON CONFLICT DO NOTHING;
+
 COMMIT;
 
-SELECT p.name, p.event_quota, p.series_limit, p.retention_days, p.explain_quota, p.price_usd_month, a.monthly AS fixes
+SELECT p.name, p.event_quota, p.series_limit, p.retention_days, p.explain_quota, p.price_usd_month, a.monthly AS fixes,
+       s.org_id IS NOT NULL AS company_sign_in
   FROM workspace_plans wp
   JOIN plans p ON p.id = wp.plan_id
+  JOIN workspaces w ON w.id = wp.workspace_id
   LEFT JOIN fix_allowances a ON a.workspace_id = wp.workspace_id
+  LEFT JOIN sso_allowances s ON s.org_id = w.org_id
  WHERE wp.workspace_id = :'workspace';

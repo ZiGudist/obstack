@@ -76,9 +76,13 @@ export default function TermsPage() {
           </li>
           <li>We don&apos;t check email addresses, and there is no way to reset a forgotten password today.</li>
           <li>
-            People you invite can do almost everything in your workspace, including upgrading it from Free. Only the owner can
-            invite. The app can&apos;t remove a member yet, so invite only people you trust, and write to us if somebody
-            has to leave.
+            People you invite can do almost everything in your workspace, including upgrading it from Free. Only an owner can
+            invite and remove people. Somebody you remove sees nothing more from their next click on, but a key they know
+            works until you revoke it.
+          </li>
+          <li>
+            If your company signs in through its own provider, your company decides who gets into accounts with an address of
+            its domain.
           </li>
           <li>You must be old enough to make a contract where you live.</li>
         </ul>

@@ -86,7 +86,7 @@ const RANGE_MS_MAX = 30 * 24 * 60 * 60 * 1000;
  * The most that a trace search with text goes back on Postgres. It reads every prompt
  * and log line of its window: at 5 million events a month, 30 days of them took about
  * as long as the 30 seconds a read may take, or longer, and then there was no answer.
- * Attributes alone have no such limit: over the same 30 days they took 10 at most.
+ * Attributes alone have no such limit: over the same 30 days they took about 10 at most.
  */
 const TEXT_RANGE_MS_MAX = 7 * 24 * 60 * 60 * 1000;
 /** The list bound the trace page uses (`TRACE_PAGE_SIZE`), applied to the two lists the stores floor but do not cap. */

@@ -14,7 +14,7 @@ import { getAgentModel } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
 import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
-import { AGENT_TOOLS, forModel, runTool } from "./tools";
+import { AGENT_TOOLS, describeStep, forModel, runTool } from "./tools";
 
 const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
 const SECRET = "the customer's own words";
@@ -271,6 +271,15 @@ test("a bad tool input is an error the model reads, not a crash", async () => {
   const { record } = await run(model);
   assert.equal(record.steps[0].state, "refused");
   assert.match(JSON.stringify(model.asked[1].messages.at(-1)), /INVALID_INPUT/);
+});
+
+test("a search by attribute says what it asked for and leads to the same list", async () => {
+  const asked = { status: "error", attributes: { "user.id": "42", "session.id": "s&1" } };
+  assert.equal(describeStep("s", "query_traces", asked).detail, "failed runs with user.id = 42 and session.id = s&1");
+  assert.equal((await runTool("query_traces", asked, ctx)).panel?.href, "/app/traces?status=error&filter.session.id=s%261&filter.user.id=42&range=24h");
+  assert.equal((await runTool("query_traces", { status: "error" }, ctx)).panel?.href, "/app/traces?status=error", "without one it is the link it was");
+  // The words are written before the input is checked.
+  assert.equal(describeStep("s", "query_traces", { attributes: 7 }).detail, "runs");
 });
 
 test("a refusal, a cut-off and an endless reader are each said plainly and never stored as history", async () => {

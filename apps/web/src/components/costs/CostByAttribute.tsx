@@ -20,7 +20,7 @@ const NOUNS = new Map([
   ["customer.id", "customer"],
 ]);
 
-const NOTE = "border-t border-line px-3.5 py-2 text-[11.5px] leading-relaxed text-mid";
+const NOTE = "border-t border-line px-3.5 py-2 text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere]";
 const LINK = "underline decoration-line underline-offset-2 hover:text-ink";
 
 /**
@@ -147,7 +147,8 @@ function Row({ cost, aside = false, children }: { cost: TracesCost; aside?: bool
   return (
     <tr className="border-b border-line/50 last:border-0">
       <td className={`py-2.5 pl-3.5 font-mono text-[12px] ${aside ? "text-faint" : "text-ink"}`}>{children}</td>
-      <td className="py-2.5 pl-4 text-right whitespace-nowrap font-mono text-[12px] text-mid">
+      {/* On a phone "(2 unknown)" goes under the cost, or it would push the traces out of view. */}
+      <td className="py-2.5 pl-4 text-right font-mono text-[12px] text-mid sm:whitespace-nowrap">
         {costCell(cost.costUsd, missing(cost), cost.calls)}
       </td>
       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">{cost.calls.toLocaleString("en-US")}</td>

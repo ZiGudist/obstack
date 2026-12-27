@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { CODE_SPANS, LINK } from "@/lib/agent-types";
+import { EvidenceLink } from "./EvidenceLink";
 
 /**
  * The agent's answer. It is text from a model that has read untrusted
@@ -58,10 +58,10 @@ function inline(text: string, live: boolean): ReactNode[] {
       if (j % 3 === 2) return null;
       if (j % 3 === 0) return <Bold key={`${i}.${j}`} text={piece} />;
       const href = all[j + 1];
-      return live && href.startsWith("/app") ? (
-        <Link key={`${i}.${j}`} href={href} className="text-api underline decoration-api/40 underline-offset-[3px] hover:decoration-api">
+      return live ? (
+        <EvidenceLink key={`${i}.${j}`} href={href} className="text-api underline decoration-api/40 underline-offset-[3px] hover:decoration-api">
           {piece}
-        </Link>
+        </EvidenceLink>
       ) : (
         <span key={`${i}.${j}`}>{piece}</span>
       );

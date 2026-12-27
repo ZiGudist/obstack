@@ -10,6 +10,7 @@ import { fmtClock, fmtMs, fmtVal } from "@/lib/format";
 import { layerColor } from "@/lib/layers";
 import { barIn, timeSpan } from "@/lib/span-tree";
 import { ParentMark, ParentNotes } from "@/components/trace/ParentNotes";
+import { EvidenceLink } from "./EvidenceLink";
 
 /**
  * What the agent pulled up, newest first. Beside the chat, the one that says
@@ -224,9 +225,9 @@ function TableBody({ panel }: { panel: Extract<AgentPanel, { kind: "table" }> })
                   <span className="flex items-baseline gap-1.5">
                     {j === 0 && row.bad && <span role="img" aria-label="Needs attention" className="h-1.5 w-1.5 shrink-0 translate-y-[-1px] rounded-full bg-err" />}
                     {j === 0 && row.href ? (
-                      <Link href={row.href} className="min-w-0 break-words hover:text-api hover:underline">
+                      <EvidenceLink href={row.href} className="min-w-0 break-words hover:text-api hover:underline">
                         {cell}
-                      </Link>
+                      </EvidenceLink>
                     ) : (
                       <span className="min-w-0 break-words">{cell}</span>
                     )}

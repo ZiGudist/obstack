@@ -4,7 +4,6 @@ import { forWorkspace } from "@/server/clickhouse";
 import { dataForWorkspace, referenceNowMs } from "@/server/data";
 import { overQuotaDetail } from "@/server/explain";
 import { getExplainQuota, runsLeftOf, spendExplainRun } from "@/server/explain/quota";
-import type { McpContext } from "@/server/mcp/context";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { getUsage } from "@/server/usage";
 import type { AgentModel, ModelMessage } from "./model";
@@ -12,9 +11,11 @@ import { alertQuestion, questionText } from "./prompt";
 import { agentMode, getAgentModel } from "./provider";
 import { runTurn } from "./run";
 import { addProposal, beginTurn, claimAlert, finishTurn, FULL_DETAIL, watchesAlerts } from "./store";
+import { ticketsOf } from "./tickets";
+import type { AgentContext } from "./tools";
 
 /** A session's workspace as the tools' context: `read` scope, and no key behind it. */
-function agentContext(workspaceId: string): McpContext {
+function agentContext(workspaceId: string): AgentContext {
   return {
     workspaceId,
     keyId: "",
@@ -23,6 +24,7 @@ function agentContext(workspaceId: string): McpContext {
     ch: forWorkspace(workspaceId),
     query: queryRows,
     nowMs: referenceNowMs(),
+    tickets: ticketsOf(workspaceId),
   };
 }
 

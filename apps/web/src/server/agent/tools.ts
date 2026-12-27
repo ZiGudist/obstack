@@ -33,18 +33,26 @@ import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import { searchedRangeMs } from "@/server/look-back";
+import { LinearProblem, type Ticket } from "@/server/linear/types";
 import type { McpContext } from "@/server/mcp/context";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import type { LogSearchResult } from "@/server/queries/logs";
 import type { ModelTool } from "./model";
+import type { Tickets } from "./tickets";
 
 /**
  * What the agent may do: the MCP server's own reads, over a context built from
- * a signed-in session, plus two tools that write down a PROPOSAL. No tool here
- * changes the workspace. `issue_ingest_key` is left out because its result is a
- * live credential, which must reach neither a model nor a stored conversation.
+ * a signed-in session, two reads of the tickets in Linear, and tools that write
+ * down a PROPOSAL. No tool here changes the workspace. `issue_ingest_key` is left
+ * out because its result is a live credential, which must reach neither a model
+ * nor a stored conversation.
  */
 type ReadTool = Exclude<McpToolName, "issue_ingest_key">;
+
+/** The MCP tools' context, and what only the agent reads. */
+export interface AgentContext extends McpContext {
+  tickets: Tickets;
+}
 
 export interface ToolOutcome {
   /** What the model reads. */
@@ -363,6 +371,62 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
   check_arrival: { label: "Checked what is arriving", layer: "infra", detail: () => "" },
 };
 
+// ------------------------------------------------------- tickets in Linear
+
+const searchTickets = z.object({
+  query: z.string().trim().min(1).max(300).describe("what the ticket is about, in a few words: the error, the service, what a customer sees"),
+  limit: z.number().int().min(1).max(20).default(10),
+});
+const openTicket = z.object({
+  ticket: z.string().trim().regex(/^[A-Za-z]\w{0,19}-\d{1,9}$/, 'a ticket\'s number, such as "ENG-12"').describe('its number, such as "ENG-12"'),
+});
+
+/** Far more than anybody reads of one ticket, and little beside one trace. */
+const MAX_DESCRIPTION = 8_000;
+
+const ticketForModel = ({ identifier, state, ...ticket }: Ticket) => ({ ticket: identifier, status: state.name, statusType: state.type, ...ticket });
+
+const ticketPanel = (key: string, title: string, tickets: Ticket[]) =>
+  table(
+    `tickets:${key}`,
+    title,
+    null,
+    ["Ticket", "Title", "Status", "Updated, UTC"],
+    tickets.map(({ identifier, title, state, updatedAt, url }) => ({ cells: [identifier, title, state.name, when(updatedAt)], ...(url ? { href: url } : {}) })),
+  );
+
+/** What stands in the way of Linear is an answer too: the sentence says who can change it. */
+async function runTicketRead(name: TicketRead, input: unknown, { tickets }: AgentContext): Promise<ToolOutcome> {
+  const parsed = TICKET_READS[name].safeParse(input);
+  if (!parsed.success) return { text: badInput(parsed.error), refused: true };
+  try {
+    if ("query" in parsed.data) {
+      const { query, limit } = parsed.data;
+      const found = await tickets.search(query, limit);
+      const nothing = found.tickets.length === 0 ? "\nNothing matched. The same problem can have a ticket in other words." : "";
+      return {
+        text: JSON.stringify({ team: found.team.name, tickets: found.tickets.map(ticketForModel) }) + nothing,
+        refused: false,
+        panel: ticketPanel(query, `Tickets in Linear, ${found.team.name}`, found.tickets),
+      };
+    }
+    const { team, ticket } = await tickets.open(parsed.data.ticket.toUpperCase());
+    if (!ticket) return { text: `Not found: the team ${team.name} has no ticket ${parsed.data.ticket.toUpperCase()}, and obstack reads that team alone.`, refused: true };
+    return {
+      text: JSON.stringify({ team: team.name, ...ticketForModel(ticket), description: clip(ticket.description, MAX_DESCRIPTION) }),
+      refused: false,
+      panel: ticketPanel(ticket.identifier, `${ticket.identifier} in Linear`, [ticket]),
+    };
+  } catch (error) {
+    if (error instanceof LinearProblem) return { text: error.message, refused: true };
+    throw error;
+  }
+}
+
+const TICKET_READS = { search_linear_tickets: searchTickets, get_linear_ticket: openTicket };
+type TicketRead = keyof typeof TICKET_READS;
+const isTicketRead = (name: string): name is TicketRead => Object.hasOwn(TICKET_READS, name);
+
 // ------------------------------------------------------------ the proposals
 
 const proposeIncident = z.object({
@@ -481,6 +545,17 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
     input_schema: schema(TOOL_DEFINITIONS[spec.name].inputSchema),
   })),
   {
+    name: "search_linear_tickets",
+    description:
+      "Search the tickets in Linear, open and closed ones, by what they are about. It finds words and what means the same, best match first, and answers each one's number, title, status, dates and link. obstack reads the one team that an owner of this workspace chose. Use it when somebody asks whether there is a ticket, and before you suggest a new one.",
+    input_schema: schema(searchTickets),
+  },
+  {
+    name: "get_linear_ticket",
+    description: "Open one ticket in Linear by its number, with its description. Comments and people are not read.",
+    input_schema: schema(openTicket),
+  },
+  {
     name: "propose_incident",
     description: "Suggest opening an incident. The engineer sees a card and decides; this opens nothing by itself. Check list_incidents first so one is not opened twice.",
     input_schema: schema(proposeIncident),
@@ -494,6 +569,14 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
 
 const isRead = (name: string): name is ReadTool => Object.hasOwn(READS, name);
 
+/** How the agent's own tools are named while they run. */
+const OWN: Record<string, { label: string; detail: (args: Args) => string }> = {
+  search_linear_tickets: { label: "Searched tickets in Linear", detail: (a) => words(a.query && `matching "${a.query}"`) },
+  get_linear_ticket: { label: "Opened a ticket in Linear", detail: (a) => words(a.ticket) },
+  propose_incident: { label: "Suggested an incident", detail: (a) => words(a.title) },
+  propose_alert_rule: { label: "Suggested an alert rule", detail: (a) => words(a.name) },
+};
+
 /** The line the page shows while a tool runs. */
 export function describeStep(id: string, name: string, input: unknown): AgentStep {
   const args = (typeof input === "object" && input !== null ? input : {}) as Args;
@@ -501,11 +584,12 @@ export function describeStep(id: string, name: string, input: unknown): AgentSte
     const { label, layer, detail } = READS[name];
     return { id, label, layer, detail: clip(detail(args), 120), state: "running" };
   }
-  const label = name === "propose_incident" ? "Suggested an incident" : name === "propose_alert_rule" ? "Suggested an alert rule" : "Tried something it cannot do";
-  return { id, label, layer: "tool", detail: clip(words(args.title, args.name), 120), state: "running" };
+  const { label, detail } = Object.hasOwn(OWN, name) ? OWN[name] : { label: "Tried something it cannot do", detail: () => "" };
+  return { id, label, layer: "tool", detail: clip(detail(args), 120), state: "running" };
 }
 
-export async function runTool(name: string, input: unknown, ctx: McpContext): Promise<ToolOutcome> {
+export async function runTool(name: string, input: unknown, ctx: AgentContext): Promise<ToolOutcome> {
+  if (isTicketRead(name)) return runTicketRead(name, input, ctx);
   if (name === "propose_incident" || name === "propose_alert_rule") return runProposal(name, input, ctx);
   if (!isRead(name)) return { text: `There is no tool called "${clip(name, 60)}".`, refused: true };
 

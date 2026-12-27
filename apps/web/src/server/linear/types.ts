@@ -25,6 +25,10 @@ export interface Linear {
   issues(accessToken: string, ids: readonly string[]): Promise<Issue[]>;
   /** Puts a link on an issue. The same address on the same issue again only changes its words, so this can be repeated. */
   attach(accessToken: string, link: IssueLink): Promise<void>;
+  /** A team's tickets about something, the best match first, also those that Linear has put away. */
+  searchIssues(accessToken: string, wanted: { teamId: string; term: string; first: number }): Promise<Ticket[]>;
+  /** The team's ticket with this number, "ENG-12". Null when the team has none, also when another team does. */
+  readIssue(accessToken: string, wanted: { teamId: string; identifier: string }): Promise<OpenTicket | null>;
 }
 
 /** What `issues` can be asked for in one request. */
@@ -56,6 +60,20 @@ export interface Issue {
   state: { name: string; type: string };
   /** Somebody deleted it, and Linear still keeps it for a while. */
   trashed: boolean;
+}
+
+/** A ticket as the agent reads it. It names no person, and Linear is not asked for one, nor for a comment. */
+export interface Ticket extends Pick<Issue, "identifier" | "url" | "state"> {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  /** When it was done or cancelled. */
+  closedAt: string | null;
+}
+
+export interface OpenTicket extends Ticket {
+  /** Markdown, as somebody wrote it. */
+  description: string;
 }
 
 export interface Tokens {

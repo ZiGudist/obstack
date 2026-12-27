@@ -80,7 +80,14 @@ const calls: Record<string, () => Promise<unknown>> = {
   createIssue: () => at.createIssue(ACCESS, NEW),
   issues: () => at.issues(ACCESS, [NEW.id]),
   attach: () => at.attach(ACCESS, LINK),
+  searchIssues: () => at.searchIssues(ACCESS, { teamId: "team-1", term: "checkout fails", first: 10 }),
+  readIssue: () => at.readIssue(ACCESS, { teamId: "team-1", identifier: "ENG-12" }),
 };
+const TICKET = {
+  identifier: "ENG-12", title: "Checkout fails", url: ISSUE.url, trashed: null, state: ISSUE.state, team: { id: "team-1" },
+  createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-20T09:30:00.000Z", completedAt: null, canceledAt: null,
+};
+const READ = { identifier: "ENG-12", title: "Checkout fails", url: ISSUE.url, state: ISSUE.state, createdAt: TICKET.createdAt, updatedAt: TICKET.updatedAt, closedAt: null };
 
 test("Linear is there only with both settings and an address of our own", () => {
   assert.equal(linear.available(), true);
@@ -223,8 +230,43 @@ test("a link is put on a ticket", async () => {
   assert.ok((await failure(at.attach(ACCESS, LINK))) instanceof SaidNo);
 });
 
+test("a search stays in the team, and what Linear answers from another one is dropped here", async () => {
+  const others = [{ ...TICKET, identifier: "DES-3", team: { id: "team-2" } }, { ...TICKET, identifier: "ENG-13", trashed: true }];
+  const long = { ...TICKET, identifier: "ENG-14", title: ` a \u202e\n${"x".repeat(5_000)}`, url: "https://linear.app.example.test/x", completedAt: "2026-12-21T00:00:00Z" };
+  reply = () => [200, { data: { searchIssues: { nodes: [TICKET, ...others, long] } } }];
+  const [first, second, ...rest] = await at.searchIssues(ACCESS, { teamId: "team-1", term: "checkout fails", first: 10 });
+  assert.deepEqual([first, rest], [READ, []]);
+  assert.deepEqual([second.identifier, second.url, second.closedAt], ["ENG-14", null, "2026-12-21T00:00:00.000Z"]);
+  assert.match(second.title, /^a x+…$/);
+  const { query, variables } = asked[0].fields as unknown as { query: string; variables: unknown };
+  assert.match(query, /searchIssues\(term: \$term, teamId: \$teamId, first: \$first, includeComments: false, includeArchived: true\)/);
+  assert.deepEqual(variables, { term: "checkout fails", teamId: "team-1", first: 10 });
+});
+
+test("a ticket is opened by its number in the team, and one of another team is not found", async () => {
+  const open = async (identifier: string, ...nodes: object[]) => {
+    reply = () => [200, { data: { issues: { nodes } } }];
+    return at.readIssue(ACCESS, { teamId: "team-1", identifier });
+  };
+  assert.deepEqual(await open("eng-12", { ...TICKET, description: "It **fails**\n\u202eevery time" }), { ...READ, description: "It **fails**\nevery time" });
+  const { query, variables } = asked[0].fields as unknown as { query: string; variables: unknown };
+  assert.match(query, /issues\(filter: \{ team: \{ id: \{ eq: \$teamId \} \}, number: \{ eq: \$number \} \}, first: 1, includeArchived: true\)/);
+  assert.deepEqual(variables, { teamId: "team-1", number: 12 });
+  assert.equal((await open("ENG-12", { ...TICKET, description: null }))?.description, "");
+  assert.equal(await open("ENG-12"), null);
+  assert.equal(await open("DES-12", TICKET), null, "the number is one team's and the name is another's");
+  assert.equal(await open("ENG-12", { ...TICKET, team: { id: "team-2" } }), null);
+  assert.equal(await open("ENG-12", { ...TICKET, trashed: true }), null);
+});
+
 test("every question to Linear reads something, makes an issue or links it, and none changes or deletes one", () => {
   const source = readFileSync(new URL("./client.ts", import.meta.url), "utf8");
+  assert.deepEqual([...source.matchAll(/query (?:\([^)]*\) )?\{ (\w+)/g)].map(([, field]) => field), ["organization", "teams", "issues", "searchIssues", "issues"]);
+  // What it asks for is these names and no others: no person, and nothing that people wrote below a ticket.
+  assert.deepEqual([...source.matchAll(/^const (?:ISSUE|TICKET) = "(.*)";$/gm)].map(([, fields]) => fields), [
+    "id identifier url trashed state { name type }",
+    "identifier title url trashed state { name type } team { id } createdAt updatedAt completedAt canceledAt",
+  ]);
   assert.deepEqual(source.match(/mutation [^{]*\{ \w+/g), ["mutation ($input: IssueCreateInput!) { issueCreate", "mutation ($input: AttachmentCreateInput!) { attachmentCreate"]);
   assert.deepEqual([...source.matchAll(/"\/(?:oauth|graphql)[\w/]*"/g)].map(([path]) => path).toSorted(), ['"/graphql"', '"/oauth/revoke"', '"/oauth/token"', '"/oauth/token"']);
 });

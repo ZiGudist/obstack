@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, test } from "node:test";
 import { clip, tracePanel } from "@/lib/agent-panels";
 import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type AgentPanel, type AgentProposalInput } from "@/lib/agent-types";
 import type { Span, Trace } from "@/lib/types";
 import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
-import type { McpContext } from "@/server/mcp/context";
+import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
@@ -14,7 +16,7 @@ import { agentMode, getAgentModel, workspacesWithAgent } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
 import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
-import { AGENT_TOOLS, describeStep, forModel, runTool } from "./tools";
+import { AGENT_TOOLS, describeStep, forModel, runTool, type AgentContext } from "./tools";
 
 const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
 const SECRET = "the customer's own words";
@@ -42,7 +44,12 @@ const ctx = {
     searchLogs: async () => ({ logs: [], truncated: false, namespaces: [], services: [], pods: [], servers: { hosts: [], namespaces: [], services: [], pods: [] }, nowMs: 0 }),
   },
   query: async () => [],
-} as unknown as McpContext;
+  tickets: {
+    place: async () => Promise.reject(new SaidNo("not connected")),
+    search: async () => Promise.reject(new SaidNo("not connected")),
+    open: async () => Promise.reject(new SaidNo("not connected")),
+  },
+} as unknown as AgentContext;
 
 /** A model that answers from a list, and remembers what it was asked. */
 function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): AgentModel & { asked: ModelRequest[] } {
@@ -60,11 +67,11 @@ function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): 
 const say = (text: string, stopReason = "end_turn") => ({ stopReason, content: [{ type: "text", text }] });
 const use = (name: string, input: unknown, id = `t_${name}`) => ({ stopReason: "tool_use", content: [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id, name, input }] });
 
-async function run(model: AgentModel, question = "why?", signal = new AbortController().signal) {
+async function run(model: AgentModel, question = "why?", signal = new AbortController().signal, at = ctx) {
   const events: AgentEvent[] = [];
   const proposed: AgentProposalInput[] = [];
   const turn = runTurn({
-    model, ctx, history: [], question, backed: [], signal,
+    model, ctx: at, history: [], question, backed: [], signal,
     propose: async (input) => (proposed.push(input), { ...input, id: "prp_1", status: "pending", resultId: null }),
   });
   for (;;) {
@@ -79,6 +86,51 @@ test("an answer keeps links to what was read and loses every other one", async (
   const { record } = await run(model);
   assert.equal(record.outcome, "answered");
   assert.equal(record.answer, `See [it](/app/traces/${TRACE_ID}), this and that.`);
+});
+
+const TEAM = { id: "team-1", key: "ENG", name: "Engineering" };
+const ticket = (n: number, over: Partial<Ticket> = {}): Ticket => ({
+  identifier: `ENG-${n}`, title: `Checkout fails ${n}`, url: `https://linear.app/demo/issue/ENG-${n}/checkout-fails`, state: { name: "In Review", type: "started" },
+  createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-20T09:30:00.000Z", closedAt: null, ...over,
+});
+const withTickets = (over: Partial<AgentContext["tickets"]>): AgentContext => ({ ...ctx, tickets: { ...ctx.tickets, ...over } });
+
+test("a ticket that was read is a row with its link, and an answer keeps that address and no other one", async () => {
+  const asked: unknown[] = [];
+  const at = withTickets({ search: async (...args) => (asked.push(args), { team: TEAM, tickets: [ticket(12), ticket(13, { url: null })] }) });
+  const { text, panel, refused } = await runTool("search_linear_tickets", { query: " checkout fails " }, at);
+  assert.deepEqual([asked, refused], [[["checkout fails", 10]], false]);
+  assert.deepEqual(JSON.parse(text).tickets[0], {
+    ticket: "ENG-12", status: "In Review", statusType: "started", title: "Checkout fails 12", url: ticket(12).url, createdAt: ticket(12).createdAt, updatedAt: ticket(12).updatedAt, closedAt: null,
+  });
+  assert.deepEqual(panel?.kind === "table" && [panel.title, panel.href, panel.columns, panel.rows], [
+    "Tickets in Linear, Engineering", null, ["Ticket", "Title", "Status", "Updated, UTC"],
+    [{ cells: ["ENG-12", "Checkout fails 12", "In Review", "2026-12-20 09:30"], href: ticket(12).url }, { cells: ["ENG-13", "Checkout fails 13", "In Review", "2026-12-20 09:30"] }],
+  ]);
+
+  const links = (href: string) => `[t](${href})`;
+  const others = ["https://linear.app/demo/issue/ENG-99", `${ticket(12).url}?x=1`, "https://linear.app.evil.example/demo/issue/ENG-12/checkout-fails", "https://evil.example/x"];
+  const { record } = await run(scripted(use("search_linear_tickets", { query: "x" }), say([ticket(12).url!, ...others].map(links).join(" "))), "is there one?", undefined, at);
+  assert.equal(record.answer, `${links(ticket(12).url!)} t t t t`);
+});
+
+test("a ticket is opened with its description, and what stands in the way is a sentence for the model", async () => {
+  const opened = async (identifier: string) => ({ team: TEAM, ticket: identifier === "ENG-12" ? { ...ticket(12), description: "d".repeat(20_000) } : null });
+  const at = withTickets({ open: opened });
+  const { text, panel } = await runTool("get_linear_ticket", { ticket: "eng-12" }, at);
+  assert.equal(JSON.parse(text).description.length, 8_001);
+  assert.equal(panel?.kind === "table" && panel.rows[0].href, ticket(12).url);
+  assert.deepEqual(await runTool("get_linear_ticket", { ticket: "DES-1" }, at), { text: "Not found: the team Engineering has no ticket DES-1, and obstack reads that team alone.", refused: true });
+  assert.equal((await runTool("get_linear_ticket", { ticket: "https://linear.app/x" }, at)).refused, true);
+  const no = withTickets({ search: async () => Promise.reject(new SaidNo("No team yet. See [Horus](/app/horus).")) });
+  assert.deepEqual(await runTool("search_linear_tickets", { query: "x" }, no), { text: "No team yet. See [Horus](/app/horus).", refused: true });
+  assert.equal(checkLinks("[Horus](/app/horus)", new Set()), "[Horus](/app/horus)");
+});
+
+test("nothing behind an API key knows Linear", () => {
+  assert.deepEqual(Object.keys(TOOL_DEFINITIONS).filter((name) => /linear|ticket/.test(name)), []);
+  const folder = path.join(import.meta.dirname, "../mcp");
+  for (const file of readdirSync(folder)) if (!file.endsWith(".test.ts")) assert.doesNotMatch(readFileSync(path.join(folder, file), "utf8"), /linear/i, file);
 });
 
 test("links inside code are code, and named pages need no evidence", () => {
@@ -132,7 +184,7 @@ test("a proposal that could not be approved is refused while the model can still
 
 test("a proposed alert rule keeps its filters and what it does when the data stops", async () => {
   const channel = { id: "chn_1", name: "ops", kind: "webhook", target: "https://example.test/x", enabled: true, created_at: new Date(0) };
-  const withChannel = { ...ctx, query: async () => [channel] } as unknown as McpContext;
+  const withChannel = { ...ctx, query: async () => [channel] } as unknown as AgentContext;
   const shared = { window: "5m", op: ">", threshold: 100 };
   for (const condition of [
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
@@ -164,7 +216,7 @@ test("an objective whose traces stopped is not just healthy, for the model or on
     channel_name: null, enabled: true, status: "healthy", current_pct: 100, budget_burned_pct: 0, good_count: "10", total_count: "10",
     evaluated_at: new Date(ctx.nowMs), last_transition_at: null, on_schedule: true,
   };
-  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as AgentContext;
   const { text, panel } = await runTool("get_slo_status", {}, quiet);
   const note = "No traces for more than 24 hours. The status is from before that.";
   assert.match(text, new RegExp(`"note":"${note}"`));
@@ -182,7 +234,7 @@ test("the model and the page read the same servers and cluster, and what is not 
   // 210 on one server, of which the page lists 50.
   const docker = Array.from({ length: 210 }, (_, i) => ({ host: "web-1", container: `app-${i}`, last_seen_iso: now, minutes: 60 }));
   const uses = docker.flatMap(({ host, container }, i) => [["container.memory.usage.total", (i + 1) * 2 ** 20], ["container.memory.usage.limit", i === 209 ? 2 ** 30 : 2 ** 34], ["container.cpu.utilization", 150]].map(([name, value]) => ({ name, value, attributes: { "host.name": host, "container.name": container }, last_seen_iso: now })));
-  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods, ...uses] : sql.includes("k8s.node.name") ? reported : sql.includes("min_minutes") ? docker : []) } } as unknown as McpContext;
+  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods, ...uses] : sql.includes("k8s.node.name") ? reported : sql.includes("min_minutes") ? docker : []) } } as unknown as AgentContext;
 
   const { structuredContent } = await TOOL_DEFINITIONS.get_infrastructure.handler({}, store);
   const seen = structuredContent as unknown as InfraSnapshot & { notListed: Record<string, number>; containers: { server: string; name: string }[] };
@@ -214,7 +266,7 @@ test("restarts that took too long to count are named, not left to be read as non
     if (sql.includes("k8s.node.name")) return [{ host: "web-1", node: "", last_seen_iso: now }];
     return sql.includes("min_minutes") ? [{ host: "web-1", container: "db", last_seen_iso: now, minutes: 60 }] : [];
   };
-  const { text, panel, refused } = await runTool("get_infrastructure", {}, { ...ctx, ch: { queryRows: answer } } as unknown as McpContext);
+  const { text, panel, refused } = await runTool("get_infrastructure", {}, { ...ctx, ch: { queryRows: answer } } as unknown as AgentContext);
   assert.equal(refused, false);
   assert.match(text, /"notRead":\["restarts: counting them for all containers took too long, so every null there is unknown, not zero\./);
   const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
@@ -238,14 +290,14 @@ test("asked about one server, the agent reads its day and shows it with a way to
   };
   const queryRows = async (sql: string, { names }: { names: string[] }) =>
     sql.includes("AS last_seen_s") ? [{ last_seen_s: lastS }] : names.includes(idle.name) ? [idle] : [];
-  const { text, panel, refused } = await runTool("get_infrastructure", { server: "rack/2" }, { ...ctx, ch: { queryRows } } as unknown as McpContext);
+  const { text, panel, refused } = await runTool("get_infrastructure", { server: "rack/2" }, { ...ctx, ch: { queryRows } } as unknown as AgentContext);
   assert.equal(refused, false);
   assert.match(text, /"processorUsed":\{"now":0\.6,"lowest":0\.1,"lowestAt":"[^"]+","highest":0\.95,/);
   const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
   assert.deepEqual([drawn.title, drawn.href], ["rack/2, the last 24 hours", "/app/infra/servers/rack%2F2"]);
   assert.deepEqual(drawn.rows.map((row) => row.cells.slice(0, 4)), [["processor", "60%", "10%", "95%"]]);
 
-  const unknown = await runTool("get_infrastructure", { server: "nobody" }, { ...ctx, ch: { queryRows: async () => [] } } as unknown as McpContext);
+  const unknown = await runTool("get_infrastructure", { server: "nobody" }, { ...ctx, ch: { queryRows: async () => [] } } as unknown as AgentContext);
   assert.deepEqual([unknown.refused, unknown.panel], [true, undefined]);
   assert.match(unknown.text, /no server reports under this name in your workspace/);
 });
@@ -259,7 +311,7 @@ test("what an alert says reaches the model without a claim that it was measured"
 
 test("the agent has no tool that changes anything or shows a credential", async () => {
   const names = AGENT_TOOLS.map((tool) => tool.name);
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 19);
   assert.ok(!names.includes("issue_ingest_key"));
   const model = scripted(use("issue_ingest_key", { name: "x" }), say("ok"));
   await run(model);

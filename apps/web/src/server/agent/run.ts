@@ -1,9 +1,8 @@
 import "server-only";
 import { checkLinks, panelLinks, type AgentEvent, type AgentPanel, type AgentProposal, type AgentProposalInput, type AgentStep } from "@/lib/agent-types";
-import type { McpContext } from "@/server/mcp/context";
 import { AgentModelError, type AgentModel, type ModelBlock, type ModelMessage, type ModelReply } from "./model";
 import { AGENT_SYSTEM } from "./prompt";
-import { AGENT_TOOLS, describeStep, runTool, type ToolOutcome } from "./tools";
+import { AGENT_TOOLS, describeStep, runTool, type AgentContext, type ToolOutcome } from "./tools";
 
 /** Rounds of reading in one turn. Each is one model call. */
 const MAX_ROUNDS = 12;
@@ -11,7 +10,7 @@ const TURN_MS = 240_000;
 
 export interface TurnInput {
   model: AgentModel;
-  ctx: McpContext;
+  ctx: AgentContext;
   /** Every message of the answered turns before this one, unchanged. */
   history: ModelMessage[];
   question: string;
@@ -128,7 +127,7 @@ function endedEarly(reason: string | null): string {
 }
 
 /** A tool that breaks is one failed read, not a failed conversation. */
-async function runSafely(name: string, args: unknown, ctx: McpContext): Promise<ToolOutcome> {
+async function runSafely(name: string, args: unknown, ctx: AgentContext): Promise<ToolOutcome> {
   try {
     return await runTool(name, args, ctx);
   } catch (error) {

@@ -128,7 +128,7 @@ export type AgentEvent =
 
 /** Pages an answer may link to by name. Everything else needs an id a tool returned. */
 const LINKABLE_PAGES = new Set(
-  ["", "/alerts", "/changes", "/connections", "/costs", "/dashboards", "/explore", "/incidents", "/infra", "/issues", "/logs"]
+  ["", "/alerts", "/changes", "/connections", "/costs", "/dashboards", "/explore", "/horus", "/incidents", "/infra", "/issues", "/logs"]
     .concat(["/map", "/mcp", "/onboarding", "/services", "/settings", "/slos", "/traces", "/users"])
     .map((path) => `/app${path}`),
 );

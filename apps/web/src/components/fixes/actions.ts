@@ -11,7 +11,9 @@ import { isUsableName } from "@/server/fixes/environments";
 import * as lifecycle from "@/server/fixes/lifecycle";
 import { isFixId, loadFixPage } from "@/server/fixes/page-data";
 import { providers, requestDeps } from "@/server/fixes/providers";
+import { repositoriesOf } from "@/server/fixes/repositories";
 import { openChoice, signState } from "@/server/fixes/seal";
+import { tellSlack } from "@/server/fixes/slack";
 import * as store from "@/server/fixes/store";
 import { forgetRefusals, letGo } from "@/server/fixes/ticket-store";
 import { FixRefusal } from "@/server/fixes/types";
@@ -184,20 +186,11 @@ export async function disconnectLinear(): Promise<{ ok: true; confirmed: boolean
   });
 }
 
-/** Read from the code host each time, because only its answer of now counts. For owners, who are the only ones to choose. */
+/** For owners, who are the only ones to choose. */
 export async function listRepositories(): Promise<{ ok: true; repositories: Repository[] } | Refused> {
   return acting(async (session) => {
     await requireOwner(session, queryRows);
-    const { host } = providers();
-    const connections = await store.listConnections(session.workspaceId, queryRows);
-    const lists = await Promise.allSettled(
-      connections.map(async ({ id, installationId, hostUserId }) => (await host.repositories(installationId, hostUserId)).map((repository) => ({ ...repository, connectionId: id }))),
-    );
-    const failed = lists.filter((list) => list.status === "rejected");
-    // One account that took the app away does not hide the others.
-    if (failed.length > 0 && failed.length === lists.length) throw failed[0].reason;
-    for (const { reason } of failed) console.error("[fixes] the repositories of one connection could not be read:", reason);
-    return { repositories: lists.flatMap((list) => (list.status === "fulfilled" ? list.value : [])) };
+    return { repositories: await repositoriesOf(session.workspaceId, providers().host, queryRows) };
   });
 }
 
@@ -212,12 +205,12 @@ export async function approveFix(id: string, choice: { connectionId: string; rep
   return acting(async (session) => {
     const { connectionId, repositoryId } = choice ?? {};
     if (!isId(connectionId) || !isId(repositoryId)) throw new FixRefusal("Choose a repository first.");
-    await lifecycle.approve(session, fixId(id), { connectionId, repositoryId });
+    await lifecycle.approve(session, fixId(id), { connectionId, repositoryId }, requestDeps());
   });
 }
 
 export async function declineFix(id: string): Promise<ActionResult> {
-  return acting((session) => lifecycle.decline(session, fixId(id)));
+  return acting((session) => lifecycle.decline(session, fixId(id), requestDeps()));
 }
 
 export async function stopFix(id: string): Promise<ActionResult> {
@@ -225,7 +218,7 @@ export async function stopFix(id: string): Promise<ActionResult> {
 }
 
 export async function openPullRequest(id: string): Promise<ActionResult> {
-  return acting((session) => lifecycle.openPullRequest(session, fixId(id)));
+  return acting((session) => lifecycle.openPullRequest(session, fixId(id), requestDeps()));
 }
 
 /** What an open page asks every few seconds. It moves the request on first, so a fix goes on while somebody watches, scheduler or not. */
@@ -235,6 +228,9 @@ export async function loadFix(id: string): Promise<FixPage | null> {
   if (!session) return null;
   // A page sends its calls one after the other, so a slow one would hold up a click on Stop.
   const deps = requestDeps();
-  await lifecycle.within(8_000, lifecycle.moveOn(session.workspaceId, id, deps), deps.goOn).catch((error) => console.error("[fixes] a request could not be moved on:", error));
+  const moved = lifecycle.moveOn(session.workspaceId, id, deps);
+  await lifecycle.within(8_000, moved, deps.goOn).catch((error) => console.error("[fixes] a request could not be moved on:", error));
+  // Nobody waits for Slack here. What it shows already is not sent again.
+  deps.goOn?.(Promise.allSettled([moved]).then(() => tellSlack(session.workspaceId, deps)));
   return loadFixPage(session, id);
 }

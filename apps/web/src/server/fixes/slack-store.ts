@@ -1,7 +1,10 @@
 import "server-only";
 import type { EnvironmentKind } from "@/lib/environments";
+import type { FixStatus } from "@/lib/fix-types";
 import type { QueryRows } from "@/server/postgres";
 import type { Access } from "@/server/slack/connect";
+import type { From } from "@/server/slack/press";
+import type { Connected } from "@/server/slack/store";
 import { LINES, type Line, type Shown } from "./slack-text";
 
 /**
@@ -148,6 +151,38 @@ export async function setGone(message: Mine, query: QueryRows): Promise<boolean>
 /** After an owner has connected Slack again, or has had it tried again, what Slack refused is worth asking for once more. */
 export async function forgetRefusals(workspaceId: string, query: QueryRows): Promise<void> {
   await query(`UPDATE fix_slack_messages SET tries = 0, try_at = NULL, given_up = false WHERE workspace_id = $1 AND tries > 0`, [workspaceId]);
+}
+
+/** A request as a press of a button under its message needs it: whose it is, what it is connected to, and who pressed. */
+export interface Pressed {
+  orgId: string;
+  status: FixStatus;
+  title: string;
+  service: string;
+  suggestedRepository: string | null;
+  connected: Connected;
+  /** The person in obstack that the Slack account belongs to in this workspace, or null. */
+  userId: string | null;
+}
+
+/**
+ * The request of this name, but only where the team, the app and the channel are the ones that its
+ * own workspace is connected to. Null for everything else, so that nobody learns what there is.
+ */
+export async function readPressed(requestId: string, from: Pick<From, "teamId" | "appId" | "channelId" | "slackUserId">, query: QueryRows): Promise<Pressed | null> {
+  const [row] = await query<Omit<Pressed, "connected"> & Connected>(
+    `SELECT w.org_id AS "orgId", r.status, r.title, r.service, r.suggested_repository AS "suggestedRepository", a.user_id AS "userId",
+            c.workspace_id AS "workspaceId", c.team_id AS "teamId", c.app_id AS "appId", c.channel_id AS "channelId", c.access_token AS sealed, c.problem, c.refused,
+            coalesce(c.wait_until > now(), false) AS "isWaiting"
+       FROM fix_requests r JOIN workspaces w ON w.id = r.workspace_id
+       JOIN slack_connections c ON c.workspace_id = r.workspace_id AND c.team_id = $2 AND c.app_id = $3 AND c.channel_id = $4
+       LEFT JOIN slack_accounts a ON a.workspace_id = r.workspace_id AND a.slack_user_id = $5
+      WHERE r.id = $1`,
+    [requestId, from.teamId, from.appId, from.channelId, from.slackUserId],
+  );
+  if (!row) return null;
+  const { orgId, status, title, service, suggestedRepository, userId, ...connected } = row;
+  return { orgId, status, title, service, suggestedRepository, userId, connected };
 }
 
 /** Who answered in Slack, for the message to say. In the transaction of the answer. */

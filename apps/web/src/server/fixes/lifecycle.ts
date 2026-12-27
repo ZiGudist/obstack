@@ -1,5 +1,5 @@
 import "server-only";
-import type { FixStatus, FixUrgency, RefusedChange, Repository } from "@/lib/fix-types";
+import type { FixerState, FixStatus, FixUrgency, RefusedChange, Repository } from "@/lib/fix-types";
 import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { listedForSlack } from "@/server/slack/settings";
@@ -50,7 +50,7 @@ const NO_ACCESS =
 const DISCONNECTED = "GitHub was disconnected while Horus was working, so obstack stopped it.";
 
 /** Why a click came too late. */
-function tooLate(status: FixStatus): FixRefusal {
+export function tooLate(status: FixStatus): FixRefusal {
   if (status === "waiting") return new FixRefusal("Nobody has said yes to this one yet.");
   if (status === "working") return new FixRefusal("Somebody said yes already, and Horus is working on it.");
   if (status === "ready") return new FixRefusal("The change is ready to read already.");
@@ -58,6 +58,15 @@ function tooLate(status: FixStatus): FixRefusal {
   if (status === "declined") return new FixRefusal("Somebody said no to this one already.");
   if (status === "stopped") return new FixRefusal("Somebody stopped this one.");
   return new FixRefusal("This request is over.");
+}
+
+const USED_UP = "This month's fixes are used. There are new ones at the start of next month.";
+
+/** Why a yes can start nothing in this workspace now, or null when it can. */
+export function whyNot(fixer: FixerState): string | null {
+  if (fixer === "not_connected") return "Horus can't prepare fixes on this server yet.";
+  if (fixer === "not_included") return "Horus can't prepare fixes in this workspace yet.";
+  return fixer === "used_up" ? USED_UP : null;
 }
 
 const log = (what: string, error: unknown) => console.error(`[fixes] ${what}:`, error);
@@ -294,10 +303,8 @@ export async function approve(
   if (!row.evidence) throw new FixRefusal("What Horus saw is older than this workspace keeps, so there is nothing to work from.");
 
   const { fixer, allowance } = await fixerState(workspaceId, queryRows, deps);
-  if (fixer === "not_connected") throw new FixRefusal("Horus can't prepare fixes on this server yet.");
-  if (fixer === "not_included") throw new FixRefusal("Horus can't prepare fixes in this workspace yet.");
-  const usedUp = new FixRefusal("This month's fixes are used. There are new ones at the start of next month.");
-  if (fixer === "used_up") throw usedUp;
+  const cannot = whyNot(fixer);
+  if (cannot) throw new FixRefusal(cannot);
 
   const connection = (await store.listConnections(workspaceId, queryRows)).find((one) => one.id === choice.connectionId);
   if (!connection) throw new FixRefusal(NO_REPOSITORY);
@@ -310,7 +317,7 @@ export async function approve(
     const held = await store.lockRequest(workspaceId, id, query);
     if (!held) throw new FixRefusal(NO_REQUEST);
     if (held.status !== "waiting") throw tooLate(held.status);
-    if (!isScripted(deps) && !(await store.spendOne(workspaceId, allowance.monthly, query))) throw usedUp;
+    if (!isScripted(deps) && !(await store.spendOne(workspaceId, allowance.monthly, query))) throw new FixRefusal(USED_UP);
     const taken = await store.setWorking(
       { workspaceId, id, person: userId, repository, baseSha, minutes: RUN_MINUTES, leaseSeconds: START_SECONDS, isCounted: !isScripted(deps) },
       query,

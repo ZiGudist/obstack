@@ -61,6 +61,7 @@ const PAGE = read(path.join(APP, "page.tsx"));
 const LOGIN = read(path.join(APP, "login/page.tsx"));
 const SIGNUP = read(path.join(APP, "signup/page.tsx"));
 const PRICING = read(path.join(APP, "pricing/page.tsx"));
+const CALCULATOR = read(path.join(APP, "llm-cost-calculator/page.tsx"));
 const CONTACT = read(path.join(APP, "contact/page.tsx"));
 const TERMS = read(path.join(APP, "terms/page.tsx"));
 const PRIVACY = read(path.join(APP, "privacy/page.tsx"));
@@ -254,10 +255,10 @@ test("(a) no page says that Scale has what no plan has", () => {
  * the docs surface below sweeps `content/docs/**` — a needle written whole would
  * be a hit on itself. Prose here therefore refers to claims by NUMBER.
  */
-type SurfaceId = "landing" | "auth" | "docs" | "status" | "changelog" | "pricing" | "contact" | "legal";
+type SurfaceId = "landing" | "auth" | "docs" | "status" | "changelog" | "pricing" | "calculator" | "contact" | "legal";
 
 /** Every surface a stranger can reach without an account. */
-const PUBLIC_SURFACES: readonly SurfaceId[] = ["landing", "auth", "docs", "status", "changelog", "pricing", "contact", "legal"];
+const PUBLIC_SURFACES: readonly SurfaceId[] = ["landing", "auth", "docs", "status", "changelog", "pricing", "calculator", "contact", "legal"];
 
 interface BannedClaim {
   /** Assembled from parts, and lower case: the matcher folds, the needle does not. */
@@ -546,6 +547,14 @@ const SURFACES: Record<SurfaceId, Surface> = {
     ],
     pages: () => ["pricing.html"],
   },
+  calculator: {
+    what: "`/llm-cost-calculator` — what model calls cost, and what the page says around it",
+    sources: () => [
+      ["app/llm-cost-calculator/page.tsx", CALCULATOR],
+      ...["lib/llm-cost.ts", "lib/llm-prices.ts"].map((f) => [f, read(path.join(WEB, "src", f))] as [string, string]),
+    ],
+    pages: () => ["llm-cost-calculator.html"],
+  },
   contact: {
     what: "`/contact` — how to reach the maintainer",
     sources: () => [
@@ -616,7 +625,7 @@ test("(b) no public surface makes a claim the product cannot keep — in source"
       for (const needle of foldedHits(text, claimsOn(id))) hits.push(`${id} ${name}: ${needle}`);
     }
   }
-  assert.ok(swept >= 30, `the sweep only read ${swept} files across eight surfaces`);
+  assert.ok(swept >= 30, `the sweep only read ${swept} files across nine surfaces`);
   assert.deepEqual(hits.sort(), [...ALLOWED].sort(), "a claim the product cannot keep is back on a public surface");
 
   // The fold is load-bearing and the allowlist is empty, so the proof that the
@@ -763,9 +772,9 @@ test("(b') no public surface renders one either", (t) => {
       for (const needle of foldedHits(html, renderedClaimsOn(id, host !== null))) hits.push(`${page}: ${needle}`);
     }
   }
-  // 1 + 2 + 14 + 1 + 1 + 1 + 1 + 2 — the count is asserted because "swept nothing" and
+  // 1 + 2 + 14 + 1 + 1 + 1 + 1 + 1 + 2 — the count is asserted because "swept nothing" and
   // "swept everything cleanly" are the same green.
-  assert.ok(read_ >= 23, `only ${read_} rendered pages were swept`);
+  assert.ok(read_ >= 24, `only ${read_} rendered pages were swept`);
   assert.deepEqual(hits.sort(), [...ALLOWED].sort(), "a claim the product cannot keep is RENDERED on a public page");
 
   // The decode is load-bearing rather than decorative, in both of the ways it
@@ -1152,6 +1161,7 @@ test("(e) every link on these public pages leads somewhere that exists", () => {
     ["app/login/page.tsx", LOGIN],
     ["app/signup/page.tsx", SIGNUP],
     ["app/pricing/page.tsx", PRICING],
+    ["app/llm-cost-calculator/page.tsx", CALCULATOR],
     ["app/contact/page.tsx", CONTACT],
     ["app/terms/page.tsx", TERMS],
     ["app/privacy/page.tsx", PRIVACY],

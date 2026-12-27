@@ -522,6 +522,7 @@ export default function Landing() {
               <nav aria-label="Footer">
                 <Link href="/pricing">Pricing</Link>
                 <Link href="/docs">Docs</Link>
+                <Link href="/llm-cost-calculator">LLM cost calculator</Link>
                 <Link href="/docs/what-obstack-does-not-do">What obstack does not do</Link>
                 <Link href="/changelog">Changelog</Link>
                 <Link href="/status">Status</Link>

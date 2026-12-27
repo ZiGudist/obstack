@@ -34,8 +34,9 @@ import priceList from "../../../../services/ingest/pricing/prices.json";
  * The path leaves `apps/web`, which resolves because the bundler's root is the
  * repo (`next.config.ts` sets `turbopack.root` two levels up) — the same
  * workspace both halves of the product are built from. Only the date and the
- * row count cross into the bundle; the rates themselves are ingest's business
- * and are never priced or re-derived on this side.
+ * row count come from here; the rates themselves are ingest's business, and
+ * the one other reader of the file is the website's cost calculator
+ * (`lib/llm-prices.ts`), which prices no call of a workspace.
  */
 export const BASE_PRICES_AS_OF: string = priceList.as_of;
 

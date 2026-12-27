@@ -1,0 +1,19 @@
+{
+  "about": "What a call costs at today's price list, in USD. Go reads it in pricing_test.go and the website's cost calculator in llm-cost.test.ts, so both have to give the same cost. The numbers are Go's: after a price changes, its test says the new one.",
+  "calls": [
+    { "model": "gpt-6.3-astra", "input": 20000, "cached": 16000, "output": 600, "usd": 0.0624 },
+    { "model": "gpt-6-luna", "input": 137, "cached": 0, "output": 41, "usd": 0.0000342 },
+    { "model": "gpt-5.5-pro", "input": 9000, "cached": 6000, "output": 1200, "usd": 0.486 },
+    { "model": "gpt-4.1", "input": 3333, "cached": 1111, "output": 777, "usd": 0.0112155 },
+    { "model": "o3", "input": 5000, "cached": 5000, "output": 2500, "usd": 0.0225 },
+    { "model": "claude-fable-5-2", "input": 50000, "cached": 47500, "output": 900, "usd": 0.0655 },
+    { "model": "claude-opus-5-6", "input": 20000, "cached": 16000, "output": 600, "usd": 0.0312 },
+    { "model": "claude-sonnet-4-5", "input": 12001, "cached": 2401, "output": 499, "usd": 0.0370053 },
+    { "model": "claude-3-haiku", "input": 8000, "cached": 4000, "output": 350, "usd": 0.0024375 },
+    { "model": "gemini-4-neon", "input": 20000, "cached": 16000, "output": 600, "usd": 0.0234 },
+    { "model": "gemini-2.5-pro", "input": 7000, "cached": 3500, "output": 800, "usd": 0.01675 },
+    { "model": "us.anthropic.claude-opus-5-6", "input": 20000, "cached": 16000, "output": 600, "usd": 0.03432 },
+    { "model": "us.anthropic.claude-opus-4-1", "input": 20000, "cached": 16000, "output": 600, "usd": 0.129 },
+    { "model": "mistral-small", "input": 2000, "cached": 1000, "output": 300, "usd": 0.00058 }
+  ]
+}

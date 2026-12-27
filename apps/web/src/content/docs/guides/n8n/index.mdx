@@ -12,8 +12,8 @@ AI Agent the tools it called and its model calls with tokens and cost. You insta
 in n8n.
 
 **Status.** Tested with n8n 2.50.20 in Docker, with the webhook, Postgres, HTTP Request and
-AI Agent nodes. The model was a stand-in that answers like OpenAI. Queue mode was not
-tried. n8n itself calls this feature a
+AI Agent nodes, and in [queue mode](#queue-mode) also with 3.7.6 and 3.8.2. The model was a
+stand-in that answers like OpenAI. n8n itself calls this feature a
 [preview](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry),
 so it may change.
 
@@ -63,9 +63,7 @@ Three things to know:
 - **Runs you start in the editor are not sent**, only those of a published workflow. To send
   both, set `N8N_OTEL_TRACES_PRODUCTION_ONLY` to `false`.
 
-In queue mode, n8n wants the variables on the main instance and on every worker and webhook
-processor. What you enter in n8n itself reaches them by itself, says
-[n8n's page about it](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/set-up-tracing).
+If your n8n runs in queue mode, read [that part](#queue-mode) too.
 
 ## 2. Read a run
 
@@ -98,8 +96,9 @@ when we locked the table and ran it each way, with the AI Agent node in its vers
 | **Continue (using error output)** | **success** | what the error path makes of it |
 
 **n8n's own error workflow did not start when the agent's tool failed**, because the run was a
-success. It starts only when the run itself ends as an error. We tried this with a Postgres tool.
-Another tool or an older n8n can behave differently, so try it once with yours.
+success. It starts only when the run itself ends as an error. We tried this with a Postgres tool,
+on n8n 2.50.20, 3.7.6 and 3.8.2. Another tool or another n8n can behave differently, so try it
+once with yours.
 
 With **Continue**, n8n reports the failed step as a success, to every tool that listens. Only
 its time looks odd: 3 seconds instead of 20 milliseconds. So:
@@ -121,6 +120,41 @@ An alert in obstack does not depend on how the run ended. In **Alerts**:
 obstack checks about once a minute. The alert fires when n8n reports any step as failed, also a
 tool of an agent whose run is a success.
 
+## Queue mode
+
+In queue mode, one instance takes the call and a worker does the run. We tried it with a main
+instance, a webhook processor and two workers.
+
+**Every instance needs the settings.** What you enter in n8n itself reached the webhook
+processor and both workers without a restart. Variables go on the main instance and on every
+worker and webhook processor. When our workers lacked them, each run arrived as a single step
+without its nodes, and nothing showed that an agent's tool had failed.
+
+**Before n8n 3.8.0, a run can arrive in two parts.** A worker could start it before n8n had
+saved which trace it belongs to ([n8n's issue about it](https://github.com/n8n-io/n8n/issues/36769)).
+You then get two traces: one with only the workflow, and one with the nodes and their errors.
+At the end of December 2026, 3.8 is still n8n's beta version. We sent 100 runs, 10 at a time:
+
+| n8n | Runs in two parts |
+|---|---|
+| 2.50.20 | 76 of 100 |
+| 3.7.6 | 66 of 100 |
+| 3.8.2 | 0 of 100 |
+
+No step was lost, but these runs count twice in **Traces**. To see both parts of one, filter by
+the attribute `n8n.execution.id`.
+
+What looks different from an n8n without workers:
+
+- **The workflow is there twice**, one inside the other. The outer one starts when the run enters
+  the queue, the inner one when a worker takes it. The gap between the two is the wait for a
+  free worker.
+- **A failed run counts twice** in **Issues** under the name of its workflow, for the same reason.
+- **A worker that dies in the middle of a run** makes that run red, with the error
+  `WorkflowCrashedError`. We killed one to see it: n8n noticed after one to two minutes, and
+  the time that the run shows includes that wait. The node that was running is missing. So can be
+  one that ended in the last seconds before.
+
 ## Follow a call into your own service
 
 The HTTP Request node sends a `traceparent` header. If the service it calls uses
@@ -140,8 +174,8 @@ n8n sends that header to every address it calls, also to other companies. To sto
   you set `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS` to `false`.
 - **No logs.** For those, read [n8n's container](/docs/guides/docker-logs).
 
-A run is one [event](/docs/billing-and-plans#what-counts-as-an-event) for the workflow and one
-for each node that ran. If that is too much, `N8N_OTEL_TRACES_SAMPLE_RATE` set to `0.1` sends one
+A run is one [event](/docs/billing-and-plans#what-counts-as-an-event) for the workflow, two in
+queue mode, and one for each node that ran. If that is too much, `N8N_OTEL_TRACES_SAMPLE_RATE` set to `0.1` sends one
 run in ten, and `N8N_OTEL_TRACES_INCLUDE_NODE_SPANS` set to `false` leaves the nodes out.
 
 ## If nothing arrives

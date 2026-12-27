@@ -119,7 +119,8 @@ async function openForm({ found, session }: Allowed, access: Access, requestId: 
       const { fixer } = await fixerState(session.workspaceId, queryRows, deps);
       const cannot = whyNot(fixer);
       if (cannot) return closedForm(carried, cannot, url, "Open the request in obstack");
-      return yesForm(carried, { ...found, repositories: await repositoriesOf(session.workspaceId, deps.host, queryRows), scripted: isScripted(deps), url });
+      const { title, service, suggestedRepository } = found;
+      return yesForm(carried, { title, service, suggestedRepository, repositories: await repositoriesOf(session.workspaceId, deps.host, queryRows), scripted: isScripted(deps), url });
     } catch (error) {
       if (!(error instanceof FixRefusal)) log("the repositories could not be read for a form", error);
       return closedForm(carried, error instanceof FixRefusal ? error.message : "obstack could not read your repositories from GitHub. Close this and press it again in a minute.", url, "Open the request in obstack");

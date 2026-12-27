@@ -117,19 +117,21 @@ function Account({ isLinked, linkedOwners, fixer, isOwner, demo }: { isLinked: b
         {linkedOwners === 0 ? "No owner has linked their Slack account yet, so nobody can answer in Slack." : `${linkedOwners} ${linkedOwners === 1 ? "owner has linked their Slack account" : "owners have linked their Slack accounts"}.`}
         {!canAnswer && " The buttons for an answer are there when Horus can prepare fixes here."}
       </p>
-      {isOwner &&
-        (isLinked ? (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="min-w-0 flex-1 basis-40 text-[13px] text-ink">Your Slack account is linked.</p>
-            <button type="button" disabled={pending} aria-label="Unlink your Slack account" onClick={() => run(unlinkSlack)} className={SECONDARY}>
-              Unlink
-            </button>
-          </div>
-        ) : (
+      {isLinked ? (
+        // Also for somebody who was an owner and is not any more: the account is theirs to take back.
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-40 text-[13px] text-ink">Your Slack account is linked{isOwner ? "." : ", but only an owner can answer."}</p>
+          <button type="button" disabled={pending} aria-label="Unlink your Slack account" onClick={() => run(unlinkSlack)} className={SECONDARY}>
+            Unlink
+          </button>
+        </div>
+      ) : (
+        isOwner && (
           <button type="button" disabled={pending} onClick={() => run(linkSlack, away)} className={`${PRIMARY} mt-2.5`}>
             Link my Slack account
           </button>
-        ))}
+        )
+      )}
       <Problem text={problem} />
     </div>
   );

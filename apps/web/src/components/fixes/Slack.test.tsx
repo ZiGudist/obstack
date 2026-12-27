@@ -133,6 +133,10 @@ test("everybody can read it, and only an owner has a button", () => {
     if (connection?.problem) assert.ok(text.includes(connection.problem));
   }
   assert.match(show(CONNECTED, { isOwner: false, linkedOwners: 1 }).text, /1 owner has linked their Slack account\./);
+  // Somebody who was an owner when they linked it can take their account back.
+  const former = show(CONNECTED, { isOwner: false, isLinked: true });
+  assert.match(former.text, /Your Slack account is linked, but only an owner can answer\./);
+  assert.deepEqual(former.buttons, ["Unlink"]);
 });
 
 test("an address says only what is known here", () => {

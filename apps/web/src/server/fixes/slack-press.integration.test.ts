@@ -106,6 +106,17 @@ test("yes opens a form at once, fills it, and its button starts one run", { skip
   assert.doesNotMatch(JSON.stringify(message.blocks), new RegExp(`${YES}|${NO}`));
 }));
 
+test("a key, a password in an address and a mail address do not get into the form", { skip }, staged(async ({ a, world, slack, id, from }) => {
+  const key = `sk-ant-api03-${"Ab1".repeat(20)}`;
+  await queryRows(`UPDATE fix_requests SET title = $2, service = $3, suggested_repository = $4 WHERE workspace_id = $1`, [
+    a.workspaceId, `no access for ann@example.test with ${key} <!channel>`, "postgres://shop:hunter2-secret@db/shop bob@example.test", "ann@example.test/shop",
+  ]);
+  await handlePress(button(from, id), world, true);
+  assert.equal(slack.calls.filter(({ method }) => method === "fillForm").length, 1);
+  assert.ok(optionsOf(lastForm(slack)).length > 0);
+  assert.doesNotMatch(JSON.stringify(slack.calls.map(({ args }) => args.slice(1))), /sk-ant|Ab1Ab1|hunter2|ann@|bob@|v1\./);
+}));
+
 test("no declines, and the message says who", { skip }, staged(async ({ a, world, slack, id, from }) => {
   const work: Promise<unknown>[] = [];
   await handlePress(button(from, id, NO), { ...world, goOn: (one) => void work.push(one) }, true);

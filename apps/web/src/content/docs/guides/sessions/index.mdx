@@ -1,0 +1,84 @@
+export const frontmatter = {
+  title: "Read a whole conversation",
+  searchTitle: "See an AI agent's conversation turn by turn",
+  description: "Send session.id with OpenTelemetry, and read every request of one conversation in order: what was asked and answered, what failed and what it cost.",
+};
+
+# How to read a whole conversation
+
+A person talks to an agent over many requests, and each request is a trace of its own.
+Give those traces the same `session.id`, and **Sessions** shows them as one conversation:
+what was asked and what was answered in each turn, how long it took, what it cost, and
+where it went wrong.
+
+## 1. Send the id
+
+Put the id of the conversation on a span of each request. Node.js, here with Express:
+
+```ts
+import { trace } from "@opentelemetry/api";
+
+app.post("/chat", async (req, res) => {
+  trace.getActiveSpan()?.setAttributes({
+    "session.id": req.body.conversationId,
+    "user.id": req.user.id,
+  });
+  res.json({ answer: await answer(req.body.question) });
+});
+```
+
+The guide to [finding traces by user](/docs/guides/find-traces-by-user#1-send-the-id-with-the-request)
+has the same for Python and for jobs from a queue. One span of each request is enough, and
+it does not have to be a model call.
+
+`gen_ai.conversation.id` works too. It is OpenTelemetry's name for the same thing on the
+spans of an AI library. [Claude Code](/docs/connectors/claude-code) writes it by itself.
+
+## 2. Open the conversation
+
+- **Sessions** in the menu lists them, the newest activity first, each with its user,
+  traces, model calls, cost and errors. You can look for one session or one user by the
+  whole id, or see only the sessions with an error.
+- **From a trace**, click the session under its name.
+- **From Costs**, split the cost by `session.id` and click one.
+
+## What a turn shows
+
+- **What was asked and answered**, if your app sends it. When the agent's own span has
+  its input and output, those are shown. Otherwise it is the first input and the last
+  output of the model calls. Of a long text you see a part, with a link to the rest. In a
+  turn that failed, that output is called **model said**, because the person may never have
+  got it.
+- **When it was**, how long it took, its model calls and their cost.
+- **What failed**, with the message of the first error.
+- **The trace**, one click away, with every step, tool and log line.
+
+A turn that says **not recorded** has no text on its spans. Some libraries send prompts and
+answers only when you ask them to, and [the guide of each one](/docs/sdks/bring-your-own-otel)
+says how. Prompts and answers can hold personal data, so decide that first.
+
+## How it counts
+
+- **A trace is in one session**, the one on its earliest span that has an id. If that span
+  has both names, `session.id` counts.
+- **The list goes back 24 hours or 7 days**, and shows the 50 sessions with the newest
+  activity.
+- **The page of a session goes back 7 or 30 days**, but never further than
+  [your plan keeps data](/docs/retention). It shows the newest 100 turns. The numbers at
+  the top count all of them.
+- **A trace belongs to the time it began in.** A conversation that is older than the range
+  shows only its newer part.
+
+Everyone in the workspace can read a conversation, as they can read its traces. The id is
+in the address of the page, so do not use one that tells who the person is.
+
+## What it does not do
+
+It puts nothing together by itself: requests without an id stay single traces. It does not
+play a conversation back, score it or keep notes on it, and an open page does not update
+until you reload it.
+
+## Next
+
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- [Track LLM cost per request](/docs/guides/llm-cost-per-request)

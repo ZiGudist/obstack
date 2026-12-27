@@ -31,6 +31,7 @@ export const pages: AppPage[] = [
   { label: "SLOs", hint: "page", href: "/app/slos", also: ["slo", "objectives", "error budgets"] },
   { label: "Costs", hint: "page", href: "/app/costs", also: ["cost", "spend"] },
   { label: "Users", hint: "page", href: "/app/users" },
+  { label: "Sessions", hint: "page", href: "/app/sessions", also: ["session", "chat sessions"] },
   { label: "Connections", hint: "page", href: "/app/connections", also: ["sources"] },
   { label: "MCP server", hint: "page", href: "/app/mcp", also: ["mcp"] },
   { label: "Evals", hint: "planned", href: "/app/evals", also: ["evaluations"] },

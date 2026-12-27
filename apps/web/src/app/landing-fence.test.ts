@@ -8,6 +8,7 @@ import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
 import { HOSTED_PLANS, shortNumber, yearlyPrice } from "@/lib/plans";
 import { servers } from "@/mock/servers";
+import { sessions } from "@/mock/sessions";
 
 // run with: npm test --workspace apps/web
 //
@@ -847,7 +848,7 @@ test("(b'') every prerendered page is accounted for", (t) => {
   assert.equal(new Set(perSurface).size, perSurface.length, "two surfaces claim the same prerendered page");
   assert.deepEqual(perSurface.filter(IN_APP_OUT_OF_SCOPE), [], "a surface claims an in-app page");
   // And the docs surface really is the whole corpus, not one page of it.
-  assert.equal(SURFACES.docs.pages().length, 70, "the docs surface no longer covers all 70 published pages (the index and sixty-nine)");
+  assert.equal(SURFACES.docs.pages().length, 71, "the docs surface no longer covers all 71 published pages (the index and seventy)");
 });
 
 // ────────────────────────────────────────────── (c) the sample-label invariant
@@ -1030,6 +1031,8 @@ const CATCH_ALL_SLUGS: Record<string, () => readonly string[]> = {
   // One page for whatever name an address holds. The names that a link on a page
   // rendered at build time can lead to are the demo's.
   "/app/infra/servers": () => servers.map((s) => encodeURIComponent(s.name)),
+  "/app/sessions": () =>
+    sessions({ range: "7d", session: "", user: "", errors: false }).sessions.map((s) => encodeURIComponent(s.id)),
 };
 
 function collectRoutes(dir: string, prefix: string, out: Route[]): void {

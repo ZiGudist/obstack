@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { costsAttribute, costsHref } from "@/lib/costs-types";
+import { costsAttribute, costsHref, costsNames } from "@/lib/costs-types";
 import { costCell, knownCost } from "@/lib/llm-labels";
 import { MAX_FILTER_KEY_CHARS } from "@/lib/metric-filters";
 import { resolvedImports } from "@/test-utils/import-specifiers";
@@ -227,6 +227,12 @@ test("a name that is no name, or longer than the Traces filter takes, is the def
   }
 });
 
+test("a user and a session have two names each, and any other attribute only its own", () => {
+  assert.deepEqual(costsNames("user.id"), ["enduser.id", "user.id"]);
+  assert.deepEqual(costsNames("session.id"), ["session.id", "gen_ai.conversation.id"]);
+  for (const name of ["enduser.id", "gen_ai.conversation.id", "customer.id", "__proto__"]) assert.deepEqual(costsNames(name), [name]);
+});
+
 test("the page does not wait for the split, and does not fail with it", () => {
   const report = PAGE.indexOf("await queryCosts(");
   const split = PAGE.indexOf("queryCostsByAttribute(ch");
@@ -241,6 +247,8 @@ test("the split tells what its costs leave out, as the tables above do, and link
   assert.ok(SPLIT.includes("{costCell(cost.costUsd, missing(cost), cost.calls)}"));
   assert.doesNotMatch(SPLIT, /\$0\.00|fmtCost/, "no cost goes round that rule");
   assert.equal((SPLIT.match(/tracesWithAttribute\(/g) ?? []).length, 1, "the rest and the traces without a value have no link");
+  assert.match(SPLIT, /ofSession \? sessionHref\(row\.value, range === "30d" \? "30d" : "7d"\) : null/, "a session opens its own page, and that looks back as far as this one");
+  assert.ok(SPLIT.includes("traces={session && traces}") && SPLIT.includes("href={session ?? traces}"), "and its traces stay one click away");
   assert.ok(SPLIT.includes("tracesWithAttribute(row.carriedBy, row.value)"), "it looks in the attribute that carries the value");
   assert.ok(SPLIT.includes("maxLength={MAX_FILTER_KEY_CHARS}"));
   assert.ok(SPLIT.includes('href="/app/docs/guides/find-traces-by-user"'), "an empty split says how to send the attribute");

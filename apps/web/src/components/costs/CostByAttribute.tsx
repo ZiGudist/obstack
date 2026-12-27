@@ -4,19 +4,21 @@ import Link from "next/link";
 import {
   COSTS_GROUP_CAP,
   DEFAULT_COSTS_ATTRIBUTE,
+  costsNames,
   type CostsByAttribute,
   type CostsRange,
   type TracesCost,
 } from "@/lib/costs-types";
 import { costCell } from "@/lib/llm-labels";
 import { MAX_FILTER_KEY_CHARS } from "@/lib/metric-filters";
+import { SESSION_ID, sessionHref } from "@/lib/sessions-types";
 import { tracesWithAttribute } from "@/lib/traces-filter";
 import { missing, RANGE_LABEL } from "./CostsLive";
 
 /** The attributes that have a plain word. Any other one is called by its name. */
 const NOUNS = new Map([
   [DEFAULT_COSTS_ATTRIBUTE, "user"],
-  ["session.id", "session"],
+  [SESSION_ID, "session"],
   ["customer.id", "customer"],
 ]);
 
@@ -94,7 +96,8 @@ export function AttributeTable({
       </p>
     );
   }
-  const names = attribute === DEFAULT_COSTS_ATTRIBUTE ? `${attribute} or enduser.id` : attribute;
+  // The one that was asked for first, whichever counts first.
+  const names = [attribute, ...costsNames(attribute).filter((name) => name !== attribute)].join(" or ");
   if (split.values.length === 0) {
     return (
       <p className="px-3.5 py-4 text-[12.5px] text-mid [overflow-wrap:anywhere]">
@@ -106,6 +109,8 @@ export function AttributeTable({
     );
   }
   const noun = NOUNS.get(attribute);
+  // A session has a page of its own, so its traces are behind their number.
+  const ofSession = attribute === SESSION_ID;
   const more = split.totalValues - split.values.length;
   return (
     <>
@@ -125,11 +130,15 @@ export function AttributeTable({
             </tr>
           </thead>
           <tbody>
-            {split.values.map((row) => (
-              <Row key={row.value} cost={row}>
-                <Value value={row.value} href={tracesWithAttribute(row.carriedBy, row.value)} />
-              </Row>
-            ))}
+            {split.values.map((row) => {
+              const traces = tracesWithAttribute(row.carriedBy, row.value);
+              const session = ofSession ? sessionHref(row.value, range === "30d" ? "30d" : "7d") : null;
+              return (
+                <Row key={row.value} cost={row} traces={session && traces}>
+                  <Value value={row.value} href={session ?? traces} />
+                </Row>
+              );
+            })}
             {split.others && <Row cost={split.others} aside>{`${more.toLocaleString("en-US")} more`}</Row>}
             {split.unset && <Row cost={split.unset} aside>not set</Row>}
           </tbody>
@@ -137,13 +146,25 @@ export function AttributeTable({
       </div>
       <p className={NOTE}>
         {`A trace counts once, for the value on its earliest span that carries ${names}.`}
-        {range !== "24h" && " A link opens the traces of the last 24 hours."}
+        {range !== "24h" && (ofSession ? " Its number of traces opens those of the last 24 hours." : " A link opens the traces of the last 24 hours.")}
       </p>
     </>
   );
 }
 
-function Row({ cost, aside = false, children }: { cost: TracesCost; aside?: boolean; children: ReactNode }) {
+function Row({
+  cost,
+  aside = false,
+  traces = null,
+  children,
+}: {
+  cost: TracesCost;
+  aside?: boolean;
+  /** Where the number of traces leads. */
+  traces?: string | null;
+  children: ReactNode;
+}) {
+  const count = cost.traces.toLocaleString("en-US");
   return (
     <tr className="border-b border-line/50 last:border-0">
       <td className={`py-2.5 pl-3.5 font-mono text-[12px] ${aside ? "text-faint" : "text-ink"}`}>{children}</td>
@@ -153,7 +174,13 @@ function Row({ cost, aside = false, children }: { cost: TracesCost; aside?: bool
       </td>
       <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">{cost.calls.toLocaleString("en-US")}</td>
       <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
-        {cost.traces.toLocaleString("en-US")}
+        {traces ? (
+          <Link href={traces} prefetch={false} className={LINK}>
+            {count}
+          </Link>
+        ) : (
+          count
+        )}
       </td>
     </tr>
   );

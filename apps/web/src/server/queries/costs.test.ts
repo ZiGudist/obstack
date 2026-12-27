@@ -5,6 +5,7 @@ import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { TOKENS_MISSING } from "@/server/token-counts";
 import { parseCostsRange, queryCosts, queryCostsByAttribute } from "./costs";
+import { SESSION } from "./session-id";
 import { USER_ID } from "./user-id";
 
 // run with: npm test --workspace apps/web -- costs
@@ -474,10 +475,10 @@ test("queryCosts: a bucket keyed outside the grid is folded into the nearest end
 
 // ---- the split by an attribute --------------------------------------------
 
-const PART = { value: "", older_name: 0, uncounted_calls: "0", unpriced_calls: "0", free_calls: "0", value_count: "1" };
+const PART = { value: "", which_name: 0, uncounted_calls: "0", unpriced_calls: "0", free_calls: "0", value_count: "1" };
 
 test("queryCostsByAttribute: one scoped read, the attribute's name bound and never written into it", async () => {
-  for (const attribute of ["user.id", "customer.id", "'; DROP TABLE spans; --", "__proto__"]) {
+  for (const attribute of ["user.id", "session.id", "customer.id", "'; DROP TABLE spans; --", "__proto__"]) {
     const { ch, calls } = recorder(() => []);
     const split = await queryCostsByAttribute(ch, "7d", attribute);
     assert.equal(calls.length, 1, "every span of the range is read, so it is read once");
@@ -486,11 +487,14 @@ test("queryCostsByAttribute: one scoped read, the attribute's name bound and nev
     if (attribute === "user.id") {
       assert.deepEqual(params, { window_hours: 168, cap: COSTS_GROUP_CAP });
       assert.ok(sql.includes(USER_ID), "a user is the one of the Users page");
+    } else if (attribute === "session.id") {
+      assert.deepEqual(params, { window_hours: 168, cap: COSTS_GROUP_CAP });
+      assert.ok(sql.includes(SESSION), "a session is the one of the Sessions page");
     } else {
       assert.deepEqual(params, { window_hours: 168, cap: COSTS_GROUP_CAP, attribute });
       assert.ok(sql.includes("attributes[{attribute:String}]"));
       assert.ok(!sql.includes(attribute), "a customer's text is in the statement");
-      assert.ok(!sql.includes("enduser.id"), "only `user.id` has an older name");
+      assert.ok(!sql.includes("enduser.id"), "only `user.id` and `session.id` have a second name");
     }
     assert.ok(!/\bJOIN\b/.test(sql), "a join is what made such a read slow on Postgres");
     assert.deepEqual(split, { attribute, values: [], totalValues: 0, others: null, unset: null });
@@ -511,7 +515,7 @@ test("queryCostsByAttribute: the values, the rest and the traces without one are
     { ...PART, part: "others", cost_usd: 9, calls: "30", traces: "12", value_count: "7" },
     { ...PART, part: "value", value: "42", cost_usd: 2, calls: "4", unpriced_calls: "1", traces: "3" },
     { ...PART, part: "unset", cost_usd: 1, calls: "2", uncounted_calls: "1", free_calls: "1", traces: "2" },
-    { ...PART, part: "value", value: "acct", older_name: 1, cost_usd: 0.5, calls: "1", traces: "1" },
+    { ...PART, part: "value", value: "acct", which_name: 1, cost_usd: 0.5, calls: "1", traces: "1" },
   ]);
   assert.deepEqual(await queryCostsByAttribute(ch, "24h", "user.id"), {
     attribute: "user.id",

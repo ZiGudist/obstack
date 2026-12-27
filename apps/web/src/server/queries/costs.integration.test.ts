@@ -552,7 +552,7 @@ test("the split by an attribute: a trace counts once, for its earliest value, an
   }
 
   const { queryCosts, queryCostsByAttribute } = await import("./costs");
-  const { carrierOf } = await import("@/mock/economics");
+  const { carrierOf } = await import("@/lib/carrier");
   const suffix = randomBytes(6).toString("hex");
   const [ws, theirs, many] = [`ws_itby_${suffix}`, `ws_itbyb_${suffix}`, `ws_itbyc_${suffix}`];
 

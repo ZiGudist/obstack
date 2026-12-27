@@ -97,6 +97,12 @@ test("the S6.2 five are live-wired, the services subtree included", () => {
   assert.equal(isLiveWiredRoute("/app/issues/anything"), false);
 });
 
+test("the sessions list and the page of one are live-wired, whatever is in the id", () => {
+  assert.equal(isLiveWiredRoute("/app/sessions"), true);
+  assert.equal(isLiveWiredRoute("/app/sessions/a%2Fb%3Fc"), true);
+  assert.equal(isLiveWiredRoute("/app/sessions/a/b"), true);
+});
+
 // S6.2 T5 (D400): the diff renders two of the workspace's REAL traces, so the
 // carve-out that kept it badged inside the wired `/app/traces/` subtree is gone
 // — and with it the whole exclusion list, which held nothing else. This line is

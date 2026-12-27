@@ -262,6 +262,10 @@ export const errorSignatures = (label) => ({
   declined: labelled(DECLINED_MESSAGE, label),
 });
 
+/** What the one model call with words was asked, and what it answered. */
+const QUESTION = `summarise the incident ${SPAN_PROMPT_TOKEN} for the on-call engineer`;
+const ANSWER = "the checkout deploy at 14:02 is the likeliest cause";
+
 /** The two people `/app/users` names for a label, in the order they are seeded. */
 export const endUserIds = (label) => [`${label}-user-1`, `${label}-user-2`];
 
@@ -274,6 +278,24 @@ const [GATEWAY_SERVICE, AGENT_SERVICE, TOOL_SERVICE] = CHAIN_SERVICES;
 
 /** The model provider the agent calls. */
 export const CALLED_PROVIDER = "openai";
+
+/**
+ * One conversation of two turns, for `/app/sessions`. Its id is the SAME for every label,
+ * as the trace ids are: two customers may well number their chats alike, and each must
+ * read their own. The slash in it is there because an id can hold anything.
+ *
+ * The first turn is `PROMPT_TRACE`, the one with a question and an answer. The second is
+ * one of the failing roots, and names user-1.
+ */
+export const SHARED_SESSION = "exit-chat/1";
+const SESSION_TURNS = [5, 7];
+
+/** What the two turns say on the session's page. */
+export const sessionWords = (label) => [
+  labelled(QUESTION, label),
+  labelled(ANSWER, label),
+  labelled(timeoutMessage(SESSION_TURNS[1]), label),
+];
 
 /**
  * `enduser.id` on a SUBSET of the root spans, two users per label (D405).
@@ -318,7 +340,7 @@ function dataset(label) {
         // so each of the two groups `/app/issues` shows is one service's.
         status_message: failing ? (gateway ? DECLINED_MESSAGE : timeoutMessage(i)) : "",
         service: gateway ? GATEWAY_SERVICE : AGENT_SERVICE,
-        attributes: endUserAttributes(i, label),
+        attributes: { ...endUserAttributes(i, label), ...(SESSION_TURNS.includes(i) ? { "session.id": SHARED_SESSION } : {}) },
       }),
     );
   }
@@ -377,8 +399,8 @@ function dataset(label) {
       output_tokens: 17,
       cost_usd: 0.000031,
       finish_reason: "stop",
-      prompt: `summarise the incident ${SPAN_PROMPT_TOKEN} for the on-call engineer`,
-      completion: "the checkout deploy at 14:02 is the likeliest cause",
+      prompt: QUESTION,
+      completion: ANSWER,
     }),
   );
 

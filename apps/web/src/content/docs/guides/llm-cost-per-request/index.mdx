@@ -63,7 +63,7 @@ the model calls and the traces of each.
 
 It reads `user.id`, or the older name `enduser.id`, which goes first on a span that has
 both. For anything else that your app sends, type its name there, such as `customer.id`
-or `session.id`. The name is part of the page's address,
+or `session.id`, which also finds `gen_ai.conversation.id`. The name is part of the page's address,
 `/app/costs?range=7d&by=customer.id`, so you can keep it as a bookmark.
 
 How it counts:
@@ -76,7 +76,8 @@ How it counts:
 - **The ten that cost most have a row each.** The others are one row together.
 - **A cost that is not known is shown as such**, as in the other tables.
 
-Click a value to open its traces of the last 24 hours.
+Click a value to open its traces of the last 24 hours. A session opens
+[a page of its own](/docs/guides/sessions), with every turn and its cost.
 
 ## Six ways to count it wrong
 

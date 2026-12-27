@@ -1,4 +1,6 @@
+import { USER_ID_NAMES } from "./carrier";
 import { MAX_FILTER_KEY_CHARS } from "./metric-filters";
+import { SESSION_ID, SESSION_ID_NAMES } from "./sessions-types";
 
 /**
  * S6.4 costs contract (D460): trace-derived LLM unit economics over
@@ -25,6 +27,15 @@ export const DEFAULT_COSTS_ATTRIBUTE = "user.id";
 export function costsAttribute(raw: string | null | undefined): string {
   const name = (raw ?? "").trim();
   return name === "" || name.length > MAX_FILTER_KEY_CHARS ? DEFAULT_COSTS_ATTRIBUTE : name;
+}
+
+/**
+ * The attributes that a split reads, in the order they count on one span. A user and a
+ * session have two names each, and a split by the first one means either.
+ */
+export function costsNames(attribute: string): string[] {
+  if (attribute === DEFAULT_COSTS_ATTRIBUTE) return USER_ID_NAMES;
+  return attribute === SESSION_ID ? SESSION_ID_NAMES : [attribute];
 }
 
 export function costsHref(range: CostsRange, attribute: string): string {

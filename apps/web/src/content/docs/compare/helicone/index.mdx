@@ -23,7 +23,7 @@ the pods in one trace. Both are open source, and you can run both yourself.
 | Licence | [Apache-2.0](https://github.com/Helicone/helicone/blob/main/LICENSE) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
 | How it sees a call | your app calls [its gateway](https://docs.helicone.ai/gateway/overview) instead of the provider. There is also [a logger](https://docs.helicone.ai/getting-started/integration-method/openllmetry) that stays out of the way of the call | your app sends OpenTelemetry, and calls the provider directly |
 | Cache, rate limits, fallbacks | [yes](https://docs.helicone.ai/features/advanced-usage/caching), [yes](https://docs.helicone.ai/features/advanced-usage/custom-rate-limits) and [yes](https://docs.helicone.ai/gateway/provider-routing), in the gateway | no |
-| What it groups | model calls, and [tool calls and other steps that you log](https://docs.helicone.ai/integrations/tools/logger-sdk), in [a session](https://docs.helicone.ai/features/sessions) | the request, agent steps, tools, model calls, web calls and database queries, in one trace |
+| What it groups | model calls, and [tool calls and other steps that you log](https://docs.helicone.ai/integrations/tools/logger-sdk), in [a session](https://docs.helicone.ai/features/sessions) | the request, agent steps, tools, model calls, web calls and database queries, in one trace, and the traces of a conversation in [a session](/docs/guides/sessions) |
 | The log lines of your services, server metrics and pods | we found no page that offers them | yes, with [servers](/docs/guides/linux-server) and [Kubernetes](/docs/guides/monitor-kubernetes) |
 | Cost | for each [request](https://docs.helicone.ai/references/how-we-calculate-cost), and [for each user or feature](https://docs.helicone.ai/features/advanced-usage/custom-properties), by properties that you set | for each [request, model and service](/docs/guides/llm-cost-per-request), and [for each user or customer](/docs/guides/llm-cost-per-request#cost-per-user-and-customer), by attributes that you set |
 | Prompt management | [yes](https://docs.helicone.ai/features/advanced-usage/prompts/overview) | no |
@@ -136,8 +136,9 @@ app.post("/chat", async (req, res) => {
 If your `package.json` asks for `@opentelemetry/api`, ask for `~1.9.1`. With 1.10 or newer this
 code sets nothing, and there is no error.
 [Find traces by user](/docs/guides/find-traces-by-user) has the same for Python and for jobs
-from a queue, and shows how to search for them. The **Costs** page then adds up what each user,
-session or `app` cost. A run counts once, for the value on its earliest span.
+from a queue, and shows how to search for them. **Sessions** then shows the runs of
+[one session in order](/docs/guides/sessions), and **Costs** adds up what each user, session or
+`app` cost. A run counts once, for the value on its earliest span.
 
 ### What does not come along
 
@@ -152,8 +153,6 @@ session or `app` cost. A run counts once, for the value on its earliest span.
 - **Prompts that you keep in Helicone.** A call that names one by its `prompt_id`
   [works only through its gateway](https://docs.helicone.ai/features/advanced-usage/prompts/overview).
   Put the text back into your code first.
-- **A page for each session.** In obstack a session is a filter on **Traces**, up to 24
-  hours back, or 30 days over MCP.
 - **Scores and datasets.**
 
 ## Next

@@ -119,7 +119,12 @@ const oomSpans: Span[] = [
     durationMs: 4860,
     status: "error",
     statusMessage: "step draft_reply failed: completion truncated",
-    attrs: { "obstack.agent.name": "support-agent", "obstack.agent.steps": 4 },
+    attrs: {
+      "obstack.agent.name": "support-agent",
+      "obstack.agent.steps": 4,
+      "input.value":
+        "Hi — our invoice for July shows 2.4M events but our dashboard says we sent 1.1M. Can you explain the difference? We need this resolved before our finance close on Friday.",
+    },
   }),
   span(OOM_ID, {
     id: "s-oom-classify",
@@ -368,7 +373,13 @@ const slowSpans: Span[] = [
     durationMs: 16350,
     status: "ok",
     statusMessage: "completed via fallback path (no KB context)",
-    attrs: { "obstack.agent.name": "support-agent", "obstack.agent.steps": 6 },
+    attrs: {
+      "obstack.agent.name": "support-agent",
+      "obstack.agent.steps": 6,
+      "input.value": "How do I set up SSO with Okta?",
+      "output.value":
+        "Hi! Loopwork supports SAML SSO. In general you'll add Loopwork as a SAML app in Okta, then paste the metadata URL into Loopwork's SSO settings. I don't have our exact setup guide in front of me right now — I'm connecting you with the docs link and can walk you through any step that's unclear.",
+    },
   }),
   span(SLOW_ID, {
     id: "s-slow-classify",
@@ -989,4 +1000,185 @@ export const pipelineTrace: Trace = {
   logs: pipeLogs,
 };
 
-export const storyTraces: Trace[] = [oomTrace, slowTrace, rateTrace, pipelineTrace];
+/* ------------------------------------------------------------------ */
+/* A conversation — four requests of one person, the third one failed  */
+/* ------------------------------------------------------------------ */
+
+const CHAT_POD = "agent-worker-7d9fb-p2vnc";
+
+interface ChatTurn {
+  id: string;
+  startedAt: string;
+  asked: string;
+  /** Missing where the tool failed and took the request with it. */
+  answered?: string;
+  tool: { name: string; durationMs: number; error?: string };
+  answer?: { durationMs: number; inputTokens: number; outputTokens: number; costUsd: number };
+}
+
+function chatTurn({ id, startedAt, asked, answered, tool, answer }: ChatTurn): Trace {
+  const failed = tool.error !== undefined;
+  const toolStart = 420;
+  const answerStart = toolStart + tool.durationMs + 18;
+  const agentEnd = answer ? answerStart + answer.durationMs + 12 : toolStart + tool.durationMs + 6;
+  const durationMs = agentEnd + 14;
+  const usage = { inputTokens: answer?.inputTokens ?? 0, outputTokens: answer?.outputTokens ?? 0, costUsd: answer?.costUsd ?? 0 };
+  const spans: Span[] = [
+    span(id, {
+      id: `${id}-root`,
+      parentId: null,
+      name: "POST /v1/chat",
+      layer: "api",
+      service: "gateway",
+      startMs: 0,
+      durationMs,
+      status: failed ? "error" : "ok",
+      statusMessage: failed ? "504 Gateway Timeout" : undefined,
+      attrs: {
+        "http.method": "POST",
+        "http.route": "/v1/chat",
+        "http.status_code": failed ? 504 : 200,
+        "user.id": "1063",
+        "session.id": "sess_m5v9p",
+      },
+    }),
+    span(id, {
+      id: `${id}-agent`,
+      parentId: `${id}-root`,
+      name: "support-agent.run",
+      layer: "agent",
+      service: "agent-worker",
+      pod: CHAT_POD,
+      startMs: 22,
+      durationMs: agentEnd - 22,
+      status: failed ? "error" : "ok",
+      statusMessage: failed ? `step ${tool.name} failed` : undefined,
+      attrs: {
+        "obstack.agent.name": "support-agent",
+        "obstack.agent.steps": answer ? 3 : 2,
+        "input.value": asked,
+        ...(answered === undefined ? {} : { "output.value": answered }),
+      },
+    }),
+    span(id, {
+      id: `${id}-classify`,
+      parentId: `${id}-agent`,
+      name: "classify_intent",
+      layer: "llm",
+      service: "agent-worker",
+      pod: CHAT_POD,
+      startMs: 40,
+      durationMs: 361,
+      status: "ok",
+      attrs: { "obstack.agent.step": "classify_intent" },
+      llm: {
+        model: "claude-haiku-4-5",
+        inputTokens: 320,
+        outputTokens: 9,
+        costUsd: 0.0004,
+        prompt: `Classify the intent of this message: "${asked}"`,
+        completion: "exports",
+        finishReason: "stop",
+      },
+    }),
+    span(id, {
+      id: `${id}-tool`,
+      parentId: `${id}-agent`,
+      name: tool.name,
+      layer: "tool",
+      service: "tools",
+      startMs: toolStart,
+      durationMs: tool.durationMs,
+      status: failed ? "error" : "ok",
+      statusMessage: tool.error,
+      attrs: { "obstack.tool.name": tool.name },
+    }),
+    ...(answer && answered !== undefined
+      ? [
+          span(id, {
+            id: `${id}-draft`,
+            parentId: `${id}-agent`,
+            name: "draft_reply",
+            layer: "llm",
+            service: "agent-worker",
+            pod: CHAT_POD,
+            startMs: answerStart,
+            durationMs: answer.durationMs,
+            status: "ok",
+            attrs: { "obstack.agent.step": "draft_reply" },
+            llm: {
+              model: "claude-sonnet-5",
+              ...usage,
+              prompt: `You are Loopwork's support agent. Answer with what ${tool.name} returned.\n\nCustomer: "${asked}"`,
+              completion: answered,
+              finishReason: "stop",
+            },
+          }),
+        ]
+      : []),
+  ];
+  return {
+    id,
+    rootName: "POST /v1/chat",
+    method: "POST",
+    service: "gateway",
+    startedAt,
+    durationMs,
+    status: failed ? "error" : "ok",
+    spanCount: spans.length,
+    totalTokens: 329 + usage.inputTokens + usage.outputTokens,
+    costUsd: +(0.0004 + usage.costUsd).toFixed(4),
+    services: ["gateway", "agent-worker", "tools"],
+    models: answer ? ["claude-haiku-4-5", "claude-sonnet-5"] : ["claude-haiku-4-5"],
+    spans,
+    logs: tool.error
+      ? [
+          log({
+            id: `${id}-log1`,
+            traceId: id,
+            atMs: toolStart + tool.durationMs,
+            severity: "error",
+            body: `${tool.name} failed: ${tool.error}`,
+            pod: CHAT_POD,
+          }),
+        ]
+      : [],
+    k8sEvents: [],
+  };
+}
+
+const exportChat: Trace[] = [
+  chatTurn({
+    id: "e4a17c0b52d96f38",
+    startedAt: "2026-08-09T11:02:14.000Z",
+    asked: "Can I export only the tickets from July?",
+    answered: "Yes. Open Tickets, set the created date to July 1–31, then choose Export → CSV. The file has the columns you see in the list, and the ticket ids.",
+    tool: { name: "search_kb", durationMs: 214 },
+    answer: { durationMs: 1320, inputTokens: 1480, outputTokens: 212, costUsd: 0.0051 },
+  }),
+  chatTurn({
+    id: "5b9d20f7ce418a63",
+    startedAt: "2026-08-09T11:04:40.000Z",
+    asked: "I did that and the file is empty. What did I do wrong?",
+    answered:
+      "The export keeps every filter of the list, and yours still has “status: open”. All 312 tickets from July are closed, so none was left.\n\nSet the status to “any” and export again.",
+    tool: { name: "fetch_export", durationMs: 178 },
+    answer: { durationMs: 1610, inputTokens: 1890, outputTokens: 248, costUsd: 0.0063 },
+  }),
+  chatTurn({
+    id: "91c6e8d3047fab25",
+    startedAt: "2026-08-09T11:07:05.000Z",
+    asked: "Now it says “preparing” and nothing happens. Can you check?",
+    tool: { name: "fetch_export", durationMs: 10_000, error: "timeout after 10000ms" },
+  }),
+  chatTurn({
+    id: "c20f4b7e96d1835a",
+    startedAt: "2026-08-09T11:09:31.000Z",
+    asked: "Are you still there? Is the export done?",
+    answered: "Yes, and sorry for the wait: I could not reach the export a moment ago. It is done now, with 312 tickets. You find it under Tickets → Exports for the next 7 days.",
+    tool: { name: "fetch_export", durationMs: 243 },
+    answer: { durationMs: 1450, inputTokens: 2140, outputTokens: 236, costUsd: 0.0066 },
+  }),
+];
+
+export const storyTraces: Trace[] = [oomTrace, slowTrace, rateTrace, pipelineTrace, ...exportChat];

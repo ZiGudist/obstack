@@ -6,7 +6,9 @@ import { dataForSession, dataMode, referenceNowMs } from "@/server/data";
 import { TraceExplorer } from "@/components/trace/TraceExplorer";
 import { allTraces } from "@/mock/traces";
 import { usage } from "@/mock/workspace";
+import { carrierOf } from "@/lib/carrier";
 import { titleOf } from "@/lib/page-title";
+import { SESSION_ID_NAMES, SESSION_RANGES, sessionHref, shownId } from "@/lib/sessions-types";
 import type { Trace } from "@/lib/types";
 
 /**
@@ -56,13 +58,24 @@ function compareLink(trace: Trace): { href: string } | null {
   return partner ? { href: `/app/traces/diff?a=${trace.id}&b=${partner.id}` } : null;
 }
 
+/** The conversation this trace is a turn of, when one of its spans names one, and as far back as the trace is. */
+function sessionLink(trace: Trace, nowMs: number): { name: string; href: string | null } | null {
+  const session = carrierOf(trace.spans, SESSION_ID_NAMES)?.value;
+  if (session === undefined) return null;
+  // An hour less than the week, because the page is opened later than the link is made.
+  const recent = nowMs - Date.parse(trace.startedAt) < (SESSION_RANGES["7d"] - 1) * 3_600_000;
+  return { name: shownId(session, 80), href: sessionHref(session, recent ? "7d" : "30d") };
+}
+
 /** One read for the page and its title: `cache` lasts as long as the request. */
 const getTrace = cache(async (id: string) => (await dataForSession()).getTrace(id));
 
 export default async function TracePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id } = await params;
   // Nothing here is a request-time API, so without this the route could be
@@ -76,12 +89,18 @@ export default async function TracePage({
   // the same answer as an id that never existed.
   const trace = await getTrace(id);
   if (!trace) notFound();
+  // `?span=` opens the trace at one of its spans: a session's page links to the one that
+  // holds the whole text it shows the start of.
+  const { span } = await searchParams;
   // The "started" stat is an age, so it takes the request's clock (D50/D64) —
   // the same one the list ages its rows against.
+  const nowMs = referenceNowMs();
   return (
     <TraceExplorer
       trace={trace}
-      nowMs={referenceNowMs()}
+      nowMs={nowMs}
+      session={sessionLink(trace, nowMs)}
+      openAt={typeof span === "string" ? span : null}
       compare={compareLink(trace)}
       explain={await explainLeg()}
     />

@@ -17,6 +17,7 @@ import {
   Bot,
   CircleDollarSign,
   Users,
+  MessagesSquare,
   History,
   Server,
   BookOpen,
@@ -54,6 +55,7 @@ const sections: { label: string | null; items: NavItem[] }[] = [
       { href: "/app/explore", label: "Explore", icon: Telescope },
       { href: "/app/costs", label: "Costs", icon: CircleDollarSign },
       { href: "/app/users", label: "Users", icon: Users },
+      { href: "/app/sessions", label: "Sessions", icon: MessagesSquare },
     ],
   },
   {

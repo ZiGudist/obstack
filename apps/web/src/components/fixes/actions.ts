@@ -11,7 +11,9 @@ import { isUsableName } from "@/server/fixes/environments";
 import * as lifecycle from "@/server/fixes/lifecycle";
 import { isFixId, loadFixPage } from "@/server/fixes/page-data";
 import { providers, requestDeps } from "@/server/fixes/providers";
+import { repositoriesOf } from "@/server/fixes/repositories";
 import { openChoice, signState } from "@/server/fixes/seal";
+import { tellSlackSoon, tryAgain } from "@/server/fixes/slack";
 import * as store from "@/server/fixes/store";
 import { forgetRefusals, letGo } from "@/server/fixes/ticket-store";
 import { FixRefusal } from "@/server/fixes/types";
@@ -21,6 +23,9 @@ import { LinearProblem } from "@/server/linear/types";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { fixesOn } from "@/server/fixes/switch";
 import { getSessionContext, type SessionContext } from "@/server/session";
+import * as slack from "@/server/slack/connect";
+import { unlink } from "@/server/slack/store";
+import { SlackProblem } from "@/server/slack/types";
 
 /**
  * What a person can do with a fix. Each call finds the person and their workspace from the
@@ -39,7 +44,7 @@ async function acting<T extends object>(
     if (!session) return { ok: false, problem: "You are signed out. Sign in again first." };
     return { ok: true, ...(await what(session)) } as { ok: true } & T;
   } catch (error) {
-    if (error instanceof FixRefusal || error instanceof LinearProblem) return { ok: false, problem: error.message };
+    if (error instanceof FixRefusal || error instanceof LinearProblem || error instanceof SlackProblem) return { ok: false, problem: error.message };
     console.error("[fixes] an action failed:", error);
     return { ok: false, problem: "obstack could not do that. Try again in a moment." };
   }
@@ -184,20 +189,60 @@ export async function disconnectLinear(): Promise<{ ok: true; confirmed: boolean
   });
 }
 
-/** Read from the code host each time, because only its answer of now counts. For owners, who are the only ones to choose. */
+function theSlack({ workspaceId }: SessionContext) {
+  const at = slack.theSlack();
+  if (!slack.usesSlack(workspaceId, at)) throw new FixRefusal("Horus can't be connected to Slack here.");
+  return at;
+}
+
+/** To Slack's page where a person allows it and chooses the channel. `/api/slack/connected` goes on from there. */
+export async function connectSlack(): Promise<{ ok: true; url: string } | Refused> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    return { url: theSlack(session).authorizeUrl(slack.signState("connect", session)) };
+  });
+}
+
+/** To Slack's page where an owner says which account is theirs. It begins here and nowhere else: a link in Slack leads only to the page with this button. */
+export async function linkSlack(): Promise<{ ok: true; url: string } | Refused> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    return { url: await slack.linkUrl(session, theSlack(session)) };
+  });
+}
+
+/** Everybody can take their own account back, also somebody who is no owner any more. */
+export async function unlinkSlack(): Promise<ActionResult> {
+  return acting(async (session) => {
+    theSlack(session);
+    if (!(await unlink(session.workspaceId, session.userId, queryRows))) throw new FixRefusal("Your Slack account is not linked.");
+  });
+}
+
+/** For an owner who has let Horus into the channel. What Slack refused before is tried once more. */
+export async function trySlackAgain(): Promise<ActionResult> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    await tryAgain(session.workspaceId, theSlack(session));
+    tellSlackSoon(session.workspaceId, requestDeps());
+  });
+}
+
+/** `confirmed` is whether Slack says that the access is over there too. */
+export async function disconnectSlack(): Promise<{ ok: true; confirmed: boolean } | Refused> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    const ended = await slack.disconnect(session.workspaceId, theSlack(session));
+    if (!ended) throw new FixRefusal("Slack is not connected.");
+    return ended;
+  });
+}
+
+/** For owners, who are the only ones to choose. */
 export async function listRepositories(): Promise<{ ok: true; repositories: Repository[] } | Refused> {
   return acting(async (session) => {
     await requireOwner(session, queryRows);
-    const { host } = providers();
-    const connections = await store.listConnections(session.workspaceId, queryRows);
-    const lists = await Promise.allSettled(
-      connections.map(async ({ id, installationId, hostUserId }) => (await host.repositories(installationId, hostUserId)).map((repository) => ({ ...repository, connectionId: id }))),
-    );
-    const failed = lists.filter((list) => list.status === "rejected");
-    // One account that took the app away does not hide the others.
-    if (failed.length > 0 && failed.length === lists.length) throw failed[0].reason;
-    for (const { reason } of failed) console.error("[fixes] the repositories of one connection could not be read:", reason);
-    return { repositories: lists.flatMap((list) => (list.status === "fulfilled" ? list.value : [])) };
+    return { repositories: await repositoriesOf(session.workspaceId, providers().host, queryRows) };
   });
 }
 
@@ -212,12 +257,12 @@ export async function approveFix(id: string, choice: { connectionId: string; rep
   return acting(async (session) => {
     const { connectionId, repositoryId } = choice ?? {};
     if (!isId(connectionId) || !isId(repositoryId)) throw new FixRefusal("Choose a repository first.");
-    await lifecycle.approve(session, fixId(id), { connectionId, repositoryId });
+    await lifecycle.approve(session, fixId(id), { connectionId, repositoryId }, requestDeps());
   });
 }
 
 export async function declineFix(id: string): Promise<ActionResult> {
-  return acting((session) => lifecycle.decline(session, fixId(id)));
+  return acting((session) => lifecycle.decline(session, fixId(id), requestDeps()));
 }
 
 export async function stopFix(id: string): Promise<ActionResult> {
@@ -225,7 +270,7 @@ export async function stopFix(id: string): Promise<ActionResult> {
 }
 
 export async function openPullRequest(id: string): Promise<ActionResult> {
-  return acting((session) => lifecycle.openPullRequest(session, fixId(id)));
+  return acting((session) => lifecycle.openPullRequest(session, fixId(id), requestDeps()));
 }
 
 /** What an open page asks every few seconds. It moves the request on first, so a fix goes on while somebody watches, scheduler or not. */
@@ -235,6 +280,9 @@ export async function loadFix(id: string): Promise<FixPage | null> {
   if (!session) return null;
   // A page sends its calls one after the other, so a slow one would hold up a click on Stop.
   const deps = requestDeps();
-  await lifecycle.within(8_000, lifecycle.moveOn(session.workspaceId, id, deps), deps.goOn).catch((error) => console.error("[fixes] a request could not be moved on:", error));
+  const moved = lifecycle.moveOn(session.workspaceId, id, deps);
+  await lifecycle.within(8_000, moved, deps.goOn).catch((error) => console.error("[fixes] a request could not be moved on:", error));
+  // What Slack shows already is not sent again.
+  tellSlackSoon(session.workspaceId, deps, moved);
   return loadFixPage(session, id);
 }

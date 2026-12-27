@@ -1,4 +1,5 @@
 import type { LinearConnection } from "./linear-types";
+import type { SlackConnection } from "./slack-types";
 
 /**
  * The tools that obstack works with, as the Connections page lists them. They are not sources:
@@ -23,6 +24,8 @@ export interface ToolFacts {
     linear: { connection: LinearConnection | null } | null;
     /** Null where this server has no GitHub App. */
     github: { accounts: string[]; isIncluded: boolean } | null;
+    /** Where Horus posts its requests. Null where it doesn't, and where this workspace can't have that. */
+    slack: SlackConnection | null;
   } | null;
   /** The notification channels that lead to Slack. */
   slack: { name: string; enabled: boolean }[];
@@ -32,7 +35,7 @@ const SHOWN = 3;
 const listed = (names: string[]) => (names.length > SHOWN ? `${names.slice(0, SHOWN).join(", ")} and ${names.length - SHOWN} more` : names.join(", "));
 
 export function toolsOf({ horus, slack }: ToolFacts): Tool[] {
-  return [...(horus?.linear ? [linearTool(horus.linear.connection)] : []), ...(horus?.github ? [githubTool(horus.github)] : []), slackTool(slack, horus !== null)];
+  return [...(horus?.linear ? [linearTool(horus.linear.connection)] : []), ...(horus?.github ? [githubTool(horus.github)] : []), slackTool(slack, horus !== null, horus?.slack ?? null)];
 }
 
 function linearTool(connection: LinearConnection | null): Tool {
@@ -54,9 +57,14 @@ function githubTool({ accounts, isIncluded }: { accounts: string[]; isIncluded: 
   return { ...tool, state: "none", detail: "", action: isIncluded ? "Set up" : "Open Horus" };
 }
 
-function slackTool(channels: ToolFacts["slack"], horus: boolean): Tool {
+function slackTool(channels: ToolFacts["slack"], horus: boolean, connection: SlackConnection | null): Tool {
   const tool = { name: "Slack", mark: "SL", blurb: horus ? "Alerts and urgent requests from Horus go to a channel." : "Alerts go to a channel.", href: "/app/alerts" } as const;
   const on = channels.filter(({ enabled }) => enabled);
+  if (connection) {
+    const here = { ...tool, blurb: "Requests from Horus go to a channel, where an owner can answer them. Alerts can go to one too.", href: "/app/horus#slack", action: "Open settings" };
+    if (connection.problem) return { ...here, state: "attention", detail: connection.problem };
+    return { ...here, state: "connected", detail: listed([...new Set([connection.channel, ...on.map(({ name }) => name)])]) };
+  }
   if (on.length > 0) return { ...tool, state: "connected", detail: listed(on.map(({ name }) => name)), action: "Open settings" };
   if (channels.length > 0) return { ...tool, state: "attention", detail: `${listed(channels.map(({ name }) => name))}, turned off`, action: "Open settings" };
   return { ...tool, state: "none", detail: "", action: "Set up" };

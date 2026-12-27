@@ -96,7 +96,7 @@ test("a request that Horus opens gets one ticket in the team, in the same turn, 
   await requests.setWatching(a.workspaceId, true, queryRows);
   world.found.set(a.workspaceId, [problem({ key: "error:abc", title: "TypeError: x is null" })]);
   const report = await turn(stage);
-  assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 0, watched: 1, followed: 1, tickets: 1, told: 1, failed: 0 });
+  assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 0, watched: 1, followed: 1, tickets: 1, told: 1, posted: 0, failed: 0 });
   const [{ id }] = await list(a);
   const [made] = linear.made.values();
   assert.deepEqual([made.teamId, made.title], [linear.teamsNow[1].id, "TypeError: x is null"]);
@@ -438,7 +438,7 @@ test("after disconnecting the tickets stay as links, and Linear hears nothing ab
   const waiting = await open(a, world);
   await disconnect(a.workspaceId, linear, (query) => letGo(a.workspaceId, null, query));
   linear.calls.length = 0;
-  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 });
+  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, posted: 0, failed: 0 });
   await makeTicket(a.workspaceId, waiting, linear);
   assert.deepEqual(linear.calls, []);
   await queryRows(`UPDATE fix_tickets SET asked_at = now() - interval '1 day' WHERE request_id = $1`, [id]);
@@ -665,7 +665,7 @@ test("a server that is not set up for Linear asks nothing, shows nothing and loo
   const next = await open(a, world);
   world.linear.available = () => false;
   world.linear.calls.length = 0;
-  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 });
+  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, posted: 0, failed: 0 });
   await makeTicket(a.workspaceId, next, world.linear);
   assert.deepEqual([world.linear.calls, await shown(a, id, world), await shown(a, next, world)], [[], undefined, undefined]);
 }));

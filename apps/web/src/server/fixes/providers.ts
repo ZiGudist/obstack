@@ -7,6 +7,8 @@ import { dataForWorkspace, referenceNowMs } from "@/server/data";
 import { theLinear } from "@/server/linear/connect";
 import type { Linear } from "@/server/linear/types";
 import { queryRows, type QueryRows } from "@/server/postgres";
+import { theSlack } from "@/server/slack/connect";
+import type { Slack } from "@/server/slack/types";
 import { decide } from "./decide";
 import { gatherEvidence } from "./evidence";
 import { fakeCodeHost, fakeFixAgent } from "./fake";
@@ -24,6 +26,8 @@ export interface Providers {
 export interface Deps extends Providers {
   /** Where the tickets go. Also there on a server that is not set up for it, and then not `available`. */
   linear: Linear;
+  /** Where Horus says what it sees and how far it is, the same way. */
+  slack: Slack;
   problems: {
     context(workspaceId: string): FixContext;
     read: typeof readProblems;
@@ -53,6 +57,7 @@ export function realDeps(): Deps {
   return {
     ...providers(),
     linear: theLinear(),
+    slack: theSlack(),
     problems: { context: fixContext, read: readProblems, find: findProblem, decide, gather: gatherEvidence, stillHappening },
   };
 }

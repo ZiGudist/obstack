@@ -1,14 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { FixRequestSummary, FixTicket } from "@/lib/fix-types";
-import { clip, inCode, linearHref, MAX_TITLE, oneLine, signsIn } from "@/lib/linear-text";
+import { inCode, linearHref, signsIn } from "@/lib/linear-text";
 import { openConnection, withKey, type Access } from "@/server/linear/connect";
 import { MOST_ISSUES, SaidNo, type IssueLink, type Linear } from "@/server/linear/types";
 import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import { requestUrl } from "./pull-request";
 import { addSteps, announce } from "./store";
-import { kept } from "./text";
 import * as store from "./ticket-store";
+import { line } from "./title";
 
 /**
  * The tickets that Horus makes in Linear, one for each request or for a problem that comes back, and where they stand. A ticket
@@ -38,7 +38,6 @@ export function statusOf({ missing, stateName, stateType, isFresh }: Pick<store.
   return isFresh || closedAs(stateType) ? stateName || null : null;
 }
 
-const line = (text: string, max = MAX_TITLE) => clip(oneLine(kept(text, MAX_TITLE)), max);
 const minute = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**

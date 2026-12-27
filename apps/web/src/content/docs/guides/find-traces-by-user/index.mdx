@@ -138,6 +138,8 @@ def answer_question(job):
   filters: the failed runs of one user, or the ones above a cost.
 - **From a run you have open**, click a span. The magnifier beside each attribute opens
   the traces with the same value.
+- **From the Users page**, click an id. From **Costs**, click a user, a session or a
+  customer.
 - **From your own app.** The filter is part of the page's address,
   `/app/traces?filter.user.id=42&range=24h`, so a page of yours can link to the runs of
   a user.
@@ -174,8 +176,11 @@ It leads to a person, even when it is only a number.
 
 ## What it does not do
 
-The filter finds traces. There is no sum of cost or tokens for each user, and no page
-for one user or one session. Logs and metrics are not searched by these attributes.
+The filter finds traces and does not add them up. What each user, session or customer
+cost is on the **Costs** page:
+[cost per user and customer](/docs/guides/llm-cost-per-request#cost-per-user-and-customer).
+There is no page for one user or one session. Logs and metrics are not searched by these
+attributes.
 
 ## Next
 

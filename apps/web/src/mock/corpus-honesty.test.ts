@@ -5,10 +5,12 @@ import test from "node:test";
 import { alertWindowMs, validateAlertCondition } from "@/lib/alert-types";
 import { isLiveWiredRoute, isProductChromeRoute } from "@/lib/live-routes";
 import { SEVERITY_ORDER } from "@/lib/logs-filter";
+import { COSTS_GROUP_CAP, COSTS_RANGES } from "@/lib/costs-types";
 import { MCP_API_KEY_PLACEHOLDER, MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { sloBudget, validateSloIndicator } from "@/lib/slo-types";
-import { parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
+import { parseTracesUrl, toTraceFilter, tracesWithAttribute } from "@/lib/traces-filter";
 import { mockLogMatches, mockSearchTraces } from "@/server/data";
+import { costsByAttribute, costsReport } from "./economics";
 import { alertChannels, alertEvents, alertRules } from "./intelligence";
 import { streamLogs } from "./logstream";
 import { complianceItems } from "./security";
@@ -330,6 +332,28 @@ test("the demo's agent runs name a user and a session, by a number and not an ad
     const totals = values.map((value) => mockSearchTraces(allTraces, toTraceFilter(parseTracesUrl({ [`filter.${key}`]: value }))).total);
     assert.ok(totals.every((total) => total > 0 && total < allTraces.length / 2), `a value of ${key} finds ${totals}`);
     assert.ok(totals.some((total) => total > 1), `no value of ${key} brings runs together`);
+  }
+});
+
+test("the demo's cost by user adds up to the page above it, and each value opens the traces that carry it", () => {
+  for (const range of COSTS_RANGES) {
+    const { totals } = costsReport(range);
+    for (const attribute of ["user.id", "session.id", "customer.id", "not.there", "toString", "__proto__"]) {
+      const { values, totalValues, others, unset } = costsByAttribute(range, attribute);
+      const rows = [...values, ...(others ? [others] : []), ...(unset ? [unset] : [])];
+      const sum = (key: "costUsd" | "calls") => rows.reduce((total, row) => total + row[key], 0);
+      assert.equal(sum("calls"), totals.calls, `${attribute}, ${range}`);
+      assert.ok(Math.abs(sum("costUsd") - totals.costUsd) < 1e-6, `${attribute}, ${range}`);
+      assert.ok(rows.every((row) => row.calls >= row.traces && row.traces > 0), `${attribute}, ${range}: more traces than calls`);
+      assert.equal(others === null, totalValues <= COSTS_GROUP_CAP);
+      assert.equal(values.length, Math.min(totalValues, COSTS_GROUP_CAP));
+      assert.equal(totalValues > 0, ["user.id", "session.id", "customer.id"].includes(attribute), attribute);
+      for (const { value, carriedBy } of values) {
+        const query = new URL(tracesWithAttribute(carriedBy, value)!, "https://x.test").searchParams;
+        const found = mockSearchTraces(allTraces, toTraceFilter(parseTracesUrl(Object.fromEntries(query))));
+        assert.ok(found.total > 0, `${carriedBy} = ${value} opens an empty list`);
+      }
+    }
   }
 });
 

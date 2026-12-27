@@ -1,8 +1,11 @@
+import { MAX_FILTER_KEY_CHARS } from "./metric-filters";
+
 /**
  * S6.4 costs contract (D460): trace-derived LLM unit economics over
- * `spans WHERE layer = 'llm'`. Client-safe: imports nothing. Fenced OUT by
- * construction (D362): infra $, revenue, margin, per-customer, per-feature,
- * forecasts — none has a field here, so none can be rendered.
+ * `spans WHERE layer = 'llm'`. Client-safe. Fenced OUT by
+ * construction (D362): infra $, revenue, margin, forecasts — none has a field
+ * here, so none can be rendered. What a user or a customer cost is here, as far as
+ * the app's own spans name them (`CostsByAttribute`).
  */
 
 /** spans TTL is 30d — the picker cannot exceed it. */
@@ -11,6 +14,23 @@ export type CostsRange = (typeof COSTS_RANGES)[number];
 export const DEFAULT_COSTS_RANGE: CostsRange = "24h";
 /** D402 cap on every grouped list; totals are pre-truncation. */
 export const COSTS_GROUP_CAP = 10;
+
+/** What the cost is split by when the address names no attribute: `cost by user`. */
+export const DEFAULT_COSTS_ATTRIBUTE = "user.id";
+
+/**
+ * `?by=` from the address: the name of a span attribute, whatever a customer's code
+ * called it. None, a blank one or one longer than the Traces filter takes is the default.
+ */
+export function costsAttribute(raw: string | null | undefined): string {
+  const name = (raw ?? "").trim();
+  return name === "" || name.length > MAX_FILTER_KEY_CHARS ? DEFAULT_COSTS_ATTRIBUTE : name;
+}
+
+export function costsHref(range: CostsRange, attribute: string): string {
+  const by = attribute === DEFAULT_COSTS_ATTRIBUTE ? "" : `&by=${encodeURIComponent(attribute)}`;
+  return `/app/costs?range=${range}${by}`;
+}
 
 /**
  * Two kinds of call have no known cost. They are named, and never shown as $0.
@@ -51,6 +71,38 @@ export interface ServiceCost {
   unpricedCalls: number;
   freeCalls: number;
   modelCount: number;
+}
+
+/** What the model calls of some traces cost together. */
+export interface TracesCost {
+  costUsd: number;
+  calls: number;
+  uncountedCalls: number;
+  unpricedCalls: number;
+  freeCalls: number;
+  traces: number;
+}
+
+export interface ValueCost extends TracesCost {
+  value: string;
+  /** The attribute that the spans carry it in, which is where the Traces page has to look for it. */
+  carriedBy: string;
+}
+
+/**
+ * The cost of a range, split by the value of one attribute. A trace belongs to the
+ * value on its earliest span that carries one, so it counts once, with all its model
+ * calls. `values`, `others` and `unset` add up to the totals of the page.
+ */
+export interface CostsByAttribute {
+  attribute: string;
+  /** The dearest first, `COSTS_GROUP_CAP` at most. */
+  values: ValueCost[];
+  totalValues: number;
+  /** The values beyond the cap, as one sum. Null when all are shown. */
+  others: TracesCost | null;
+  /** The traces that carry no value. Null when there are none. */
+  unset: TracesCost | null;
 }
 
 /** A model once per reason, so its calls can be told apart. */

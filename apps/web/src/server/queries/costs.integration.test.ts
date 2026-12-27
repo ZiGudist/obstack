@@ -528,3 +528,192 @@ test("LLM unit economics (D460/D461) against a seeded ClickHouse", async (t) => 
     assert.equal(report.totals.costUsd, 16.5);
   });
 });
+
+/** What a customer's code could call an attribute. */
+const HOSTILE_NAMES = [
+  "it's \"quoted\"",
+  "'; DROP TABLE spans; --",
+  "a.b.c",
+  "100%",
+  "back\\slash",
+  "{cap:UInt32}",
+  "$1",
+  "tab\tand\nline",
+  "größe 🙂",
+  "__proto__",
+  "k".repeat(200),
+];
+
+test("the split by an attribute: a trace counts once, for its earliest value, and the rows add up to the page", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) {
+    assert.ok(!process.env.CI, skipReason);
+    return t.skip(`${skipReason} — skipped locally, fails on CI`);
+  }
+
+  const { queryCosts, queryCostsByAttribute } = await import("./costs");
+  const { carrierOf } = await import("@/mock/economics");
+  const suffix = randomBytes(6).toString("hex");
+  const [ws, theirs, many] = [`ws_itby_${suffix}`, `ws_itbyb_${suffix}`, `ws_itbyc_${suffix}`];
+
+  /** One span: its start in seconds after the trace's, what it carries, and what it cost if it is a model call. */
+  interface Seeded {
+    at?: number;
+    id?: string;
+    attrs?: Record<string, string>;
+    usd?: number;
+    call?: object;
+  }
+  const PRICED = { input_tokens: 10, output_tokens: 5 };
+  // Two spans of a trace can come in any order, so they are written here in the wrong one.
+  const traces: Record<string, { ago?: number; spans: Seeded[] }> = {
+    two: { spans: [{ at: 3, usd: 0.5 }, { at: 2, attrs: { "user.id": "a" } }, { at: 1, attrs: { "user.id": "b" } }, {}] },
+    tied: { spans: [{ id: "zz", attrs: { "user.id": "y" } }, { id: "aa", attrs: { "user.id": "x" } }, { at: 1, usd: 0.25 }] },
+    older: { spans: [{ attrs: { "user.id": "7", "enduser.id": "acct" } }, { at: 1, usd: 1 }] },
+    olderLater: { spans: [{ at: 1, attrs: { "enduser.id": "late" } }, { attrs: { "user.id": "b" } }, { at: 2, usd: 0.125 }] },
+    olderEmpty: { spans: [{ attrs: { "enduser.id": "", "user.id": "b" } }, { at: 1, usd: 0.0625 }] },
+    empty: { spans: [{ attrs: { "user.id": "" } }, { at: 1, attrs: { "user.id": "c" } }, { at: 2, usd: 2 }] },
+    onTheCall: { spans: [{ usd: 4, attrs: { "user.id": "d", "session.id": "s1" } }] },
+    none: { spans: [{}, { at: 1, usd: 8 }] },
+    noCall: { spans: [{ attrs: { "user.id": "ghost" } }] },
+    kinds: {
+      spans: [
+        { attrs: { "user.id": "e" } },
+        { at: 1, usd: 0.25 },
+        { at: 2, usd: 0 },
+        { at: 3, usd: 0, call: { input_tokens: 0, output_tokens: 0 } },
+        { at: 4, usd: 0, attrs: { "obstack.cost.free": "true" } },
+      ],
+    },
+    unknownOnly: { spans: [{ attrs: { "user.id": "f" } }, { at: 1, usd: 0 }] },
+    // Under way when the range begins: the user is named 24.5 hours ago, and one of the two calls is in the range.
+    edge: { ago: 24.5, spans: [{ attrs: { "user.id": "edge" } }, { at: 600, usd: 128 }, { at: 3600, usd: 16 }] },
+    lastWeek: { ago: 30, spans: [{ attrs: { "user.id": "edge" } }, { at: 1, usd: 32 }] },
+    ...Object.fromEntries(
+      HOSTILE_NAMES.map((name, i) => [`hostile${i}`, { spans: [{ attrs: Object.fromEntries([[name, `value of ${name}`]]) }, { at: 1, usd: 0.03125 }] }]),
+    ),
+  };
+  const traceId = (name: string) => `it_by_${suffix}_${name}`;
+  const rowsOf = (name: string, { ago = 1, spans }: (typeof traces)[string], workspace_id = ws) =>
+    spans.map((span, i) =>
+      spanRow({
+        workspace_id,
+        trace_id: traceId(name),
+        span_id: span.id ?? `s${i}`,
+        service: "agent",
+        layer: span.usd === undefined ? "api" : "llm",
+        start_time: chTimestamp(hoursAgo(ago) + BigInt(span.at ?? 0) * NS_PER_SECOND),
+        cost_usd: span.usd ?? 0,
+        attributes: span.attrs,
+        ...(span.usd === undefined ? {} : { gen_ai_request_model: "gpt-4o", ...PRICED, ...span.call }),
+      }),
+    );
+  const crowd = Array.from({ length: COSTS_GROUP_CAP + 2 }, (_, i) => ({
+    name: `crowd${i}`,
+    spans: [{ attrs: { "user.id": `u${String(i).padStart(2, "0")}` } }, { at: 1, usd: i + 1 }],
+  }));
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      ...Object.entries(traces).flatMap(([name, trace]) => rowsOf(name, trace)),
+      // Another workspace has a trace of the same id as ours, and only theirs carries a user.
+      ...rowsOf("none", { spans: [{ attrs: { "user.id": "theirs" } }, { at: 1, usd: 64 }] }, theirs),
+      ...crowd.flatMap(({ name, spans }) => rowsOf(name, { spans }, many)),
+      ...rowsOf("crowdNone", { spans: [{ usd: 0.5 }] }, many),
+      // Without a trace id, one user's span says nothing about the calls of the others.
+      ...rowsOf("untraced", { spans: [{ attrs: { "user.id": "u11" } }, { at: 1, usd: 0.25 }] }, many).map((row) => ({ ...row, trace_id: "" })),
+    ],
+  });
+
+  const split = async (range: "24h" | "7d" | "30d", attribute: string, workspace = ws) => {
+    const [result, page] = [await queryCostsByAttribute(forWorkspace(workspace), range, attribute), await queryCosts(forWorkspace(workspace), range)];
+    const parts = [...result.values, ...(result.others ? [result.others] : []), ...(result.unset ? [result.unset] : [])];
+    for (const key of ["costUsd", "calls", "uncountedCalls", "unpricedCalls", "freeCalls"] as const) {
+      assert.equal(parts.reduce((sum, part) => sum + part[key], 0), page.totals[key], `${attribute}, ${range}: ${key} does not add up to the page's total`);
+    }
+    assert.equal(result.attribute, attribute);
+    return result;
+  };
+  const short = (row: { costUsd: number; calls: number; traces: number }) => [row.costUsd, row.calls, row.traces];
+  const table = (result: Awaited<ReturnType<typeof split>>) => Object.fromEntries(result.values.map((row) => [row.value, short(row)]));
+
+  await t.test("the earliest span that carries a value decides, and the traces without one are a row of their own", async () => {
+    const day = await split("24h", "user.id");
+    assert.deepEqual(table(day), {
+      edge: [16, 1, 1],
+      d: [4, 1, 1],
+      c: [2, 1, 1],
+      acct: [1, 1, 1],
+      b: [0.6875, 3, 3],
+      e: [0.25, 4, 1],
+      x: [0.25, 1, 1],
+      f: [0, 1, 1],
+    });
+    assert.deepEqual(day.values.map((row) => row.value), ["edge", "d", "c", "acct", "b", "e", "x", "f"], "the dearest first, then the one with more calls");
+    assert.equal(day.totalValues, 8);
+    assert.equal(day.others, null);
+    assert.deepEqual(short(day.unset!), [8 + HOSTILE_NAMES.length * 0.03125, 1 + HOSTILE_NAMES.length, 1 + HOSTILE_NAMES.length]);
+  });
+
+  await t.test("every call without a known cost is counted beside the ones that have one", async () => {
+    const { values } = await split("24h", "user.id");
+    const kinds = (value: string) => {
+      const row = values.find((v) => v.value === value)!;
+      return [row.uncountedCalls, row.unpricedCalls, row.freeCalls];
+    };
+    assert.deepEqual(kinds("e"), [1, 1, 1]);
+    assert.deepEqual(kinds("f"), [0, 1, 0]);
+    assert.deepEqual(kinds("d"), [0, 0, 0]);
+  });
+
+  await t.test("a value of the older name says so, because the Traces page has to look for that one", async () => {
+    const { values } = await split("24h", "user.id");
+    assert.deepEqual(values.filter((row) => row.carriedBy !== "user.id").map((row) => [row.value, row.carriedBy]), [["acct", "enduser.id"]]);
+    const asked = await split("24h", "enduser.id");
+    assert.deepEqual(table(asked), { acct: [1, 1, 1], late: [0.125, 1, 1] }, "asked for by its own name it is only itself");
+    assert.ok(asked.values.every((row) => row.carriedBy === "enduser.id"));
+    assert.deepEqual(table(await split("24h", "session.id")), { s1: [4, 1, 1] }, "and no other attribute falls back to it");
+  });
+
+  await t.test("a longer range has the older traces, and all of the one that was under way", async () => {
+    assert.deepEqual(table(await split("7d", "user.id")).edge, [128 + 16 + 32, 3, 2]);
+    assert.deepEqual(table(await split("30d", "user.id")).edge, [128 + 16 + 32, 3, 2]);
+  });
+
+  await t.test("a name is only a name, whatever is in it, and one that nobody sent has no value", async () => {
+    for (const name of HOSTILE_NAMES) {
+      const found = await split("24h", name);
+      assert.deepEqual(table(found), Object.fromEntries([[`value of ${name}`, [0.03125, 1, 1]]]), JSON.stringify(name));
+    }
+    const nobody = await split("24h", "not.there");
+    assert.deepEqual([nobody.values, nobody.totalValues, nobody.others], [[], 0, null]);
+    assert.ok(nobody.unset);
+  });
+
+  await t.test("the same trace id in another workspace names nobody here, and costs nothing here", async () => {
+    const ours = await split("24h", "user.id");
+    assert.ok(!ours.values.some((row) => row.value === "theirs"));
+    const other = await split("24h", "user.id", theirs);
+    assert.deepEqual([table(other), other.unset], [{ theirs: [64, 1, 1] }, null]);
+  });
+
+  await t.test("beyond the cap the values are one sum, and the traces without one stay apart", async () => {
+    const result = await split("24h", "user.id", many);
+    assert.equal(result.values.length, COSTS_GROUP_CAP);
+    assert.equal(result.totalValues, COSTS_GROUP_CAP + 2);
+    assert.equal(result.values[0].value, "u11");
+    assert.deepEqual(short(result.others!), [1 + 2, 2, 2]);
+    assert.deepEqual(short(result.unset!), [0.5 + 0.25, 2, 1], "calls without a trace id are nobody's, and no trace");
+    assert.deepEqual(short(result.values[0]), [COSTS_GROUP_CAP + 2, 1, 1]);
+  });
+
+  await t.test("the sample data takes the same value of a trace", async () => {
+    const day = await split("24h", "user.id");
+    for (const [name, value] of Object.entries({ two: "b", tied: "x", older: "acct", olderLater: "b", olderEmpty: "b", empty: "c", onTheCall: "d", none: undefined })) {
+      const spans = traces[name].spans.map((span, i) => ({ id: span.id ?? `s${i}`, startMs: (span.at ?? 0) * 1000, attrs: span.attrs ?? {} }));
+      assert.equal(carrierOf(spans, ["enduser.id", "user.id"])?.value, value, name);
+      if (value) assert.ok(day.values.some((row) => row.value === value), name);
+    }
+  });
+});

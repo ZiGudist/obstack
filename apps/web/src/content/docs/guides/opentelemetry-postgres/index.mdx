@@ -125,6 +125,9 @@ it one processor and 4 GB of memory. These are the times until the whole page ha
 | Costs of 7 days | 1.7 s | 1 s |
 | Costs of 30 days | 8 s | 4.5 s |
 
+The split by user on the Costs page is newer than this test. It comes after the rest of the
+page. On the same data it took up to 0.4 s for 7 days and 2.2 s for 30 days.
+
 **Where it ends:** [the agent](/docs/agent) can search traces for a word over 30 days. With
 these 5 million rows that took about 28 seconds, and one search was stopped at 30. Longer
 charts, more rows or many people at once are reasons to take ClickHouse.

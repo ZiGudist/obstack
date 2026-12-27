@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { fmtMs } from "@/lib/format";
-import { callCost, tokenCount } from "@/lib/llm-labels";
+import { callCost, hasNoTexts, NO_TEXTS, tokenCount } from "@/lib/llm-labels";
 import { cutText } from "@/lib/log-line";
 import type { LookBack } from "@/lib/look-back";
 import { tracesWithAttribute } from "@/lib/traces-filter";
@@ -222,12 +222,18 @@ export function SpanDetail({ span, range }: { span: Span; range: LookBack }) {
             <KV k="cost" v={callCost(span.llm)} fit="wrap" />
             {span.llm.finishReason && <KV k="finish" v={span.llm.finishReason} />}
           </div>
-          <PromptBlock label="prompt" text={span.llm.prompt} />
-          <PromptBlock
-            label="completion"
-            text={span.llm.completion}
-            truncated={span.llm.finishReason === "truncated"}
-          />
+          {hasNoTexts(span.llm) ? (
+            <p className="mt-3 text-[12px] leading-snug text-mid">{NO_TEXTS}</p>
+          ) : (
+            <>
+              <PromptBlock label="prompt" text={span.llm.prompt} />
+              <PromptBlock
+                label="completion"
+                text={span.llm.completion}
+                truncated={span.llm.finishReason === "truncated"}
+              />
+            </>
+          )}
         </div>
       )}
 

@@ -67,7 +67,8 @@ runs into its time limit, and the agent still answers: "Done! I added 2 posters 
 cart." In n8n the run is a success. The customer finds out at the checkout.
 
 Whether you can see it depends on one setting of the node, **On Error**. This is what we got
-when we locked the table and ran it each way:
+when we locked the table and ran it each way, with the AI Agent node in its versions 2.2 and
+3.1:
 
 | On Error | The step | The whole run |
 |---|---|---|
@@ -75,6 +76,8 @@ when we locked the table and ran it each way:
 | **Stop Workflow**, on a tool of an AI Agent | error, with its message | success: the agent gets the error and goes on |
 | **Continue** | **success** | success |
 | **Continue (using error output)** | **success** | what the error path makes of it |
+
+Older versions of n8n can treat a failed tool differently, so try it once with yours.
 
 With **Continue**, n8n reports the failed step as a success, to every tool that listens. Only
 its time looks odd: 3 seconds instead of 20 milliseconds. So:

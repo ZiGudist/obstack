@@ -10,7 +10,7 @@ import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
 import type { AgentModel, ModelBlock, ModelRequest } from "./model";
-import { getAgentModel } from "./provider";
+import { agentMode, getAgentModel, workspacesWithAgent } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
 import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
@@ -348,19 +348,43 @@ afterEach(() => {
 test("without a model there is no agent, in Explain's fake mode too, and the script needs its own switch", async () => {
   delete process.env.OBSTACK_AGENT_SCRIPTED;
   delete process.env.OBSTACK_EXPLAIN_MODE;
-  assert.equal(getAgentModel().available(), false);
+  assert.equal(getAgentModel("ws_1").available(), false);
   process.env.OBSTACK_EXPLAIN_MODE = "fake";
-  assert.equal(getAgentModel().available(), false, "hosted obstack runs in fake mode, and its customers must not get scripted findings");
+  assert.equal(getAgentModel("ws_1").available(), false, "hosted obstack runs in fake mode, and its customers must not get scripted findings");
   process.env.OBSTACK_AGENT_SCRIPTED = "1";
-  assert.equal(getAgentModel(), fakeAgent);
+  assert.equal(getAgentModel("ws_1"), fakeAgent);
   delete process.env.OBSTACK_AGENT_SCRIPTED;
   process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.OBSTACK_EXPLAIN_API_KEY;
-  assert.equal(getAgentModel().available(), false, "a missing key is never answered by the script");
+  assert.equal(getAgentModel("ws_1").available(), false, "a missing key is never answered by the script");
   process.env.OBSTACK_FIX_API_KEY = "test-value";
-  assert.equal(getAgentModel().available(), false, "the key of Horus is for Horus alone");
+  assert.equal(getAgentModel("ws_1").available(), false, "the key of Horus is for Horus alone");
   delete process.env.OBSTACK_FIX_API_KEY;
+});
+
+test("one workspace has an agent, and every other one stays without", () => {
+  for (const name of ["OBSTACK_AGENT_SCRIPTED", "OBSTACK_EXPLAIN_MODE", "ANTHROPIC_API_KEY", "OBSTACK_EXPLAIN_BASE_URL"]) delete process.env[name];
+  Object.assign(process.env, { OBSTACK_AI_WORKSPACES: "ws_10, ws_2", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  const modes = () => ["ws_1", "ws_2", "ws_10"].map((id) => agentMode(id));
+  assert.deepEqual(modes(), ["none", "ready", "ready"]);
+  assert.deepEqual(workspacesWithAgent(), ["ws_10", "ws_2"], "alerts are looked into for these alone");
+
+  delete process.env.OBSTACK_EXPLAIN_API_KEY;
+  assert.deepEqual(modes(), ["none", "none", "none"]);
+  assert.deepEqual(workspacesWithAgent(), []);
+  process.env.OBSTACK_AGENT_SCRIPTED = "1";
+  assert.deepEqual(modes(), ["scripted", "scripted", "scripted"], "the script still wins, for everybody");
+  assert.equal(workspacesWithAgent(), null);
+  delete process.env.OBSTACK_AGENT_SCRIPTED;
+
+  Object.assign(process.env, { OBSTACK_EXPLAIN_MODE: "anthropic", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  assert.deepEqual(modes(), ["ready", "ready", "ready"]);
+  assert.equal(workspacesWithAgent(), null);
+  delete process.env.OBSTACK_AI_WORKSPACES;
+  delete process.env.OBSTACK_EXPLAIN_MODE;
+  assert.deepEqual(modes(), ["none", "none", "none"], "a key alone connects nobody");
+  assert.deepEqual(workspacesWithAgent(), []);
 });
 
 test("a scripted answer says no AI model wrote it", async () => {

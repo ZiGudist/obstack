@@ -158,7 +158,7 @@ export async function POST(
   const subject = incidentSubjectOf(incident, timeline);
 
   // 5.
-  const provider = getExplain();
+  const provider = getExplain(session.workspaceId);
   const unavailable = provider.unavailable();
   if (unavailable) return explainResponse(oneEvent(unavailable));
 

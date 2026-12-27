@@ -262,10 +262,11 @@ export async function claimAlert(workspaceId: string, retentionDays: number, que
 }
 
 /** Workspaces with an alert waiting, for a caller that is not one person's page. */
-export async function workspacesWithAlerts(limit: number, query: QueryRows): Promise<string[]> {
+export async function workspacesWithAlerts(limit: number, among: readonly string[] | null, query: QueryRows): Promise<string[]> {
   const rows = await query<{ workspace_id: string }>(
-    `SELECT e.workspace_id FROM alert_events e WHERE ${WORTH_A_LOOK} GROUP BY e.workspace_id ORDER BY max(e.created_at) DESC LIMIT $1`,
-    [limit],
+    `SELECT e.workspace_id FROM alert_events e WHERE ${WORTH_A_LOOK} AND ($2::text[] IS NULL OR e.workspace_id = ANY($2))
+      GROUP BY e.workspace_id ORDER BY max(e.created_at) DESC LIMIT $1`,
+    [limit, among],
   );
   return rows.map((row) => row.workspace_id);
 }

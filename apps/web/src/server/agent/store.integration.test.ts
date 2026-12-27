@@ -96,6 +96,18 @@ test("an alert is investigated once, however many ask at the same moment", { ski
   }),
 );
 
+test("the search for waiting alerts stays with the workspaces that have a model", { skip }, () =>
+  withTwoWorkspaces(async (a, b) => {
+    await alert(a);
+    await alert(b);
+    // One place, and the other workspace's alert is newer: it must not take the place of the listed one.
+    assert.deepEqual(await store.workspacesWithAlerts(1, [a], queryRows), [a]);
+    assert.deepEqual(await store.workspacesWithAlerts(1_000, [], queryRows), []);
+    const everybody = await store.workspacesWithAlerts(1_000, null, queryRows);
+    assert.ok(everybody.includes(a) && everybody.includes(b));
+  }),
+);
+
 test("a rule that keeps firing gets one investigation, and another rule gets its own", { skip }, () =>
   withTwoWorkspaces(async (a) => {
     await alert(a, { ruleId: `alr_flap_${a}` });

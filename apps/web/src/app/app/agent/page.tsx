@@ -38,7 +38,7 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
   ]);
   return (
     <AgentConsole
-      mode={agentMode()}
+      mode={agentMode(workspaceId)}
       threads={threads}
       initial={initial}
       watch={watch}

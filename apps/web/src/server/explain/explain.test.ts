@@ -5,7 +5,7 @@ import test from "node:test";
 import type { IncidentSubject } from "@/lib/incident-types";
 import type { Explanation, LogRecord, Span, Trace } from "@/lib/types";
 import { createAnthropicExplain, NOT_CONFIGURED_DETAIL } from "./anthropic";
-import { createExplainProvider, explainMode } from "./client";
+import { createExplainProvider, explainMode, getExplain } from "./client";
 import { encodeExplainEvent, readExplainStream, type ExplainEvent } from "./contract";
 import { explainSubject } from "./engine";
 import { fakeExplain, fakeExplainDocument, fakeIncidentDocument } from "./fake";
@@ -188,14 +188,53 @@ async function capturingLogs<T>(
 /* ---------------------------------------------------------------- */
 
 test("no OBSTACK_EXPLAIN_MODE is fake mode — CI never spends", () => {
-  assert.equal(explainMode(), "fake");
-  assert.equal(createExplainProvider(explainMode()).mode, "fake");
+  assert.equal(explainMode("ws_1"), "fake");
+  assert.equal(createExplainProvider(explainMode("ws_1")).mode, "fake");
+});
+
+test("OBSTACK_AI_WORKSPACES gives the model to the workspaces in it and to nobody else", () => {
+  const modes = (list: string | undefined, ids: (string | null)[]) => {
+    if (list === undefined) delete process.env.OBSTACK_AI_WORKSPACES;
+    else process.env.OBSTACK_AI_WORKSPACES = list;
+    return ids.map(explainMode);
+  };
+  try {
+    for (const mode of [undefined, "", "fake"]) {
+      if (mode !== undefined) process.env.OBSTACK_EXPLAIN_MODE = mode;
+      assert.deepEqual(modes(" ws_2 ,,\tws_10\n", ["ws_2", "ws_10"]), ["anthropic", "anthropic"], "spaces around an id do not count");
+      assert.deepEqual(modes("ws_10,ws_2", ["ws_1", "ws_100", "WS_2", "", null]), Array(5).fill("fake"), "a part of an id names nobody");
+      // Every way to write the list wrong leaves the model off.
+      for (const wrong of [undefined, "", " , ", "*", "all", "1", "true", "ws_1;ws_2", "ws_1 ws_2", '"ws_1"', "null"]) {
+        assert.deepEqual(modes(wrong, ["ws_1", "ws_2", "", null]), Array(4).fill("fake"), `OBSTACK_AI_WORKSPACES=${wrong}`);
+      }
+    }
+    process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
+    assert.deepEqual(modes("ws_2", ["ws_1", "ws_2", null]), Array(3).fill("anthropic"), "a list takes the model from nobody");
+
+    process.env.OBSTACK_EXPLAIN_MODE = "fake";
+    process.env.OBSTACK_AI_WORKSPACES = "ws_2";
+    const inTurn = ["ws_1", "ws_2", "ws_1", "ws_2"].map((id) => getExplain(id));
+    assert.deepEqual(inTurn.map(({ mode }) => mode), ["fake", "anthropic", "fake", "anthropic"], "whoever asks first decides nothing for the next one");
+    assert.equal(inTurn[1], inTurn[3], "a mode keeps its client");
+    assert.equal(inTurn[1].unavailable()?.reason, "not-configured", "without a key it refuses, and the stand-in does not answer");
+  } finally {
+    delete process.env.OBSTACK_AI_WORKSPACES;
+    delete process.env.OBSTACK_EXPLAIN_MODE;
+  }
+});
+
+test("only client.ts reads who has a model, so no page can answer for the whole server", () => {
+  const src = path.join(import.meta.dirname, "../..");
+  const readers = (readdirSync(src, { recursive: true }) as string[])
+    .filter((file) => /(?<!\.test)\.tsx?$/.test(file))
+    .filter((file) => /process\.env\W+(OBSTACK_EXPLAIN_MODE|OBSTACK_AI_WORKSPACES)\b/.test(readFileSync(path.join(src, file), "utf8")));
+  assert.deepEqual(readers, [path.join("server", "explain", "client.ts")]);
 });
 
 test("an unknown mode refuses loudly rather than guessing a provider", () => {
   process.env.OBSTACK_EXPLAIN_MODE = "openai";
   try {
-    assert.throws(() => explainMode(), /OBSTACK_EXPLAIN_MODE must be/);
+    assert.throws(() => explainMode("ws_1"), /OBSTACK_EXPLAIN_MODE must be/);
   } finally {
     delete process.env.OBSTACK_EXPLAIN_MODE;
   }

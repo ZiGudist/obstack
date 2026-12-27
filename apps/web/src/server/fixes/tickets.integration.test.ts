@@ -566,7 +566,7 @@ test("the Slack channel hears once that a ticket was made and once that it is do
     assert.deepEqual(await told(a), [made, done]);
   }
   // It is news and no alarm: the agent that looks into alerts, which costs a run, leaves it alone.
-  assert.deepEqual((await workspacesWithAlerts(1_000, queryRows)).filter((workspaceId) => workspaceId === a.workspaceId), []);
+  assert.deepEqual(await workspacesWithAlerts(1_000, [a.workspaceId], queryRows), []);
   assert.equal(await withTransaction((query) => claimAlert(a.workspaceId, 30, query)), null);
 }));
 

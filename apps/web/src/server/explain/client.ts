@@ -4,9 +4,18 @@ import { fakeExplain } from "./fake";
 import type { ExplainMode, ExplainProvider } from "./types";
 
 /**
- * Which provider the process talks to, the `billingMode()` seam verbatim
- * (D168). `OBSTACK_EXPLAIN_MODE` DEFAULTS TO `fake`, and the consequences are
- * the reason it is that way round:
+ * The workspaces in `OBSTACK_AI_WORKSPACES`, separated by commas. Ids are compared
+ * whole, so a mistyped list names nobody and can only leave the model off.
+ */
+export const listedWorkspaces = (): string[] =>
+  (process.env.OBSTACK_AI_WORKSPACES ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+
+/**
+ * Which provider a workspace talks to. One in `OBSTACK_AI_WORKSPACES` has the
+ * connected model whatever the mode says, so that a server can have a model for
+ * some of its workspaces. Everybody else has what `OBSTACK_EXPLAIN_MODE` says,
+ * and so does null, which is nobody's workspace. The mode DEFAULTS TO `fake`
+ * (D168), and the consequences are the reason it is that way round:
  *
  *  - CI sets nothing, so CI runs the fake, so no Anthropic key has ever entered
  *    GitHub Actions and no CI run has ever spent a token (U6).
@@ -15,8 +24,9 @@ import type { ExplainMode, ExplainProvider } from "./types";
  *    quietly falling back to the fake — a fallback there would show a person a
  *    restatement of their trace as though a model had read it.
  */
-export function explainMode(): ExplainMode {
-  const raw = process.env.OBSTACK_EXPLAIN_MODE ?? "fake";
+export function explainMode(workspaceId: string | null): ExplainMode {
+  if (workspaceId !== null && listedWorkspaces().includes(workspaceId)) return "anthropic";
+  const raw = process.env.OBSTACK_EXPLAIN_MODE?.trim() || "fake";
   if (raw !== "fake" && raw !== "anthropic") {
     throw new Error(`OBSTACK_EXPLAIN_MODE must be "fake" or "anthropic", got "${raw}"`);
   }
@@ -28,10 +38,10 @@ export function createExplainProvider(mode: ExplainMode): ExplainProvider {
   return mode === "fake" ? fakeExplain : createAnthropicExplain();
 }
 
-let provider: ExplainProvider | undefined;
+const providers: Partial<Record<ExplainMode, ExplainProvider>> = {};
 
-/** The one instance, built on first use (D114: fake mode boots with no Anthropic env at all). */
-export function getExplain(): ExplainProvider {
-  if (!provider) provider = createExplainProvider(explainMode());
-  return provider;
+/** One instance for each mode, built on first use (D114: fake mode boots with no Anthropic env at all). */
+export function getExplain(workspaceId: string): ExplainProvider {
+  const mode = explainMode(workspaceId);
+  return (providers[mode] ??= createExplainProvider(mode));
 }

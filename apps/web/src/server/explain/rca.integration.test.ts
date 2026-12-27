@@ -126,7 +126,8 @@ const origLoad = (Module as unknown as { _load: (r: string, ...a: unknown[]) => 
   if (request === "@/server/explain") {
     return {
       ...real,
-      getExplain: () => {
+      getExplain: (workspaceId: string) => {
+        assert.equal(workspaceId, seam.session?.workspaceId, "a route asks for the model of its own workspace");
         if (!seam.provider) throw new Error("this case injected no provider");
         return seam.provider;
       },

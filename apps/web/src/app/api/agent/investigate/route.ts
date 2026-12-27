@@ -1,4 +1,4 @@
-import { getAgentModel } from "@/server/agent/provider";
+import { workspacesWithAgent } from "@/server/agent/provider";
 import { workspacesWithAlerts } from "@/server/agent/store";
 import { investigateAlerts } from "@/server/agent/turn";
 import { isCron } from "@/server/cron";
@@ -14,12 +14,13 @@ export const maxDuration = 300;
  * because every alert it takes is a paid model run.
  */
 export async function GET(request: Request): Promise<Response> {
-  if (dataMode === "mock" || !getAgentModel().available()) {
+  const among = dataMode === "mock" ? [] : workspacesWithAgent();
+  if (among?.length === 0) {
     return Response.json({ investigated: 0, reason: "this deployment has no agent" });
   }
   if (!isCron(request)) return new Response(null, { status: 401 });
 
-  const workspaces = await workspacesWithAlerts(5, queryRows);
+  const workspaces = await workspacesWithAlerts(5, among, queryRows);
   const taken = await Promise.all(
     workspaces.map((id) =>
       investigateAlerts(id, 1).catch((error) => {

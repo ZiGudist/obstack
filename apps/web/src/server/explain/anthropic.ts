@@ -9,9 +9,11 @@ import { ExplainFormatError, type ExplainProvider } from "./types";
  * D110 boundary, applied to Explain). D102 refused a multi-provider
  * abstraction, so there is one SDK here and one shape of configuration:
  *
- *  - cloud: `ANTHROPIC_API_KEY`, Anthropic's own endpoint, `DEFAULT_MODEL`.
- *  - self-hosted: `OBSTACK_EXPLAIN_API_KEY` + `OBSTACK_EXPLAIN_BASE_URL` +
- *    `OBSTACK_EXPLAIN_MODEL` — any Anthropic-compatible endpoint (PRD §6.7).
+ *  - Anthropic's own endpoint and `DEFAULT_MODEL`: a key and no base URL. The key is
+ *    `ANTHROPIC_API_KEY`, or `OBSTACK_EXPLAIN_API_KEY` where this module should have
+ *    one of its own (Horus uses the first one too).
+ *  - any Anthropic-compatible endpoint (PRD §6.7): `OBSTACK_EXPLAIN_API_KEY` +
+ *    `OBSTACK_EXPLAIN_BASE_URL` + `OBSTACK_EXPLAIN_MODEL`.
  *
  * `OBSTACK_EXPLAIN_MODEL` is REQUIRED once a base URL is set, and that is the
  * honesty rule rather than an ergonomic gap: `DEFAULT_MODEL` is an Anthropic

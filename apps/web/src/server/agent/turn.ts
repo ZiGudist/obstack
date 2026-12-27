@@ -76,7 +76,7 @@ export async function* answerTurn(turn: OpenTurn): AsyncGenerator<AgentEvent> {
 
 /** Whether alerts are being looked into, and if not, why not. */
 export async function watchState(workspaceId: string): Promise<WatchState> {
-  if (agentMode() === "none") return "no-model";
+  if (agentMode(workspaceId) === "none") return "no-model";
   if (!(await watchesAlerts(workspaceId, queryRows))) return "off";
   const { quota, used } = await getExplainQuota(workspaceId, queryRows);
   if (quota === null) return "on";
@@ -97,7 +97,7 @@ export async function investigateAlerts(workspaceId: string, limit: number): Pro
     const turnId = await beginTurn({ workspaceId, threadId: alert.threadId, askedBy: null, question, retentionDays }, queryRows);
     if (!turnId) break;
     const events = answerTurn({
-      model: getAgentModel(),
+      model: getAgentModel(workspaceId),
       workspaceId,
       threadId: alert.threadId,
       turnId,

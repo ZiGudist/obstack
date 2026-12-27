@@ -30,10 +30,10 @@ export async function POST(request: Request): Promise<Response> {
   if (!question || question.length > MAX_QUESTION) return new Response(null, { status: 400 });
 
   const refuse = (answer: string) => agentResponse(oneAgentEvent({ type: "done", outcome: "refused", answer, runsLeft: null }));
-  const model = getAgentModel();
+  const { workspaceId, userId } = session;
+  const model = getAgentModel(workspaceId);
   if (!model.available()) return refuse(NO_MODEL_DETAIL);
 
-  const { workspaceId, userId } = session;
   const { retentionDays } = await getUsage(workspaceId, queryRows);
   const thread =
     typeof body?.threadId === "string"

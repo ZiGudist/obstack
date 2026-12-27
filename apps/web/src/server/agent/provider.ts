@@ -1,6 +1,7 @@
 import "server-only";
 import type { AgentMode } from "@/lib/agent-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
+import { explainMode, listedWorkspaces } from "@/server/explain/client";
 import { fakeAgent } from "./fake";
 import type { AgentModel } from "./model";
 
@@ -17,18 +18,21 @@ const none: AgentModel = {
 };
 
 /**
- * Which model the agent talks to: Explain's own `OBSTACK_EXPLAIN_MODE`, with one
- * difference. A deployment in `fake` mode, hosted obstack included, has no agent
- * rather than a scripted one: a scripted finding in the bell would be noise in a
- * customer's workspace. The script runs only where a developer or a test asks
- * for it with `OBSTACK_AGENT_SCRIPTED=1`.
+ * Which model the agent talks to for a workspace: the one Explain has there
+ * (`explainMode`), with one difference. In `fake` mode, as on hosted obstack,
+ * there is no agent rather than a scripted one: a scripted finding in the bell
+ * would be noise in a customer's workspace. The script runs only where a
+ * developer or a test asks for it with `OBSTACK_AGENT_SCRIPTED=1`.
  */
-export function getAgentModel(): AgentModel {
+export function getAgentModel(workspaceId: string | null): AgentModel {
   if (process.env.OBSTACK_AGENT_SCRIPTED === "1") return fakeAgent;
-  const mode = process.env.OBSTACK_EXPLAIN_MODE?.trim();
-  if (!mode || mode === "fake") return none;
-  if (mode === "anthropic") return createAnthropicAgent();
-  throw new Error(`OBSTACK_EXPLAIN_MODE must be "fake" or "anthropic", got "${mode}"`);
+  return explainMode(workspaceId) === "fake" ? none : createAnthropicAgent();
+}
+
+/** The workspaces that have an agent here, for work that starts without a person. Null is all of them. */
+export function workspacesWithAgent(): string[] | null {
+  if (getAgentModel(null).available()) return null;
+  return listedWorkspaces().filter((id) => getAgentModel(id).available());
 }
 
 /**
@@ -36,9 +40,9 @@ export function getAgentModel(): AgentModel {
  * mistyped setting reads as no model there instead of taking the product down;
  * a question still fails with the setting's name in the server log.
  */
-export function agentMode(): Exclude<AgentMode, "demo"> {
+export function agentMode(workspaceId: string): Exclude<AgentMode, "demo"> {
   try {
-    const model = getAgentModel();
+    const model = getAgentModel(workspaceId);
     return !model.available() ? "none" : model.mode === "fake" ? "scripted" : "ready";
   } catch (error) {
     console.error("[agent]", error instanceof Error ? error.message : error);

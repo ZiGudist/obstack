@@ -70,7 +70,7 @@ export async function POST(
   const trace = await dataForSessionContext(session).getTrace(id);
   if (!trace) return new Response(null, { status: 404 });
 
-  const provider = getExplain();
+  const provider = getExplain(session.workspaceId);
   const unavailable = provider.unavailable();
   if (unavailable) return explainResponse(oneEvent(unavailable));
 

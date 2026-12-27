@@ -53,10 +53,10 @@ const COST_STEPS = [0.01, 0.1, 1] as const;
  * rule for telling an echo of this bar's own navigation from someone else's is
  * one tested module, not one implementation per surface.
  *
- * `service`, `model` and the attributes are typed exactly rather than picked from a list: the
- * facade has no distinct-values entry point, and a hardcoded option list would
- * be the mock's vocabulary — buttons that reliably return nothing on real data,
- * which is why the shipped presets were dropped (D47(iv)).
+ * `service`, `model` and the attributes are typed exactly rather than picked from
+ * a list: the facade has no distinct-values entry point, and a hardcoded option
+ * list would be the mock's vocabulary — buttons that reliably return nothing on
+ * real data, which is why the shipped presets were dropped (D47(iv)).
  */
 export function TracesSearch({
   traces,

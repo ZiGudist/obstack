@@ -18,45 +18,48 @@ export function AttributeFilters({
 }) {
   if (filters.length === 0) return null;
   return (
-    <div className="max-w-2xl basis-full space-y-2">
-      {filters.map(({ key, value }, i) => (
-        // By place: a row is only its two inputs, and those are controlled.
-        <div key={i}>
-          <div className="flex items-start gap-2">
-            <input
-              aria-label="attribute"
-              value={key}
-              onChange={(e) => onChange(filters.with(i, { key: e.target.value, value }))}
-              placeholder="attribute, such as user.id"
-              maxLength={MAX_FILTER_KEY_CHARS}
-              autoCapitalize="none"
-              spellCheck={false}
-              autoFocus={key === "" && value === ""}
-              className={`${FIELD} flex-1`}
-            />
-            <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
-            <input
-              aria-label={`value of ${key || "the attribute"}`}
-              value={value}
-              onChange={(e) => onChange(filters.with(i, { key, value: e.target.value }))}
-              placeholder="the exact value"
-              maxLength={MAX_FILTER_VALUE_CHARS}
-              autoCapitalize="none"
-              spellCheck={false}
-              className={`${FIELD} flex-1`}
-            />
-            <RemoveFilter onClick={() => onChange(filters.toSpliced(i, 1))} />
+    // A line of its own under the bar, also where the rows alone would fit beside a button.
+    <div className="basis-full">
+      <div className="max-w-2xl space-y-2">
+        {filters.map(({ key, value }, i) => (
+          // By place: a row is only its two inputs, and those are controlled.
+          <div key={i}>
+            <div className="flex items-start gap-2">
+              <input
+                aria-label="attribute"
+                value={key}
+                onChange={(e) => onChange(filters.with(i, { key: e.target.value, value }))}
+                placeholder="attribute, such as user.id"
+                maxLength={MAX_FILTER_KEY_CHARS}
+                autoCapitalize="none"
+                spellCheck={false}
+                autoFocus={key === "" && value === ""}
+                className={`${FIELD} flex-1`}
+              />
+              <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
+              <input
+                aria-label={`value of ${key || "the attribute"}`}
+                value={value}
+                onChange={(e) => onChange(filters.with(i, { key, value: e.target.value }))}
+                placeholder="the exact value"
+                maxLength={MAX_FILTER_VALUE_CHARS}
+                autoCapitalize="none"
+                spellCheck={false}
+                className={`${FIELD} flex-1`}
+              />
+              <RemoveFilter onClick={() => onChange(filters.toSpliced(i, 1))} />
+            </div>
+            {key !== "" && filters.slice(0, i).some((other) => other.key === key) && (
+              <p className={`mt-1 ${NOTE}`}>There is a filter for {key} already. Only the first one counts.</p>
+            )}
           </div>
-          {key !== "" && filters.slice(0, i).some((other) => other.key === key) && (
-            <p className={`mt-1 ${NOTE}`}>There is a filter for {key} already. Only the first one counts.</p>
-          )}
-        </div>
-      ))}
-      <p className={NOTE}>
-        {filters.length === 1
-          ? "Finds the traces with a span that carries exactly this value."
-          : "Finds the traces that carry all of these exact values, each on any span."}
-      </p>
+        ))}
+        <p className={NOTE}>
+          {filters.length === 1
+            ? "Finds the traces with a span that carries exactly this value."
+            : "Finds the traces that carry all of these exact values, each on any span."}
+        </p>
+      </div>
     </div>
   );
 }

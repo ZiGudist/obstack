@@ -230,7 +230,8 @@ export async function lookAfterTickets(workspaceId: string, linear: Linear): Pro
  * Tells the channel for urgent requests what is new about a workspace's tickets, once. What nobody
  * is to hear about is taken as well, so that a channel chosen tomorrow does not get today's.
  */
-export async function tellTickets(workspaceId: string): Promise<void> {
+export async function tellTickets(workspaceId: string, linear: Linear): Promise<void> {
+  if (!linear.available()) return;
   await withTransaction(async (query) => {
     const news = await store.takeNews(workspaceId, query);
     const channelId = news.length > 0 && (await store.channelToTell(workspaceId, query));

@@ -240,7 +240,7 @@ export async function requestFix(session: SessionContext, fingerprint: string, d
   );
   if (!made) throw new Error("a person's request was turned away as if obstack had made it");
   // Whoever asked waits for the request and not for Linear. Without somebody who waits for it, the next turn makes the ticket.
-  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear).then(() => tellTickets(workspaceId)));
+  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear).then(() => tellTickets(workspaceId, deps.linear)));
   // It went into a request that is open there already, and whoever says yes to that one reads about this one too.
   if (!made.opened) await deps.problems.read(ctx).then((found) => readAgain(workspaceId, made.id, found, retentionDays, deps)).catch((error) => log("the evidence of a request could not be read again", error));
   return made.id;
@@ -841,7 +841,7 @@ export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: s
     // What was found just now has its ticket in the same turn. A little time is kept for this, or a server with much to look at would never get here.
     if (linear.available()) await each(await listed(ticketsToMake(200, among, queryRows)), 1.1, "tickets", ({ workspaceId, id }) => makeTicket(workspaceId, id, linear));
     // Last, so that all that this turn made or saw for one workspace is one message.
-    if (linear.available()) await each(await listed(workspacesToTell(200, among, queryRows)), 1.12, "told", tellTickets);
+    if (linear.available()) await each(await listed(workspacesToTell(200, among, queryRows)), 1.12, "told", (workspaceId) => tellTickets(workspaceId, linear));
   };
   await finish(turn());
   return report;

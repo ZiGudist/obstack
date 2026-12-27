@@ -623,7 +623,7 @@ test("two processes tell it once, and one that ends before telling leaves it to 
   const id = await open(a, world);
   await makeTicket(a.workspaceId, id, world.linear);
   assert.deepEqual([(await told(a)).length, (await row(id)).say_made], [0, true]);
-  await Promise.all([tellTickets(a.workspaceId), tellTickets(a.workspaceId), tellTickets(a.workspaceId)]);
+  await Promise.all([tellTickets(a.workspaceId, world.linear), tellTickets(a.workspaceId, world.linear), tellTickets(a.workspaceId, world.linear)]);
   assert.equal((await told(a)).length, 1);
   const other = await open(a, world);
   await makeTicket(a.workspaceId, other, world.linear);
@@ -668,6 +668,18 @@ test("a server that is not set up for Linear asks nothing, shows nothing and loo
   assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 });
   await makeTicket(a.workspaceId, next, world.linear);
   assert.deepEqual([world.linear.calls, await shown(a, id, world), await shown(a, next, world)], [[], undefined, undefined]);
+}));
+
+test("without Linear, a person's request reads no ticket and tells nothing, not even what was left from before", { skip }, staged(async ({ a, world }) => {
+  await channel(a);
+  const before = await open(a, world);
+  await makeTicket(a.workspaceId, before, world.linear);
+  world.linear.available = () => false;
+  world.found.set(a.workspaceId, [problem({ key: "error:abc" })]);
+  const later: Promise<unknown>[] = [];
+  const id = await lifecycle.requestFix(a.member, "abc", { ...world, goOn: (work) => void later.push(work) });
+  await Promise.all(later);
+  assert.deepEqual([(await row(before)).say_made, await row(id), await told(a)], [true, undefined, []]);
 }));
 
 test("turning Horus off asks nothing of Linear", { skip }, staged(async (stage) => {

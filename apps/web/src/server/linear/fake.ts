@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { CALLBACK } from "./client";
-import { NotAccepted, SaidNo, type Issue, type IssueLink, type Linear, type LinearTeam, type LinearWorkspace, type NewIssue, type Ticket, type Tokens } from "./types";
+import { NoAnswer, NotAccepted, SaidNo, type Issue, type IssueLink, type Linear, type LinearTeam, type LinearWorkspace, type NewIssue, type Ticket, type Tokens } from "./types";
 
 /**
  * A stand-in for Linear, for tests and for running the product without it. Like the one for the
@@ -17,7 +17,7 @@ export interface FakeLinear extends Linear {
   /** Runs before each call is answered: to make one fail, or to hold it while something else happens. */
   before: (method: Method) => void | Promise<void>;
   /** Runs after Linear has done what it was asked and before the answer arrives: to lose the answer. */
-  after: (method: Method) => void | Promise<void>;
+  after: (method: Method, args: unknown[]) => void | Promise<void>;
   workspaceNow: LinearWorkspace;
   teamsNow: LinearTeam[];
   /** What was made, by id. A test changes the state of one here. */
@@ -48,7 +48,7 @@ export function createFakeLinear(): FakeLinear {
     fake.calls.push({ method, args });
     await fake.before(method);
     const answer = work();
-    await fake.after(method);
+    await fake.after(method, args);
     return answer;
   };
   const opens = (accessToken: string) => {
@@ -141,3 +141,16 @@ export function createFakeLinear(): FakeLinear {
 }
 
 export const fakeLinear = createFakeLinear();
+
+/**
+ * To see a lost answer in the running app: a ticket with these words in its title is made, and
+ * obstack hears neither that nor what it asks right afterwards.
+ */
+const LOSES = /lose the answer/i;
+let looksToLose = 0;
+fakeLinear.after = (method, args) => {
+  if (method === "createIssue" && LOSES.test((args[1] as NewIssue).title)) looksToLose = 1;
+  else if (method === "issues" && looksToLose > 0) looksToLose -= 1;
+  else return;
+  throw new NoAnswer("Linear is not answering right now. Try again in a minute.");
+};

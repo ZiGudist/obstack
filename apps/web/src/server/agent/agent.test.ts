@@ -461,6 +461,24 @@ test("a scripted answer says no AI model wrote it", async () => {
   assert.doesNotMatch(record.answer, /0{32}/);
 });
 
+test("the scripted agent looks for a ticket, suggests one that is not there, and names one that is", async () => {
+  process.env.BETTER_AUTH_URL = "https://obstack.example.test";
+  const made: Ticket[] = [];
+  const at = withTickets({ place: async () => TEAM, search: async () => ({ team: TEAM, tickets: made }), open: async () => ({ team: TEAM, ticket: made[0] ? { ...made[0], description: "Since Monday." } : null }) });
+  const ask = (question: string) => run(fakeAgent, `The time is 2026-12-27T10:00:00.000Z.\n\n${question}`, undefined, at);
+  assert.match((await ask("Is there a ticket for the checkout?")).record.answer, /No ticket of the team Engineering/);
+  const { proposed, record } = await ask("Make a ticket for: checkout fails 12");
+  assert.equal(proposed[0]?.kind === "linear_ticket" && proposed[0].input.title, "Checkout fails 12");
+  assert.match(JSON.stringify(proposed), new RegExp(`/app/traces/${TRACE_ID}`));
+  assert.match(record.answer, /I suggested a ticket/);
+  made.push(ticket(12));
+  const again = await ask("Make a ticket for: checkout fails 12");
+  assert.equal(again.proposed.length, 0);
+  assert.ok(again.record.answer.includes(`[ENG-12](${ticket(12).url})`));
+  assert.match((await ask("What does ENG-12 say?")).record.answer, /Since Monday\./);
+  assert.match((await run(fakeAgent, "Make a ticket for: x", undefined, ctx)).record.answer, /not connected/);
+});
+
 /** Answers like the Messages API and keeps the request. */
 function stubApi(status = 200, usage: Record<string, unknown> = {}) {
   const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
@@ -509,8 +527,10 @@ test("Anthropic gets Opus 5.6 with caching and the refusal retry, and its reply 
   assert.match(headers.get("anthropic-beta") ?? "", /server-side-fallback-2026-07-01/);
   assert.deepEqual(body.cache_control, { type: "ephemeral" });
   assert.deepEqual(body.output_config, { effort: "medium" });
+  assert.deepEqual(body.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+  assert.match(headers.get("anthropic-beta") ?? "", /thinking-binding-controls-2026-08-01/, "the API refuses the field without it");
   assert.ok((body.tools as { eager_input_streaming?: boolean }[]).every((tool) => tool.eager_input_streaming === true));
-  for (const banned of ["thinking", "temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
+  for (const banned of ["temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
 });
 
 test("what an answer used is what the provider counted, over every attempt, and a strange count is none", async () => {
@@ -539,7 +559,27 @@ test("a self-hosted endpoint gets its own model and none of Anthropic's extras",
   await drain(createAnthropicAgent());
   assert.match(requests[0].url, /^http:\/\/gateway\.test\//);
   assert.equal(requests[0].body.model, "their-model");
-  for (const extra of ["fallbacks", "cache_control", "output_config", "betas"]) assert.ok(!(extra in requests[0].body), extra);
+  for (const extra of ["fallbacks", "cache_control", "output_config", "betas", "thinking"]) assert.ok(!(extra in requests[0].body), extra);
+  assert.equal(requests[0].headers.get("anthropic-beta"), null);
+});
+
+test("another Claude model gets what it takes: all of it from version 5 on, and the plain request before that", async () => {
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "test-value";
+  const sent = async (model: string) => {
+    process.env.OBSTACK_AGENT_MODEL = model;
+    const requests = stubApi();
+    await drain(createAnthropicAgent());
+    const [{ body, headers }] = requests;
+    assert.equal(body.model, model);
+    return ["thinking" in body, "output_config" in body, (headers.get("anthropic-beta") ?? "").includes("thinking-binding-controls")];
+  };
+  try {
+    for (const model of ["claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5"]) assert.deepEqual(await sent(model), [true, true, true], model);
+    for (const model of ["claude-haiku-4-5", "claude-3-5-sonnet-latest", "claude-opus-50", "claude-sonnet-4-5-20250929"]) assert.deepEqual(await sent(model), [false, false, false], model);
+  } finally {
+    delete process.env.OBSTACK_AGENT_MODEL;
+  }
 });
 
 test("a rejected key is said in one sentence that shows no key", async (t) => {

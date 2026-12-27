@@ -744,10 +744,13 @@ test("an answer the model stopped early is a failure, even when every line is th
   }
 });
 
-test("another Claude model is not sent the effort field, which older ones reject", async () => {
+test("another Claude model is sent the effort field only when it takes one", async () => {
   const { body } = await sentTo({ ANTHROPIC_API_KEY: "test-value", OBSTACK_EXPLAIN_MODEL: "claude-haiku-4-5" });
   assert.equal(body.model, "claude-haiku-4-5");
   assert.ok(!("output_config" in body));
+  for (const model of ["claude-sonnet-5-6", "claude-haiku-5-5"]) {
+    assert.deepEqual((await sentTo({ ANTHROPIC_API_KEY: "test-value", OBSTACK_EXPLAIN_MODEL: model })).body.output_config, { effort: "medium" }, model);
+  }
 });
 
 test("a self-hosted endpoint gets the request it always got", async () => {

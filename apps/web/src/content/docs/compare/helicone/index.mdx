@@ -25,7 +25,7 @@ the pods in one trace. Both are open source, and you can run both yourself.
 | Cache, rate limits, fallbacks | [yes](https://docs.helicone.ai/features/advanced-usage/caching), [yes](https://docs.helicone.ai/features/advanced-usage/custom-rate-limits) and [yes](https://docs.helicone.ai/gateway/provider-routing), in the gateway | no |
 | What it groups | model calls, and [tool calls and other steps that you log](https://docs.helicone.ai/integrations/tools/logger-sdk), in [a session](https://docs.helicone.ai/features/sessions) | the request, agent steps, tools, model calls, web calls and database queries, in one trace |
 | The log lines of your services, server metrics and pods | we found no page that offers them | yes, with [servers](/docs/guides/linux-server) and [Kubernetes](/docs/guides/monitor-kubernetes) |
-| Cost | for each [request](https://docs.helicone.ai/references/how-we-calculate-cost), and [for each user or feature](https://docs.helicone.ai/features/advanced-usage/custom-properties), by properties that you set | for each [request, model and service](/docs/guides/llm-cost-per-request). Not for each user |
+| Cost | for each [request](https://docs.helicone.ai/references/how-we-calculate-cost), and [for each user or feature](https://docs.helicone.ai/features/advanced-usage/custom-properties), by properties that you set | for each [request, model and service](/docs/guides/llm-cost-per-request), and [for each user or customer](/docs/guides/llm-cost-per-request#cost-per-user-and-customer), by attributes that you set |
 | Prompt management | [yes](https://docs.helicone.ai/features/advanced-usage/prompts/overview) | no |
 | Evaluations | [keeps scores](https://docs.helicone.ai/features/advanced-usage/scores) that you work out elsewhere, and [datasets](https://docs.helicone.ai/features/datasets) | no |
 | Alerts | on [errors, cost, latency, tokens and the number of requests](https://docs.helicone.ai/features/alerts), by email or in Slack, from the Pro plan on | on errors, latency, any metric and log lines, in Slack or by webhook. Not on cost |
@@ -46,7 +46,6 @@ yours sends before you compare the prices.
   or redirect a call;
 - you want [one address for many models](https://docs.helicone.ai/gateway/overview);
 - you want to begin with a new address in your client, and no tracing in your app;
-- you want to know what each user or customer costs you;
 - people change the prompts [without a new release](https://docs.helicone.ai/features/advanced-usage/prompts/overview);
 - you want an Apache-2.0 licence, which asks less of you than AGPL does.
 
@@ -137,7 +136,8 @@ app.post("/chat", async (req, res) => {
 If your `package.json` asks for `@opentelemetry/api`, ask for `~1.9.1`. With 1.10 or newer this
 code sets nothing, and there is no error.
 [Find traces by user](/docs/guides/find-traces-by-user) has the same for Python and for jobs
-from a queue, and shows how to search for them.
+from a queue, and shows how to search for them. The **Costs** page then adds up what each user,
+session or `app` cost. A run counts once, for the value on its earliest span.
 
 ### What does not come along
 
@@ -152,8 +152,6 @@ from a queue, and shows how to search for them.
 - **Prompts that you keep in Helicone.** A call that names one by its `prompt_id`
   [works only through its gateway](https://docs.helicone.ai/features/advanced-usage/prompts/overview).
   Put the text back into your code first.
-- **Cost for each user or property.** You can find the runs of one user, and each run shows
-  its cost, but obstack does not add them up.
 - **A page for each session.** In obstack a session is a filter on **Traces**, up to 24
   hours back, or 30 days over MCP.
 - **Scores and datasets.**

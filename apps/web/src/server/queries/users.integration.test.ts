@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
+import { parseTracesUrl, toTraceFilter, tracesWithAttribute } from "@/lib/traces-filter";
 import { SLOW_NS } from "@/lib/users-types";
 import { seed } from "@/server/testing/telemetry";
 
@@ -273,6 +274,48 @@ test("a trace whose caller sent nothing counts once, by its top span", async (t)
   assert.deepEqual(users.map((u) => [u.userId, u.requests, u.failures]), [["behind", 1, 1], ["direct", 1, 0]]);
   assert.equal(totalUsers, 2);
   assert.equal(users[0].lastFailure?.rootName, "POST /pay");
+});
+
+test("a user's link finds their traces, whichever of the two names carried the id", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { listImpactedUsers } = await import("./users");
+  const { queryTraceSearch } = await import("./traces");
+  const suffix = randomBytes(6).toString("hex");
+  const workspace_id = `ws_itlink_${suffix}`;
+  const sent: [trace: string, parent: string, attributes: Record<string, string>][] = [
+    ["new", "", { "user.id": "a & b = 100%" }],
+    ["old", "", { "enduser.id": "acct", "user.id": "7" }],
+    // An app on its way from the older name to the newer one.
+    ["mixed1", "", { "enduser.id": "both" }],
+    ["mixed2", "", { "user.id": "both" }],
+    ["top", "never-sent", { "enduser.id": "behind" }],
+  ];
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: sent.map(([trace, parent_span_id, attributes]) =>
+      spanRow({
+        workspace_id, trace_id: `it_${trace}_${suffix}`, span_id: "s1", parent_span_id, attributes,
+        start_time: chTimestamp(BigInt(Date.now() - 60_000) * NS_PER_MS), duration_ns: "100000000",
+      }),
+    ),
+  });
+
+  const ch = forWorkspace(workspace_id);
+  const { users } = await listImpactedUsers(ch);
+  assert.deepEqual(Object.fromEntries(users.map((u) => [u.userId, u.carriedBy])), {
+    "a & b = 100%": "user.id",
+    acct: "enduser.id",
+    both: "user.id",
+    behind: "enduser.id",
+  });
+  for (const { userId, carriedBy } of users) {
+    const query = new URL(tracesWithAttribute(carriedBy, userId)!, "https://x.test").searchParams;
+    const { total } = await queryTraceSearch(ch, toTraceFilter(parseTracesUrl(Object.fromEntries(query))));
+    assert.equal(total, 1, `${carriedBy} = ${userId} opens ${total} traces`);
+  }
 });
 
 test("listImpactedUsers: a second workspace with nothing seeded sees none of the first workspace's users", async (t) => {

@@ -1,7 +1,7 @@
 export const frontmatter = {
   title: "LLM cost per request",
   searchTitle: "How to track LLM cost per request",
-  description: "Get the cost of each request, model and service from token counts, and avoid the usual ways to count it wrong.",
+  description: "Get the cost of each request, model, service and customer from token counts, and avoid the usual ways to count it wrong.",
 };
 
 # How to track LLM cost per request
@@ -37,7 +37,8 @@ keeps the result on the span. Then:
 - a **trace** shows the cost of that one request;
 - **Traces** can be filtered to the requests above a cost you choose, and to those of
   [one user or session](/docs/guides/find-traces-by-user) if your app sends its id;
-- **Costs** adds it up by model and by service, over a day, a week or 30 days.
+- **Costs** adds it up by model, by service and
+  [by user or customer](#cost-per-user-and-customer), over a day, a week or 30 days.
 
 If the call went through a gateway that reports its own charge, obstack uses that
 charge: [OpenRouter](/docs/gateways/openrouter), [LiteLLM](/docs/gateways/litellm)
@@ -52,6 +53,30 @@ them as **not reported**, and **Costs** counts such calls apart, so you can see 
 total is not complete. Two common reasons: a stream without usage (for OpenAI chat
 completions, set `stream_options: { include_usage: true }`), and a stream that your
 application left early.
+
+## Cost per user and customer
+
+Put the id on a span of the request, as the guide to
+[finding the traces of a user](/docs/guides/find-traces-by-user) shows. It does not have
+to be on the model calls. **Costs** then has a section **cost by user**, with the cost,
+the model calls and the traces of each.
+
+It reads `user.id`, or the older name `enduser.id`, which goes first on a span that has
+both. For anything else that your app sends, type its name there, such as `customer.id`
+or `session.id`. The name is part of the page's address,
+`/app/costs?range=7d&by=customer.id`, so you can keep it as a bookmark.
+
+How it counts:
+
+- **A trace counts once**, with all its model calls. If its spans carry more than one
+  value, the one on the earliest span gets the whole cost. Work for several customers in
+  one trace is not divided among them.
+- **Traces without a value are one row, "not set"**, so the rows add up to the total of
+  the page.
+- **The ten that cost most have a row each.** The others are one row together.
+- **A cost that is not known is shown as such**, as in the other tables.
+
+Click a value to open its traces of the last 24 hours.
 
 ## Six ways to count it wrong
 
@@ -73,8 +98,8 @@ application left early.
 
 ## What obstack does not do with cost
 
-It has no budgets that stop a call and no forecast. It has no split by customer or by
-feature, only by model and by service. The figure is worked out from published
+It has no budgets that stop a call and no forecast. It knows what a customer's model
+calls cost you, not what the customer pays you. The figure is worked out from published
 prices, so it will not match an invoice that has discounts on it.
 
 ## Coding agents cost money too

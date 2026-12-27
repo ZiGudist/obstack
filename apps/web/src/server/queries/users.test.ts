@@ -73,6 +73,7 @@ test("listImpactedUsers: maps a full row, and omits lastFailure when failures is
   const { ch } = recorder(() => [
     {
       identity: "user_1",
+      older_name: 0,
       requests: "100",
       failures: "10",
       slow: "3",
@@ -83,6 +84,7 @@ test("listImpactedUsers: maps a full row, and omits lastFailure when failures is
     },
     {
       identity: "user_2",
+      older_name: 1,
       requests: "50",
       failures: "0",
       slow: "0",
@@ -97,12 +99,14 @@ test("listImpactedUsers: maps a full row, and omits lastFailure when failures is
   assert.equal(totalUsers, 2);
   assert.deepEqual(users[0], {
     userId: "user_1",
+    carriedBy: "user.id",
     requests: 100,
     failures: 10, // 10/100 = 10% -> at-risk (the riskFor boundary tests below cover the exact threshold math)
     slow: 3,
     lastFailure: { traceId: "trace-abc", rootName: "POST /checkout", at: "2026-09-01T00:03:04Z" },
     risk: "at-risk",
   });
+  assert.equal(users[1].carriedBy, "enduser.id", "the Traces page has to look for the name that was sent");
   assert.deepEqual(users[1].lastFailure, null, "a user with zero failures must not carry a fabricated lastFailure");
 });
 

@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { costsAttribute, costsHref } from "@/lib/costs-types";
 import { costCell, knownCost } from "@/lib/llm-labels";
+import { MAX_FILTER_KEY_CHARS } from "@/lib/metric-filters";
 import { resolvedImports } from "@/test-utils/import-specifiers";
 
 // run with: npm test --workspace apps/web
@@ -31,6 +33,7 @@ const LIVE_PATH = resolve("../../../components/costs/CostsLive.tsx");
 const PAGE = code(read("page.tsx"));
 const MOCK = code(read("../../../components/costs/CostsMock.tsx"));
 const LIVE = code(read("../../../components/costs/CostsLive.tsx"));
+const SPLIT = code(read("../../../components/costs/CostByAttribute.tsx"));
 
 function assertMockBranchFirst(label: string, body: string): void {
   const branch = body.indexOf('if (dataMode !== "live")');
@@ -87,7 +90,8 @@ test("the demo's costs are the product's page over sample numbers, and carry non
   // The fence D362 draws around the live surface now holds for the demo too: a
   // figure obstack cannot measure is not shown as if it could.
   assert.match(MOCK, /export function CostsMock\(\)\s*\{/, "CostsMock must take no props");
-  assert.match(MOCK, /<CostsLive report=\{costsReport\(/, "the demo draws a costs page of its own again");
+  assert.match(MOCK, /<CostsLive\s+report=\{costsReport\(/, "the demo draws a costs page of its own again");
+  assert.match(MOCK, /<AttributeTable [^>]*split=\{costsByAttribute\(/, "and the same table for the split by an attribute");
   const economics = code(read("../../../mock/economics.ts"));
   for (const [name, source] of [["CostsMock.tsx", MOCK], ["mock/economics.ts", economics]] as const) {
     assert.doesNotMatch(
@@ -196,12 +200,55 @@ test("the range picker links mark the active range with aria-current", () => {
     LIVE.includes('aria-current={r === range ? "page" : undefined}'),
     "the active range link must carry aria-current, the rest must not",
   );
-  assert.ok(LIVE.includes("`/app/costs?range=${r}`"), "each picker link must target ?range=<r>");
+  assert.ok(LIVE.includes("href={costsHref(r, attribute)}"), "each picker link must target ?range=<r>, and keep the attribute");
+});
+
+test("the attribute of the split is in the address, and the default one is not", () => {
+  assert.equal(costsHref("7d", "user.id"), "/app/costs?range=7d");
+  assert.equal(costsHref("7d", "customer.id"), "/app/costs?range=7d&by=customer.id");
+  for (const name of ["a&range=30d", "größe 🙂", "100%", "a=b#c", "__proto__"]) {
+    const query = new URL(costsHref("24h", name), "https://x.test").searchParams;
+    assert.deepEqual([query.get("range"), costsAttribute(query.get("by"))], ["24h", name]);
+  }
+});
+
+test("a name that is no name, or longer than the Traces filter takes, is the default", () => {
+  const longest = "k".repeat(MAX_FILTER_KEY_CHARS);
+  for (const [raw, expected] of [
+    [undefined, "user.id"],
+    [null, "user.id"],
+    ["", "user.id"],
+    ["  ", "user.id"],
+    [" session.id ", "session.id"],
+    [longest, longest],
+    [`${longest}k`, "user.id"],
+  ] as const) {
+    assert.equal(costsAttribute(raw), expected, JSON.stringify(raw)?.slice(0, 40));
+  }
+});
+
+test("the page does not wait for the split, and does not fail with it", () => {
+  const report = PAGE.indexOf("await queryCosts(");
+  const split = PAGE.indexOf("queryCostsByAttribute(ch");
+  assert.ok(report > 0 && split > report, "the split is read after the report, not beside it");
+  assert.ok(split > PAGE.indexOf("async function Split("), "and inside the part that streams");
+  assert.match(PAGE, /<Suspense key=\{`\$\{range\} \$\{attribute\}`\} fallback=\{<AddingUp \/>\}>\s*<Split /);
+  assert.match(PAGE, /await unlessLate\(queryCostsByAttribute\(ch, range, attribute\)\)\.catch\(/, "too slow and broken are sentences in its place");
+});
+
+test("the split tells what its costs leave out, as the tables above do, and links only a value", () => {
+  assert.equal(SPLIT.includes('"use client"'), false, "it is drawn on the server too");
+  assert.ok(SPLIT.includes("{costCell(cost.costUsd, missing(cost), cost.calls)}"));
+  assert.doesNotMatch(SPLIT, /\$0\.00|fmtCost/, "no cost goes round that rule");
+  assert.equal((SPLIT.match(/tracesWithAttribute\(/g) ?? []).length, 1, "the rest and the traces without a value have no link");
+  assert.ok(SPLIT.includes("tracesWithAttribute(row.carriedBy, row.value)"), "it looks in the attribute that carries the value");
+  assert.ok(SPLIT.includes("maxLength={MAX_FILTER_KEY_CHARS}"));
+  assert.ok(SPLIT.includes('href="/app/docs/guides/find-traces-by-user"'), "an empty split says how to send the attribute");
 });
 
 test("D362: no fenced-out figure appears anywhere in CostsLive's source", () => {
   assert.doesNotMatch(
-    LIVE,
+    `${LIVE}${SPLIT}`,
     /Meridian|Stripe|revenue|margin|infraCost|featureCosts|aiTotal|\$412/,
     "CostsLive must carry none of the fenced-out mock figures (customers, revenue, margin, infra $, features, forecasts)",
   );
@@ -214,7 +261,7 @@ test("data-tour=\"costs\" survives in both the mock and the live surface", () =>
 
 test("a right-aligned column after another one has a gap, so their texts cannot touch", () => {
   // The headers read "COSTCALLS" at 1280 px, where the two tables share the width.
-  for (const row of LIVE.split("<tr").slice(1)) {
+  for (const row of `${LIVE}${SPLIT}`.split("<tr").slice(1)) {
     const cells = [...row.matchAll(/<t[hd] className="([^"]*)"/g)].map((m) => m[1]);
     cells.forEach((own, i) => {
       if (i > 0 && own.includes("text-right") && cells[i - 1].includes("text-right")) {

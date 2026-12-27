@@ -31,6 +31,8 @@ export type UserRisk = "at-risk" | "degraded" | "healthy";
 export interface ImpactedUser {
   /** `attributes['enduser.id']`, else `attributes['user.id']` (current semconv). */
   userId: string;
+  /** The attribute that carries it, which is where the Traces page has to look for it. */
+  carriedBy: string;
   requests: number;
   failures: number;
   slow: number;

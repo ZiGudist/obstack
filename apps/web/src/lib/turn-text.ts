@@ -163,6 +163,7 @@ const KEPT_BACK = /^<?REDACTED>?$/i;
 
 /** `[USER PROMPT]` is not a list. The statements tell the two apart by the same rule. */
 const JSON_START = /^\s*(?:[{"]|\[(?![A-Za-z]))/;
+const SURELY_JSON = /^\s*(?:\{\s*"|\[\s*[[{"])/;
 
 /**
  * The words of one side in a recorded text. Null when it holds none that can be told
@@ -172,8 +173,9 @@ function readable({ text, part, spanId }: StoredText, who: Who): Said | null {
   const isJson = part === "end" || JSON_START.test(text);
   const value = !isJson ? undefined : part === "all" ? parse(text) : part === "start" ? closed(text) : undefined;
   if (value === undefined && part !== "end") {
-    // Not JSON, whatever it began with.
-    if (isJson && part === "start") return null;
+    // Not JSON, whatever it began with, or JSON that a limit of its sender cut. Which of
+    // its messages was the last one is not known then.
+    if (isJson && (part === "start" || SURELY_JSON.test(text))) return null;
     const words = text.replace(HEADING, "");
     return words.trim() === "" || KEPT_BACK.test(words.trim()) ? null : shown(words, spanId, part === "start" ? "end" : undefined);
   }
@@ -183,8 +185,10 @@ function readable({ text, part, spanId }: StoredText, who: Who): Said | null {
   const said = messages.findLast((message) => message.text.trim() !== "");
   // Of an answer that was cut, the message is whole only when another one follows it.
   if (said) return shown(said.text, spanId, part === "start" && said === messages.at(-1) ? "end" : undefined);
-  if (isObject(value)) {
-    const own = who === "user" ? value.prompt : value.text;
+  // Or words that nobody is named for.
+  const last = Array.isArray(value) ? value.at(-1) : value;
+  if (isObject(last) && !WHO.has(last.role) && !WHO.has(last.type)) {
+    const own = (who === "user" ? last.prompt : last.text) ?? last.content;
     if (typeof own === "string" && own.trim() !== "") return shown(own, spanId, part === "start" ? "end" : undefined);
   }
   const tools = who === "assistant" ? (messages.findLast((message) => message.tools.length > 0)?.tools ?? []) : [];
@@ -223,7 +227,11 @@ function said({ agent, call }: Recorded, who: Who): Said | null {
   return worded ?? byAgent ?? byCall ?? (call && raw(call)) ?? (agent && raw(agent));
 }
 
-export const readTurn = (input: Recorded, output: Recorded): TurnText => ({
-  asked: said(input, "user"),
-  answered: said(output, "assistant"),
-});
+export function readTurn(input: Recorded, output: Recorded): TurnText {
+  const answered = said(output, "assistant");
+  return {
+    asked: said(input, "user"),
+    answered,
+    ...(answered && answered.spanId !== output.agent?.spanId ? { byModel: true } : {}),
+  };
+}

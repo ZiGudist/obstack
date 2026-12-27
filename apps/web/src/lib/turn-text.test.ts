@@ -26,6 +26,7 @@ test("the question is found in every shape a library writes it in", () => {
     "a graph's state": { messages: [{ type: "human", data: { content: Q } }] },
     "a tool's result after it": [{ role: "user", content: Q }, { role: "assistant", tool_calls: [{ function: { name: "f" } }] }, { role: "tool", content: "21" }],
     "a JSON string": JSON.stringify(Q),
+    "OpenLLMetry's text to embed": [{ content: Q }],
   };
   for (const [name, shape] of Object.entries(shapes)) assert.deepEqual(asked(all(shape)), { text: Q, spanId: "s" }, name);
 });
@@ -54,7 +55,16 @@ test("the agent's own words go before those of its model calls, and words before
   assert.equal(asked(all('Classify: "hello"', "call"), all("hello", "agent"))?.spanId, "agent");
   assert.equal(asked(all("hello", "call"), all({ args: [], kwargs: {} }, "agent"))?.spanId, "call", "arguments of a function are no question");
   assert.equal(answered(all(A, "call"), all([{ role: "assistant", tool_calls: [{ function: { name: "f" } }] }], "agent"))?.spanId, "call");
+  // Of messages that the sender's own limit cut, the last one is missing.
+  const cut = JSON.stringify({ messages: [{ type: "human", data: { content: "Hello" } }, { type: "ai", data: { content: "Hi." } }, { type: "human", data: { content: Q } }] }).slice(0, -30);
+  assert.equal(answered(all(A, "call"), all(cut, "agent"))?.spanId, "call");
+  assert.equal(asked(all(Q, "call"), all(cut, "agent"))?.spanId, "call");
+  assert.equal(answered(null, all(cut, "agent"))?.text, cut, "and without a model call it is all there is");
+  for (const words of ['"Refund" is not in the menu', "{name}, are you there?", "[1] is the wrong source"]) assert.equal(asked(all("Classify", "call"), all(words, "agent"))?.text, words);
   assert.deepEqual(readTurn(NONE, NONE), { asked: null, answered: null });
+  // An answer says when it is not the agent's own.
+  assert.equal(readTurn(NONE, { agent: null, call: all(A, "call") }).byModel, true);
+  assert.equal(readTurn(NONE, { agent: all(A, "agent"), call: all("a step", "call") }).byModel, undefined);
 });
 
 test("what a sender blanked out, or left empty, is not recorded", () => {

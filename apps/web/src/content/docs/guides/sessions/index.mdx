@@ -47,7 +47,9 @@ spans of an AI library, and some libraries write it by themselves.
 
 - **What was asked and answered**, if your app sends it. When the agent's own span has
   its input and output, those are shown. Otherwise it is the first input and the last
-  output of the model calls. Of a long text you see a part, with a link to the rest.
+  output of the model calls. Of a long text you see a part, with a link to the rest. In a
+  turn that failed, that output is called **model said**, because the person may never have
+  got it.
 - **When it was**, how long it took, its model calls and their cost.
 - **What failed**, with the message of the first error.
 - **The trace**, one click away, with every step, tool and log line.

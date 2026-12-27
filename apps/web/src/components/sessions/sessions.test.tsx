@@ -110,6 +110,10 @@ test("a turn that failed says where and with what, and not that its answer was l
   const text = textOf(Turns({ page: page([failed]), texts: new Map([["t1", { asked: said("Q"), answered: null }]]) }));
   assert.ok(text.endsWith("askedQfailed in cancel_order: timeout"), text);
   assert.ok(textOf(Turns({ page: page([{ ...failed, error: { span: "x", message: "" } }]), texts: "reading" })).endsWith("failed in x"));
+  // What a model said on the way is not called the answer, unless nothing failed.
+  const step = new Map([["t1", { asked: said("Q"), answered: said("exports"), byModel: true as const }]]);
+  assert.ok(textOf(Turns({ page: page([failed]), texts: step })).includes("askedQmodel saidexports"));
+  assert.ok(textOf(Turns({ page: page([TURN]), texts: step })).endsWith("askedQansweredexports"));
 });
 
 test("a session with more turns than are shown counts them from its start and says so", () => {

@@ -90,6 +90,8 @@ export interface Said {
 export interface TurnText {
   asked: Said | null;
   answered: Said | null;
+  /** The answer is a model call's: its agent recorded none. In a trace that failed, nobody may have got it. */
+  byModel?: true;
 }
 
 // ---- the addresses ------------------------------------------------------------

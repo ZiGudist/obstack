@@ -148,8 +148,9 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
       {said ? (
         <div className="space-y-2.5">
           <Words label="asked" said={said.asked} traceId={traceId} />
-          {/* An answer that never came is not one that was left out: the error below says why. */}
-          {(said.answered || !error) && <Words label="answered" said={said.answered} traceId={traceId} />}
+          {/* An answer that never came is not one that was left out: the error below says why. And
+              what a model said before that can be a step of the agent, not what the person got. */}
+          {(said.answered || !error) && <Words label={error && said.byModel ? "model said" : "answered"} said={said.answered} traceId={traceId} />}
         </div>
       ) : (
         <p className="text-[12.5px] text-faint">{typeof texts === "string" ? WITHOUT[texts] : "What was said was not recorded."}</p>
@@ -166,7 +167,7 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
 }
 
 /** Somebody's words, as text and nothing else. */
-function Words({ label, said, traceId }: { label: "asked" | "answered"; said: Said | null; traceId: string }) {
+function Words({ label, said, traceId }: { label: "asked" | "answered" | "model said"; said: Said | null; traceId: string }) {
   return (
     <div className="sm:grid sm:grid-cols-[5rem_minmax(0,1fr)] sm:gap-x-3">
       <p className="mb-1 font-mono text-[9.5px] uppercase tracking-widest text-faint sm:mb-0 sm:pt-[3px]">{label}</p>

@@ -666,7 +666,7 @@ Header value:   Bearer ${API_KEY_PLACEHOLDER}`,
       },
       {
         title: "Or add three lines to your Compose file",
-        body: "From version 2.19. They go under environment of the n8n service. Then start n8n again with docker compose up -d. If you set variables somewhere else, use the same names and values, without the dashes.",
+        body: "From version 2.19. They go under environment of the n8n service. In queue mode, every worker and webhook processor needs them too. Then start n8n again with docker compose up -d. If you set variables somewhere else, use the same names and values, without the dashes.",
         snippet: `      - N8N_OTEL_ENABLED=true
       - N8N_OTEL_EXPORTER_OTLP_ENDPOINT=${OTLP_HTTP_PLACEHOLDER}
       - N8N_OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer ${API_KEY_PLACEHOLDER}`,

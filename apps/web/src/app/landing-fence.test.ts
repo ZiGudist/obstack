@@ -847,7 +847,7 @@ test("(b'') every prerendered page is accounted for", (t) => {
   assert.equal(new Set(perSurface).size, perSurface.length, "two surfaces claim the same prerendered page");
   assert.deepEqual(perSurface.filter(IN_APP_OUT_OF_SCOPE), [], "a surface claims an in-app page");
   // And the docs surface really is the whole corpus, not one page of it.
-  assert.equal(SURFACES.docs.pages().length, 68, "the docs surface no longer covers all 68 published pages (the index and sixty-seven)");
+  assert.equal(SURFACES.docs.pages().length, 70, "the docs surface no longer covers all 70 published pages (the index and sixty-nine)");
 });
 
 // ────────────────────────────────────────────── (c) the sample-label invariant

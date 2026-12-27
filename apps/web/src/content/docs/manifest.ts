@@ -98,6 +98,8 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["compare", "arize-phoenix"], section: "Compare" },
   { slug: ["compare", "datadog"], section: "Compare" },
   { slug: ["compare", "grafana"], section: "Compare" },
+  { slug: ["compare", "signoz"], section: "Compare" },
+  { slug: ["compare", "helicone"], section: "Compare" },
   { slug: ["billing-and-plans"], section: "Plans" },
   { slug: ["accounts-and-access"], section: "Account" },
   { slug: ["what-obstack-does-not-do"], section: "Absences" },

@@ -58,7 +58,7 @@ export function Linear({ connection, isOwner, demo, notice }: { connection: Line
         <>
           <p className={`${TEXT} mt-2`}>
             A Linear admin has to approve this. A ticket says what the request is called, how often and since when the problem was seen, in which service and environment, and
-            links to the request. A pull request is linked too. Log lines, code and names of people are not sent.
+            links to the request. A pull request is linked too. obstack adds no log lines, code or names of people.
           </p>
           <p className={`${TEXT} mt-2`}>obstack can then read what its app may see in your Linear workspace. It reads the list of teams and the status of these tickets.</p>
           {isOwner ? (

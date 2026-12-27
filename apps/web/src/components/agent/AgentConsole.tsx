@@ -19,6 +19,8 @@ export interface AgentConsoleProps {
   initial: AgentThread | null;
   watch: WatchState;
   runsLeft: number | null;
+  /** Whether it can find tickets in Linear and suggest new ones here. */
+  tickets: boolean;
   suggestions: string[];
   /** The clock the list was read at. */
   nowMs: number;
@@ -31,7 +33,7 @@ const AGENT = "/app/agent";
  * right. With no conversation open, the right side is everything it has been
  * asked and everything it looked into by itself.
  */
-export function AgentConsole({ mode, threads, initial, watch, runsLeft, suggestions, nowMs }: AgentConsoleProps) {
+export function AgentConsole({ mode, threads, initial, watch, runsLeft, tickets, suggestions, nowMs }: AgentConsoleProps) {
   const demo = mode === "demo";
   const router = useRouter();
   const [gone, setGone] = useState(false);
@@ -90,6 +92,7 @@ export function AgentConsole({ mode, threads, initial, watch, runsLeft, suggesti
                 <h1 className="font-display text-[clamp(1.9rem,4vw,2.9rem)]">What should we look into?</h1>
                 <p className="max-w-[52ch] text-[15px] leading-relaxed text-mid">
                   The agent reads your traces, logs, metrics and alerts, shows you what it found, and works the problem with you.
+                  {tickets && " It also finds your tickets in Linear and suggests new ones."}
                 </p>
               </div>
               {gone && (

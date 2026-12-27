@@ -1,4 +1,5 @@
 import type { InboxItem } from "./agent-types";
+import type { FixRequestSummary } from "./fix-types";
 import type { IncidentRow } from "./incident-types";
 import type { InfraReporting } from "./infra-types";
 import type { Issue } from "./issues-types";
@@ -22,7 +23,7 @@ export interface LayerHealth {
 }
 
 export interface HomeLead {
-  state: "alert" | "incident" | "errors" | "quiet" | "empty";
+  state: "alert" | "incident" | "errors" | "request" | "quiet" | "empty";
   headline: string;
   detail: string;
   /** The agent's own investigation of it, opened in place. */
@@ -45,12 +46,17 @@ export interface HomeFacts {
   issues: Issue[];
   /** The list was cut short, so a count from it is a floor. */
   issuesCut: boolean;
+  /** What Horus has open, where this server has it. */
+  horus?: HorusRequest[];
   /** Requests in the last six hours. */
   requests: number;
   /** Who reports beside the apps. Only read when no app sent a request. */
   infra?: InfraReporting | null;
   nowMs: number;
 }
+
+/** Of a request from Horus, what is needed to lead to it. */
+export type HorusRequest = Pick<FixRequestSummary, "id" | "status" | "urgency" | "title" | "service" | "updatedAt">;
 
 const DAY = 86_400_000;
 const lastHour = (issue: Issue) => issue.spark.at(-1) ?? 0;
@@ -75,8 +81,26 @@ export function layerHealth(issues: Issue[]): LayerHealth[] {
   });
 }
 
-/** One thing to lead with: an alert not seen yet, an open incident, fresh errors, or nothing. */
-export function homeLead({ inbox, incidents, issues, issuesCut, requests, infra, nowMs }: HomeFacts): HomeLead {
+/** What waits for a person on the Horus page: an urgent problem first, then a change that is ready. Null when nothing does. */
+export function horusLead(all: readonly HorusRequest[]): HomeLead | null {
+  const rank = ({ status, urgency }: HorusRequest) => (status === "ready" ? 1 : urgency === "now" ? 2 : 0);
+  const waiting = all.filter(({ status }) => status === "waiting" || status === "ready").toSorted((a, b) => rank(b) - rank(a) || b.updatedAt.localeCompare(a.updatedAt));
+  if (waiting.length === 0) return null;
+  const [{ id, status, title, service }] = waiting;
+  const more = waiting.length - 1;
+  const about = `“${title}”${service && ` in ${service}`}`;
+  return {
+    state: "request",
+    headline: status === "ready" ? "Horus has a fix ready." : "Horus needs an answer.",
+    detail: `${status === "ready" ? `The change for ${about} waits for somebody to read it.` : `It asks about ${about}.`}${more > 0 ? ` ${count(more, "more request waits", "more requests wait")}.` : ""}`,
+    threadId: null,
+    question: null,
+    link: { href: `/app/horus/${id}`, label: status === "ready" ? "Open the fix" : "Open the request" },
+  };
+}
+
+/** One thing to lead with: an alert not seen yet, an open incident, fresh errors, what Horus waits for, or nothing. */
+export function homeLead({ inbox, incidents, issues, issuesCut, horus, requests, infra, nowMs }: HomeFacts): HomeLead {
   const alert = inbox
     .filter((item) => item.isNew && item.severity !== "info" && nowMs - Date.parse(item.at) < DAY)
     .toSorted((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical") || b.at.localeCompare(a.at))[0];
@@ -118,6 +142,9 @@ export function homeLead({ inbox, incidents, issues, issuesCut, requests, infra,
       link: { href: `/app/traces/${top.exampleTraceId}`, label: "Open the newest one" },
     };
   }
+
+  const waiting = horusLead(horus ?? []);
+  if (waiting) return waiting;
 
   if (requests === 0 && infra?.any) {
     const { servers, quietServers, nodes } = infra;

@@ -15,12 +15,14 @@ import { FloatingAgent } from "@/components/agent/FloatingAgent";
 import { WorkspaceProvider } from "@/state/workspace-store";
 import { avatarPath } from "@/lib/account-types";
 import { BILLING_PAGE } from "@/lib/after-sign-in";
-import { LIVE_SUGGESTIONS } from "@/lib/agent-types";
+import { changelogManifest } from "@/content/changelog/manifest";
+import { liveSuggestions } from "@/lib/agent-types";
 import { usageBannerNotice } from "@/lib/usage-notice";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
 import { demoSuggestions } from "@/mock/agent";
 import { usage as mockUsage } from "@/mock/workspace";
 import { agentMode } from "@/server/agent/provider";
+import { hasTickets } from "@/server/agent/tickets";
 import { dataMode } from "@/server/data";
 import { listAvatarEtags } from "@/server/avatars";
 import { forWorkspace } from "@/server/clickhouse";
@@ -104,19 +106,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A signed-in user whose session disappears between the two reads above is
   // the same verdict from this guard's side: signed out, so /login.
   if (live && !(session && user)) redirect("/login");
-  // Four reads on the one session, together: the banner's numbers, the
+  // Five reads on the one session, together: the banner's numbers, the
   // workspaces this person may switch to (D717 — the active one's row names
-  // the role the menu shows), whether they have a picture (D718), and whether an
-  // app sent traces. The tour is about those: before the first one, nearly
-  // everything it points at is missing from its page.
-  const [banner, choices, avatars, tour] = session
+  // the role the menu shows), whether they have a picture (D718), whether an app
+  // sent traces, and whether the agent has tickets to look at. The tour is about
+  // the traces: before the first one, nearly everything it points at is missing
+  // from its page.
+  const [banner, choices, avatars, tour, tickets] = session
     ? await Promise.all([
         liveBanner(session.workspaceId),
         listWorkspaceChoices(session.userId, queryRows),
         listAvatarEtags([session.userId], queryRows),
         sentTraces(forWorkspace(session.workspaceId)).catch(() => false),
+        hasTickets(session.workspaceId),
       ])
-    : [MOCK_BANNER, [], new Map<string, string>(), true];
+    : [MOCK_BANNER, [], new Map<string, string>(), true, fixesOn()];
   const active = choices.find((choice) => choice.workspaceId === session?.workspaceId);
   const avatarEtag = session ? avatars.get(session.userId) : undefined;
   const account =
@@ -131,7 +135,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : null;
   const mode = session ? agentMode(session.workspaceId) : "demo";
   const fixes = fixesOn();
-  const suggestions = live ? LIVE_SUGGESTIONS : demoSuggestions;
+  const suggestions = live ? liveSuggestions(tickets) : demoSuggestions(tickets);
   const places = choices.map(({ workspaceId, orgName, role }) => ({ workspaceId, orgName, role }));
   // The demo is prerendered, so its choice is applied in the browser (`ViewShell`).
   const view = viewOf(live ? (await cookies()).get(VIEW_COOKIE)?.value : null, defaultView(mode));
@@ -153,7 +157,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* The page runs the full height and scrolls under the glass controls. */}
           <div className="relative min-h-0 flex-1">
             <main className="app-main h-full min-w-0 overflow-x-hidden overflow-y-auto pt-12">{children}</main>
-            <TopBar live={live} account={account} tour={tour} />
+            <TopBar live={live} account={account} tour={tour} entries={changelogManifest.length} />
             <AgentBar workspaceId={session?.workspaceId ?? null} choices={places} fixes={fixes} />
           </div>
           {!live && <DemoFooter />}

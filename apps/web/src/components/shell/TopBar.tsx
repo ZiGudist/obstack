@@ -16,6 +16,7 @@ import { NotificationsBell } from "./NotificationsPanel";
 import { LookSwitch } from "./LookSwitch";
 import { StartTourButton } from "./TourGuide";
 import { ViewSwitch } from "./View";
+import { sawNews, WhatsNew } from "./WhatsNew";
 import { Wordmark } from "./Wordmark";
 import { DemoSignUpLink } from "@/components/demo/DemoSignUp";
 import { Avatar } from "@/components/ui/Avatar";
@@ -94,7 +95,7 @@ function SignOutButton() {
   );
 }
 
-function AccountMenu({ account }: { account: Account | null }) {
+function AccountMenu({ account, entries }: { account: Account | null; entries: number }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
@@ -162,7 +163,10 @@ function AccountMenu({ account }: { account: Account | null }) {
               <Link
                 key={label}
                 href={href}
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  if (href === "/changelog") sawNews(entries);
+                }}
                 className="flex items-center gap-2.5 px-3.5 py-2 text-[12.5px] text-mid hover:bg-raised hover:text-ink"
               >
                 <Icon className="h-3.5 w-3.5 text-faint" />
@@ -206,8 +210,9 @@ function AccountMenu({ account }: { account: Account | null }) {
  * demo shows it on every page, in both views, and a signed-in person never sees it.
  *
  * `tour`: is there anything on the pages for the tour to point at?
+ * `entries`: how many the changelog has, for the dot on "What's new".
  */
-export function TopBar({ live, account, tour }: { live: boolean; account: Account | null; tour: boolean }) {
+export function TopBar({ live, account, tour, entries }: { live: boolean; account: Account | null; tour: boolean; entries: number }) {
   const openPalette = () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
   };
@@ -218,7 +223,7 @@ export function TopBar({ live, account, tour }: { live: boolean; account: Accoun
     // a separate span. A blurred parent would hide the page from a blurred child.
     <div className="app-topbar pointer-events-none absolute inset-x-0 top-0 z-30 flex h-12 items-center px-4">
       <Link href="/app" aria-label="Home" className="agent-only pointer-events-auto relative">
-        <Wordmark bar={!live} />
+        <Wordmark bar={!live && "crowded"} />
       </Link>
       <div className="relative ml-auto flex items-center gap-2 *:pointer-events-auto">
         {!live && (
@@ -229,18 +234,20 @@ export function TopBar({ live, account, tour }: { live: boolean; account: Accoun
         <button
           type="button"
           onClick={openPalette}
-          className="classic-only glass glass-panel glass-press flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-[12px] text-mid"
+          aria-label="Jump to a page"
+          className="classic-only glass glass-panel glass-press flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-[12px] text-mid max-sm:px-2.5"
         >
           <Search className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Jump to…</span>
-          <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9.5px]">⌘K</kbd>
+          <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9.5px] max-sm:hidden">⌘K</kbd>
         </button>
         <div className="relative isolate flex h-8 items-center gap-1 px-1.5 max-sm:gap-0">
           <span aria-hidden className="glass glass-panel absolute inset-0 -z-10 rounded-full" />
           <LookSwitch className="rounded-md p-1.5 text-mid transition-colors hover:bg-raised hover:text-ink [&>svg]:h-4 [&>svg]:w-4" />
           {tour && <StartTourButton />}
+          <WhatsNew entries={entries} />
           <NotificationsBell live={live} />
-          <AccountMenu account={account} />
+          <AccountMenu account={account} entries={entries} />
         </div>
       </div>
     </div>

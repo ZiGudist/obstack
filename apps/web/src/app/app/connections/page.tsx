@@ -16,9 +16,12 @@ import { asMinute } from "@/lib/format";
 import { shownRefusals } from "@/lib/key-refusals";
 import { demoIngestEndpoints, resolveIngestEndpoints } from "@/server/ingest-endpoint";
 import { connectedSources } from "@/mock/connectors";
+import { demoTools } from "@/mock/tools";
+import { fixesOn } from "@/server/fixes/switch";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
 import { getSessionContext } from "@/server/session";
+import { readTools } from "@/server/tools";
 
 export const metadata: Metadata = { title: "Connections — obstack" };
 
@@ -42,7 +45,7 @@ export const metadata: Metadata = { title: "Connections — obstack" };
  */
 export default async function ConnectionsPage() {
   if (dataMode !== "live") {
-    return <ConnectionsHub data={{ mode: "demo", sources: connectedSources }} endpoints={demoIngestEndpoints()} />;
+    return <ConnectionsHub data={{ mode: "demo", sources: connectedSources }} endpoints={demoIngestEndpoints()} tools={demoTools(fixesOn())} />;
   }
   await connection();
 
@@ -55,11 +58,12 @@ export default async function ConnectionsPage() {
   // In parallel: the cumulative health rows every live surface uses, and the windowed
   // rate, the refusals and the outlook only this page renders (D260 — kept separate
   // reads so the onboarding poll does not pay for what it never shows).
-  const [health, rates, refusals, outlook] = await Promise.all([
+  const [health, rates, refusals, outlook, tools] = await Promise.all([
     getIngestHealth(session.workspaceId, queryRows),
     getAcceptedRates(session.workspaceId, queryRows),
     getRefusals(session.workspaceId, queryRows),
     getEventOutlook(session.workspaceId, queryRows, forWorkspace(session.workspaceId)),
+    readTools(session.workspaceId),
   ]);
   const refusalsOf = (keyId: string) => {
     const of = refusals.get(keyId);
@@ -95,6 +99,7 @@ export default async function ConnectionsPage() {
         rateWindowMinutes: RATE_WINDOW_MINUTES,
         refusalDays: REFUSAL_DAYS,
       }}
+      tools={tools}
       // D281: resolved after `connection()`, so the read is request-time (the
       // D266 no-build-time-baking rule); the modal substitutes its endpoint
       // placeholders from this pair and renders honest absences (D282) for

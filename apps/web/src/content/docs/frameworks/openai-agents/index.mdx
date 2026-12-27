@@ -1,0 +1,212 @@
+export const frontmatter = {
+  title: "OpenAI Agents SDK",
+  searchTitle: "OpenAI Agents SDK tracing with OpenTelemetry",
+  description: "Trace the OpenAI Agents SDK with OpenTelemetry: the setup in Python, what one run looks like, tool errors, tokens and cost, and the limits.",
+};
+
+# OpenAI Agents SDK
+
+The OpenAI Agents SDK traces its own runs and sends them to OpenAI. A small library,
+OpenInference, turns those traces into OpenTelemetry, so that you can send them to
+obstack, with each turn, tool call and model call.
+
+Checked with Python 3.13, `openai-agents` 0.30.0 and
+`openinference-instrumentation-openai-agents` 2.9.4, against a test server that answers
+like OpenAI's API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `openai-agents`:
+
+   ```text
+   openinference-instrumentation-openai-agents
+   opentelemetry-sdk
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from openinference.instrumentation.openai_agents import OpenAIAgentsInstrumentor
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+
+   OpenAIAgentsInstrumentor().instrument()
+   ```
+
+4. Import it at the top of the file that starts your app:
+
+   ```python
+   import tracing
+
+   from agents import Agent, Runner, function_tool
+
+
+   @function_tool
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   agent = Agent(name="support_agent", model="gpt-5.4-mini", tools=[order_status])
+   result = Runner.run_sync(agent, "Where is my order A-1001?")
+   print(result.final_output)
+   ```
+
+**Your runs then stop going to OpenAI's own trace page.** The library takes the place of
+the SDK's exporter. To send them to both, write
+`OpenAIAgentsInstrumentor().instrument(exclusive_processor=False)`.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+Agent workflow             agent
+└─ Agent workflow          agent
+   └─ support_agent        agent
+      ├─ turn              agent
+      │  ├─ response       llm
+      │  └─ order_status   tool
+      └─ turn              agent
+         └─ response       llm
+```
+
+Each `response` is one model call, with the model, tokens, cost, prompt and answer. The
+first one asks for the tool, and the second one writes the answer. A handoff to another
+agent is a tool call, and that agent's turns are in the same trace.
+
+- **More than one run in one trace:** put the SDK's own `trace` around them. The trace
+  then has that name.
+
+  ```python
+  from agents import trace
+
+  with trace("Order help"):
+      Runner.run_sync(agent, "Where is my order A-1001?")
+      Runner.run_sync(agent, "Where is my order A-1002?")
+  ```
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it. Checked with FastAPI.
+- **A model call that fails** is one model call with an error and no tokens, and the
+  agent and the run are errors too. The OpenAI client tries three times before it gives
+  up, and the trace does not show each try.
+- **Streamed answers** have their tokens too.
+
+## See why a tool failed
+
+A tool that fails is an error, but the SDK takes the reason out: the trace says only
+`Tool execution failed. Error details are redacted.` The agent goes on, so the run itself
+is not an error. To see the reason, write the error text yourself:
+
+```python
+def explain(context, error):
+    return f"The tool failed: {error}"
+
+
+@function_tool(failure_error_function=explain)
+def order_status(order_id: str) -> str:
+    """Look up where an order is."""
+    raise ValueError(f"no order {order_id}")
+```
+
+The error in the trace then has the reason in it, `no order B-2002`. The model gets the
+text that your function returns.
+
+## Prompts and answers
+
+They are sent by default, and so are your agent's instructions and what goes into your
+tools and comes out. To keep all of it out of obstack, replace the last line of
+`tracing.py`:
+
+```python
+from openinference.instrumentation import TraceConfig
+
+OpenAIAgentsInstrumentor().instrument(
+    config=TraceConfig(
+        hide_inputs=True,
+        hide_outputs=True,
+        hide_llm_invocation_parameters=True,
+    )
+)
+```
+
+obstack then shows `__REDACTED__` in their place. **Keep the third setting:** without it
+the agent's instructions still arrive. The names and descriptions of your tools arrive
+with all three, and so does the text of an error.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 8 events. An answer without a tool is 5, and each further round with a
+tool adds 3.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them. At the end of a job, send them yourself:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Use one source
+
+Turn on one instrumentation for your model calls. With OpenInference's OpenAI
+instrumentation next to this one, each call arrived twice, and tokens and cost were
+doubled. The same goes for a gateway that sends its own traces, such as
+[LiteLLM](/docs/gateways/litellm) or [OpenRouter](/docs/gateways/openrouter).
+
+## Limits
+
+- **A failed model call names no model** and has no prompt. The agent above it says
+  who made the call.
+- **A Chat Completions stream through another address has no tokens.** With
+  `OpenAIChatCompletionsModel` and a `base_url`, for a gateway or a model of your own,
+  give the agent `model_settings=ModelSettings(include_usage=True)`.
+- **`OPENAI_AGENTS_DISABLE_TRACING=1`** turns off these traces too.
+- The SDK for JavaScript, voice agents and models from other providers have not been
+  tested.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [LangChain and LangGraph](/docs/frameworks/langchain),
+  [LlamaIndex](/docs/frameworks/llamaindex) and [CrewAI](/docs/frameworks/crewai)

@@ -1,0 +1,200 @@
+export const frontmatter = {
+  title: "LlamaIndex",
+  searchTitle: "LlamaIndex tracing with OpenTelemetry",
+  description: "Trace LlamaIndex agents and query engines with OpenTelemetry: the setup in Python, how to get token counts from a stream, what you see, and the limits.",
+};
+
+# LlamaIndex
+
+A LlamaIndex agent can send an OpenTelemetry trace of every run, with its steps, its
+tool calls and its model calls. A small library, OpenInference, makes the spans. It
+works for query engines too.
+
+Checked with Python 3.13, `llama-index-core` 0.14.26, `llama-index-llms-openai` 0.9.1
+and `openinference-instrumentation-llama-index` 4.7.15, against a test server that
+answers like OpenAI's API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `llama-index-core` and
+   `llama-index-llms-openai`:
+
+   ```text
+   openinference-instrumentation-llama-index
+   opentelemetry-sdk
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from openinference.instrumentation.llama_index import LlamaIndexInstrumentor
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+
+   LlamaIndexInstrumentor().instrument()
+   ```
+
+4. Import it at the top of the file that starts your app, and ask for the token counts
+   where you make the model:
+
+   ```python
+   import tracing
+
+   import asyncio
+
+   from llama_index.core.agent.workflow import FunctionAgent
+   from llama_index.llms.openai import OpenAI
+
+
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   llm = OpenAI(
+       model="gpt-5.4-mini",
+       additional_kwargs={"stream_options": {"include_usage": True}},
+   )
+   agent = FunctionAgent(tools=[order_status], llm=llm)
+
+
+   async def main():
+       print(await agent.run("Where is my order A-1001?"))
+
+
+   asyncio.run(main())
+   ```
+
+**Do not leave out `additional_kwargs`.** An agent streams its model calls, and
+LlamaIndex does not ask OpenAI for the token counts of a stream. Without that line
+every call arrives with no tokens and no cost. `FunctionAgent(..., streaming=False)`
+solves it too. On a call that does not stream, LlamaIndex leaves the setting out, so one
+`llm` works for both.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## What you see
+
+One run is one trace. The program above gives this one, with six more agent steps that
+are left out here:
+
+```
+FunctionAgent.run                         agent
+├─ BaseWorkflowAgent.run_agent_step       agent
+│  ├─ OpenAI._prepare_chat_with_tools     other
+│  └─ OpenAI.astream_chat                 llm
+├─ BaseWorkflowAgent.call_tool            agent
+│  └─ FunctionTool.acall                  tool
+└─ BaseWorkflowAgent.run_agent_step       agent
+   ├─ OpenAI._prepare_chat_with_tools     other
+   └─ OpenAI.astream_chat                 llm
+```
+
+Each `OpenAI.astream_chat` is one model call, with the model, tokens, cost, prompt and
+answer. `_prepare_chat_with_tools` only puts the request together, so obstack does not
+count it as a call. The names come from LlamaIndex's own classes. The name of your tool
+is in the attributes of `FunctionTool.acall`, as `tool.name`.
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it. Checked with FastAPI.
+- **A tool that fails** is an error with its message. LlamaIndex gives the error to the
+  model and goes on, so the run itself is not an error.
+- **A model call that fails** is one model call with an error and no tokens, and the
+  lines above it are errors too. LlamaIndex tries four times before it gives up, and the
+  trace does not show each try.
+- **A query engine** is one trace for each question: the search in your index is a tool
+  call, and the answer is a model call.
+
+## Prompts and answers
+
+They are sent by default, and so is what goes into your tools and comes out. To keep all
+of it out of obstack, replace the last line of `tracing.py`:
+
+```python
+from openinference.instrumentation import TraceConfig
+
+LlamaIndexInstrumentor().instrument(
+    config=TraceConfig(hide_inputs=True, hide_outputs=True)
+)
+```
+
+obstack then shows `__REDACTED__` in their place. The names and descriptions of your
+tools still arrive. The text of an error does too: a tool that raises
+`no order B-2002` sends that line.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 15 events, and each further round with a tool adds 8. One question to
+a query engine was 14.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them. At the end of a job, send them yourself:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Use one source
+
+Turn on one instrumentation for your model calls. With OpenInference's OpenAI
+instrumentation next to this one, each call arrives twice, and tokens and cost are
+doubled. The same goes for a gateway that sends its own traces, such as
+[LiteLLM](/docs/gateways/litellm) or [OpenRouter](/docs/gateways/openrouter).
+
+## Limits
+
+- **Embeddings have no tokens and no cost.** The library does not report them, and it
+  sends two spans for the embedding of one question.
+- **A query engine's answer shows as two model calls,** `OpenAI.predict` around
+  `OpenAI.chat`. Only the inner one has tokens, so tokens and cost are right and the
+  number of calls is one too high.
+- **Building an index** sends separate traces for splitting the text and for its
+  embeddings. To have them in one, start a span of your own around it.
+- **`OpenAIResponses` has no tokens in a stream.** Use
+  `FunctionAgent(..., streaming=False)` with it.
+- Only OpenAI models were tried.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [LangChain and LangGraph](/docs/frameworks/langchain), the
+  [OpenAI Agents SDK](/docs/frameworks/openai-agents) and
+  [CrewAI](/docs/frameworks/crewai)

@@ -69,6 +69,7 @@ function request(
     baseBranch: null,
     costUsd: 0,
     result: null,
+    refused: null,
     outcome: "",
     branch: null,
     prNumber: null,

@@ -436,6 +436,37 @@ func TestLayerFromWhatTheSpanSays(t *testing.T) {
 	}
 }
 
+// Both were captured from an agent run: OpenInference 4.7.15 for LlamaIndex, and
+// 0.1.81 for the OpenAI client under CrewAI 1.15.55. The model server answered
+// neither with a completion.
+func TestASpanThatRunsNoModelIsNotACall(t *testing.T) {
+	const llamaIndex, openAI = "openinference.instrumentation.llama_index", "openinference.instrumentation.openai"
+	cases := []struct{ scope, name, want string }{
+		{llamaIndex, "OpenAI._prepare_chat_with_tools", mapping.LayerOther},
+		{llamaIndex, "OpenAIResponses._prepare_chat_with_tools", mapping.LayerOther},
+		{llamaIndex, "OpenAI.astream_chat", mapping.LayerLLM},
+		{openAI, "InputTokenCountResponse", mapping.LayerOther},
+		{openAI, "ChatCompletion", mapping.LayerLLM},
+		// Another library may mean a call by the same name.
+		{"my-app", "OpenAI._prepare_chat_with_tools", mapping.LayerLLM},
+		{"my-app", "InputTokenCountResponse", mapping.LayerLLM},
+	}
+	for _, tc := range cases {
+		td, span := newSpan(t)
+		td.ResourceSpans().At(0).ScopeSpans().At(0).Scope().SetName(tc.scope)
+		span.SetName(tc.name)
+		span.Attributes().PutStr("openinference.span.kind", "LLM")
+		span.Attributes().PutStr("input.value", question)
+		row := onlyRow(t, td)
+		if row.Layer != tc.want {
+			t.Errorf("%s from %s: layer = %q, want %q", tc.name, tc.scope, row.Layer, tc.want)
+		}
+		if row.Layer == mapping.LayerOther && row.Attributes["input.value"] != question {
+			t.Errorf("%s: input.value = %q: what it sent has to stay in its attributes", tc.name, row.Attributes["input.value"])
+		}
+	}
+}
+
 // Every GenAI column, with every convention on one span: each name must lose to
 // all of those before it. Removing the winners one by one walks the documented
 // order.

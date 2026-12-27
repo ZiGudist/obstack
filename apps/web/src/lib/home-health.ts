@@ -40,7 +40,7 @@ export interface HomeHealth {
 }
 
 export interface HomeFacts {
-  inbox: Pick<InboxItem, "id" | "title" | "detail" | "severity" | "at" | "isNew" | "thread">[];
+  inbox: Pick<InboxItem, "id" | "title" | "detail" | "severity" | "at" | "isNew" | "thread" | "request">[];
   incidents: Pick<IncidentRow, "id" | "title" | "status" | "severity" | "summary" | "startedAt">[];
   issues: Issue[];
   /** The list was cut short, so a count from it is a floor. */
@@ -89,7 +89,7 @@ export function homeLead({ inbox, incidents, issues, issuesCut, requests, infra,
       detail: thread ? (done ? thread.finding || "The agent could not finish looking into it." : "The agent is looking into it now.") : sentence(alert.detail),
       threadId: thread?.id ?? null,
       question: thread ? null : `Look into this alert: ${alert.title}. What is wrong, and what should I do first?`,
-      link: { href: "/app/alerts", label: "Alerts" },
+      link: alert.request ? { href: alert.request, label: "Open the request" } : { href: "/app/alerts", label: "Alerts" },
     };
   }
 

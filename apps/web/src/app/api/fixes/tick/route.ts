@@ -1,6 +1,7 @@
 import { isCron } from "@/server/cron";
 import { dataMode } from "@/server/data";
 import { tick, windDown } from "@/server/fixes/lifecycle";
+import { requestDeps } from "@/server/fixes/providers";
 import { fixesOn, fixesWasSetUp } from "@/server/fixes/switch";
 
 export const maxDuration = 300;
@@ -19,10 +20,10 @@ const NO_STORE = { headers: { "cache-control": "no-store" } };
 export async function GET(request: Request): Promise<Response> {
   if (!fixesOn()) {
     if (dataMode === "mock" || !isCron(request)) return new Response(null, { status: 404 });
-    return Response.json({ ran: false, ...(fixesWasSetUp() ? await windDown() : {}) }, NO_STORE);
+    return Response.json({ ran: false, ...(fixesWasSetUp() ? await windDown(requestDeps()) : {}) }, NO_STORE);
   }
   // The demo answers before the secret is asked for: it is built from the same `vercel.json`, so its scheduler calls too.
   if (dataMode === "mock") return Response.json({ ran: false, reason: "this deployment has no workspaces" });
   if (!isCron(request)) return new Response(null, { status: 401 });
-  return Response.json({ ran: true, ...(await tick()) }, NO_STORE);
+  return Response.json({ ran: true, ...(await tick(requestDeps())) }, NO_STORE);
 }

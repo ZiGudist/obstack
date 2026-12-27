@@ -36,9 +36,15 @@ obstack reads both the older and the newer names of the fields it uses.
 
 ## 1. Turn on what your library already sends
 
-obstack has been checked with the Vercel AI SDK 5, 6 and 7, OpenInference (for
-LangChain, OpenAI, the OpenAI Agents SDK and LlamaIndex), OpenLLMetry and Claude
-Code. The versions, the setup code and the odd cases of each are in
+Four Python frameworks have a guide with the whole setup:
+[LangChain and LangGraph](/docs/frameworks/langchain),
+[LlamaIndex](/docs/frameworks/llamaindex), the
+[OpenAI Agents SDK](/docs/frameworks/openai-agents) and
+[CrewAI](/docs/frameworks/crewai).
+
+obstack has also been checked with the Vercel AI SDK 5, 6 and 7, OpenInference for
+OpenAI's client, OpenLLMetry and Claude Code. The versions, the setup code and the odd
+cases of each are in
 [bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel#tools-that-work-as-they-are).
 
 Use one instrumentation for each model client. Two of them send two spans for one

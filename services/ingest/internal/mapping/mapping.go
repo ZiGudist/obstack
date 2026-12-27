@@ -315,6 +315,12 @@
 // calls and sends them through a gateway that exports too is a fourth: nothing
 // on either span says that the other exists, so the guides say to pick one.
 //
+// Two spans that say LLM run no model, and are other like fetch_response. Their
+// scope and name tell: in OpenInference's LlamaIndex spans a name that ends in
+// ._prepare_chat_with_tools, which puts a request together before each call of an
+// agent, and in its OpenAI spans InputTokenCountResponse, which asks how many tokens
+// a text has, as CrewAI does after a tool.
+//
 // Inside one gateway's export the attempts are told apart. A span for one try of
 // a call names a model like a call does, and a retry or a fallback would count
 // again, so these are other instead of llm: OpenRouter's, by service.name and a

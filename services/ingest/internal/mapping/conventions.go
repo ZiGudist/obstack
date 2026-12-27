@@ -101,6 +101,20 @@ func statedLayer(attrs pcommon.Map) string {
 	return ""
 }
 
+// runsNoModel reports a span that its library marks as an LLM span although no
+// model ran. OpenInference marks whatever a LlamaIndex LLM object does, so the step
+// that only puts the request together too, and every request of the OpenAI client,
+// so CrewAI's question how many tokens a tool's answer has.
+func runsNoModel(library pcommon.InstrumentationScope, name string) bool {
+	switch library.Name() {
+	case "openinference.instrumentation.llama_index":
+		return strings.HasSuffix(name, "._prepare_chat_with_tools")
+	case "openinference.instrumentation.openai":
+		return name == "InputTokenCountResponse"
+	}
+	return false
+}
+
 // attrText reads an attribute that is only meaningful as a string. Rendering any
 // other type as text first would be work spent on a value that cannot match.
 func attrText(attrs pcommon.Map, key string) string {

@@ -148,7 +148,7 @@ export interface RunProgress {
   steps: RunStep[];
   cursor: string;
   costUsd: number;
-  /** With `finished`. */
+  /** With `finished`. With `failed` only when it said what it found, and its change is one that obstack cannot take: then `patch` is "". */
   output?: RunOutput;
   /** With `failed`: a sentence for the person. */
   problem?: string;

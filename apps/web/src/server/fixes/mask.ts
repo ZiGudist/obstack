@@ -35,6 +35,16 @@ export function findSecrets(text: string): string[] {
   return [...found];
 }
 
+/** The secrets themselves, for who has to take them out of other words too. Nothing may keep, show or log them. */
+export function secretValues(text: string): string[] {
+  const found = new Set<string>();
+  run(text, (name, value, certain) => {
+    if (certain()) found.add(value.trim());
+    return mark(name);
+  });
+  return [...found];
+}
+
 /** One field, whose name can say that all of it is secret where its text alone does not. */
 export function maskField(name: string, value: string): string {
   const said = FIELD_NAME.exec(name);

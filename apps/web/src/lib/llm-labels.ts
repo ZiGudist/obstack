@@ -44,3 +44,7 @@ export function traceCost({ costUsd, callsWithoutCost: missing, spans }: Trace):
   if (missing) return costUsd === 0 ? "—" : `${fmtCost(costUsd)} + ${missing} ${missing === 1 ? "call" : "calls"} unknown`;
   return costUsd === 0 && spans.some((s) => s.llm && isFree(s.llm)) ? "$0.00" : fmtCost(costUsd);
 }
+
+/** Whether a call came without its texts. Some senders, n8n for one, never have them, and two empty boxes look like a fault. */
+export const hasNoTexts = ({ prompt, completion }: LlmDetail): boolean => prompt === "" && completion === "";
+export const NO_TEXTS = "No prompt or answer came with this call.";

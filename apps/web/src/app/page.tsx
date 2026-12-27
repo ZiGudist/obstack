@@ -105,6 +105,7 @@ const demo =
         link: "Try the demo",
         note: `A workspace is free and needs no card. The demo needs no sign-up: it is the real interface, filled with ${SAMPLE_COPY}.`,
         trace: "Open this run in the demo",
+        n8n: "an n8n workflow that lost a refund",
         infra: "Open Infrastructure in the demo",
         screens: "Open in the demo:",
       }
@@ -240,7 +241,8 @@ export default function Landing() {
             <HeroTrace />
             {demo && (
               <p className="demo-trace">
-                <Link href="/app/traces/a3f8c1d92b6e407f">{demo.trace}</Link>
+                <Link href="/app/traces/a3f8c1d92b6e407f">{demo.trace}</Link>, or{" "}
+                <Link href="/app/traces/5e1f7c3a90d2b864">{demo.n8n}</Link>
               </p>
             )}
             <div className="ground-pair">

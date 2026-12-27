@@ -230,6 +230,72 @@ test("the waits grow, and a no is not asked again before they are over", { skip 
   assert.equal(asked(world, "createIssue").length, 4);
 }));
 
+// ------------------------------------------------------------------- links
+
+/** As if a person had opened the pull request of a change that Horus prepared. */
+const pull = (id: string) =>
+  queryRows(`UPDATE fix_requests SET status = 'opened', decided_by = 'ann', decided_at = now(), repository = 'demo/shop', repository_id = '101', opened_pr_by = 'ann', pr_number = 12, pr_url = 'https://github.com/demo/shop/pull/12', lease_until = now() + interval '1 hour' WHERE id = $1`, [id]);
+const links = async (world: World, id: string) => world.linear.made.get(String((await row(id)).issue_id))!.links.map(({ title, url }) => [title, url]);
+
+test("the request is linked with the ticket, and a pull request at the turn after it was opened", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const id = await open(a, world);
+  await turn(stage);
+  const request = ["Horus request", `https://obstack.example.test/app/horus/${id}`];
+  assert.deepEqual(await links(world, id), [request]);
+  await turn(stage);
+  await pull(id);
+  await turn(stage);
+  await turn(stage);
+  assert.deepEqual(await links(world, id), [request, ["Pull request #12", "https://github.com/demo/shop/pull/12"]]);
+  assert.equal(asked(world, "attach").length, 2);
+  assert.deepEqual((await notes(a, id)).slice(1), ["obstack: Added the pull request to ENG-1 in Linear."]);
+}));
+
+test("a link whose answer got lost is put there again, and is one link", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const id = await open(a, world);
+  await turn(stage);
+  await pull(id);
+  world.linear.after = away("attach");
+  assert.equal((await turn(stage)).failed, 1);
+  world.linear.after = usual;
+  await turn(stage);
+  assert.deepEqual([(await links(world, id)).length, asked(world, "attach").length, (await row(id)).tries], [2, 3, 0]);
+  assert.equal((await notes(a, id)).length, 2);
+}));
+
+test("a link that Linear refuses is tried five times, holds nothing up, and is said when it is the pull request's", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const id = await open(a, world);
+  world.linear.before = (method) => {
+    if (method === "attach") throw new SaidNo("no");
+  };
+  for (let n = 0; n < 7; n += 1) assert.equal((await turn(stage)).failed, 0);
+  assert.equal(asked(world, "attach").length, 5);
+  assert.deepEqual([(await notes(a, id)).length, (await shown(a, id, world))?.status], [1, "Todo"]);
+  await pull(id);
+  for (let n = 0; n < 7; n += 1) await turn(stage);
+  assert.equal(asked(world, "attach").length, 10);
+  assert.deepEqual((await notes(a, id)).slice(1), ["obstack: Linear refused the link to the pull request five times, so ENG-1 does not have it."]);
+  assert.equal((await readConnection(a.workspaceId, queryRows))!.problem, null);
+}));
+
+test("a ticket that is done keeps being followed until its pull request is linked", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const id = await open(a, world);
+  await turn(stage);
+  await pull(id);
+  await queryRows(`UPDATE fix_requests SET status = 'closed' WHERE id = $1`, [id]);
+  world.linear.made.get(String((await row(id)).issue_id))!.state = { name: "Done", type: "completed" };
+  world.linear.before = away("attach");
+  await turn(stage);
+  assert.equal((await row(id)).followed, true);
+  world.linear.before = usual;
+  await turn(stage);
+  assert.deepEqual([(await links(world, id)).length, (await row(id)).followed], [2, false]);
+}));
+
 // ---------------------------------------------------------------- following
 
 test("done or cancelled is written down once, and the ticket is let go when the request is over too", { skip }, staged(async (stage) => {

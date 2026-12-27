@@ -111,6 +111,65 @@ export async function forgetRefusals(workspaceId: string, query: QueryRows): Pro
   await query(`UPDATE fix_tickets SET tries = 0, try_at = NULL, problem = '' WHERE workspace_id = $1 AND identifier IS NULL AND tries > 0`, [workspaceId]);
 }
 
+// ------------------------------------------------------------------ links
+
+/** A ticket that still needs a link, and what the links say. */
+export interface Unlinked {
+  requestId: string;
+  issueId: string;
+  identifier: string;
+  tries: number;
+  claim: string;
+  service: string;
+  environment: string;
+  repository: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  attached: boolean;
+  pullRequestAttached: boolean;
+}
+
+/** Which of the two links, as its column. */
+export type LinkColumn = "attached" | "pull_request_attached";
+
+/** A link is missing: the one to the request, or the one to a pull request that is open by now. As `t` and `r`. */
+const UNLINKED = "(NOT t.attached OR (NOT t.pull_request_attached AND r.pr_url IS NOT NULL))";
+
+/** Takes the next ticket that needs a link, or the one of this request, and answers null when there is none. */
+export async function claimLinks(workspaceId: string, linearId: string, requestId: string | null, query: QueryRows): Promise<Unlinked | null> {
+  const [mine] = await query<Unlinked>(
+    `WITH due AS MATERIALIZED (
+       SELECT t.request_id FROM fix_tickets t JOIN fix_requests r ON r.id = t.request_id
+        WHERE t.workspace_id = $1 AND t.linear_id = $2 AND ($3::text IS NULL OR t.request_id = $3) AND t.followed AND t.identifier IS NOT NULL
+          AND (t.try_at IS NULL OR t.try_at <= now()) AND ${UNLINKED}
+        ORDER BY t.try_at NULLS FIRST, t.request_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
+     UPDATE fix_tickets t SET try_at = now() + make_interval(secs => $4::int) FROM due, fix_requests r
+      WHERE t.request_id = due.request_id AND r.id = due.request_id
+     RETURNING t.request_id AS "requestId", t.issue_id AS "issueId", t.identifier, t.tries, t.try_at::text AS claim, r.service, r.environment, r.repository,
+               r.pr_number AS "prNumber", r.pr_url AS "prUrl", t.attached, t.pull_request_attached AS "pullRequestAttached"`,
+    [workspaceId, linearId, requestId, CLAIM_SECONDS],
+  );
+  return mine ?? null;
+}
+
+/** Nothing is left to do about this link: it is there, or Linear refused it for good. The claim stays, for the other one. */
+export async function setLinked(workspaceId: string, { requestId, claim }: Unlinked, link: LinkColumn, query: TxQuery): Promise<boolean> {
+  const rows = await query(
+    `UPDATE fix_tickets SET ${link} = true, tries = 0 WHERE request_id = $2 AND workspace_id = $1 AND try_at = $3::timestamptz AND NOT ${link} RETURNING request_id`,
+    [workspaceId, requestId, claim],
+  );
+  return rows.length > 0;
+}
+
+/** Ends the claim. After a no the next try waits for some minutes, and counts. */
+export async function releaseLinks(workspaceId: string, { requestId, claim }: Unlinked, minutes: number | null, query: QueryRows): Promise<void> {
+  await query(
+    `UPDATE fix_tickets SET try_at = now() + make_interval(mins => $4::int), tries = CASE WHEN $4::int IS NULL THEN tries ELSE tries + 1 END
+      WHERE request_id = $2 AND workspace_id = $1 AND try_at = $3::timestamptz`,
+    [workspaceId, requestId, claim, minutes],
+  );
+}
+
 // --------------------------------------------------------------- following
 
 /**
@@ -179,7 +238,7 @@ export async function stopFollowing(workspaceId: string, closed: readonly string
   await query(
     `UPDATE fix_tickets t SET followed = false FROM fix_requests r
       WHERE r.id = t.request_id AND t.workspace_id = $1 AND t.followed AND t.identifier IS NOT NULL
-        AND ((t.state_type = ANY($2) AND r.status <> ALL($3)) OR r.created_at < now() - interval '60 days')`,
+        AND ((t.state_type = ANY($2) AND r.status <> ALL($3) AND NOT ${UNLINKED}) OR r.created_at < now() - interval '60 days')`,
     [workspaceId, closed, OPEN],
   );
 }

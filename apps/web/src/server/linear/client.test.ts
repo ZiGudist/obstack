@@ -71,6 +71,7 @@ const failure = async (work: Promise<unknown>): Promise<LinearProblem> => {
 const GOOD = { access_token: ACCESS, token_type: "Bearer", expires_in: 86399, scope: "read issues:create", refresh_token: REFRESH };
 const NEW = { id: "0b7c0a5e-2f1d-4a37-9d6e-6a1c5b3e9f00", teamId: "team-1", title: "A title", description: "Some words" };
 const ISSUE = { id: NEW.id, identifier: "ENG-12", url: "https://linear.app/demo/issue/ENG-12/a-title", trashed: null, state: { name: "Todo", type: "unstarted" } };
+const LINK = { issueId: NEW.id, title: "Horus request", subtitle: "shop, production", url: "https://obstack.example.test/app/horus/fix_0123456789abcdef" };
 const calls: Record<string, () => Promise<unknown>> = {
   exchange: () => at.exchange("the-code"),
   refresh: () => at.refresh(REFRESH),
@@ -78,6 +79,7 @@ const calls: Record<string, () => Promise<unknown>> = {
   teams: () => at.teams(ACCESS),
   createIssue: () => at.createIssue(ACCESS, NEW),
   issues: () => at.issues(ACCESS, [NEW.id]),
+  attach: () => at.attach(ACCESS, LINK),
 };
 
 test("Linear is there only with both settings and an address of our own", () => {
@@ -213,9 +215,17 @@ test("tickets are read together, also the ones put away, and their texts are onl
   }
 });
 
-test("every question to Linear reads something or makes an issue, and none changes or deletes one", () => {
+test("a link is put on a ticket", async () => {
+  reply = () => [200, { data: { attachmentCreate: { success: true } } }];
+  await at.attach(ACCESS, LINK);
+  assert.deepEqual((asked[0].fields as { variables?: unknown }).variables, { input: LINK });
+  reply = () => [200, { data: { attachmentCreate: { success: false } } }];
+  assert.ok((await failure(at.attach(ACCESS, LINK))) instanceof SaidNo);
+});
+
+test("every question to Linear reads something, makes an issue or links it, and none changes or deletes one", () => {
   const source = readFileSync(new URL("./client.ts", import.meta.url), "utf8");
-  assert.deepEqual(source.match(/mutation [^{]*\{ \w+/g), ["mutation ($input: IssueCreateInput!) { issueCreate"]);
+  assert.deepEqual(source.match(/mutation [^{]*\{ \w+/g), ["mutation ($input: IssueCreateInput!) { issueCreate", "mutation ($input: AttachmentCreateInput!) { attachmentCreate"]);
   assert.deepEqual([...source.matchAll(/"\/(?:oauth|graphql)[\w/]*"/g)].map(([path]) => path).toSorted(), ['"/graphql"', '"/oauth/revoke"', '"/oauth/token"', '"/oauth/token"']);
 });
 

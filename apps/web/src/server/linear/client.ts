@@ -73,6 +73,7 @@ const IssueShape = z.object({
 const ISSUE = "id identifier url trashed state { name type }";
 const IssuesAnswer = z.object({ issues: z.object({ nodes: z.array(IssueShape) }) });
 const CreatedAnswer = z.object({ issueCreate: z.object({ success: z.boolean(), issue: IssueShape.nullish() }) });
+const AttachedAnswer = z.object({ attachmentCreate: z.object({ success: z.boolean() }) });
 const issueOf = ({ trashed, ...issue }: z.infer<typeof IssueShape>): Issue => ({ ...issue, trashed: trashed ?? false });
 
 interface Answer {
@@ -245,6 +246,17 @@ export function createLinear(hosts: Hosts = LINEAR): Linear {
         IssuesAnswer,
       );
       return issues.nodes.map(issueOf);
+    },
+
+    async attach(accessToken, { issueId, title, subtitle, url }) {
+      const { attachmentCreate } = await ask(
+        "linking a ticket",
+        accessToken,
+        "mutation ($input: AttachmentCreateInput!) { attachmentCreate(input: $input) { success } }",
+        { input: { issueId, title, subtitle, url } },
+        AttachedAnswer,
+      );
+      if (!attachmentCreate.success) throw new SaidNo("Linear did not add the link.");
     },
   };
 }

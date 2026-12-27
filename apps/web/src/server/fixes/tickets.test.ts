@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closedAs, statusOf, ticketText, waitAfterNo } from "./tickets";
+import { closedAs, linksFor, statusOf, ticketText, waitAfterNo } from "./tickets";
 
 // run with: npx tsx --conditions react-server --test src/server/fixes/tickets.test.ts
 //
@@ -47,6 +47,17 @@ test("nothing in a name can become more than a name, and no secret or person goe
   const long = ticketText({ ...ABOUT, title: "خطأ ".repeat(500), service: "🔥".repeat(500) }, URL_OF_IT);
   assert.ok(Buffer.byteLength(long.title) <= 200 && Buffer.byteLength(long.description) < 1_000);
   assert.doesNotMatch(long.title + long.description, /\uFFFD/);
+});
+
+test("a ticket gets the request first, and the pull request when there is one", () => {
+  const of = { attached: false, pullRequestAttached: false, service: "shop", environment: "production", repository: null as string | null, prNumber: null as number | null, prUrl: null as string | null };
+  const request = { column: "attached", title: "Horus request", subtitle: "shop, production", url: URL_OF_IT };
+  assert.deepEqual(linksFor(of, URL_OF_IT), [request]);
+  const opened = { ...of, repository: "demo/shop", prNumber: 12, prUrl: "https://github.com/demo/shop/pull/12" };
+  const pull = { column: "pull_request_attached", title: "Pull request #12", subtitle: "demo/shop", url: opened.prUrl };
+  assert.deepEqual(linksFor(opened, URL_OF_IT), [request, pull]);
+  assert.deepEqual(linksFor({ ...opened, attached: true }, URL_OF_IT), [pull]);
+  assert.deepEqual(linksFor({ ...opened, attached: true, pullRequestAttached: true }, URL_OF_IT), []);
 });
 
 test("three types of a state are an end, and a new one of Linear's is none", () => {

@@ -23,6 +23,8 @@ export interface Linear {
   createIssue(accessToken: string, issue: NewIssue): Promise<Issue>;
   /** At most `MOST_ISSUES` at once. One that is not among the answers was deleted, or the app can't see it. */
   issues(accessToken: string, ids: readonly string[]): Promise<Issue[]>;
+  /** Puts a link on an issue. The same address on the same issue again only changes its words, so this can be repeated. */
+  attach(accessToken: string, link: IssueLink): Promise<void>;
 }
 
 /** What `issues` can be asked for in one request. */
@@ -35,6 +37,13 @@ export interface NewIssue {
   title: string;
   /** Markdown. */
   description: string;
+}
+
+export interface IssueLink {
+  issueId: string;
+  title: string;
+  subtitle: string;
+  url: string;
 }
 
 export interface Issue {

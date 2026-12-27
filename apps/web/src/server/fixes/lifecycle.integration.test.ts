@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { hrefOf } from "@/lib/agent-types";
 import type { FixRequest } from "@/lib/fix-types";
+import { readInbox } from "@/server/agent/store";
 import { getPool, queryRows, withTransaction } from "@/server/postgres";
 import { decide } from "./decide";
 import * as lifecycle from "./lifecycle";
@@ -130,6 +132,22 @@ const withChannel = async ({ workspaceId }: Place) => {
 };
 const told = (place: Place) =>
   queryRows<{ title: string; detail: string }>(`SELECT title, detail FROM alert_events WHERE workspace_id = $1 ORDER BY created_at, id`, [place.workspaceId]);
+
+test("the bell leads from what Horus announced to its request, and from another alert to the alerts", { skip }, () =>
+  withPlaces(async (a) => {
+    const world = makeWorld();
+    await withChannel(a);
+    world.found.set(a.workspaceId, [problem()]);
+    await lifecycle.watchWorkspace(a.workspaceId, world);
+    const [{ id }] = await store.listRequests(a.workspaceId, queryRows);
+    const leads = async () => (await readInbox(a.workspaceId, a.member.userId, queryRows)).items.map(hrefOf);
+    assert.deepEqual(await leads(), [`/app/horus/${id}`]);
+    for (const link of ["/app/logs?q=x", "https://example.test/app/horus/fix_0123456789abcdef", "/app/horus/fix_0123456789abcdef/../../x"]) {
+      await queryRows(`UPDATE alert_events SET link = $2 WHERE workspace_id = $1`, [a.workspaceId, link]);
+      assert.deepEqual(await leads(), ["/app/alerts"], link);
+    }
+  }),
+);
 
 test("an urgent problem beside a quiet request makes it urgent, and is announced once", { skip }, () =>
   withPlaces(async (a) => {
@@ -470,8 +488,12 @@ test("a crash between the key and the run goes on with the run that was started,
   await lifecycle.advance(a.workspaceId, id, world);
   assert.equal((await rowOf(id)).run_ref, null, "whoever started it may still be at it");
   await change(id, "lease_until = now() - interval '1 second'");
+  // The run goes on until all three have looked: one that comes late would find it over and finish the request.
+  const { progress } = world.agent;
+  world.agent.progress = async (_, cursor) => ({ state: "running", steps: [], cursor: cursor ?? "0", costUsd: 0 });
   await Promise.all([1, 2, 3].map(() => lifecycle.advance(a.workspaceId, id, world)));
   assert.equal((await rowOf(id)).run_ref, run);
+  world.agent.progress = progress;
   await change(id, "lease_until = NULL");
   await lifecycle.advance(a.workspaceId, id, world);
   assert.equal((await load(a, id)).status, "ready");
@@ -822,11 +844,95 @@ test("a code host that does not answer while the change is checked loses nothing
   assert.equal(request.steps.filter((step) => step.actor === "agent").length, 6);
 }));
 
-test("a change that does not fit the code is refused", { skip }, approved(async ({ a, world, id }) => {
+test("a change that does not fit the code is refused, and can still be read", { skip }, approved(async ({ a, world, id }) => {
   world.host.files = { ...world.host.files, "src/prices.ts": "something else\n" };
   await lifecycle.advance(a.workspaceId, id, world);
-  assert.match((await load(a, id)).outcome, /does not fit/);
+  const { outcome, result, refused: kept } = await load(a, id);
+  assert.match(outcome, /does not fit/);
+  assert.equal(result, null, "it is not a change that anybody can open");
+  assert.equal(outcome, `obstack checked the change and refused it. ${kept!.refused}`);
+  assert.ok(kept!.title && kept!.body && kept!.cause && kept!.tests.length > 0 && kept!.unsure.length > 0);
+  assert.match(kept!.patch, /^diff --git a\/src\/prices\.ts/m);
+  assert.ok(kept!.files.some((file) => file.path === "src/prices.ts" && file.added > 0));
 }));
+
+test("a refused change that touches a CI file can be read, and never opened", { skip }, staged(async ({ a, world, id, choice }) => {
+  world.agent.outcome = "workflow";
+  await lifecycle.approve(a.owner, id, choice, world);
+  await lifecycle.advance(a.workspaceId, id, world);
+  const { refused: kept } = await load(a, id);
+  assert.match(kept!.refused, /\.github\/workflows\/deploy\.yml, which decides what your CI runs/);
+  assert.match(kept!.patch, /^\+on: push$/m);
+  await refused(lifecycle.openPullRequest(a.owner, id, world), /over/);
+  await lifecycle.moveOn(a.workspaceId, id, world);
+  assert.equal(count(world, "openPullRequest"), 0);
+}));
+
+test("of a change refused for a secret, the file and the reason are kept and the secret is not", { skip }, staged(async ({ a, world, id, choice }) => {
+  world.agent.outcome = "secret";
+  let secret = "";
+  const { progress } = world.agent;
+  world.agent.progress = async (...args) => {
+    const answer = await progress(...args);
+    if (!answer.output) return answer;
+    secret = /key = "(\w+)"/.exec(answer.output.patch)![1];
+    return { ...answer, output: { ...answer.output, cause: `It had no key, so I wrote ${secret} into it.` } };
+  };
+  await lifecycle.approve(a.owner, id, choice, world);
+  await lifecycle.advance(a.workspaceId, id, world);
+  const { refused: kept } = await load(a, id);
+  assert.match(kept!.refused, /secret to src\/key\.ts/);
+  assert.match(kept!.cause, /^It had no key, so I wrote \[hidden: [A-Za-z ]+\] into it\.$/);
+  assert.ok(kept!.files.some((file) => file.path === "src/key.ts" && file.change === "added"));
+  assert.equal(kept!.patch, "");
+  assert.ok(secret.length > 15);
+  const everything = await queryRows<{ text: string }>(`SELECT r::text || coalesce(string_agg(s::text, ''), '') AS text FROM fix_requests r JOIN fix_steps s ON s.request_id = r.id WHERE r.id = $1 GROUP BY r.id`, [id]);
+  assert.ok(!everything[0].text.includes(secret), "it is nowhere in the database");
+  assert.ok(!logged.join("\n").includes(secret), "nor in the log");
+}));
+
+test("what an agent found is kept when its change could not even be fetched", { skip }, approved(async ({ a, world, id }) => {
+  const { progress } = world.agent;
+  world.agent.progress = async (...args) => {
+    const answer = await progress(...args);
+    return answer.output ? { ...answer, state: "failed", problem: "The change is too large for obstack to check.", output: { ...answer.output, patch: "" } } : answer;
+  };
+  await lifecycle.advance(a.workspaceId, id, world);
+  const { status, outcome, refused: kept } = await load(a, id);
+  assert.deepEqual([status, outcome, kept!.refused], ["failed", "The change is too large for obstack to check.", "The change is too large for obstack to check."]);
+  assert.ok(kept!.cause);
+  assert.deepEqual([kept!.patch, kept!.files], ["", []]);
+}));
+
+test("a refused change goes with the evidence, and one that was ready stays", { skip }, () =>
+  withPlaces(async (a) => {
+    const connectionId = await readyToFix(a);
+    const ids: string[] = [];
+    for (const outcome of ["workflow", "fix"] as const) {
+      const world = makeWorld();
+      world.agent.outcome = outcome;
+      world.found.set(a.workspaceId, [problem({ service: outcome })]);
+      await lifecycle.watchWorkspace(a.workspaceId, world);
+      const id = (await store.listRequests(a.workspaceId, queryRows)).find((request) => request.service === outcome)!.id;
+      await lifecycle.approve(a.owner, id, { connectionId, repositoryId: "101" }, world);
+      await lifecycle.advance(a.workspaceId, id, world);
+      ids.push(id);
+    }
+    const [bad, good] = ids;
+    await store.emptyOldEvidence(queryRows);
+    assert.ok((await load(a, bad)).refused && (await load(a, good)).result, "both are there until that day");
+    for (const id of ids) await change(id, "evidence_expires_at = now() - interval '1 second'");
+    assert.equal((await load(a, bad)).refused, null, "gone from the page at once");
+    await store.emptyOldEvidence(queryRows);
+    assert.equal((await rowOf(bad)).result, null);
+    assert.match((await load(a, bad)).outcome, /refused it/, "that it was refused, and why, stays in the record");
+    assert.ok((await load(a, good)).result?.patch);
+    // It says the word itself, and Postgres cannot take this JSON apart.
+    await change(good, `status = 'failed', result = '{"patch":"\\ud800 \\"refused\\": no"}'`);
+    await store.emptyOldEvidence(queryRows);
+    assert.ok((await load(a, good)).result?.patch, "the mark decides, and not how the request ended");
+  }),
+);
 
 // ------------------------------------------------------------------------- stop
 

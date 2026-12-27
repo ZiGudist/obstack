@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "improved",
+  title: "Horus: a refused change can still be read",
+};
+
+obstack checks every change from Horus and refuses some, for example one that touches the files that decide what your CI runs. Until now the work was gone with it. Now the page of the request keeps what Horus found, what it wanted to change and why obstack refused it, for as long as it keeps the evidence. Nobody can open a refused change as a pull request. What could be a secret is hidden in it, and where obstack is sure of one, the page names the file and none of the code is kept. The bell and Home now also lead from a message of Horus to its request, and no longer to Alerts.

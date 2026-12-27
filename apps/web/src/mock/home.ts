@@ -55,6 +55,7 @@ export function demoHomeHealth(): HomeHealth {
         at: found.updatedAt,
         isNew: true,
         thread: { id: found.id, outcome: found.outcome, finding: sentences(spoken(found.turns[0].answer).text)[0] },
+        request: null,
       },
     ],
     incidents: [],

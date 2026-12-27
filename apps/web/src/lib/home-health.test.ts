@@ -8,7 +8,7 @@ const issue = (over: Partial<Issue> & { inLastHour?: number }): Issue => ({
   fingerprint: "f", title: "timeout after <num>ms", service: "tools", layer: "tool", count: 9,
   spark: [...Array<number>(23).fill(2), over.inLastHour ?? 0], firstSeenAt: "2026-03-01T01:00Z", lastSeenAt: "2026-03-01T11:58Z", status: "ongoing", exampleTraceId: "abc", ...over,
 });
-const alert = (over: object = {}) => ({ id: "e", title: "Error rate over 5%", detail: "41 failed", severity: "critical" as const, at: "2026-03-01T11:50:00Z", isNew: true, thread: null, ...over });
+const alert = (over: object = {}) => ({ id: "e", title: "Error rate over 5%", detail: "41 failed", severity: "critical" as const, at: "2026-03-01T11:50:00Z", isNew: true, thread: null, request: null, ...over });
 const facts = (over: Partial<HomeFacts> = {}): HomeFacts => ({ inbox: [], incidents: [], issues: [], issuesCut: false, requests: 1200, nowMs: NOW, ...over });
 
 test("a new alert leads, and setting it aside shows what is left", () => {
@@ -26,6 +26,11 @@ test("the agent's own finding is used once it has one, and costs no second run",
   const found = homeLead(facts({ inbox: [alert({ thread: { id: "t", outcome: "answered", finding: "Retries pile onto a rate limit." } })] }));
   assert.deepEqual([found.detail, found.threadId, found.question], ["Retries pile onto a rate limit.", "t", null]);
   assert.match(homeLead(facts({ inbox: [alert({ thread: { id: "t", outcome: "running", finding: "" } })] })).detail, /looking into it now/);
+});
+
+test("a request that Horus announced leads to that request", () => {
+  assert.equal(homeLead(facts({ inbox: [alert()] })).link?.href, "/app/alerts");
+  assert.deepEqual(homeLead(facts({ inbox: [alert({ request: "/app/horus/fix_0123456789abcdef" })] })).link, { href: "/app/horus/fix_0123456789abcdef", label: "Open the request" });
 });
 
 test("quiet is only said when nothing failed in the last hour", () => {

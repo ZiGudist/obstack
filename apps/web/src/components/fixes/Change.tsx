@@ -1,12 +1,12 @@
 import { CircleCheck, CircleX } from "lucide-react";
-import type { FixFile, FixResult } from "@/lib/fix-types";
+import type { FixFile, FixResult, RefusedChange } from "@/lib/fix-types";
 import { readDiff, type DiffFile, type DiffLine } from "./diff";
 import { Fold, Panel } from "./parts";
 import { pullRequestWords, showHidden } from "./words";
 
 /** What Horus hands back: the pull request as others will read it, why, how sure it is, and the code. */
 export function Change({ result, folded }: { result: FixResult; folded: boolean }) {
-  const { title, body, cause, tests, unsure, files, patch } = result;
+  const { title, body, files, patch } = result;
   return (
     <>
       <Panel title="The pull request, word for word">
@@ -14,40 +14,9 @@ export function Change({ result, folded }: { result: FixResult; folded: boolean 
         <Body text={pullRequestWords(body)} />
       </Panel>
 
-      <Panel title="What Horus found">
-        <h3 className="text-[13px] font-medium text-ink">The cause</h3>
-        <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(cause)}</p>
+      <Found result={result} noTests="Nothing. Test this change yourself before you use it." />
 
-        <h3 className="mt-4 text-[13px] font-medium text-ink">What it ran</h3>
-        {tests.length === 0 ? (
-          <p className="mt-1 text-[13px] leading-relaxed text-warn">Nothing. Test this change yourself before you use it.</p>
-        ) : (
-          <ul className="mt-1.5 space-y-1.5">
-            {tests.map(({ command, passed }, i) => (
-              <li key={i} className="flex items-start gap-2 text-[13px]" style={{ color: passed ? "var(--color-ok)" : "var(--color-err)" }}>
-                {passed ? <CircleCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <CircleX aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
-                <span className="shrink-0">{passed ? "passed" : "failed"}</span>
-                <code className="min-w-0 pt-px font-mono text-[12px] wrap-anywhere text-mid">{showHidden(command)}</code>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {unsure.length > 0 && (
-          <>
-            <h3 className="mt-4 text-[13px] font-medium text-ink">What it is not certain of</h3>
-            <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-mid marker:text-faint">
-              {unsure.map((doubt, i) => (
-                <li key={i} className="wrap-anywhere">
-                  {showHidden(doubt)}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </Panel>
-
-      <Panel title={`The change · ${files.length} ${files.length === 1 ? "file" : "files"}`}>
+      <Panel title={`The change · ${filesInWords(files.length)}`}>
         {folded ? (
           <Fold label="Show the code">
             <Diff patch={patch} files={files} />
@@ -57,6 +26,92 @@ export function Change({ result, folded }: { result: FixResult; folded: boolean 
         )}
       </Panel>
     </>
+  );
+}
+
+/** What is left to read of a change that obstack refused. It never was a pull request, and nothing here opens one. */
+export function Refused({ change }: { change: RefusedChange }) {
+  const { refused, title, body, files, patch } = change;
+  return (
+    <>
+      <Panel title="The change that was refused">
+        <p className="text-[13px] leading-relaxed wrap-anywhere text-warn">{showHidden(refused)}</p>
+        {title && <h3 className="mt-3 text-[15px] leading-snug font-semibold wrap-anywhere text-ink">{showHidden(title)}</h3>}
+        {body && <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(body)}</p>}
+        <p className="mt-3 text-[13px] leading-relaxed text-mid">
+          Nobody can open it as a pull request. You can read it here for as long as obstack keeps the evidence.
+        </p>
+      </Panel>
+
+      <Found result={change} noTests={null} />
+
+      <Panel title={files.length === 0 ? "The refused code" : `The refused code · ${filesInWords(files.length)}`}>
+        {patch !== "" ? (
+          <Fold label="Show the code">
+            <Diff patch={patch} files={files} />
+          </Fold>
+        ) : (
+          <>
+            {files.length > 0 && (
+              <ul className="mb-2 space-y-1">
+                {files.map(({ path, change: kind, added, removed }, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-3 text-[12px] text-mid">
+                    <code className="min-w-0 font-mono wrap-anywhere text-ink">{showHidden(path)}</code>
+                    <span>
+                      {kind !== "changed" && `${CHANGE[kind]}, `}
+                      {added} added, {removed} removed
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[13px] leading-relaxed text-mid">
+              {files.length > 0 ? "obstack did not keep the code, because it may hold a secret." : "obstack did not keep the code of this change."}
+            </p>
+          </>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+const filesInWords = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** `noTests` is what to say when it ran none. Null says nothing. */
+function Found({ result: { cause, tests, unsure }, noTests }: { result: FixResult; noTests: string | null }) {
+  return (
+    <Panel title="What Horus found">
+      <h3 className="text-[13px] font-medium text-ink">The cause</h3>
+      <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(cause)}</p>
+
+      {(tests.length > 0 || noTests) && <h3 className="mt-4 text-[13px] font-medium text-ink">What it ran</h3>}
+      {tests.length === 0 ? (
+        noTests && <p className="mt-1 text-[13px] leading-relaxed text-warn">{noTests}</p>
+      ) : (
+        <ul className="mt-1.5 space-y-1.5">
+          {tests.map(({ command, passed }, i) => (
+            <li key={i} className="flex items-start gap-2 text-[13px]" style={{ color: passed ? "var(--color-ok)" : "var(--color-err)" }}>
+              {passed ? <CircleCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <CircleX aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+              <span className="shrink-0">{passed ? "passed" : "failed"}</span>
+              <code className="min-w-0 pt-px font-mono text-[12px] wrap-anywhere text-mid">{showHidden(command)}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {unsure.length > 0 && (
+        <>
+          <h3 className="mt-4 text-[13px] font-medium text-ink">What it is not certain of</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-mid marker:text-faint">
+            {unsure.map((doubt, i) => (
+              <li key={i} className="wrap-anywhere">
+                {showHidden(doubt)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Panel>
   );
 }
 

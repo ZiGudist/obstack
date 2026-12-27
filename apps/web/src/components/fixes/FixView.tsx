@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import type { FixPage, FixRequest, Repository } from "@/lib/fix-types";
 import { loadFix } from "./actions";
-import { Change } from "./Change";
+import { Change, Refused } from "./Change";
 import { Answer, Ending, Reading, Working } from "./Decision";
 import { Evidence } from "./Evidence";
 import { EnvironmentBadge, LINK, StateWords, UrgentBadge } from "./parts";
@@ -64,7 +64,7 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
     if (document.activeElement === null || document.activeElement === document.body) state.current?.focus({ preventScroll: true });
   }, [request.status]);
 
-  const { status, result, evidence } = request;
+  const { status, result, refused, evidence } = request;
   const isOver = status !== "waiting" && status !== "working" && status !== "ready";
   const evidencePart = (
     <Evidence evidence={evidence} beside={besideOf(request)} folded={status !== "waiting"} copy={status !== "waiting" || !page.isOwner || agentCanWork(page.fixer)} />
@@ -101,6 +101,7 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
         <div className={LEFT}>
           {status === "working" && recordPart}
           {status !== "ready" && result && <Change result={result} folded />}
+          {refused && <Refused change={refused} />}
           {status !== "waiting" && evidencePart}
           {status !== "working" && recordPart}
         </div>

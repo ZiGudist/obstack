@@ -247,8 +247,11 @@ async function inParts<T, R>(items: T[], atOnce: number, work: (item: T) => Prom
 // -------------------------------------------------------------------- client
 
 export function createGitHub(hosts: Hosts = GITHUB): CodeHost {
-  /** One request. `what` is for the log, and is ours: never a name, a path or a key. */
-  async function send(what: string, method: string, url: string, auth: string | null, body?: object): Promise<Answer> {
+  /**
+   * One request. `what` is for the log, and is ours: never a name, a path or a key. An answer
+   * with the status `expected` is no failure to whoever asks, so it is not logged as one.
+   */
+  async function send(what: string, method: string, url: string, auth: string | null, body?: object, expected?: number): Promise<Answer> {
     let response: Response;
     let text: string;
     try {
@@ -280,7 +283,7 @@ export function createGitHub(hosts: Hosts = GITHUB): CodeHost {
     } catch {
       // A page instead of an answer. The status says enough.
     }
-    if (!response.ok) {
+    if (!response.ok && response.status !== expected) {
       console.error(`[fixes] GitHub, ${what}: status ${response.status} request ${response.headers.get("x-github-request-id") ?? "none"}`);
     }
     return { status: response.status, json, message: messageOf(json), headers: response.headers };
@@ -508,9 +511,10 @@ export function createGitHub(hosts: Hosts = GITHUB): CodeHost {
     return commit.tree.sha === treeSha && commit.parents.length === 1 && commit.parents[0].sha === baseSha;
   }
 
-  /** Where a branch is, or null when there is none. */
-  async function branchHead(key: string, repository: string, branch: string): Promise<string | null> {
-    const answer = await send("reading a branch", "GET", `${hosts.api}${repository}/git/ref/heads/${branchPath(branch)}`, `Bearer ${key}`);
+  /** Where a branch is, or null when there is none. `mayBeFree` is for who hopes for that. */
+  async function branchHead(key: string, repository: string, branch: string, mayBeFree = false): Promise<string | null> {
+    const url = `${hosts.api}${repository}/git/ref/heads/${branchPath(branch)}`;
+    const answer = await send("reading a branch", "GET", url, `Bearer ${key}`, undefined, mayBeFree ? 404 : undefined);
     if (answer.status === 404) return null;
     if (!ok(answer)) throw refusal(answer);
     const { ref, object } = shaped(RefAnswer, answer, "reading a branch");
@@ -521,7 +525,7 @@ export function createGitHub(hosts: Hosts = GITHUB): CodeHost {
     const taken = new FixRefusal(`The branch ${draft.branch} exists already with something else on it. obstack does not write over it.`);
     const ours = async (sha: string) => isOurs(key, repository, sha, treeSha, draft.baseSha);
 
-    const existing = await branchHead(key, repository, draft.branch);
+    const existing = await branchHead(key, repository, draft.branch, true);
     if (existing !== null) {
       if (await ours(existing)) return;
       throw taken;

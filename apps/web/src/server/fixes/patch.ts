@@ -1,6 +1,6 @@
 import "server-only";
 import { NOT_DRAWN } from "@/lib/fix-text";
-import type { FixFile } from "@/lib/fix-types";
+import type { FixFile, FixResult } from "@/lib/fix-types";
 import { findSecrets, maskSecrets } from "./mask";
 import { FixRefusal, type PullRequestDraft } from "./types";
 
@@ -138,7 +138,8 @@ function refuseMode(mode: string, about: FixFile["change"]): void {
   throw new PatchRefusal("The change sets what a file may do, and obstack only opens changes to what files say.");
 }
 
-export function parsePatch(patch: string): FilePatch[] {
+/** `judged` is false only for a change that was refused already: then it is read, and no file or length is refused. */
+export function parsePatch(patch: string, judged = true): FilePatch[] {
   if (patch.length > MAX_PATCH_CHARACTERS) throw new PatchRefusal("The change is too large for obstack to check.");
   if (patch.includes("\0")) throw new PatchRefusal(NOT_TEXT);
   const lines = patch.split("\n");
@@ -154,11 +155,11 @@ export function parsePatch(patch: string): FilePatch[] {
     if (!lines[at].startsWith("diff --git ")) throw new PatchRefusal(NOT_A_DIFF);
     const path = headerPath(lines[at].slice("diff --git ".length));
     at += 1;
-    const problem = pathProblem(path);
+    const problem = judged && pathProblem(path);
     if (problem) throw new PatchRefusal(problem);
-    if (seen.has(path.toLowerCase())) throw new PatchRefusal("The change names the same file twice.");
+    if (judged && seen.has(path.toLowerCase())) throw new PatchRefusal("The change names the same file twice.");
     seen.add(path.toLowerCase());
-    if (seen.size > MAX_FILES) throw new PatchRefusal(`The change touches more than ${MAX_FILES} files, which is more than one fix should.`);
+    if (judged && seen.size > MAX_FILES) throw new PatchRefusal(`The change touches more than ${MAX_FILES} files, which is more than one fix should.`);
 
     const file: FilePatch = { path, change: "changed", hunks: [], added: 0, removed: 0 };
     for (; at < lines.length; at += 1) {
@@ -202,7 +203,7 @@ export function parsePatch(patch: string): FilePatch[] {
       throw new PatchRefusal(NOT_A_DIFF);
     }
     changedLines += file.added + file.removed;
-    if (changedLines > MAX_CHANGED_LINES) {
+    if (judged && changedLines > MAX_CHANGED_LINES) {
       throw new PatchRefusal(`The change is longer than ${MAX_CHANGED_LINES.toLocaleString("en-US")} lines, which is more than one fix should be.`);
     }
     files.push(file);
@@ -294,9 +295,7 @@ export async function checkPatch(
   const parsed = parsePatch(patch);
   const suspects = new Map<FilePatch, string[]>();
   for (const file of parsed) {
-    const written = file.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.kind === "+").map((line) => line.text)).join("");
-    // What looks like one of obstack's own marks would count as hidden already, and so would what stands in it.
-    const added = written.replace(/\[hidden: /gi, "[hidden; ");
+    const added = addedTo(file);
     const secrets = findSecrets(added);
     if (secrets.length > 0) {
       throw new PatchRefusal(`The change adds what looks like a secret to ${file.path} (${secrets.join(", ")}), so obstack will not open it.`);
@@ -326,6 +325,12 @@ export async function checkPatch(
   return { files, summary };
 }
 
+/** The text of the lines of these kinds, in one piece: a secret can have several lines. */
+const linesOf = (file: FilePatch, kinds: string): string => file.hunks.flatMap((hunk) => hunk.lines.filter((line) => kinds.includes(line.kind)).map((line) => line.text)).join("");
+
+/** What looks like one of obstack's own marks would count as hidden already, and so would what stands in it. */
+const addedTo = (file: FilePatch): string => linesOf(file, "+").replace(/\[hidden: /gi, "[hidden; ");
+
 /** The kinds of what would be hidden in this text anywhere else, each once. The text has no such marks of its own. */
 const suspectsIn = (text: string): string[] => [...new Set(maskSecrets(text).match(/(?<=\[hidden: )[A-Za-z ]{1,30}(?=\])/g) ?? [])];
 
@@ -354,10 +359,12 @@ const isKeyAlone = (text: string, least: number) =>
  * it was. Each line is masked alone: a mask over several could cover an added line between them.
  *
  * It never refuses, so that a change which was kept under older rules can still be read.
+ *
+ * With `everyLine` the added ones are masked too, for a change that nobody can say yes to.
  */
-export function shownPatch(patch: string): string {
+export function shownPatch(patch: string, everyLine = false): string {
   const lines = patch.split("\n");
-  /** The customer's lines of one file, by their place in `lines`. A key can go on after an added line, and in the next hunk. */
+  /** The lines of one file to hide something in, by their place in `lines`. A key can go on after an added line, and in the next hunk. */
   let own: number[] = [];
   const hideOwn = () => {
     const texts = own.map((at) => lines[at].slice(1));
@@ -373,7 +380,7 @@ export function shownPatch(patch: string): string {
       if (kind === "\\") continue;
       if (kind !== "+") old -= 1;
       if (kind !== "-") now -= 1;
-      if (kind !== "+") own.push(at);
+      if (kind !== "+" || everyLine) own.push(at);
       continue;
     }
     const hunk = /^@@ -\d{1,9}(?:,(\d{1,9}))? \+\d{1,9}(?:,(\d{1,9}))? @@/.exec(line);
@@ -387,6 +394,26 @@ export function shownPatch(patch: string): string {
   }
   hideOwn();
   return lines.join("\n");
+}
+
+/**
+ * What may be kept of the code of a refused change: its files, and its lines with everything
+ * hidden that could be a secret. Where one is surely there, or still there after that, no line is
+ * kept at all. Of a change that cannot be read, or that names a file like a secret, nothing is.
+ */
+export function refusedPatch(patch: string): Pick<FixResult, "patch" | "files"> {
+  try {
+    const parsed = parsePatch(patch, false);
+    if (findSecrets(parsed.map((file) => file.path).join("\n")).length > 0) return { patch: "", files: [] };
+    const files = parsed.map(({ path, change, added, removed }) => ({ path, change, added, removed }));
+    if (parsed.some((file) => findSecrets(addedTo(file)).length > 0)) return { patch: "", files };
+    const shown = shownPatch(patch, true);
+    const isClean = parsePatch(shown, false).every((file) => ["+", " +", " -"].every((side) => findSecrets(linesOf(file, side)).length === 0));
+    return { patch: isClean ? shown : "", files };
+  } catch (error) {
+    if (error instanceof PatchRefusal) return { patch: "", files: [] };
+    throw error;
+  }
 }
 
 /** One line without its secrets. The last of a key can stand before the words that end it. */

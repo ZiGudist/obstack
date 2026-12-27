@@ -102,6 +102,10 @@ one that
   files, submodules or symbolic links,
 - is longer than 2,000 lines or touches more than 30 files.
 
+A refused change stays on the page of its request, with the reason and what Horus found, for as
+long as the evidence does. Nobody can open it as a pull request. What could be a secret is hidden
+in it, and where obstack is sure of one it names the file and keeps none of the code.
+
 Then a person reads the change, its cause, the tests that ran, and what Horus is not
 certain of. Every added line is shown in full. Where one could be private, such as a password in
 a test, the page names the file. **Open pull request** makes a branch that starts with `obstack/` and a draft
@@ -138,8 +142,8 @@ English can get through.
 If the repository is public, everybody can read the pull request, and it says what went
 wrong. The page warns you before you say yes.
 
-Evidence, and what the commands of Horus printed, are kept no longer than
-[your plan keeps telemetry](/docs/retention#what-is-not-swept). The request and the record
+Evidence, what the commands of Horus printed, and a change that obstack refused are kept no
+longer than [your plan keeps telemetry](/docs/retention#what-is-not-swept). The request and the record
 of who said yes, and of every step, stay.
 
 ## How to stop it

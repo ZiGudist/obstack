@@ -140,17 +140,22 @@ export function createFakeLinear(): FakeLinear {
   return fake;
 }
 
-export const fakeLinear = createFakeLinear();
-
 /**
  * To see a lost answer in the running app: a ticket with these words in its title is made, and
  * obstack hears neither that nor what it asks right afterwards.
  */
 const LOSES = /lose the answer/i;
-let looksToLose = 0;
-fakeLinear.after = (method, args) => {
-  if (method === "createIssue" && LOSES.test((args[1] as NewIssue).title)) looksToLose = 1;
-  else if (method === "issues" && looksToLose > 0) looksToLose -= 1;
-  else return;
-  throw new NoAnswer("Linear is not answering right now. Try again in a minute.");
-};
+function losing(fake: FakeLinear): FakeLinear {
+  let looksToLose = 0;
+  fake.after = (method, args) => {
+    if (method === "createIssue" && LOSES.test((args[1] as NewIssue).title)) looksToLose = 1;
+    else if (method === "issues" && looksToLose > 0) looksToLose -= 1;
+    else return;
+    throw new NoAnswer("Linear is not answering right now. Try again in a minute.");
+  };
+  return fake;
+}
+
+/** One for the process: Next loads this module once for routes and once more for pages, and each would know only its own keys and tickets. */
+const shared = globalThis as { obstackFakeLinear?: FakeLinear };
+export const fakeLinear = (shared.obstackFakeLinear ??= losing(createFakeLinear()));

@@ -11,6 +11,7 @@ import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
 import { listIssues } from "@/server/queries/issues";
 import { getSessionContext } from "@/server/session";
+import { appOrigin } from "@/server/sso/switch";
 
 export const metadata: Metadata = { title: "Issues — obstack" };
 
@@ -37,5 +38,5 @@ export default async function IssuesPage() {
 
   const { issues, total } = await listIssues(forWorkspace(session.workspaceId));
   if (total === 0 && (await nothingHasArrived(session.workspaceId, queryRows))) return <NothingYetPage title="Issues" />;
-  return <IssuesLive issues={issues} total={total} fixes={fixesOn()} />;
+  return <IssuesLive issues={issues} total={total} fixes={fixesOn()} app={appOrigin()} />;
 }

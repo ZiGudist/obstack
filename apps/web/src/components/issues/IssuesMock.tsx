@@ -4,7 +4,8 @@
  * `Spark`, same markup — so the rendered DOM in mock mode is byte-identical to
  * what it was before the page learned to branch. It reads
  * `@/mock/issues` itself, exactly as the page did. Where the server has Horus,
- * each row also has the "Ask Horus to fix this" button of the live page.
+ * each row also has the "Ask Horus to fix this" button of the live page, and always its
+ * "Create in Linear".
  */
 
 import Link from "next/link";
@@ -13,6 +14,8 @@ import { demoFixFor } from "@/mock/fixes";
 import { issues } from "@/mock/issues";
 import { FixThis } from "@/components/fixes/FixThis";
 import { LayerChip } from "@/components/ui/LayerChip";
+import { siteOrigin } from "@/lib/site";
+import { CreateInLinear } from "./CreateInLinear";
 
 const statusStyle = {
   ongoing: { color: "var(--color-warn)", label: "ONGOING" },
@@ -41,6 +44,7 @@ function Spark({ data, hot }: { data: number[]; hot: boolean }) {
 export function IssuesMock({ fixes }: { fixes: boolean }) {
   const open = issues.filter((i) => i.status !== "resolved");
   const resolved = issues.filter((i) => i.status === "resolved");
+  const site = siteOrigin();
 
   return (
     <div className="px-5 py-4">
@@ -78,14 +82,29 @@ export function IssuesMock({ fixes }: { fixes: boolean }) {
                 <span className="font-mono text-[10.5px] text-faint">
                   first seen {issue.firstSeen} · last {issue.lastSeen} · {issue.count7d}× in 7d
                 </span>
-                <Link
-                  href={href}
-                  className="ml-auto inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
-                  style={{ color: "var(--color-api)" }}
-                >
-                  {issue.exampleTraceId ? "example trace" : "matching traces"} <ArrowUpRight className="h-3 w-3" />
-                </Link>
-                {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} demo={{ request: demoFixFor(issue.fingerprint) }} />}
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+                  <Link
+                    href={href}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                    style={{ color: "var(--color-api)" }}
+                  >
+                    {issue.exampleTraceId ? "example trace" : "matching traces"} <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                  <CreateInLinear
+                    issue={{
+                      title: issue.title,
+                      count: issue.count7d,
+                      window: "7 days",
+                      service: issue.service,
+                      layer: issue.layer,
+                      firstSeen: issue.firstSeen,
+                      lastSeen: issue.lastSeen,
+                      link: site ? { words: "Open it in the obstack demo", url: `${site}${href}` } : null,
+                      sample: true,
+                    }}
+                  />
+                  {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} demo={{ request: demoFixFor(issue.fingerprint) }} />}
+                </div>
               </div>
             </section>
           );

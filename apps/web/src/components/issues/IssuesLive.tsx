@@ -3,12 +3,16 @@ import { ArrowUpRight } from "lucide-react";
 import { FixThis } from "@/components/fixes/FixThis";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { RECENT_HOURS, WINDOW_HOURS, type Issue, type IssueStatus } from "@/lib/issues-types";
+import { CreateInLinear } from "./CreateInLinear";
 
 /**
  * The issues surface, live branch (D367/D392): a SERVER component fed entirely
  * by `server/queries/issues.ts` through `issues/page.tsx`. The only thing here
  * that runs in the browser is the "Ask Horus to fix this" button — and it imports no
  * `@/mock/*` (A2).
+ *
+ * "Create in Linear" is a link and remembers nothing either: the issue lives in
+ * Linear, and this page can't say whether one was made.
  *
  * What is deliberately ABSENT (D361, the stateless fence): assign, mute and
  * resolve. This build stores no per-issue state, so a button promising any of
@@ -47,7 +51,13 @@ function Spark({ data, hot }: { data: number[]; hot: boolean }) {
   );
 }
 
-export function IssuesLive({ issues, total, fixes }: { issues: Issue[]; total: number; fixes: boolean }) {
+export function IssuesLive({ issues, total, fixes, app }: {
+  issues: Issue[];
+  total: number;
+  fixes: boolean;
+  /** This server's own address, for the link back from Linear. */
+  app: string | null;
+}) {
   const stillErroring = issues.filter((i) => i.status !== "resolved").length;
 
   return (
@@ -112,14 +122,30 @@ export function IssuesLive({ issues, total, fixes }: { issues: Issue[]; total: n
                     first seen in this {WINDOW_HOURS}h window {issue.firstSeenAt} · last{" "}
                     {issue.lastSeenAt} · {issue.count}× in {WINDOW_HOURS}h
                   </span>
-                  <Link
-                    href={`/app/traces/${issue.exampleTraceId}`}
-                    className="ml-auto inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
-                    style={{ color: "var(--color-api)" }}
-                  >
-                    example trace <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                  {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} />}
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+                    <Link
+                      href={`/app/traces/${issue.exampleTraceId}`}
+                      className="inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                      style={{ color: "var(--color-api)" }}
+                    >
+                      example trace <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                    <CreateInLinear
+                      issue={{
+                        title: issue.title,
+                        count: issue.count,
+                        window: `${WINDOW_HOURS} hours`,
+                        service: issue.service,
+                        layer: issue.layer,
+                        firstSeen: `${issue.firstSeenAt}, looking back ${WINDOW_HOURS} hours`,
+                        lastSeen: issue.lastSeenAt,
+                        link: app
+                          ? { words: "Open the last trace in obstack", url: `${app}/app/traces/${encodeURIComponent(issue.exampleTraceId)}` }
+                          : null,
+                      }}
+                    />
+                    {fixes && <FixThis fingerprint={issue.fingerprint} title={issue.title} />}
+                  </div>
                 </div>
               </section>
             );

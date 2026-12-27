@@ -10,6 +10,7 @@ process.env.OBSTACK_DATA_MODE = "live";
 delete process.env.OBSTACK_FIXES;
 delete process.env.OBSTACK_POSTGRES_DSN;
 delete process.env.VERCEL;
+process.env.CLICKHOUSE_URL ??= "http://127.0.0.1:1";
 process.env.CRON_SECRET = "a-secret-of-the-scheduler";
 // Stand-ins and accounts that are set up change nothing.
 process.env.OBSTACK_FIXES_SCRIPTED = "1";

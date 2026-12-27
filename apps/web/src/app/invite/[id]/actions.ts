@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { dataMode } from "@/server/data";
 import { acceptInvite, inviteLinkPath, parseInvitationId } from "@/server/invites";
+import { getSignedIn } from "@/server/session";
 import { inviteErrorCode, type InviteErrorCode } from "./errors";
 
 /**
@@ -51,8 +52,13 @@ export async function acceptInvitation(formData: FormData): Promise<void> {
     redirect(inviteLinkPath(id));
   }
 
+  // The library checks the session too, but not whether the password behind it still counts.
+  // The page says what to do without one.
+  const requestHeaders = await headers();
+  if (!(await getSignedIn(requestHeaders))) redirect(inviteLinkPath(id));
+
   try {
-    await acceptInvite(id, await headers());
+    await acceptInvite(id, requestHeaders);
   } catch (error) {
     redirect(`${inviteLinkPath(id)}?error=${codeFor(error)}`);
   }

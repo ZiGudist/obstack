@@ -422,6 +422,25 @@ func TestWorkspaceStateReadsTheLedgerAndTheCatalog(t *testing.T) {
 		t.Errorf("the same workspace on Pro may have %d active series, want %d", limit, mapping.DefaultSeriesCap)
 	}
 
+	// Limits that a company agreed on are a row of the same catalog, so they arrive the same way.
+	if err := exec(ctx, t, dsn,
+		`INSERT INTO plans (id, name, workspace_id, event_quota, series_limit, retention_days, explain_quota, price_usd_month)
+		   VALUES ('agreed_ws_alice', 'Company', 'ws_alice', 50001, 120000, 90, 5000, 499)`); err != nil {
+		t.Fatalf("insert agreed plan: %v", err)
+	}
+	if err := exec(ctx, t, dsn,
+		"UPDATE workspace_plans SET plan_id = 'agreed_ws_alice' WHERE workspace_id = 'ws_alice'"); err != nil {
+		t.Fatalf("give the agreed plan: %v", err)
+	}
+	clock.advance(keyCacheTTL + time.Second)
+	mustResolve(t, s, issuedToken, "ws_alice")
+	if !s.State("ws_alice").OverQuota {
+		t.Error("50 001 events against an agreed 50 001 did not read as over quota")
+	}
+	if limit := s.SeriesLimit("ws_alice"); limit != 120000 {
+		t.Errorf("a company that agreed on 120000 active series may have %d", limit)
+	}
+
 	// Overrides come back on the D9 row shape, layered into the table on that one
 	// refresh — not read per span, and not layered per export (D174).
 	if err := exec(ctx, t, dsn,

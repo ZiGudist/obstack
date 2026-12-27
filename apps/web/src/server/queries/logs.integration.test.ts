@@ -551,10 +551,10 @@ test("a server can be chosen, and keeps to its own lines", async (t) => {
   });
   /** The answer with the servers in it, whenever they come. */
   const settled = async (scope: typeof ch, filter: Parameters<typeof queryLogSearch>[1]) => {
-    const { logs, truncated, namespaces, servers, late } = await queryLogSearch(scope, filter);
+    const { logs, truncated, servers, late } = await queryLogSearch(scope, filter);
     const known = servers ?? (await late);
     assert.ok(known, "listing the servers took too long");
-    return { logs, truncated, namespaces, ...known };
+    return { logs, truncated, ...known };
   };
   const read = (filter: Parameters<typeof queryLogSearch>[1]) => settled(ch, filter);
   const bodies = async (filter: Parameters<typeof queryLogSearch>[1]) => (await read(filter)).logs.map((l) => `${l.service} ${l.body}`);

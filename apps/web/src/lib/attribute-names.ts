@@ -3,19 +3,16 @@
  * ones, in which order, and where the browser asks for them. Client-safe. Any other name
  * can still be typed.
  */
-import type { CostsRange } from "./costs-types";
+import { lookBackMs, readLookBack, type LookBack } from "./look-back";
 import { MAX_FILTER_KEY_CHARS } from "./metric-filters";
-import { TRACE_RANGE_HOURS, type TraceRange } from "./traces-filter";
 
-export type NamesRange = TraceRange | CostsRange;
+export const attributeNamesHref = (range: LookBack): string => `/app/traces/attribute-names?range=${range}`;
 
-const RANGE_HOURS: Record<NamesRange, number> = { ...TRACE_RANGE_HOURS, "7d": 7 * 24, "30d": 30 * 24 };
-
-export const attributeNamesHref = (range: NamesRange): string => `/app/traces/attribute-names?range=${range}`;
-
-/** `?range=` of that address in hours. Null when it is none of the ranges that the two pages have. */
-export const namesRangeHours = (raw: string | null): number | null =>
-  raw !== null && Object.hasOwn(RANGE_HOURS, raw) ? RANGE_HOURS[raw as NamesRange] : null;
+/** `?range=` of that address in hours. Null when it is none. */
+export function namesRangeHours(raw: string | null): number | null {
+  const range = readLookBack(raw ?? "");
+  return range ? lookBackMs(range) / 3_600_000 : null;
+}
 
 /** What the newest spans say about one attribute. An empty value counts as none, as in the filter. */
 export interface AttributeUse {

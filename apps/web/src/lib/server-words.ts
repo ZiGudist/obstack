@@ -1,7 +1,7 @@
 /** The words and numbers of a server's page (`components/infra/ServerView.tsx`), and where its lines lead. Client-safe. */
 import { fmtByteRate, fmtTick, fmtUptime } from "./format";
 import { count, minuteUtc } from "./infra-words";
-import { EMPTY_LOGS_FILTERS, logsHref, logsSearchString, MAX_SPAN_MS, spanLabel, type LogSpan } from "./logs-filter";
+import { EMPTY_LOGS_FILTERS, logsHref, logsSearchString, spanLabel, type LogSpan } from "./logs-filter";
 import { METRIC_MINUTES_KEPT_DAYS } from "./metrics-types";
 import { SERVER_RANGES, type ContainerHistory, type ServerPage, type ServerRange, type ServerWindow } from "./server-history";
 
@@ -64,19 +64,14 @@ export function containerLines({ stopped, restarted, quietSinceS }: ContainerHis
   ];
 }
 
-/**
- * The same window on the logs page, for this server. That page takes a day at most,
- * so of a week it gets the day that ends with the newest line shown here.
- */
-export function serverLogsHref(host: string, window: ServerWindow, errorsOnly: boolean, newestMs?: number): string {
-  const span = windowSpan(window);
-  const toMs = span.toMs - span.fromMs > MAX_SPAN_MS && newestMs !== undefined ? Math.min(span.toMs, newestMs + 60_000) : span.toMs;
+/** The same window on the logs page, for this server. */
+export function serverLogsHref(host: string, window: ServerWindow, errorsOnly: boolean): string {
   return logsHref(
     logsSearchString({
       ...EMPTY_LOGS_FILTERS,
       host,
       sev: errorsOnly ? "error" : EMPTY_LOGS_FILTERS.sev,
-      span: { fromMs: Math.max(span.fromMs, toMs - MAX_SPAN_MS), toMs },
+      span: windowSpan(window),
     }),
   );
 }

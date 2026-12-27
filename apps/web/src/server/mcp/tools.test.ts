@@ -124,7 +124,7 @@ test("query_traces: attributes are looked for in the whole range, and the assist
     assert.deepEqual(asked, args);
     assert.deepEqual(answer, { traces: [], total: 0 });
     assert.equal(step, "failed runs with user.id = 42 and session.id = s_1 in the last 720 hours");
-    assert.equal(agent.panel?.kind === "table" && agent.panel.href, "/app/traces?status=error&filter.session.id=s_1&filter.user.id=42&range=24h");
+    assert.equal(agent.panel?.kind === "table" && agent.panel.href, "/app/traces?status=error&filter.session.id=s_1&filter.user.id=42&range=30d");
   }
 });
 
@@ -269,10 +269,13 @@ test("search_logs waits two seconds for the servers, and then answers with the l
     assert.deepEqual([servers, late], [undefined, undefined], "what the page streams is not part of the answer");
     return { hosts, services };
   };
-  const own = { hosts: ["web-1", "web-2"], services: ["nginx"], pods: [] };
+  const own = { hosts: ["web-1", "web-2"], namespaces: [], services: ["nginx"], pods: [] };
   assert.deepEqual(await lists({ servers: own }), { hosts: ["web-1", "web-2"], services: ["nginx"] });
   assert.deepEqual(await lists({ late: Promise.resolve(own) }), { hosts: ["web-1", "web-2"], services: ["nginx"] });
   assert.deepEqual(await lists({ servers: null }), { hosts: null, services: ["nginx", "sshd"] });
+  const notes = async (more: Partial<LogSearchResult>) => (await answer({ namesCut: true, ...more })).structuredContent?.notes;
+  assert.match(String(await notes({ servers: null })), /only those of these lines/);
+  assert.equal(await notes({ late: Promise.resolve(own) }), undefined, "the servers' read had them all");
 
   let answered = false;
   const late = lists({ late: new Promise(() => {}) }).finally(() => (answered = true));

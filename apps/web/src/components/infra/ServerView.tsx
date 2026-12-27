@@ -254,7 +254,7 @@ export function ErrorLines({ host, window, lines }: { host: string; window: Serv
     <section className={FEED}>
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h3 className={FEED_TITLE}>error lines in its logs</h3>
-        <Link href={serverLogsHref(host, window, found, lines?.[0]?.ts)} prefetch={false} className={WAY_OUT}>
+        <Link href={serverLogsHref(host, window, found)} prefetch={false} className={WAY_OUT}>
           {found ? "all of them in Logs" : "all its lines in Logs"} <ArrowUpRight className="h-2.5 w-2.5" />
         </Link>
       </div>

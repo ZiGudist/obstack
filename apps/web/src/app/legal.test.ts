@@ -128,8 +128,8 @@ test("with an address, on our own app, everything leads to them", async () => {
   const price = await pricing();
   assert.ok(price.links.includes(`mailto:${ADDRESS}?subject=obstack%20for%20our%20company`));
   assert.match(price.words, /from \$499 a month/);
-  // What a buyer of a plan this size looks for first, and none of it exists.
-  assert.match(price.words, /Not ready yet: single sign-on, an uptime guarantee, fixed support times, and fixes that Horus prepares/);
+  // What a buyer of a plan this size also looks for, and it does not exist.
+  assert.match(price.words, /Not ready yet: an uptime guarantee and fixed support times/);
   assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later payments are not refunded/);
   assert.ok(price.links.includes("/terms#refunds"));
   assert.match(price.words, /then Billing & usage, and press Upgrade to Pro or Pay yearly\./);
@@ -217,8 +217,8 @@ test("both pages say what Horus sends and keeps, as the app, the docs and the co
 test("the privacy page counts its cookies and its companies right", async () => {
   given(OURS, ADDRESS);
   const { words } = await privacy();
-  const cookies = /We use four cookies: ?(.*?)\.Your browser also/.exec(words);
-  assert.equal(cookies?.[1].split(";").length, 4);
+  const cookies = /We use five cookies: ?(.*?)\.Your browser also/.exec(words);
+  assert.equal(cookies?.[1].split(";").length, 5);
   assert.equal(words.match(/\(USA\)/g)?.length, 5);
   assert.match(words, /All five are American companies/);
 });

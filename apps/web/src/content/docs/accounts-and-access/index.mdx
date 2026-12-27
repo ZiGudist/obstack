@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "Accounts and access",
-  description: "What an account is and owns, how a teammate joins, and where a name, an address or a password is changed.",
+  description: "What an account is and owns, how a teammate joins and leaves, and where a name, an address or a password is changed.",
 };
 
 # Accounts and access
@@ -23,6 +23,10 @@ Sign in with the address and the password. Attempts are limited per address —
 5 signups an hour and 10 sign-ins every 10 minutes — and a refused attempt says
 so rather than pretending the password was wrong.
 
+If your company has set up [company sign-in](/docs/single-sign-on), choose **Sign in with your
+company** and enter your work email. You need no account and no password for it. The company can
+also require it, and then a password no longer opens an account with one of its addresses.
+
 ## Your account
 
 **Account**, in the top-right menu, is you as distinct from the workspace:
@@ -37,7 +41,9 @@ so rather than pretending the password was wrong.
 - **Email** — the address you sign in with. Changing it applies at once, with
   no confirmation, and it is the address invitations are matched against: an
   invitation sent to your old address stops working for this account once you
-  change it. An address that already belongs to another account is refused.
+  change it. An address that already belongs to another account is refused, and so is one
+  of a domain that has [company sign-in](/docs/single-sign-on). An account that came in with
+  a company keeps the address the company gave it.
 - **Password** — changed with the current one in hand, within the same 8 to
   128 characters. The same step can sign out every other session.
 - **Sessions** — every browser signed in to your account, with when it signed
@@ -46,7 +52,8 @@ so rather than pretending the password was wrong.
   list; the current one is ended from the top bar's *Sign out*. An ended
   session is over on its next request.
 - **Organizations** — every organization your account belongs to, with the
-  role your membership holds.
+  role your membership holds. You can leave one here, unless you are its last
+  owner.
 
 Password attempts and email changes are limited per account, whatever address
 they come from: 5 password attempts every 10 minutes and 5 email changes an
@@ -74,12 +81,29 @@ Accepting adds the invitee to the inviter's organization as a `member`: they
 appear on its roster, it appears on their account page and in their switcher,
 and their session keeps reading their own workspace until they switch. A member
 who has switched can do everything in that workspace its owner can — read every
-surface, issue and revoke keys, change the plan — with two exceptions. Inviting
-and cancelling invitations stay with the owner, and the Members tab says so
+surface, issue and revoke keys, change the plan — with a few exceptions. Inviting,
+cancelling invitations, removing members and
+[company sign-in](/docs/single-sign-on) stay with the owner, and the Members tab says so
 rather than offering a form that would be refused. With [Horus](/docs/horus#who-can-do-what),
 only an owner connects GitHub, changes the settings, says yes or no, and opens
-the pull request; a member can read, ask for a fix and stop Horus. There is no member removal and no
-role change in the product.
+the pull request; a member can read, ask for a fix and stop Horus. There is no role change in
+the product.
+
+## Removing a member, and leaving
+
+An owner removes a member in **Settings → Members**. From that person's next click on, they see
+nothing of the organization, also in a tab that is still open. An answer that the agent is
+writing at that moment can still finish. Their account stays, with their own workspace and their
+other organizations.
+
+**Keys stay.** API keys belong to the workspace, so a program that uses one goes on, and somebody
+who has seen a key can still use it. Revoke the ones that person knew in **Settings → API keys**.
+
+A member can leave on their own, on their account page. The last owner of an organization can
+neither be removed nor leave.
+
+Somebody who was removed or has left can come back only with a new invitation. An older one that
+was still open is cancelled, and so are the ones they sent. That is also true for [company sign-in](/docs/single-sign-on#when-somebody-leaves).
 
 ## Keys are for programs
 

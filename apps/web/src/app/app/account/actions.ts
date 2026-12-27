@@ -16,6 +16,7 @@ import {
 } from "@/server/account";
 import { deleteAvatar, putAvatar } from "@/server/avatars";
 import { dataMode } from "@/server/data";
+import { endMembership } from "@/server/members";
 import { queryRows } from "@/server/postgres";
 import { checkRateLimit } from "@/server/rate-limit";
 import { accountErrorCode, type AccountErrorCode, type AccountNoticeCode } from "./errors";
@@ -251,4 +252,25 @@ export async function removeAvatar(): Promise<void> {
     back(codeFor("remove picture", error));
   }
   done("avatar-removed");
+}
+
+/**
+ * Leave an organization. The id is judged by the person's own member row there
+ * (`server/members.ts`), so one they do not belong to is the same answer as one
+ * they left in another tab.
+ */
+export async function leaveOrganization(orgId: string): Promise<void> {
+  const { account } = await accountSession("leave an organization");
+  if (typeof orgId !== "string") back("organization-not-found");
+
+  const { allowed } = await checkRateLimit("members", account.userId, queryRows).catch((error: unknown) =>
+    back(codeFor("leave an organization", error)),
+  );
+  if (!allowed) back("organization-rate-limited");
+  try {
+    await endMembership(orgId, { userId: account.userId, byUserId: account.userId });
+  } catch (error) {
+    back(codeFor("leave an organization", error));
+  }
+  done("organization-left");
 }

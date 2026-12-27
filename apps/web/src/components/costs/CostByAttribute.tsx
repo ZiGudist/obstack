@@ -134,7 +134,7 @@ export function AttributeTable({
           </thead>
           <tbody>
             {split.values.map((row) => {
-              const traces = tracesWithAttribute(row.carriedBy, row.value);
+              const traces = tracesWithAttribute(row.carriedBy, row.value, range);
               const session = ofSession ? sessionHref(row.value, range === "30d" ? "30d" : "7d") : null;
               return (
                 <Row key={row.value} cost={row} traces={session && traces}>
@@ -149,7 +149,6 @@ export function AttributeTable({
       </div>
       <p className={NOTE}>
         {`A trace counts once, for the value on its earliest span that carries ${names}.`}
-        {range !== "24h" && (ofSession ? " Its number of traces opens those of the last 24 hours." : " A link opens the traces of the last 24 hours.")}
       </p>
     </>
   );

@@ -73,6 +73,7 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "email-invalid",
     "email-same",
     "email-taken",
+    "email-company",
     "email-rate-limited",
     "password-missing",
     "password-mismatch",
@@ -82,6 +83,10 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "password-long",
     "password-rate-limited",
     "session-not-found",
+    "organization-company",
+    "organization-owner",
+    "organization-not-found",
+    "organization-rate-limited",
     "avatar-missing",
     "avatar-too-large",
     "avatar-not-image",
@@ -96,6 +101,7 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "sessions",
     "avatar",
     "avatar-removed",
+    "organization-left",
   ]);
   for (const [code, copy] of Object.entries(ACCOUNT_ERRORS)) {
     assert.equal(accountErrorMessage(code), copy);
@@ -124,6 +130,7 @@ test("D712: a code lands in the section its first word names, and the generic me
     "email-invalid": "email",
     "email-same": "email",
     "email-taken": "email",
+    "email-company": "email",
     "email-rate-limited": "email",
     "password-missing": "password",
     "password-mismatch": "password",
@@ -133,6 +140,10 @@ test("D712: a code lands in the section its first word names, and the generic me
     "password-long": "password",
     "password-rate-limited": "password",
     "session-not-found": "sessions",
+    "organization-company": "organizations",
+    "organization-owner": "organizations",
+    "organization-not-found": "organizations",
+    "organization-rate-limited": "organizations",
     "avatar-missing": "avatar",
     "avatar-too-large": "avatar",
     "avatar-not-image": "avatar",
@@ -147,6 +158,7 @@ test("D712: a code lands in the section its first word names, and the generic me
     sessions: "sessions",
     avatar: "avatar",
     "avatar-removed": "avatar",
+    "organization-left": "organizations",
   };
   for (const [code, section] of Object.entries(expectedErrorSections)) {
     assert.equal(sectionOf(code), section, code);

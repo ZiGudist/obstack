@@ -49,7 +49,7 @@ export const avatarPath = (userId: string, etag: string): string =>
  * DERIVED from its prefix by `app/app/account/errors.ts`, never carried in
  * the URL — `account` is the page-level fallback for the generic member.
  */
-export type AccountSection = "name" | "email" | "password" | "sessions" | "avatar" | "account";
+export type AccountSection = "name" | "email" | "password" | "sessions" | "organizations" | "avatar" | "account";
 
 /** One thing the page says back after a redirect, and where it says it. */
 export interface AccountFeedback {
@@ -66,6 +66,10 @@ export interface AccountView {
   memberSince: string;
   /** `avatarPath` for the picture they have, or null when they have none and the initials render. */
   avatar: string | null;
+  /** They sign in with their company, which is then who changes the address. */
+  company: boolean;
+  /** They have a password. Everybody has one of the two, and a company's owner can have both. */
+  password: boolean;
 }
 
 /**

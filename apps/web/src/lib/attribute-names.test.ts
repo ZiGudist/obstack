@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attributeNamesHref, LONG_TEXT, namesRangeHours, suggestedNames, type AttributeUse, type NamesRange } from "./attribute-names";
+import { attributeNamesHref, LONG_TEXT, namesRangeHours, suggestedNames, type AttributeUse } from "./attribute-names";
 import { COSTS_RANGES } from "./costs-types";
 import { HOSTILE_URL_VALUES } from "./hostile-url-values";
-import { TRACE_RANGE_HOURS } from "./traces-filter";
+import { LOOK_BACKS, type LookBack } from "./look-back";
 
 // run with: npm test --workspace apps/web
 
@@ -55,8 +55,8 @@ test("no more than 200 names", () => {
 });
 
 test("the address takes the ranges of the two pages, and no others", () => {
-  const ranges: NamesRange[] = [...(Object.keys(TRACE_RANGE_HOURS) as (keyof typeof TRACE_RANGE_HOURS)[]), ...COSTS_RANGES];
+  const ranges: LookBack[] = [...LOOK_BACKS, "90d", ...COSTS_RANGES];
   const hours = ranges.map((range) => namesRangeHours(new URL(attributeNamesHref(range), "http://x").searchParams.get("range")));
-  assert.deepEqual(hours, [1, 6, 24, 24, 168, 720]);
+  assert.deepEqual(hours, [1, 6, 24, 168, 720, 2160, 24, 168, 720]);
   for (const raw of [null, "", "24H", "30", ...HOSTILE_URL_VALUES.flat()]) assert.equal(namesRangeHours(raw), null, String(raw).slice(0, 40));
 });

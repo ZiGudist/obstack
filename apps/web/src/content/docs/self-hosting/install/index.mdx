@@ -43,6 +43,7 @@ Settings are in `.env`. After an edit, run `./install.sh` again.
 | `OBSTACK_PROMETHEUS_REMOTE_WRITE` | `false` turns off the address for [Prometheus remote write](/docs/guides/prometheus-exporters#from-a-prometheus-that-you-already-run) |
 | `OBSTACK_LOKI_PUSH` | `false` turns off the address for [agents that send to Loki](/docs/guides/loki-agents) |
 | `OBSTACK_GITHUB_APP_…`, `OBSTACK_FIX_…` | your own GitHub App and agent for [Horus](/docs/horus#run-it-yourself). Without them Horus still opens requests, and nobody can say yes to one |
+| `OBSTACK_SSO` | `on` turns on [company sign-in](/docs/single-sign-on#on-your-own-server). It needs `OBSTACK_URL` too |
 | `OBSTACK_BIND` | `127.0.0.1` is this machine only. `0.0.0.0` lets other machines in |
 | `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com`. An alert's message links to the first |
 

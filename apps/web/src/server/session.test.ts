@@ -94,13 +94,14 @@ test("D717: a chosen workspace outranks the default, and only while the membersh
   assert.ok(orderBy.indexOf("a.workspace_id IS NOT NULL") < orderBy.indexOf("m.role = 'owner'"));
 });
 
-test("a signed-in user with no workspace is a half-state and refuses loudly", async () => {
+test("a signed-in user with no workspace is signed out", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const { query } = recordingQuery([]);
 
-  // Returning null here would read as "not signed in" and bounce the user back
-  // to /login forever; D117's contract says this row cannot exist, so saying so
-  // is the only honest answer.
-  await assert.rejects(resolveSessionContext("user-9", query), /user-9 has no workspace/);
+  // An owner removed them from their only organization while this request was under way.
+  assert.equal(await resolveSessionContext("user-9", query), null);
+  // Signup cannot leave this behind (D117), so an operator should see it.
+  assert.match(String(warn.mock.calls[0].arguments[0]), /user-9 .* no workspace/);
 });
 
 // ---- D134: the scope `getSessionContext` is memoized in ----

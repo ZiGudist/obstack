@@ -16,7 +16,21 @@ raised for it and the change events its systems posted.
 its data for `OBSTACK_RETENTION_DAYS`, 30 unless you set it. In the
 [Helm chart](/docs/self-hosting/helm-chart) that is `retentionDays`.
 
-Behind it, the ClickHouse tables carry a **90-day TTL** as an outer bound. That
+## How far back you can look
+
+**Traces** and **Logs** open with the last 6 hours. The time in the row of filters goes up
+to all that your workspace keeps: 7 days, 30 days, or what your own install is set to. A
+link or a saved view with a longer time shows what there is, and says so.
+
+One search covers less. With free text, **Traces** looks at the last 7 days at most on the
+hosted obstack, and on your own install with telemetry in Postgres, because a longer one
+takes too long there. The page says it when it does. The other filters, and text in
+**Logs**, cover the whole time. A search that is still running after 30 seconds is
+stopped, and the list says that too.
+
+## The outer bound
+
+Behind the sweep, the ClickHouse tables carry a **90-day TTL** as an outer bound. That
 ordering matters: a sweep that stops running degrades to keeping telemetry
 *longer* than the plan says — the benign direction — never to unbounded growth.
 The two Postgres tables — alert events and change events — have no outer bound

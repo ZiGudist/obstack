@@ -66,12 +66,13 @@ export default function PrivacyPage() {
       </LegalPart>
 
       <LegalPart id="cookies" title="Cookies and what your browser keeps">
-        <p>There are no advertising cookies and no tracking across other sites. We use four cookies:</p>
+        <p>There are no advertising cookies and no tracking across other sites. We use five cookies:</p>
         <ul>
           <li>one keeps you signed in;</li>
           <li>one remembers the look you chose, for a year;</li>
           <li>one remembers whether you use the agent view or the dashboard, for a year;</li>
-          <li>one remembers for 10 minutes that you left for GitHub, if you connect it for Horus.</li>
+          <li>one remembers for 10 minutes that you left for GitHub, if you connect it for Horus;</li>
+          <li>one remembers for 5 minutes that you left for your company&apos;s sign-in, if you use it.</li>
         </ul>
         <p>Your browser also keeps a few settings for itself, such as sound on or off.</p>
       </LegalPart>
@@ -88,8 +89,18 @@ export default function PrivacyPage() {
             end a session there, which deletes its record. The record of a session that simply runs out can stay until your
             account is deleted;
           </li>
-          <li>the organizations you belong to, and the email addresses that were invited to them.</li>
+          <li>the organizations you belong to, and the email addresses that were invited to them;</li>
+          <li>
+            if an owner removes you from an organization or you leave it, your email address and the date, so that only a new
+            invitation lets you in again.
+          </li>
         </ul>
+        <p>
+          If you sign in through your company, we send your email address to your company&apos;s provider. We keep the name and
+          the email address that it sends back, its number for you, and which of your sessions came from it. If you had a
+          password here, we delete it, unless you are an owner of that organization. If you are the owner who sets this up, we
+          keep your company&apos;s domain, the address of its provider, the client id and the client secret, which we encrypt.
+        </p>
         <p>People who share an organization with you can see your name, your email address and your picture.</p>
         <p>
           To stop people who guess passwords, we also count sign-up and sign-in attempts per internet address. A count
@@ -184,8 +195,8 @@ export default function PrivacyPage() {
           <li>
             <strong>What we keep:</strong> the evidence, and what the agent&apos;s commands printed, for at most the days that
             your plan keeps data. The plan you have when we collect the evidence counts. The request, the change with its lines
-            of your code, and the record of who agreed and what was done stay as long as your workspace exists. Everybody in your
-            workspace can see all of this.
+            of your code, and the record of who agreed and what was done stay as long as your workspace exists. A change that
+            obstack refused goes with the evidence. Everybody in your workspace can see all of this.
           </li>
           <li>
             <strong>GitHub:</strong> when an owner connects it, we keep the name of the GitHub account and two numbers from

@@ -207,9 +207,9 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
 
 test("(a) no page says that Scale has what no plan has", () => {
   // Single sign-on, an uptime figure and support with a promise: the usual contents of a
-  // third plan, and none of them exists here.
+  // third plan. Companies get the first by agreement, in a list of its own, and nobody the rest.
   const block = tierBlock("Scale");
-  for (const file of [block, PRICING, read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
+  for (const file of [block, PRICING.replace(/const COMPANY = \[[^\]]*\];/, ""), read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
     for (const sentence of file.replace(/\s+/g, " ").split(/(?<=[.?!]) /).filter((s) => /\bscale\b/i.test(s))) {
       assert.doesNotMatch(sentence, /\bsso\b|single sign-on|uptime|priority|support/i);
     }
@@ -857,7 +857,7 @@ test("(b'') every prerendered page is accounted for", (t) => {
   assert.equal(new Set(perSurface).size, perSurface.length, "two surfaces claim the same prerendered page");
   assert.deepEqual(perSurface.filter(IN_APP_OUT_OF_SCOPE), [], "a surface claims an in-app page");
   // And the docs surface really is the whole corpus, not one page of it.
-  assert.equal(SURFACES.docs.pages().length, 71, "the docs surface no longer covers all 71 published pages (the index and seventy)");
+  assert.equal(SURFACES.docs.pages().length, 72, "the docs surface no longer covers all 72 published pages (the index and seventy-one)");
 });
 
 // ────────────────────────────────────────────── (c) the sample-label invariant

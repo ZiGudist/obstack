@@ -1,6 +1,7 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { keyFor, lock, unlock } from "@/server/sealed";
 import type { Installation } from "./types";
 
 /**
@@ -8,38 +9,13 @@ import type { Installation } from "./types";
  * agent reads a repository with, sealed before it is stored, the `state` that ties the way back
  * from the code host to the person who left for it, and the accounts that person can choose from.
  */
-function keyFor(use: string): Buffer {
-  const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret) throw new Error("BETTER_AUTH_SECRET is required to seal a repository key");
-  return Buffer.from(hkdfSync("sha256", secret, "obstack fixes", use, 32));
-}
-
-function lock(use: string, value: Buffer, owner: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyFor(use), iv).setAAD(Buffer.from(owner));
-  const sealed = Buffer.concat([cipher.update(value), cipher.final()]);
-  return ["v1", iv, cipher.getAuthTag(), sealed].map((part) => (typeof part === "string" ? part : part.toString("base64url"))).join(".");
-}
-
-function unlock(use: string, text: string, owner: string): Buffer | null {
-  const [version, iv, tag, sealed] = text.split(".");
-  if (version !== "v1" || !iv || !tag || sealed === undefined) return null;
-  const key = keyFor(use);
-  try {
-    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"), { authTagLength: 16 })
-      .setAAD(Buffer.from(owner))
-      .setAuthTag(Buffer.from(tag, "base64url"));
-    return Buffer.concat([decipher.update(Buffer.from(sealed, "base64url")), decipher.final()]);
-  } catch {
-    return null;
-  }
-}
+const by = (use: string) => ({ feature: "obstack fixes", use });
 
 /** `owner` is the request the key belongs to: sealed for one, it does not open for another. */
-export const seal = (value: string, owner: string): string => lock("run secret", Buffer.from(value), owner);
+export const seal = (value: string, owner: string): string => lock(by("run secret"), Buffer.from(value), owner);
 
 /** The value, or null when it was sealed by another secret or for another request. */
-export const unseal = (text: string, owner: string): string | null => unlock("run secret", text, owner)?.toString("utf8") ?? null;
+export const unseal = (text: string, owner: string): string | null => unlock(by("run secret"), text, owner)?.toString("utf8") ?? null;
 
 /** How long somebody may take on the code host, and then to choose an account. */
 export const CONNECT_MS = 10 * 60 * 1000;
@@ -49,7 +25,7 @@ export interface StateOf {
   workspaceId: string;
 }
 
-const sign = (body: string) => createHmac("sha256", keyFor("connect state")).update(body).digest();
+const sign = (body: string) => createHmac("sha256", keyFor(by("connect state"))).update(body).digest();
 /** JSON, because no id can then be written so that it reads as two. */
 const bodyOf = ({ userId, workspaceId }: StateOf, until: number, installationId: string | null) =>
   JSON.stringify([userId, workspaceId, until, installationId]);
@@ -84,12 +60,12 @@ const chooser = ({ userId, workspaceId }: StateOf) => JSON.stringify([userId, wo
  * Packed, because the same sentence can stand in it twenty times and an address has to stay short.
  */
 export function sealChoice(accounts: Installation[], of: StateOf, nowMs: number = Date.now()): string {
-  return lock("account choice", deflateRawSync(JSON.stringify({ until: nowMs + CONNECT_MS, accounts })), chooser(of));
+  return lock(by("account choice"), deflateRawSync(JSON.stringify({ until: nowMs + CONNECT_MS, accounts })), chooser(of));
 }
 
 /** The accounts, or null when it was sealed for somebody else or too long ago. */
 export function openChoice(text: string, of: StateOf, nowMs: number = Date.now()): Installation[] | null {
-  const packed = unlock("account choice", text, chooser(of));
+  const packed = unlock(by("account choice"), text, chooser(of));
   if (!packed) return null;
   const { until, accounts } = JSON.parse(inflateRawSync(packed).toString("utf8")) as { until: number; accounts: Installation[] };
   return until > nowMs && until <= nowMs + CONNECT_MS ? accounts : null;

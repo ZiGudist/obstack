@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attributeNamesHref, type NamesRange } from "@/lib/attribute-names";
+import { attributeNamesHref } from "@/lib/attribute-names";
+import type { LookBack } from "@/lib/look-back";
 import { HOSTILE_URL_VALUES } from "@/lib/hostile-url-values";
 import { allTraces } from "@/mock/traces";
 import { GET } from "./route";
@@ -13,7 +14,7 @@ import { GET } from "./route";
 const ask = (url: string) => GET(new Request(new URL(url, "http://localhost")));
 
 test("the demo offers the names on its own spans, users and customers first", async () => {
-  const names = async (range: NamesRange) => {
+  const names = async (range: LookBack) => {
     const response = await ask(attributeNamesHref(range));
     assert.equal(response.headers.get("cache-control"), "no-store");
     return (await response.json()) as string[];

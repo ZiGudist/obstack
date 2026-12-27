@@ -1,6 +1,6 @@
 export const frontmatter = {
   title: "What obstack does not do",
-  description: "The thirty absences, written down so you do not have to discover them.",
+  description: "The thirty-one absences, written down so you do not have to discover them.",
 };
 
 # What obstack does not do
@@ -188,7 +188,7 @@ alert rule tells anyone.
 
 {/* M7 */}
 
-**There are no evals, no security redaction, no pipelines, no audit log, no SSO
+**There are no evals, no security redaction, no pipelines, no audit log
 and no SOC 2** — the same applies: what you see on those surfaces is sample data. Two
 things exist for [Horus](/docs/horus) only: obstack takes passwords and keys out of the
 evidence of a request, and it keeps a record of every step of that request.
@@ -235,12 +235,18 @@ through the product — can reset another account's.
 
 **Email addresses are never verified**, at signup or on change: the address
 you type is the address the account has, and an invitation is matched against
-it as typed, ignoring case.
+it as typed, ignoring case. Only [company sign-in](/docs/single-sign-on) goes by the company's
+own list of people.
 
 {/* D714 */}
 
 **There is no account deletion and no organization deletion in the product**,
-no way to rename an organization, and no member removal or role change.
+no way to rename an organization, and no role change. An owner can
+[remove a member](/docs/accounts-and-access#removing-a-member-and-leaving).
+
+**[Company sign-in](/docs/single-sign-on) has no SAML and no SCIM.** It works with OpenID Connect
+only, a provider can't add or remove people by itself, and everybody comes in as a
+`member`. It isn't part of Free, Pro or Scale.
 
 {/* D153 */}
 

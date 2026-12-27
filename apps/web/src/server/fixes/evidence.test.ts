@@ -272,6 +272,19 @@ test("a run with far too much text takes no longer than another, and says that s
   assert.ok(small.includes("more attributes, because this run holds too much text"));
 });
 
+test("of a long stack trace both ends are read, and neither shows a password", async () => {
+  const frames = Array.from({ length: 90 }, (_, i) => `  File "/app/lib/step_${i}.py", line ${i}, in run\n    return next(request)`).join("\n");
+  const secret = "hunter2-not-for-you";
+  const stack = `Traceback (most recent call last):\n  password="${secret}"\n${frames}\n  File "/app/pay.py", line 12, in pay\n    connect(password="${secret}")\nTypeError: no price`;
+  assert.ok(stack.length > 6_000 && stack.length < 16_000);
+  const { text } = (await gatherEvidence(world({ [TRACE]: [one("e", { statusMessage: "no price", attrs: { "exception.stacktrace": stack } })] }, {}), problem, [])).evidence.runs[0];
+  assert.match(text, /Traceback \(most recent call last\)/);
+  assert.match(text, /pay\.py", line 12, in pay/);
+  assert.match(text, /TypeError: no price/);
+  assert.ok(!text.includes(secret));
+  assert.ok(!text.includes("step_45.py"), "the middle is left out");
+});
+
 test("a repository is suggested only when the deploy really names one", () => {
   const cases: [external: string | null, href: string | null, repository: string | null][] = [
     ["github:acme/shop:run:9120:1", null, "acme/shop"],

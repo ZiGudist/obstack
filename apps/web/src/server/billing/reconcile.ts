@@ -42,6 +42,10 @@ import {
  * after ten failures in a row Polar switches the endpoint off for every customer. The
  * same goes for a plan that the database doesn't have: somebody can move to it on
  * Polar's page between a release and its migration.
+ *
+ * A PLAN THAT A COMPANY AGREED WITH US IS NEVER TOUCHED HERE. Such a company often had a
+ * subscription before, and when that one ends, Polar says that nothing is paid. Writing
+ * Free then would delete all but a week of its data the next night.
  */
 const UPSERT_PLAN_SQL = `
   INSERT INTO workspace_plans (workspace_id, plan_id, polar_customer_id, polar_subscription_id, renews_at, ends_at)
@@ -55,6 +59,7 @@ const UPSERT_PLAN_SQL = `
               renews_at = EXCLUDED.renews_at,
               ends_at = EXCLUDED.ends_at,
               updated_at = now()
+        WHERE NOT EXISTS (SELECT 1 FROM plans mine WHERE mine.id = workspace_plans.plan_id AND mine.workspace_id IS NOT NULL)
   RETURNING plan_id`;
 
 /**
@@ -70,7 +75,8 @@ export type ReconcileResult = { applied: true; planId: string } | { applied: fal
 /**
  * The plan row, as convergence writes it. Answers the plan it is now on, or null when
  * nothing was written: a live subscription for a product we don't know, or for a plan
- * or a workspace that isn't in the database. The row then stays exactly as it was.
+ * or a workspace that isn't in the database, or a workspace whose plan was agreed in
+ * writing. The row then stays exactly as it was.
  * Such a subscription must never count as Pro, and must never take a paid plan away.
  */
 export async function setWorkspacePlan(
@@ -97,7 +103,7 @@ export function whyNoPlan(workspaceId: string, { planId, productId, subscription
   const which = `${quoteId(String(subscriptionId))} of ${quoteId(workspaceId)}`;
   return planId === null
     ? `${which} is for the product ${quoteId(String(productId))}, which is in none of ${PRODUCT_SETTINGS.join(", ")}`
-    : `${which} is for ${planId}, and that plan or that workspace isn't in the database`;
+    : `${which} is for ${planId}, and that plan or that workspace isn't in the database, or its plan was agreed in writing and this subscription should be cancelled`;
 }
 
 /**

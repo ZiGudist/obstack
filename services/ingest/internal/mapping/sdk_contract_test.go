@@ -97,7 +97,13 @@ var sdkAttributeDuties = map[string]bool{
 	// OTEL_SEMCONV_STABILITY_OPT_IN default that keeps them from arriving as the
 	// legacy `http.method`).
 	"attrHTTPMethod": false,
-	"attrHTTPRoute":  false,
+
+	// OpenTelemetry's own recordException writes these, on an event of the span.
+	"attrExceptionType":       false,
+	"attrExceptionMessage":    false,
+	"attrExceptionStacktrace": false,
+
+	"attrHTTPRoute": false,
 
 	// The log-record wire form of prompt and completion (D38 FINAL / D42):
 	// upstream's Events API, not obstack's. The SDKs carry GenAI content on span

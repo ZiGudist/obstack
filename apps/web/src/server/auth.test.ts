@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { APIError } from "better-auth";
-import { GET, POST } from "@/app/api/auth/[...all]/route";
+import { companyCallback, GET, POST } from "@/app/api/auth/[...all]/route";
+import { SIGN_IN_RESULTS } from "@/lib/company-sign-in";
 import { HOSTILE_URL_VALUES } from "@/lib/hostile-url-values";
 import {
   LOGIN_ERRORS,
@@ -367,6 +368,29 @@ const ACCOUNT_ENDPOINTS = [
   "/revoke-session",
 ];
 
+/**
+ * What `@better-auth/sso` adds at the same version, when `OBSTACK_SSO` is `on`. The list is
+ * compared with the installed plugin in `ee/sso/sso.integration.test.ts`, which has a server.
+ */
+const SSO_ENDPOINTS = [
+  "/sign-in/sso",
+  "/sso/callback",
+  "/sso/callback/org_1",
+  "/sso/delete-provider",
+  "/sso/get-provider",
+  "/sso/providers",
+  "/sso/register",
+  "/sso/request-domain-verification",
+  "/sso/saml2/logout/org_1",
+  "/sso/saml2/sp/acs/org_1",
+  "/sso/saml2/sp/metadata",
+  "/sso/saml2/sp/slo/org_1",
+  "/sso/update-provider",
+  "/sso/verify-domain",
+];
+/** The one more door that company sign-in opens, for GET only. */
+const SSO_ALLOWED = "/sso/callback/org_1";
+
 /** The version the surface above was measured against (D117's exact pin). */
 const BETTER_AUTH_MEASURED_AT = "1.7.31";
 
@@ -405,6 +429,26 @@ test("D120: every mounted endpoint except get-session and sign-out is refused, b
   for (const path of refused) {
     await refusal(await POST(new Request(at(path), { method: "POST", headers: SESSION })));
     await refusal(await GET(new Request(at(path), { headers: SESSION })));
+  }
+});
+
+test("D120: company sign-in opens one address, for GET, and only where it is on", async (t) => {
+  t.after(() => delete process.env.OBSTACK_SSO);
+  for (const setting of [undefined, "off", "on"]) {
+    if (setting === undefined) delete process.env.OBSTACK_SSO;
+    else process.env.OBSTACK_SSO = setting;
+    for (const path of [...MOUNTED_ENDPOINTS, ...SSO_ENDPOINTS].filter((path) => !ALLOWED.includes(path))) {
+      await refusal(await POST(new Request(at(path), { method: "POST", headers: SESSION })));
+      if (setting === "on" && path === SSO_ALLOWED) {
+        assert.equal(companyCallback(at(path)), "org_1");
+        continue;
+      }
+      assert.equal(companyCallback(at(path)), null, path);
+      await refusal(await GET(new Request(at(path), { headers: SESSION })));
+    }
+  }
+  for (const path of ["/sso/callback/org_1/", "/sso/callback/org_1/x", "/sso/callback/org%5f1", "/SSO/callback/org_1", "//sso/callback/org_1", "/sso/callback/", "/sso/callback/a.b"]) {
+    assert.equal(companyCallback(at(path)), null, path);
   }
 });
 
@@ -537,6 +581,7 @@ test("D121: every code maps to its own fixed copy", () => {
     "password-short",
     "password-long",
     "rate_limited",
+    "company-required",
     "signup-failed",
   ]);
   assert.deepEqual(Object.keys(LOGIN_ERRORS), [
@@ -545,6 +590,9 @@ test("D121: every code maps to its own fixed copy", () => {
     "invalid-credentials",
     "rate_limited",
     "login-failed",
+    "missing-email",
+    "company-required",
+    ...Object.keys(SIGN_IN_RESULTS).map((name) => `company-${name}`),
   ]);
   // D149's enum, and it is short for a measured reason asserted below: 1.7.31
   // collapses expired / accepted / cancelled / never-existed into one answer.

@@ -13,14 +13,16 @@ import {
   upsertPricingOverride,
 } from "@/server/ingest-health";
 import { cancelInvite, createInvite } from "@/server/invites";
+import { endMembership } from "@/server/members";
 import { queryRows, withTransaction } from "@/server/postgres";
+import { checkRateLimit } from "@/server/rate-limit";
 import { getSessionContext } from "@/server/session";
 import { SETTINGS_ERRORS, settingsErrorCode, type SettingsErrorCode } from "./errors";
 
 /**
  * Everything the settings surface WRITES: API keys (`server/api-keys.ts`),
- * invitations (`server/invites.ts`) and pricing overrides
- * (`server/ingest-health.ts`), behind one session gate and one error vocabulary
+ * invitations (`server/invites.ts`), who is no longer a member
+ * (`server/members.ts`) and pricing overrides (`server/ingest-health.ts`), behind one session gate and one error vocabulary
  * (`errors.ts`). Writes only — every read on this page is the page's (D182), so
  * nothing here is reachable by opening a tab. Nothing here takes a workspace or
  * an org from its caller.
@@ -42,7 +44,8 @@ import { SETTINGS_ERRORS, settingsErrorCode, type SettingsErrorCode } from "./er
  * because a redirect re-renders the tab and would throw away the three fields
  * the operator typed. The words are the same vocabulary's (`errors.ts` — D182),
  * so the D121 property is unchanged: the sentences are constants and a caller's
- * value is never interpolated into one.
+ * value is never interpolated into one. Removing a member answers in the same way.
+ * How a company signs in is written by `company-actions.ts`.
  */
 
 const SETTINGS_PATH = "/app/settings";
@@ -185,6 +188,27 @@ export async function cancelInvitation(formData: FormData): Promise<void> {
     back(codeFor("cancel invitation", error));
   }
   revalidatePath(SETTINGS_PATH);
+}
+
+/**
+ * Take somebody out of this organization. The user id is judged by the member
+ * rows of the caller's own organization (`server/members.ts`), and so is the
+ * caller. It answers with a value, because the question it was asked from is
+ * open on the page and a refusal belongs beside it.
+ */
+export async function removeTeammate(userId: string): Promise<OverrideResult> {
+  const session = await settingsSession("remove member");
+  if (typeof userId !== "string") return refused("member-not-found");
+
+  try {
+    const { allowed } = await checkRateLimit("members", session.userId, queryRows);
+    if (!allowed) return refused("member-rate-limited");
+    await endMembership(session.orgId, { userId, byUserId: session.userId });
+  } catch (failure) {
+    return refused(codeFor("remove member", failure));
+  }
+  revalidatePath(SETTINGS_PATH);
+  return { error: null };
 }
 
 /* ---------------- Data & ingest ---------------- */

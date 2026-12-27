@@ -19,6 +19,7 @@ import {
 } from "@/app/app/account/actions";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { AvatarPicker } from "./AvatarPicker";
+import { LeaveOrganization } from "./LeaveOrganization";
 
 /**
  * The account page's live body (D707): the signed-in PERSON — name, sign-in
@@ -136,6 +137,16 @@ function ProfileSection({
 
       <div className="mt-5 border-t border-line/60 pt-4">
         <Note feedback={feedback} section="email" />
+        {account.company ? (
+          <>
+            <p className={LABEL}>email</p>
+            <p className="mt-1.5 text-[13px] break-all text-ink">{account.email}</p>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+              You sign in with your company, so the address is changed there.{!account.password && " You have no password here."}
+            </p>
+          </>
+        ) : (
+        <>
         <form action={updateEmail} className="flex flex-wrap items-end gap-2">
           <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
             <label className={LABEL} htmlFor="account-email">
@@ -164,6 +175,8 @@ function ProfileSection({
           your old address stops working for this account once you change it. No confirmation
           email is sent: the change applies at once.
         </p>
+        </>
+        )}
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-line/60 pt-3">
@@ -321,9 +334,18 @@ function SessionsSection({
   );
 }
 
-function MembershipsSection({ memberships }: { memberships: MembershipView[] }) {
+function MembershipsSection({
+  memberships,
+  canLeave,
+  feedback,
+}: {
+  memberships: MembershipView[];
+  canLeave: boolean;
+  feedback: AccountFeedback | null;
+}) {
   return (
     <Section title={`organizations · ${memberships.length}`}>
+      <Note feedback={feedback} section="organizations" />
       {memberships.map((membership) => (
         <div
           key={membership.orgId}
@@ -334,6 +356,10 @@ function MembershipsSection({ memberships }: { memberships: MembershipView[] }) 
             <span className="block font-mono text-[10.5px] text-faint">joined {membership.joined}</span>
           </span>
           <span className="font-mono text-[11px] text-mid">{membership.role}</span>
+          {/* Not for an owner, and not for somebody with no password: `server/members.ts` says why. */}
+          {canLeave && membership.role !== "owner" && (
+            <LeaveOrganization orgId={membership.orgId} orgName={membership.orgName} />
+          )}
         </div>
       ))}
       {/* D120/D717, said where a second row would otherwise raise the question:
@@ -372,9 +398,9 @@ export function AccountLive({
       <Note feedback={feedback} section="account" />
       <div className="mt-5">
         <ProfileSection account={account} feedback={feedback} />
-        <PasswordSection feedback={feedback} />
+        {account.password && <PasswordSection feedback={feedback} />}
         <SessionsSection sessions={sessions} feedback={feedback} />
-        <MembershipsSection memberships={memberships} />
+        <MembershipsSection memberships={memberships} canLeave={account.password} feedback={feedback} />
       </div>
     </div>
   );

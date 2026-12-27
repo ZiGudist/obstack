@@ -36,11 +36,12 @@ const plan = (id: keyof typeof HOSTED_PLANS, name: string) => {
   return { id, name, priceUsdMonth: priceUsd, eventQuota: events, seriesLimit: series, retentionDays };
 };
 
-async function tab(asked: { planId?: string; openYearly: readonly PaidPlan[]; pays?: boolean }) {
+async function tab(asked: { planId?: string; openYearly: readonly PaidPlan[]; pays?: boolean; agreed?: boolean }) {
   const { LiveBillingTab } = await import("./SettingsSuite");
-  const { planId = "free", openYearly, pays = false } = asked;
+  const { planId = "free", openYearly, pays = false, agreed = false } = asked;
   const billing = {
     planName: planId,
+    agreed,
     eventsUsed: 0,
     eventQuota: 1,
     explainUsed: 0,
@@ -51,6 +52,7 @@ async function tab(asked: { planId?: string; openYearly: readonly PaidPlan[]; pa
     plans: planChoices({
       plans: [plan("free", "Free"), plan("pro", "Pro"), plan("scale", "Scale")],
       planId,
+      agreed,
       open: ["pro", "scale"],
       openYearly,
       subscription: pays ? { canManage: true, cancelled: false } : null,
@@ -105,4 +107,12 @@ test("somebody who pays has Polar's page and no yearly button, and is told how t
   const unsold = await tab({ planId: "pro", openYearly: [], pays: true });
   assert.match(unsold.words, /where you change the plan\s*\. It counts from that moment, and Polar settles the difference at once\./);
   assert.doesNotMatch(unsold.words, /yearly/);
+});
+
+test("a company with limits of its own is told who changes them, and has nothing to press", async () => {
+  const { buttons, words } = await tab({ planId: "agreed_ws_1", openYearly: ["pro", "scale"], agreed: true });
+  assert.deepEqual(buttons, []);
+  assert.match(words, /These are the limits your company agreed with us in writing\. To change them, write to us\s*\./);
+  assert.doesNotMatch(words, /change plan|Upgrade/);
+  assert.doesNotMatch((await tab({ openYearly: [] })).words, /in writing/);
 });

@@ -6,7 +6,7 @@ import { appHref } from "@/lib/app-href";
 import { CONTACT_EMAIL } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
-import { COMPANY_FROM_USD, HOSTED_PLANS, shortNumber, yearlyPrice, type PlanNumbers } from "@/lib/plans";
+import { COMPANY_FIXES, COMPANY_FROM_USD, HOSTED_PLANS, shortNumber, yearlyPrice, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
 
@@ -53,6 +53,8 @@ const rows: [string, ...(number | string)[]][] = [
 const COMPANY = [
   "More events and metric series than Scale",
   `Data kept for longer than ${scale.retentionDays} days`,
+  "Single sign-on through your own provider, with OpenID Connect",
+  `${COMPANY_FIXES} fixes a month, prepared by Horus`,
   "A commercial licence, if you run obstack yourself",
 ];
 
@@ -212,7 +214,15 @@ export default function PricingPage() {
               </p>
               <p className="mt-3">
                 For companies that need more than Scale, or a licence other than the AGPL. Tell us what you send, and we
-                agree the limits and the price with you in writing.
+                agree the limits and the price with you in writing. How{" "}
+                <Link href="/docs/single-sign-on" className={LINK}>
+                  single sign-on
+                </Link>{" "}
+                and{" "}
+                <Link href="/docs/horus" className={LINK}>
+                  Horus
+                </Link>{" "}
+                work is in the docs.
               </p>
             </div>
             <div className="flex flex-col">
@@ -237,10 +247,9 @@ export default function PricingPage() {
           </div>
           {/* None of these can be promised today, and somebody who needs one has to know before they write. */}
           <p className="mt-5 border-t border-line pt-4 text-[13.5px]">
-            <strong className="font-semibold text-ink">Not ready yet:</strong> single sign-on, an uptime guarantee, fixed
-            support times, and fixes that <Link href="/docs/horus" className={LINK}>Horus</Link> prepares in every
-            workspace. They are not part of the price today. If you need one of them, tell us: it helps us decide what
-            comes next.
+            <strong className="font-semibold text-ink">Not ready yet:</strong> an uptime guarantee and fixed support
+            times. They are not part of the price today. If you need one of them, tell us: it helps us decide what comes
+            next.
           </p>
         </section>
 
@@ -360,7 +369,7 @@ export default function PricingPage() {
             where you put it.
           </Question>
           <Question q="What is missing?">
-            There is no single sign-on and there are no evaluations of your agents&apos; answers. There is also no password
+            There are no evaluations of your agents&apos; answers, and only the plan for companies has single sign-on. There is also no password
             reset by email, and nobody can reset a password for you, so keep yours in a password manager. On the hosted
             version, obstack&apos;s own agent answers no questions yet, because no AI model is connected. Read{" "}
             <Link href="/docs/what-obstack-does-not-do" className={LINK}>

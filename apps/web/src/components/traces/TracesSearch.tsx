@@ -4,14 +4,15 @@ import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { fmtCost, fmtMs, fmtTokens, timeAgo } from "@/lib/format";
+import { fmtCost, fmtMs, fmtTokens, when } from "@/lib/format";
 import { costCell, withUnknown } from "@/lib/llm-labels";
+import { lookBackMs, lookBackWords, type LookBack } from "@/lib/look-back";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
+import { EmptyList, KeepsLess, RangeOptions, SearchesLess } from "@/components/ui/LookBack";
 import { AddAttributeFilter, AttributeFilters } from "@/components/traces/AttributeFilters";
 import { useAttributeNames } from "@/components/ui/AttributeNames";
 import {
-  TRACE_RANGE_HOURS,
   TRACE_STATUSES,
   onlyTraceRange,
   parseTracesUrl,
@@ -66,6 +67,10 @@ export function TracesSearch({
   nowMs,
   pageCount,
   filters,
+  ranges,
+  longest,
+  asked,
+  stopped,
 }: {
   traces: Trace[];
   total: number;
@@ -73,7 +78,18 @@ export function TracesSearch({
   nowMs: number;
   pageCount: number;
   filters: TracesFilters;
+  /** what the workspace keeps: the ranges to choose from */
+  ranges: LookBack[];
+  /** the longest of them that this search reads whole; these rows are never from further back */
+  longest: LookBack;
+  /** the range in the address */
+  asked: LookBack;
+  /** the search took too long, so nobody knows what matches */
+  stopped: boolean;
 }) {
+  // The APPLIED bound, not a fixed string and not the pending one: these rows and this
+  // total came from it (D50).
+  const searched = lookBackMs(filters.range) > lookBackMs(longest) ? longest : filters.range;
   const router = useRouter();
   const [edited, setEdited] = useState<TracesFilters>(filters);
   const { names, ask } = useAttributeNames(edited.range);
@@ -97,11 +113,8 @@ export function TracesSearch({
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Traces</h1>
-        {/* The APPLIED bound, not a fixed string and not the pending one: these
-            rows and this total came from the URL's range (D50), so the label
-            reads `filters`, which changes only when the list does. */}
         <span className="font-mono text-[11px] text-faint">
-          last {filters.range} · {traces.length} of {total} traces
+          last {lookBackWords(searched)} · {stopped ? "stopped" : `${traces.length} of ${total} traces`}
         </span>
       </div>
 
@@ -185,11 +198,7 @@ export function TracesSearch({
           aria-label="Time range filter"
           className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
         >
-          {Object.keys(TRACE_RANGE_HOURS).map((r) => (
-            <option key={r} value={r}>
-              last {r}
-            </option>
-          ))}
+          <RangeOptions ranges={ranges} />
         </select>
         {/* A new row is empty and asks nothing yet, so it leaves the page where it is. */}
         <AddAttributeFilter
@@ -201,7 +210,8 @@ export function TracesSearch({
         <SavedViewsMenu
           surface="traces"
           filters={tracesViewFilters(edited)}
-          onApply={(view) => setEdited(parseTracesUrl(view))}
+          // By its address, so that the page cuts a range the plan no longer keeps, and says so.
+          onApply={(view) => router.replace(tracesHref(tracesSearchString(parseTracesUrl(view))), { scroll: false })}
         />
         <AttributeFilters
           filters={edited.attributes}
@@ -210,6 +220,9 @@ export function TracesSearch({
           onChange={(attributes) => update({ attributes })}
         />
       </div>
+
+      <KeepsLess asked={asked} kept={ranges[ranges.length - 1]} />
+      <SearchesLess range={filters.range} searched={searched} />
 
       {/* results */}
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
@@ -229,20 +242,21 @@ export function TracesSearch({
             {traces.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-3 py-10 text-center text-[13px] text-faint">
-                  {!onlyTraceRange(filters) ? (
-                    "No traces match these filters. Clear a filter or widen the time range."
-                  ) : (
-                    <>
-                      No traces in the last {filters.range}. Choose another time range, or{" "}
-                      <Link
-                        href="/app/onboarding"
-                        className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
-                      >
-                        connect an app
-                      </Link>
-                      .
-                    </>
-                  )}
+                  {/* On a phone the table is wider than the screen, and the way out has to be on it. */}
+                  <div className="max-md:w-[calc(100vw-66px)]">
+                    <EmptyList
+                      what="traces"
+                      stopped={stopped}
+                      period={`in the last ${lookBackWords(searched)}`}
+                      filtered={!onlyTraceRange(filters)}
+                      further={
+                        searched === longest
+                          ? null
+                          : { range: longest, href: tracesHref(tracesSearchString({ ...filters, range: longest, page: 1 })) }
+                      }
+                      connect={{ label: "connect an app", href: "/app/onboarding" }}
+                    />
+                  </div>
                 </td>
               </tr>
             )}
@@ -290,7 +304,7 @@ export function TracesSearch({
                   {t.models.length ? t.models[t.models.length - 1] : "—"}
                 </td>
                 <td className="py-2 pr-3 text-right font-mono text-[11px] text-faint">
-                  {timeAgo(t.startedAt, nowMs)}
+                  {when(t.startedAt, nowMs)}
                 </td>
               </tr>
             ))}

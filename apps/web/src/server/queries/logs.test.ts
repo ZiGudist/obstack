@@ -18,15 +18,15 @@ const WITH_SERVERS = [
   { ...SOURCES[1], host: "web-1" },
   { ...SOURCES[2], host: "web-2" },
 ];
-const EVERY = { services: ["cart", "nginx", "sshd"], pods: ["cart-1"] };
+const EVERY = { namespaces: ["shop"], services: ["cart", "nginx", "sshd"], pods: ["cart-1"] };
 
 /** A store that answers every read at once, except the one that lists the servers: that ends as `servers` does. */
-function store(workspaceId: string, servers: () => Promise<object[]>) {
+function store(workspaceId: string, servers: () => Promise<object[]>, options: () => object[] = () => SOURCES, lines: object[] = []) {
   const reads: { servers: boolean; seconds?: number }[] = [];
   const queryRows = async (sql: string, _params?: unknown, seconds?: number) => {
     const list = sql.includes("SELECT DISTINCT");
     if (list) reads.push({ servers: sql.includes("host.name"), seconds });
-    return !list ? [] : sql.includes("host.name") ? servers() : SOURCES;
+    return !list ? lines : sql.includes("host.name") ? servers() : options();
   };
   return { ch: { workspaceId, queryRows } as unknown as ScopedClickHouse, reads, listed: () => reads.filter((r) => r.servers).length };
 }
@@ -40,11 +40,12 @@ test("the lines and the other filters do not wait for the servers", async () => 
   const { ch, reads } = store("ws_wait", () => new Promise((yes) => (list = yes)));
   const found = await atOnce(queryLogSearch(ch, { host: "web-1" }));
   assert.deepEqual([found.logs, found.namespaces, found.services, found.pods], [[], ["shop"], EVERY.services, EVERY.pods]);
+  assert.equal(found.namesCut, undefined);
   assert.equal(found.servers, undefined, "nothing is known of the servers yet, and that is not the same as none");
-  assert.deepEqual(reads, [{ servers: false, seconds: undefined }, { servers: true, seconds: 5 }], "the servers are read after the rest, with a limit");
+  assert.deepEqual(reads, [{ servers: false, seconds: 1 }, { servers: true, seconds: 5 }], "the servers are read after the rest, and both have a limit");
 
   list(WITH_SERVERS);
-  assert.deepEqual(await found.late, { hosts: ["web-1", "web-2"], services: ["nginx"], pods: [] });
+  assert.deepEqual(await found.late, { hosts: ["web-1", "web-2"], namespaces: ["shop"], services: ["nginx"], pods: [] });
 });
 
 test("a filter change joins the read of the servers that is under way, and then has them at once", async () => {
@@ -55,16 +56,16 @@ test("a filter change joins the read of the servers that is under way, and then 
   assert.equal(listed(), 1, "one read for both");
   list(WITH_SERVERS);
   assert.deepEqual(await first.late, { hosts: ["web-1", "web-2"], ...EVERY });
-  assert.deepEqual(await second.late, { hosts: ["web-1", "web-2"], services: ["sshd"], pods: [] });
+  assert.deepEqual(await second.late, { hosts: ["web-1", "web-2"], namespaces: ["shop"], services: ["sshd"], pods: [] });
 
   const third = await queryLogSearch(ch, { host: "web-1" });
-  assert.deepEqual([third.servers, third.late], [{ hosts: ["web-1", "web-2"], services: ["nginx"], pods: [] }, undefined]);
+  assert.deepEqual([third.servers, third.late], [{ hosts: ["web-1", "web-2"], namespaces: ["shop"], services: ["nginx"], pods: [] }, undefined]);
   assert.equal(listed(), 1);
   // Another window can have other servers, and so has another workspace.
   await queryLogSearch(ch, { rangeMs: 3_600_000 });
   assert.equal(listed(), 2);
   const other = store("ws_join_b", async () => []);
-  assert.deepEqual(await (await queryLogSearch(other.ch, {})).late, { hosts: [], services: [], pods: [] });
+  assert.deepEqual(await (await queryLogSearch(other.ch, {})).late, { hosts: [], namespaces: [], services: [], pods: [] });
   assert.equal(other.listed(), 1);
 });
 
@@ -76,6 +77,17 @@ test("servers that took too long are null, and are not read again with the next 
   const next = await queryLogSearch(ch, { host: "web-1", service: "nginx" });
   assert.deepEqual([next.servers, next.late, next.services, next.pods], [null, undefined, EVERY.services, EVERY.pods]);
   assert.equal(listed(), 1);
+});
+
+test("names that took too long are those of the lines, until the servers' read has all of them", async () => {
+  const line = { at_ns: "1", trace_id: "", severity_rank: 2, body: "GET /", host: "web-1", print: "0", ...SOURCES[1] };
+  const stopped = () => {
+    throw new ReadTimeout("stopped");
+  };
+  const { ch } = store("ws_long", async () => WITH_SERVERS, stopped, [line]);
+  const found = await queryLogSearch(ch, {});
+  assert.deepEqual([found.logs.length, found.namespaces, found.services, found.pods, found.namesCut], [1, [], ["nginx"], [], true]);
+  assert.deepEqual(await found.late, { hosts: ["web-1", "web-2"], ...EVERY });
 });
 
 test("the older lines are read alone: not the servers again, and not the other filters", async () => {

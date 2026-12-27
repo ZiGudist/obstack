@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { appHost } from "@/lib/app-href";
-import { getAuth } from "@/server/auth";
 import { dataMode } from "@/server/data";
 import {
   findJoinedOrgName,
@@ -13,6 +12,8 @@ import {
   type InviteForRecipient,
 } from "@/server/invites";
 import { queryRows } from "@/server/postgres";
+import { getSignedIn } from "@/server/session";
+import { ssoOn } from "@/server/sso/switch";
 import { acceptInvitation } from "./actions";
 import { INVITE_ERRORS, inviteErrorCode, inviteErrorMessage } from "./errors";
 
@@ -72,6 +73,12 @@ function SignInPrompt() {
         Sign in, then reopen your invite link. The link works only for an account with the email
         address it was sent to.
       </p>
+      {ssoOn() && (
+        <p className={BODY}>
+          If your company has its own sign-in here, choose &ldquo;Sign in with your company&rdquo;.
+          You then join by signing in, and don&rsquo;t need this link again.
+        </p>
+      )}
       <p className="mt-6 flex gap-4 text-[13.5px] text-mid">
         <Link href="/login" className={LINK}>
           Sign in
@@ -185,7 +192,7 @@ export default async function InvitePage({
   // vocabulary, not a message channel.
   const message = inviteErrorMessage((await searchParams).error);
   const requestHeaders = await headers();
-  const session = await getAuth().api.getSession({ headers: requestHeaders });
+  const session = await getSignedIn(requestHeaders);
   if (!session) return <SignInPrompt />;
 
   // An id that is not an id never reaches Postgres or the library (D68). It gets

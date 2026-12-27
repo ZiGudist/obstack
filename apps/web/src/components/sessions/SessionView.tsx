@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { missing } from "@/components/costs/CostsLive";
-import { asMinute, fmtMs } from "@/lib/format";
+import { asMinute, fmtMs, when } from "@/lib/format";
 import { costCell, knownCost, withUnknown } from "@/lib/llm-labels";
 import {
   RANGE_WORDS,
@@ -16,7 +16,7 @@ import {
   type Turn,
   type TurnText,
 } from "@/lib/sessions-types";
-import { BOX, LINK, Ranges, when } from "./SessionsView";
+import { BOX, LINK, Ranges } from "./SessionsView";
 
 /** The page of one session around what is read about it (`children`). */
 export function SessionFrame({ id, range, children }: { id: string; range: SessionRange; children: ReactNode }) {

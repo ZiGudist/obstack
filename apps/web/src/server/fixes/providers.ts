@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import type { FixAllowance, FixerState } from "@/lib/fix-types";
 import { codeHost, fixAgent } from "@/ee/fixes";
 import { forWorkspace } from "@/server/clickhouse";
@@ -27,6 +28,8 @@ export interface Deps extends Providers {
     gather: typeof gatherEvidence;
     stillHappening: typeof stillHappening;
   };
+  /** Told of work that goes on after the answer. Without it nobody waits for that work, which is right where no request is answered. */
+  goOn?: (work: Promise<unknown>) => void;
 }
 
 /**
@@ -47,6 +50,17 @@ export function realDeps(): Deps {
     ...providers(),
     problems: { context: fixContext, read: readProblems, find: findProblem, decide, gather: gatherEvidence, stillHappening },
   };
+}
+
+/**
+ * The same for whoever answers a request. Vercel freezes a server when it has answered, and what
+ * was still going on would stand still until the next request, if one comes. `after` makes it
+ * wait, up to the `maxDuration` of the route.
+ */
+export function requestDeps(): Deps {
+  const goOn = (work: Promise<unknown>) =>
+    after(() => work.catch((error) => console.error("[fixes] what went on after an answer failed:", error)));
+  return { ...realDeps(), goOn };
 }
 
 /** Whether work costs one of the month's fixes. The stand-ins do not. */

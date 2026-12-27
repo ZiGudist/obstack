@@ -9,7 +9,7 @@ import { LEFT, LEFT_OPTIONS, leftNow } from "@/server/fixes/connect";
 import { isUsableName } from "@/server/fixes/environments";
 import * as lifecycle from "@/server/fixes/lifecycle";
 import { isFixId, loadFixPage } from "@/server/fixes/page-data";
-import { providers } from "@/server/fixes/providers";
+import { providers, requestDeps } from "@/server/fixes/providers";
 import { openChoice, signState } from "@/server/fixes/seal";
 import * as store from "@/server/fixes/store";
 import { FixRefusal } from "@/server/fixes/types";
@@ -116,7 +116,7 @@ export async function chooseGitHub(token: string, installationId: string): Promi
 export async function disconnectGitHub(connectionId: string): Promise<ActionResult> {
   return acting(async (session) => {
     if (!isId(connectionId)) throw new FixRefusal("This connection does not exist.");
-    await lifecycle.disconnect(session, connectionId);
+    await lifecycle.disconnect(session, connectionId, requestDeps());
   });
 }
 
@@ -157,7 +157,7 @@ export async function declineFix(id: string): Promise<ActionResult> {
 }
 
 export async function stopFix(id: string): Promise<ActionResult> {
-  return acting((session) => lifecycle.stop(session, fixId(id)));
+  return acting((session) => lifecycle.stop(session, fixId(id), requestDeps()));
 }
 
 export async function openPullRequest(id: string): Promise<ActionResult> {
@@ -170,6 +170,7 @@ export async function loadFix(id: string): Promise<FixPage | null> {
   const session = await getSessionContext();
   if (!session) return null;
   // A page sends its calls one after the other, so a slow one would hold up a click on Stop.
-  await lifecycle.within(8_000, lifecycle.moveOn(session.workspaceId, id)).catch((error) => console.error("[fixes] a request could not be moved on:", error));
+  const deps = requestDeps();
+  await lifecycle.within(8_000, lifecycle.moveOn(session.workspaceId, id, deps), deps.goOn).catch((error) => console.error("[fixes] a request could not be moved on:", error));
   return loadFixPage(session, id);
 }

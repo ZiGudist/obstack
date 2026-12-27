@@ -63,14 +63,20 @@ function sentenceOf(error: unknown, otherwise: string): string {
 
 const isMine = (held: RequestRow | null, row: RequestRow): held is RequestRow => held !== null && held.status === row.status && held.lease === row.lease;
 
-/** Waits for something at most this long. It goes on all the same. False when it was not done in time. */
-export async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
+/**
+ * Waits for something at most this long. It goes on all the same, and `goOn` is told of it then:
+ * a host that freezes a server after its answer has to be asked to wait. False when it was not
+ * done in time.
+ */
+export async function within(ms: number, work: Promise<unknown>, goOn?: Deps["goOn"]): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), ms);
   });
   try {
-    return await Promise.race([work.then(() => true), late]);
+    const inTime = await Promise.race([work.then(() => true), late]);
+    if (!inTime) goOn?.(work);
+    return inTime;
   } finally {
     clearTimeout(timer);
   }
@@ -522,7 +528,7 @@ export async function stop(session: SessionContext, id: string, deps: Deps = rea
     await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped Horus." : "Put the change aside." }, query);
   });
   // An agent can take half a minute to come to rest. The person need not wait for that: what is not done by then, the scheduler finishes.
-  await within(5_000, cleanUp(workspaceId, id, deps)).catch((error) => log("what a run left could not be read", error));
+  await within(5_000, cleanUp(workspaceId, id, deps), deps.goOn).catch((error) => log("what a run left could not be read", error));
 }
 
 /** The agents that read through a connection are stopped with it: their keys came from it. */
@@ -747,7 +753,7 @@ async function expire(workspaceId: string, id: string): Promise<void> {
 type Report<Part extends string> = Record<Part | "failed", number>;
 
 /** How one turn does its parts: nothing begins after its share of the time, and what throws is counted, logged and left to the next turn. */
-function turnWith<Part extends string>(report: Report<Part>, budgetMs: number) {
+function turnWith<Part extends string>(report: Report<Part>, budgetMs: number, goOn: Deps["goOn"]) {
   const began = Date.now();
   const inTime = (share: number) => Date.now() - began < budgetMs * share;
   const failed = (what: string, error: unknown) => {
@@ -777,7 +783,7 @@ function turnWith<Part extends string>(report: Report<Part>, budgetMs: number) {
         return [];
       }),
     async finish(turn: Promise<void>): Promise<void> {
-      if (!(await within(budgetMs * 1.15, turn))) console.warn("[fixes] a turn ran out of time, and the next one goes on from there");
+      if (!(await within(budgetMs * 1.15, turn, goOn))) console.warn("[fixes] a turn ran out of time, and the next one goes on from there");
     },
   };
 }
@@ -792,7 +798,7 @@ export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched">;
  */
 export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<TickReport> {
   const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, failed: 0 };
-  const { inTime, each, listed, finish } = turnWith(report, budgetMs);
+  const { inTime, each, listed, finish } = turnWith(report, budgetMs, deps.goOn);
   const turn = async () => {
     await each(await listed(store.requestsToMove(200, among, queryRows)), 0.6, "moved", ({ workspaceId, id }) => moveOn(workspaceId, id, deps));
     await each(await listed(store.runsToCleanUp(50, among, queryRows)), 0.7, "cleaned", ({ workspaceId, id, old }) => cleanUp(workspaceId, id, deps, old));
@@ -827,7 +833,7 @@ export type WindDownReport = Report<"stopped" | "cleaned">;
  */
 export async function windDown(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<WindDownReport> {
   const report: WindDownReport = { stopped: 0, cleaned: 0, failed: 0 };
-  const { each, listed, finish } = turnWith(report, budgetMs);
+  const { each, listed, finish } = turnWith(report, budgetMs, deps.goOn);
   const turn = async () => {
     await listed(store.emptyOldEvidence(queryRows).then(() => []));
     await each(await listed(store.requestsAtWork(200, among, queryRows)), 0.7, "stopped", async ({ workspaceId, id }) => {

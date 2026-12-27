@@ -22,6 +22,8 @@ process.env.OBSTACK_BILLING_MODE = "polar-sandbox";
 
 let session: SessionContext | null = null;
 let cookie = "";
+/** What the host was asked to wait for after an answer. */
+const afterwards: (() => Promise<unknown>)[] = [];
 const seenNames: { fail: boolean } = { fail: false };
 type Load = (request: string, ...rest: unknown[]) => unknown;
 const loader = Module as unknown as { _load: Load };
@@ -32,7 +34,12 @@ loader._load = function (request, ...rest) {
   const real = load.call(this, request, ...rest) as Record<string, unknown>;
   if (request === "@/server/session") return { ...real, getSessionContext: async () => session };
   if (request === "next/headers") return { ...real, cookies: async () => ({ set: (name: string, value: string) => void (cookie = `${name}=${value}`) }) };
-  if (request === "next/server") return { ...real, connection: async () => undefined };
+  if (request === "next/server") return { ...real, connection: async () => undefined, after: (task: () => Promise<unknown>) => void afterwards.push(task) };
+  // A turn takes every workspace there is, and other tests have theirs in the same database.
+  if (request === "@/server/fixes/lifecycle" && (rest[0] as { filename: string }).filename.endsWith("/tick/route.ts")) {
+    const { tick } = real as typeof import("@/server/fixes/lifecycle");
+    return { ...real, tick: (deps?: Parameters<typeof tick>[0]) => tick(deps, undefined, [session!.workspaceId]) };
+  }
   // A day of spans is another test's subject (`server/fixes/environments`).
   if (request === "./environments") {
     return {
@@ -209,6 +216,70 @@ test("the list has no repository that whoever connected cannot write to", { skip
       assert.deepEqual(fakeCodeHost.calls.at(-1), { method: "repositories", args: ["1001", "7"] });
     } finally {
       fakeCodeHost.lost.clear();
+    }
+  }),
+);
+
+test("what goes on after an answer is waited for: on the page, after a stop and in the scheduler's turn", { skip }, () =>
+  withPlaces(async (a) => {
+    const { setTimeout: later } = globalThis;
+    const WAITS = [5_000, 8_000, 230_000];
+    let release: () => void = () => {};
+    const { before: usual } = fakeFixAgent;
+    /** The agent's host answers only when it is let, and until then the waiting is over at once. */
+    const hold = (held: string) => {
+      globalThis.setTimeout = ((work: () => void, ms = 0) => later(work, WAITS.includes(Math.round(ms)) ? 20 : ms)) as typeof globalThis.setTimeout;
+      const free = new Promise<void>((resolve) => (release = resolve));
+      fakeFixAgent.before = (method) => (method === held ? free : undefined);
+    };
+    const rowOf = async (id: string) => (await store.readRequest(a.workspaceId, id, queryRows))!;
+    try {
+      session = a.owner;
+      await store.addConnection({ workspaceId: a.workspaceId, installationId: "1001", account: "demo", hostUserId: "7", connectedBy: a.owner.userId }, queryRows);
+      const [{ id: connectionId }] = await store.listConnections(a.workspaceId, queryRows);
+      const working = async () => {
+        const id = await openOne(a);
+        assert.deepEqual(await actions.approveFix(id, { connectionId, repositoryId: "101" }), { ok: true });
+        return id;
+      };
+      /** Lets it finish, looks at what came of it, and makes room for the next request. */
+      const goesOn = async (id: string, status: string) => {
+        assert.equal(afterwards.length, 1, "the host was asked to wait");
+        release();
+        await afterwards.pop()!();
+        globalThis.setTimeout = later;
+        const row = await rowOf(id);
+        assert.deepEqual([row.status, row.runRef], [status, null]);
+        fakeFixAgent.before = usual;
+        if (status === "ready") assert.deepEqual(await actions.stopFix(id), { ok: true });
+      };
+
+      const seen = await working();
+      hold("progress");
+      assert.equal((await actions.loadFix(seen))!.request.status, "working");
+      await goesOn(seen, "ready");
+
+      const stopped = await working();
+      hold("stop");
+      assert.deepEqual(await actions.stopFix(stopped), { ok: true });
+      assert.ok((await rowOf(stopped)).runRef, "its run is still to be ended");
+      await goesOn(stopped, "stopped");
+
+      const turned = await working();
+      hold("progress");
+      const answer = await ticks.GET(new Request("https://app.example.test/api/fixes/tick", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));
+      assert.equal(answer.status, 200);
+      assert.equal((await rowOf(turned)).status, "working");
+      await goesOn(turned, "ready");
+
+      const quick = await working();
+      assert.equal((await actions.loadFix(quick))!.request.status, "ready");
+      assert.equal(afterwards.length, 0, "what is done in time needs nobody to wait");
+    } finally {
+      release();
+      fakeFixAgent.before = usual;
+      globalThis.setTimeout = later;
+      afterwards.length = 0;
     }
   }),
 );

@@ -927,6 +927,10 @@ test("a refused change goes with the evidence, and one that was ready stays", { 
     assert.equal((await rowOf(bad)).result, null);
     assert.match((await load(a, bad)).outcome, /refused it/, "that it was refused, and why, stays in the record");
     assert.ok((await load(a, good)).result?.patch);
+    // It says the word itself, and Postgres cannot take this JSON apart.
+    await change(good, `status = 'failed', result = '{"patch":"\\ud800 \\"refused\\": no"}'`);
+    await store.emptyOldEvidence(queryRows);
+    assert.ok((await load(a, good)).result?.patch, "the mark decides, and not how the request ended");
   }),
 );
 

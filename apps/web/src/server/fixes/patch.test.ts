@@ -366,8 +366,8 @@ test("other secrets in the lines that were there before are hidden, each with it
 });
 
 test("the code of a refused change is kept without what could be a secret in it", () => {
-  const ci = newFile(".github/workflows/ci.yml", "+on: push\n+# ask ann@corp.io\n", 2);
-  assert.deepEqual(refusedPatch(ci), { patch: ci.replace("ann@corp.io", "[hidden: email]"), files: [{ path: ".github/workflows/ci.yml", change: "added", added: 2, removed: 0 }] });
+  const ci = newFile(".github/workflows/ci.yml", "+on: push\n+# ask ann@example.com\n", 2);
+  assert.deepEqual(refusedPatch(ci), { patch: ci.replace("ann@example.com", "[hidden: email]"), files: [{ path: ".github/workflows/ci.yml", change: "added", added: 2, removed: 0 }] });
 
   // In two parts, so that nothing which scans this repository takes it for a real one.
   const token = `${"AKIA"}${"Q3EGRZ7XWV2NTMKP"}`;

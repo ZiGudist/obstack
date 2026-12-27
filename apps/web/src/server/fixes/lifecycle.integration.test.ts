@@ -1380,7 +1380,9 @@ test("a turn ends in time, whatever does not answer", { skip }, approved(async (
   assert.ok(Date.now() - began < 1_500);
   go();
   world.agent.before = () => undefined;
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // Nobody awaits it any more, and a busy computer takes its time.
+  const until = Date.now() + 10_000;
+  while ((await load(a, id)).status === "working" && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal((await load(a, id)).status, "ready", "what was going goes on");
 }));
 

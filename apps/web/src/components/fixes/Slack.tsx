@@ -88,7 +88,8 @@ export function Slack({
         <>
           <p className={`${TEXT} mt-2`}>
             A message says what the request is called, how often the problem was seen, in which service and environment, and what became of it, with links. A thread also names the
-            repository and the ticket. obstack sends no log lines, code or names of people, and it can&apos;t read your messages. Everybody in the channel sees what Horus posts.
+            repository, the ticket and the Slack account that answered there. obstack sends no log lines and no code, and it can&apos;t read your messages. Everybody in the channel
+            sees what Horus posts.
           </p>
           <p className={`${TEXT} mt-2`}>
             Only an owner who has linked their Slack account can answer there. Reading the change and opening the pull request stay here. Slack may ask one of your admins to approve this.

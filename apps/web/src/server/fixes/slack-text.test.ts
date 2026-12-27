@@ -71,9 +71,9 @@ const count = (text: string, sign: string) => text.split(sign).length - 1;
 
 test("a waiting request says what was seen, and asks where a yes can start something", () => {
   assert.deepEqual(messageOf(SHOWN, URL_OF_IT), {
-    text: "Horus saw a problem. Should it prepare a fix? TypeError: Cannot read properties of undefined (reading 'cents')",
+    text: "New problem. Should Horus prepare a fix? TypeError: Cannot read properties of undefined (reading 'cents')",
     blocks: [
-      { type: "section", block_id: "state", text: { type: "mrkdwn", text: "*Horus saw a problem. Should it prepare a fix?*", verbatim: true } },
+      { type: "section", block_id: "state", text: { type: "mrkdwn", text: "*New problem. Should Horus prepare a fix?*", verbatim: true } },
       { type: "section", block_id: "title", text: { type: "plain_text", text: SHOWN.title, emoji: false } },
       { type: "section", block_id: "seen", text: { type: "plain_text", text: "In shop, production. Seen 1,234 times in 24 hours, first seen 2026-12-27 09:12 UTC.", emoji: false } },
       { type: "section", block_id: "standing", text: { type: "mrkdwn", text: "An owner of the workspace answers.", verbatim: true } },
@@ -112,7 +112,7 @@ test("buttons that answer are there only while there is something to answer, and
 test("each state has a headline and says where it stands", () => {
   const said = (over: Partial<Shown>) => read(messageOf({ ...SHOWN, ...LATER, ...over }, URL_OF_IT)).split("\n").slice(1).join("\n");
   const pull = "<https://github.com/demo/shop/pull/12|Pull request #12>";
-  assert.equal(said({ status: "waiting" }), `*Horus saw a problem*\n<${URL_OF_IT}|The request> shows what Horus saw.`);
+  assert.equal(said({ status: "waiting" }), `*New problem*\n<${URL_OF_IT}|The request> shows what Horus saw.`);
   assert.equal(said({ status: "working" }), "*Horus is working on it*\n<@U0OWNER> said yes, in demo/shop. Horus is working on it.");
   assert.equal(said({ status: "working", answeredBy: "" }), "*Horus is working on it*\nAn owner said yes, in demo/shop. Horus is working on it.");
   assert.equal(said({ status: "ready" }), `*A change is ready to read*\nThe change is ready to read. <${URL_OF_IT}|Read it in obstack>. An owner opens the pull request there.`);

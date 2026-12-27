@@ -112,7 +112,7 @@ test("each request that Horus opens is one message, urgent or not, in the same t
   const report = await turn(stage);
   assert.deepEqual([report.watched, report.posted, report.failed], [1, 1, 0]);
   const messages = slack.messagesIn("C0HORUS");
-  assert.deepEqual(messages.map(({ text }) => text).toSorted(), ["Horus saw a problem. Should it prepare a fix? Slow query", "Horus saw a problem. Should it prepare a fix? TypeError: x is null"]);
+  assert.deepEqual(messages.map(({ text }) => text).toSorted(), ["New problem. Should Horus prepare a fix? Slow query", "New problem. Should Horus prepare a fix? TypeError: x is null"]);
   for (const message of messages) {
     assert.deepEqual(buttons(message), [YES, NO, OPEN]);
     assert.deepEqual(slack.linesUnder(message.ts), []);
@@ -160,7 +160,7 @@ test("only what is opened after the connection is posted, and after another chan
   await open(a, world, { title: "New" });
   await lifecycle.decline(a.owner, first, world);
   await tell(stage);
-  assert.deepEqual(slack.messagesIn("C0OTHER").map(({ text }) => text), ["Horus saw a problem. Should it prepare a fix? New"]);
+  assert.deepEqual(slack.messagesIn("C0OTHER").map(({ text }) => text), ["New problem. Should Horus prepare a fix? New"]);
   assert.equal(state(slack.messagesIn("C0HORUS")[0]), "*An owner said no*", "the old one is still kept up to date");
 }));
 
@@ -170,7 +170,7 @@ test("where Horus can't prepare a fix the message asks nothing, and asks again w
   await open(a, world);
   await tell(stage);
   const message = () => slack.messagesIn("C0HORUS")[0];
-  assert.deepEqual([buttons(message()), state(message()), asked(slack, "rewrite").length], [[OPEN], "*Horus saw a problem*", 0]);
+  assert.deepEqual([buttons(message()), state(message()), asked(slack, "rewrite").length], [[OPEN], "*New problem*", 0]);
   await queryRows(`UPDATE fix_allowances SET monthly = 5 WHERE workspace_id = $1`, [a.workspaceId]);
   await tell(stage);
   assert.deepEqual(buttons(message()), [YES, NO, OPEN]);
@@ -352,7 +352,7 @@ test("a key that Slack refuses breaks the connection, and connecting again goes 
   assert.equal(slack.calls.length, calls);
   await join(a, world);
   await tell(stage);
-  assert.deepEqual(slack.messagesIn("C0HORUS").map(state), ["*An owner said no*", "*Horus saw a problem. Should it prepare a fix?*"]);
+  assert.deepEqual(slack.messagesIn("C0HORUS").map(state), ["*An owner said no*", "*New problem. Should Horus prepare a fix?*"]);
 }));
 
 test("a channel that Horus can't write in is a problem until somebody has it tried again", { skip }, staged(async (stage) => {
@@ -371,7 +371,7 @@ test("a channel that Horus can't write in is a problem until somebody has it tri
   await tryAgain(a.workspaceId, slack);
   assert.equal((await panel(a))?.problem, null);
   await tell(stage);
-  assert.deepEqual(slack.messagesIn("C0HORUS").map(({ text }) => text.slice(0, 24)), ["Horus is connected here.", "Horus saw a problem. Sho"]);
+  assert.deepEqual(slack.messagesIn("C0HORUS").map(({ text }) => text.slice(0, 24)), ["Horus is connected here.", "New problem. Should Horu"]);
 }));
 
 test("a channel from before that is closed is no problem of the one that is chosen now", { skip }, staged(async (stage) => {

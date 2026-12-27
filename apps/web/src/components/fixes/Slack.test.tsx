@@ -71,7 +71,7 @@ test("before connecting it says what goes to Slack, who can answer there and wha
   answers.connectSlack = { ok: true, url: "https://slack.example.test/authorize" };
   const { text, buttons, press } = show(null);
   for (const said of [
-    "in a Slack channel that you choose", "obstack sends no log lines, code or names of people, and it can't read your messages", "Everybody in the channel sees what Horus posts",
+    "in a Slack channel that you choose", "the ticket and the Slack account that answered there", "obstack sends no log lines and no code, and it can't read your messages", "Everybody in the channel sees what Horus posts",
     "Only an owner who has linked their Slack account can answer there", "Reading the change and opening the pull request stay here",
   ]) assert.ok(text.includes(said), said);
   assert.deepEqual(buttons, ["Connect Slack"]);

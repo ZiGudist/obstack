@@ -118,7 +118,8 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function headline({ status, verdict, asks }: Shown): string {
   if (status !== "waiting") return capital(stateInWords({ status, verdict }));
-  return asks ? "Horus saw a problem. Should it prepare a fix?" : "Horus saw a problem";
+  // Not "Horus saw": somebody in obstack can have asked for it. A phone shows the one without the question, because that is posted first.
+  return asks ? "New problem. Should Horus prepare a fix?" : "New problem";
 }
 
 /** What is to say about where it stands, beside the headline. */

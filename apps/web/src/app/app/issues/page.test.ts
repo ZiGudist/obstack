@@ -114,3 +114,13 @@ test("D423(b): an unnamed service renders the house absence glyph, not an empty 
     'IssuesLive must render issue.service with the "—" fallback for an empty service (D423(b))',
   );
 });
+
+test("both pages offer the new issue in Linear as a plain link, with this server's own address in it or none", () => {
+  const button = read("../../../components/issues/CreateInLinear.tsx");
+  assert.equal(button.includes('"use client"'), false, "a link needs no script");
+  assert.match(button, /rel="noopener noreferrer"/, "Linear is not told which page of obstack the person was on");
+  assert.match(PAGE, /<IssuesLive [^>]*app=\{appOrigin\(\)\} \/>/, "the address is the server's setting, never the request's");
+  assert.match(LIVE, /link: app\s*\?/);
+  assert.match(MOCK, /link: site \?/);
+  assert.match(MOCK, /sample: true/, "an issue made from the demo says that its error is made up");
+});

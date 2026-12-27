@@ -72,6 +72,7 @@ const RENDER_ORDER = [
   "2026-12-27-look-back",
   "2026-12-27-long-prompts-cost-more",
   "2026-12-27-llm-cost-calculator",
+  "2026-12-27-linear",
   "2026-12-27-horus-refused-changes",
   "2026-12-27-horus",
   "2026-12-27-find-traces-by-user",

@@ -3,6 +3,7 @@ import { SDK_INSTALL } from "@/components/onboarding/snippets";
 import { INTEGRATE_PATH } from "./agent-prompt";
 import { DISCORD_URL, GITHUB_URL } from "./community";
 import { legalPagesLive } from "./legal";
+import { PRICED_MODELS } from "./llm-prices";
 import { HOSTED_PLANS, yearlyPrice } from "./plans";
 import { siteOrigin } from "./site";
 
@@ -64,6 +65,11 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
       title: "Pricing",
       description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. Paid for a whole year it is $${yearlyPrice(HOSTED_PLANS.pro.priceUsd).toLocaleString("en-US")} and $${yearlyPrice(HOSTED_PLANS.scale.priceUsd).toLocaleString("en-US")}. What each includes, and what happens at a limit.`,
       path: "/pricing",
+    }),
+    link({
+      title: "LLM cost calculator",
+      description: `What a model call, a request, a day and a month cost, with the prices of models from ${PRICED_MODELS.map(({ name }) => name).join(", ")}.`,
+      path: "/llm-cost-calculator",
     }),
     link({ title: "Contact", description: "Questions, faults and security reports.", path: "/contact" }),
     link({ title: "Changelog", path: "/changelog" }),

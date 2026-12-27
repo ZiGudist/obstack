@@ -19,9 +19,9 @@ test("GitHub and Discord open in a new tab, each with a name a screen reader can
 });
 
 test("the header of every public page has them, and its footer leads to the price and the contact page", () => {
-  // `/pricing` and `/contact` share the last one.
+  // `/pricing`, `/llm-cost-calculator` and `/contact` share the last one.
   const frame = "../components/marketing/WebsitePage.tsx";
-  for (const page of ["pricing/page.tsx", "contact/page.tsx"]) {
+  for (const page of ["pricing/page.tsx", "llm-cost-calculator/page.tsx", "contact/page.tsx"]) {
     assert.match(readFileSync(path.join(app, page), "utf8"), /<WebsitePage>/, `${page} has another frame`);
   }
   for (const page of ["page.tsx", "changelog/page.tsx", "status/page.tsx", "docs/[[...slug]]/page.tsx", frame]) {

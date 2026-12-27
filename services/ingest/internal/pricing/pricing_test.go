@@ -1,8 +1,10 @@
 package pricing
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -764,6 +766,34 @@ func TestCostOfCacheWritesKeptForAnHour(t *testing.T) {
 	} {
 		if got := table.Cost(tc.model, "", Usage{Input: 1_000_000, CacheWrite: 1_000_000, CacheWrite1h: tc.hour}); !closeTo(got, tc.want) {
 			t.Errorf("%s, %d tokens for an hour: %v, want %v", tc.model, tc.hour, got, tc.want)
+		}
+	}
+}
+
+// The website's cost calculator gives the same costs, and reads the same file
+// (apps/web/src/lib/llm-cost.test.ts).
+func TestCalculatorFixtures(t *testing.T) {
+	raw, err := os.ReadFile("testdata/calculator-fixtures.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixtures struct {
+		Calls []struct {
+			Model                 string
+			Input, Cached, Output int64
+			USD                   float64
+		}
+	}
+	if err := json.Unmarshal(raw, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixtures.Calls) == 0 {
+		t.Fatal("the shared fixture has no calls")
+	}
+	for _, c := range fixtures.Calls {
+		got := Default.Cost(c.Model, "", Usage{Input: c.Input, CacheRead: c.Cached, Output: c.Output})
+		if got == 0 || !closeTo(got, c.USD) {
+			t.Errorf("%s: %v, and the fixture says %v", c.Model, got, c.USD)
 		}
 	}
 }

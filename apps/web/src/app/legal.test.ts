@@ -104,7 +104,7 @@ test("without an address, or on somebody's own install, nothing names them", asy
     const notFound = (error: { digest?: string }) => error.digest === "NEXT_HTTP_ERROR_FALLBACK;404";
     await assert.rejects(terms, notFound);
     await assert.rejects(privacy, notFound);
-    assert.deepEqual((await footer()).links, ["/pricing", "/contact"]);
+    assert.deepEqual((await footer()).links, ["/pricing", "/llm-cost-calculator", "/contact"]);
     for (const page of [await pricing(), await signup()]) {
       assert.doesNotMatch(page.words, /\bterms\b|privacy|refund|agree/i);
       assert.ok(!page.links.some((href) => /^\/(terms|privacy)/.test(href)));
@@ -118,7 +118,7 @@ test("without an address, or on somebody's own install, nothing names them", asy
 
 test("with an address, on our own app, everything leads to them", async () => {
   given(OURS, ADDRESS);
-  assert.deepEqual((await footer()).links, ["/pricing", "/contact", "/terms", "/privacy"]);
+  assert.deepEqual((await footer()).links, ["/pricing", "/llm-cost-calculator", "/contact", "/terms", "/privacy"]);
 
   const form = await signup();
   assert.match(form.words, /By creating a workspace you agree to the Terms\. The Privacy page says what we store\./);

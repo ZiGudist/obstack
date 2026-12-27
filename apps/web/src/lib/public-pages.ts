@@ -9,6 +9,7 @@ export function publicPaths(legal = legalPagesLive()): string[] {
   return [
     "/",
     "/pricing",
+    "/llm-cost-calculator",
     ...docsManifest.map((entry) => hrefFor("/docs", entry.slug)),
     "/changelog",
     "/status",

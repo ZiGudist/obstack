@@ -59,6 +59,8 @@ const actions = requireHere("./actions") as typeof import("./actions");
 const { loadFixesPage } = requireHere("@/server/fixes/page-data") as typeof import("@/server/fixes/page-data");
 const connected = requireHere("@/app/api/fixes/connected/route") as typeof import("@/app/api/fixes/connected/route");
 const { default: FixesPageRoute } = requireHere("@/app/app/horus/page") as { default: (props: object) => Promise<{ props: Record<"notice" | "choice", unknown> & { notice: string | null } }> };
+const linearBack = requireHere("@/app/api/linear/connected/route") as typeof import("@/app/api/linear/connected/route");
+const { fakeLinear } = requireHere("@/server/linear/fake") as typeof import("@/server/linear/fake");
 const ticks = requireHere("@/app/api/fixes/tick/route") as typeof import("@/app/api/fixes/tick/route");
 const { sealChoice } = requireHere("@/server/fixes/seal") as typeof import("@/server/fixes/seal");
 const store = requireHere("@/server/fixes/store") as typeof import("@/server/fixes/store");
@@ -173,6 +175,7 @@ test("an owner's actions are refused to a member, and all of them to somebody wh
     const owners = () => [
       actions.setWatching(true), actions.setChannel(null), actions.nameEnvironment("live", "production"), actions.connectGitHub(), actions.disconnectGitHub("git_1"),
       actions.installOnGitHub(), actions.chooseGitHub("x", "1001"),
+      actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.disconnectLinear(),
       actions.listRepositories(), actions.approveFix(id, { connectionId: "git_1", repositoryId: "101" }), actions.declineFix(id), actions.openPullRequest(id),
     ];
     session = a.member;
@@ -202,6 +205,54 @@ test("another workspace's owner reads and changes nothing", { skip }, () =>
     session = a.owner;
     assert.deepEqual(await actions.setChannel(a.workspaceId), { ok: true });
     assert.deepEqual((await loadFixesPage(a.owner)).channels, [{ id: a.workspaceId, name: "x" }]);
+  }),
+);
+
+/** From the button to Linear's page and back, as an owner's browser does it. */
+const connectLinear = async (place: Place): Promise<string> => {
+  session = place.owner;
+  const connect = await actions.connectLinear();
+  assert.ok(connect.ok);
+  return (await linearBack.GET(new Request(new URL(connect.url, "https://app.example.test")))).headers.get("location")!;
+};
+
+test("an owner connects Linear, chooses a team and disconnects it again, and the page gets no key", { skip }, () =>
+  withPlaces(async (a, b) => {
+    assert.deepEqual((await loadFixesPage(a.owner)).linear, { connection: null });
+    assert.match(await problemOf(as(a.owner, () => actions.listLinearTeams())), /not connected/);
+    assert.equal(await connectLinear(a), "/app/horus?linear=connected#linear");
+    const list = await actions.listLinearTeams();
+    assert.deepEqual(list.ok && list.teams.map(({ key }) => key), ["DES", "ENG"]);
+    for (const wrong of ["", "x", null, 7, ["x"], fakeLinear.workspaceNow.id] as never[]) assert.match(await problemOf(actions.chooseLinearTeam(wrong)), /can't see this team/);
+    assert.deepEqual(await actions.chooseLinearTeam(fakeLinear.teamsNow[1].id), { ok: true });
+
+    const page = await loadFixesPage(a.member);
+    assert.deepEqual({ ...page.linear!.connection, connectedAt: "" }, { workspace: "demo", team: fakeLinear.teamsNow[1], problem: null, isBroken: false, tellChannel: true, connectedAt: "" });
+    // The one thing here that names the connection at Linear is the team, which somebody has to choose.
+    assert.doesNotMatch(JSON.stringify(page), new RegExp(`fake_access|fake_refresh|v1\\.|${fakeLinear.workspaceNow.id}`));
+    assert.deepEqual((await loadFixesPage(b.owner)).linear, { connection: null }, "another workspace has none");
+    session = b.owner;
+    assert.match(await problemOf(actions.disconnectLinear()), /not connected/);
+
+    session = a.owner;
+    fakeLinear.live.clear();
+    assert.match(await problemOf(actions.listLinearTeams()), /doesn't accept the connection any more\. Connect it again/);
+    assert.equal((await loadFixesPage(a.owner)).linear!.connection!.isBroken, true);
+    assert.deepEqual(await actions.disconnectLinear(), { ok: true, confirmed: true });
+    assert.deepEqual((await loadFixesPage(a.owner)).linear, { connection: null });
+  }),
+);
+
+test("a server without the two settings has no Linear on its page and in no action", { skip }, () =>
+  withPlaces(async (a) => {
+    await connectLinear(a);
+    delete process.env.OBSTACK_FIXES_SCRIPTED;
+    try {
+      assert.equal((await loadFixesPage(a.owner)).linear, null, "not even what was connected before");
+      for (const work of [actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.disconnectLinear()]) assert.match(await problemOf(work), /not set up for Linear/);
+    } finally {
+      process.env.OBSTACK_FIXES_SCRIPTED = "1";
+    }
   }),
 );
 

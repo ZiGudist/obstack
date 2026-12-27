@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { environmentKind, NAMED_KINDS, type NamedKind } from "@/lib/environments";
 import type { AccountChoice, FixesPage, GitConnection, SeenEnvironment } from "@/lib/fix-types";
 import { chooseGitHub, connectGitHub, disconnectGitHub, installOnGitHub, nameEnvironment, setChannel, setWatching } from "./actions";
+import { Linear } from "./Linear";
 import { CopyButton, FIELD, LINK, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 import { LOOKS_EVERY_MINUTES } from "./words";
 
@@ -70,7 +71,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
 }
 
 /** An owner changes these. Everyone else reads them. */
-export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; demo: boolean; notice: string | null; choice: Choice | null }) {
+export function FixSettings({ page, demo, notice, choice, linearNotice }: { page: FixesPage; demo: boolean; notice: string | null; choice: Choice | null; linearNotice: string | null }) {
   const { isOwner, environments, unnamedServices, allowance } = page;
   return (
     <aside aria-label="Settings" className="min-w-0 space-y-4">
@@ -82,6 +83,7 @@ export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; d
       )}
       <Channel page={page} demo={demo} />
       <GitHub page={page} demo={demo} notice={notice} choice={choice} />
+      {page.linear && <Linear connection={page.linear.connection} isOwner={isOwner} demo={demo} notice={linearNotice} />}
 
       {environments.length > 0 && (
         <Panel title="Environments">

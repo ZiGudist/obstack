@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { FixesLive } from "@/components/fixes/FixesLive";
 import { FixesMock } from "@/components/fixes/FixesMock";
-import { fromGitHub } from "@/components/fixes/words";
+import { fromGitHub, fromLinear } from "@/components/fixes/words";
 import { dataMode, referenceNowMs } from "@/server/data";
 import { loadChoice } from "@/server/fixes/connect";
 import { loadFixesPage } from "@/server/fixes/page-data";
@@ -22,9 +22,9 @@ export default async function FixesPage({ searchParams }: { searchParams: Promis
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  const { github, choose } = await searchParams;
+  const { github, linear, choose } = await searchParams;
   const [page, accounts] = await Promise.all([loadFixesPage(session), choose === undefined ? null : loadChoice(session, choose, queryRows)]);
   const choice = accounts && { token: String(choose), accounts };
   const notice = fromGitHub(choose === undefined ? github : choice ? null : "expired");
-  return <FixesLive page={page} nowMs={referenceNowMs()} notice={notice} choice={choice} />;
+  return <FixesLive page={page} nowMs={referenceNowMs()} notice={notice} choice={choice} linearNotice={fromLinear(linear)} />;
 }

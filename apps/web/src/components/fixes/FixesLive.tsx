@@ -7,8 +7,8 @@ import { agoInWords, fixerInWords, groupRequests, howOften, isUrgent, LOOKS_EVER
 /**
  * Everything Horus asked to fix, and how the asking is set up. The demo renders this same
  * page over sample rows. `nowMs` is the page's one clock, so every age
- * on it agrees. `notice` is the answer that a person brings back from GitHub, and `choice` the
- * accounts they can choose from.
+ * on it agrees. `notice` is the answer that a person brings back from GitHub, `linearNotice` the
+ * one from Linear, and `choice` the accounts they can choose from.
  */
 export function FixesLive({
   page,
@@ -16,12 +16,14 @@ export function FixesLive({
   demo = false,
   notice = null,
   choice = null,
+  linearNotice = null,
 }: {
   page: FixesPage;
   nowMs: number;
   demo?: boolean;
   notice?: string | null;
   choice?: Choice | null;
+  linearNotice?: string | null;
 }) {
   const { requests, settings, fixer, allowance } = page;
   const { waiting, going, finished } = groupRequests(requests);
@@ -70,7 +72,7 @@ export function FixesLive({
             </>
           )}
         </div>
-        <FixSettings page={page} demo={demo} notice={notice} choice={choice} />
+        <FixSettings page={page} demo={demo} notice={notice} choice={choice} linearNotice={linearNotice} />
       </div>
     </div>
   );

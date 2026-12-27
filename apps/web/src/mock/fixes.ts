@@ -488,6 +488,7 @@ export const demoFixes: FixesPage = {
   unnamedServices: ["notifier"],
   channels: alertChannels.map(({ id, name }) => ({ id, name })),
   connections: [{ id: "git-loopwork", account: "loopwork", connectedAt: at("2026-07-28T10:04") }],
+  linear: null,
 };
 
 export const demoRepositories: Repository[] = ["agent-worker", "gateway", "tools", "web"].map((name, i) => ({

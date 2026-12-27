@@ -64,12 +64,13 @@ const show = (page: Partial<FixesPage>, choice: Choice | null, notice: string | 
   const all = drawn(
     FixSettings({
       page: {
-        requests: [], settings: { watching: false, channelId: null, checkedAt: null }, channels: [], environments: [], unnamedServices: [], connections: [],
+        requests: [], settings: { watching: false, channelId: null, checkedAt: null }, channels: [], environments: [], unnamedServices: [], connections: [], linear: null,
         fixer: "ready", allowance: { monthly: null, used: 0 }, isOwner: true, ...page,
       },
       demo: false,
       notice,
       choice,
+      linearNotice: null,
     }),
   );
   const buttons = new Map(all.flatMap((part) => (typeof part === "object" && part.type === "button" ? [[words(drawn(part.props.children)), part.props.onClick as () => unknown] as const] : [])));

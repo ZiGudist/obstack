@@ -1,4 +1,5 @@
 import type { EnvironmentKind, NamedKind } from "./environments";
+import type { LinearConnection } from "./linear-types";
 
 /**
  * Horus, as the pages see it: it sees a problem, asks to work on it, and prepares a change
@@ -203,6 +204,8 @@ export interface FixesPage {
   unnamedServices: string[];
   channels: { id: string; name: string }[];
   connections: GitConnection[];
+  /** Null where this server is not set up for Linear, and then the page doesn't name it. */
+  linear: { connection: LinearConnection | null } | null;
   fixer: FixerState;
   allowance: FixAllowance;
   isOwner: boolean;

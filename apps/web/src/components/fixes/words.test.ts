@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { FixRequestSummary, FixStatus } from "@/lib/fix-types";
 import {
-  agentCanWork, agoInWords, endingOf, environmentInWords, fixerInWords, fromGitHub, groupRequests, howOften, isUrgent, pullRequestWords, showHidden, stateInWords, suspectsInWords, traceHref, webHref,
+  agentCanWork, agoInWords, endingOf, environmentInWords, fixerInWords, fromGitHub, fromLinear, groupRequests, howOften, isUrgent, pullRequestWords, showHidden, stateInWords, suspectsInWords, traceHref, webHref,
 } from "./words";
 
 const request = (id: string, rest: Partial<FixRequestSummary> = {}): FixRequestSummary => ({
@@ -114,16 +114,19 @@ test("characters that hide what a change does are written out", () => {
   assert.equal(pullRequestWords("@\u200bsomebody \u202e"), "@somebody [U+202E]");
 });
 
-test("the way back from GitHub says one of our own sentences or nothing", () => {
+test("the way back from GitHub or Linear says one of our own sentences or nothing", () => {
   assert.equal(fromGitHub("connected"), "GitHub is connected.");
-  for (const answer of [undefined, "", "constructor", "<b>x</b>", ["connected"]]) assert.equal(fromGitHub(answer), null);
+  assert.equal(fromLinear("connected"), "Linear is connected.");
+  for (const answer of [undefined, "", "constructor", "<b>x</b>", ["connected"]]) assert.deepEqual([fromGitHub(answer), fromLinear(answer)], [null, null]);
 });
 
-test("every answer the route can send back has a sentence", () => {
-  const route = readFileSync(new URL("../../app/api/fixes/connected/route.ts", import.meta.url), "utf8");
-  const answers = /type Result = ([^;]+);/.exec(route)?.[1].match(/\w+/g) ?? [];
-  assert.ok(answers.length > 0);
-  for (const answer of answers) assert.ok(fromGitHub(answer), answer);
+test("every answer that a route or a button can send back has a sentence", () => {
+  const answersOf = (host: string) => {
+    const route = readFileSync(new URL(`../../app/api/${host}/connected/route.ts`, import.meta.url), "utf8");
+    return /type Result = ([^;]+);/.exec(route)?.[1].match(/\w+/g) ?? assert.fail(host);
+  };
+  for (const answer of answersOf("fixes")) assert.ok(fromGitHub(answer), answer);
+  for (const answer of [...answersOf("linear"), "disconnected", "unconfirmed"]) assert.ok(fromLinear(answer), answer);
 });
 
 test("an ending says only what obstack knows", () => {

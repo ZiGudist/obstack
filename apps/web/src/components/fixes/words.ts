@@ -157,6 +157,19 @@ const FROM_GITHUB: Record<string, string> = {
 /** Null for anything else, because everybody can write an address. */
 export const fromGitHub = (answer: unknown): string | null => (typeof answer === "string" && Object.hasOwn(FROM_GITHUB, answer) ? FROM_GITHUB[answer] : null);
 
+/** The same about Linear, from `/api/linear/connected` and from the button that disconnects it. */
+const FROM_LINEAR: Record<string, string> = {
+  connected: "Linear is connected.",
+  not_owner: "Only an owner of this workspace can connect Linear.",
+  expired: "That took too long, or it began in another workspace. Connect Linear again.",
+  declined: "Linear was not connected, because the answer on Linear's page was no.",
+  failed: "Linear could not be connected. Try again.",
+  disconnected: "Linear is disconnected, here and in Linear.",
+  unconfirmed: "Linear is disconnected here, but Linear did not confirm it. Remove obstack in Linear too: in its settings, under Applications.",
+};
+
+export const fromLinear = (answer: unknown): string | null => (typeof answer === "string" && Object.hasOwn(FROM_LINEAR, answer) ? FROM_LINEAR[answer] : null);
+
 /** Where a person should look before the change goes out, or null. */
 export function suspectsInWords(files: FixFile[]): string | null {
   const found = files.flatMap(({ path, suspects }) => (suspects?.length ? [`${path} (${suspects.join(", ")})`] : []));

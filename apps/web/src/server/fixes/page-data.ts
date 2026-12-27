@@ -1,6 +1,8 @@
 import "server-only";
 import type { FixesPage, FixPage } from "@/lib/fix-types";
 import { listNotificationChannels } from "@/server/alerts";
+import { theLinear } from "@/server/linear/connect";
+import { readConnection } from "@/server/linear/store";
 import { queryRows } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { isOwner } from "./access";
@@ -12,7 +14,7 @@ import * as store from "./store";
 /** Everything the two pages draw, for a session in live mode. */
 export async function loadFixesPage(session: SessionContext): Promise<FixesPage> {
   const { workspaceId } = session;
-  const [requests, settings, seen, channels, connections, state, owner] = await Promise.all([
+  const [requests, settings, seen, channels, connections, linear, state, owner] = await Promise.all([
     store.listRequests(workspaceId, queryRows),
     store.readSettings(workspaceId, queryRows),
     // It reads a day of spans, and the list of requests is worth showing without it.
@@ -22,6 +24,7 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
     }),
     listNotificationChannels(workspaceId, queryRows),
     store.listConnections(workspaceId, queryRows),
+    theLinear().available() ? readConnection(workspaceId, queryRows).then((connection) => ({ connection })) : null,
     fixerState(workspaceId),
     isOwner(session, queryRows),
   ]);
@@ -31,6 +34,7 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
     ...seen,
     channels: channels.map(({ id, name }) => ({ id, name })),
     connections: connections.map(({ id, account, connectedAt }) => ({ id, account, connectedAt })),
+    linear,
     ...state,
     isOwner: owner,
   };

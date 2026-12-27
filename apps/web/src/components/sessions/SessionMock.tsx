@@ -1,7 +1,6 @@
 import { restOfPath } from "@/lib/rest-of-path";
 import { parseSessionRange } from "@/lib/sessions-types";
-import { NOW } from "@/mock/generate";
-import { sessionPage, turnTexts } from "@/mock/sessions";
+import { demoNowMs, sessionPage, turnTexts } from "@/mock/sessions";
 import { NoSession, SessionFrame, SessionTotals, Turns } from "./SessionView";
 
 /** The demo's page of one session: the live page's own, over the sample traces. */
@@ -18,7 +17,7 @@ export async function SessionMock({
   return (
     <SessionFrame id={id} range={range}>
       {page ? (
-        <SessionTotals page={page} range={range} nowMs={NOW}>
+        <SessionTotals page={page} range={range} nowMs={demoNowMs}>
           <Turns page={page} texts={turnTexts(page.turns.map((turn) => turn.traceId))} />
         </SessionTotals>
       ) : (

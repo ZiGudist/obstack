@@ -19,6 +19,9 @@ import { allTraces } from "./traces";
 
 /** The demo's sessions, put together from its traces by the rules of `server/queries/sessions.ts`. */
 
+/** When the demo's day ends: what its pages count "2h ago" from. */
+export const demoNowMs = NOW;
+
 const HOUR = 3_600_000;
 const began = (trace: Trace) => Date.parse(trace.startedAt);
 const ended = (trace: Trace) => began(trace) + Math.max(...trace.spans.map((span) => span.startMs + span.durationMs));

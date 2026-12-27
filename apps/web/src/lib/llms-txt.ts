@@ -41,7 +41,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "- It takes standard OpenTelemetry (OTLP) traces, logs and metrics. An app that already sends OpenTelemetry needs " +
       "three settings and no code change.",
     "- For infrastructure, with no AI involved: nodes, pods, restarts and limits of a Kubernetes cluster, container " +
-      "logs, metrics of Linux servers, Redis, PostgreSQL, MongoDB and Kafka, a service map drawn from traces, " +
+      "logs, metrics of Linux servers, NGINX, Redis, PostgreSQL, MySQL, MongoDB and Kafka, a service map drawn from traces, " +
       "dashboards, and alerts to Slack or a webhook on a threshold or when data stops.",
     "- It stores prompts, completions, tokens and cost on the same trace as the request, the agent's steps, the pod it " +
       "ran on and that request's container logs.",

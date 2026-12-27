@@ -1,0 +1,203 @@
+export const frontmatter = {
+  title: "MySQL",
+  searchTitle: "Monitor MySQL and MariaDB with OpenTelemetry",
+  description: "Send MySQL or MariaDB connections, slow queries, buffer pool and replication lag to obstack with one small collector.",
+};
+
+# MySQL
+
+One small container reads the statistics of your MySQL or MariaDB server every 30 seconds
+and sends them to obstack as metrics. You see when connections run out, when queries get
+slow and when the server restarted, and can get an alert. Your app does not change.
+
+**Status.** Tested with MySQL 8.4 and MariaDB 11.8, including full connections, a restart, a
+MySQL replica that was behind, and TLS. No managed MySQL has been tried, and no replica of
+MariaDB.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/mysqlreceiver)
+with a config file from the obstack repository. It cannot read your tables, and it sends no
+text of a query.
+
+## What you need
+
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+- Admin access to MySQL, once, to create a user.
+- A machine with Docker that can reach MySQL.
+
+## 1. Create a MySQL user
+
+The user can read the server's counters, which every MySQL user can, and four tables of
+statistics. Run this where `mysql` can sign in as an admin. It asks for the admin's
+password. In newer versions of MariaDB, the command is called `mariadb`:
+
+```sh
+export MYSQL_PASSWORD="$(openssl rand -hex 32)"
+
+mysql -u root -p <<SQL
+CREATE USER 'obstack_monitor'@'%' IDENTIFIED BY '$MYSQL_PASSWORD' WITH MAX_USER_CONNECTIONS 3;
+GRANT SELECT ON performance_schema.table_io_waits_summary_by_table TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.table_io_waits_summary_by_index_usage TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.table_lock_waits_summary_by_table TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO 'obstack_monitor'@'%';
+SQL
+```
+
+Put the password in your secret store. `%` lets the user sign in from any address: write the
+address of the collector's machine instead, if it has a fixed one.
+
+Two more rights, only where they are needed:
+
+| where | right | for |
+|---|---|---|
+| a MySQL replica | `GRANT REPLICATION CLIENT ON *.*` | how far it is behind |
+| MariaDB | `GRANT PROCESS ON *.*` | MariaDB refuses one of the collector's queries without it, and the log fills with errors. It also lets the user see the queries that are running. The collector does not read them |
+
+## 2. Start the collector
+
+Set these variables from your secret store or your deployment settings:
+
+| variable | value |
+|---|---|
+| `MYSQL_ENDPOINT` | host and port, such as `db.internal:3306` |
+| `MYSQL_USERNAME` | `obstack_monitor` |
+| `MYSQL_PASSWORD` | the password from step 1 |
+| `OBSTACK_INGEST_ENDPOINT` | the HTTP address of your ingest, with no path after it |
+| `OBSTACK_COLLECTOR_API_KEY` | your obstack API key |
+| `OTEL_RESOURCE_ATTRIBUTES` | what this MySQL is, such as `service.name=orders-mysql,deployment.environment.name=production` |
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/mysql.yaml
+
+docker run -d --name obstack-mysql --restart unless-stopped \
+  -v "$PWD/mysql.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e MYSQL_ENDPOINT -e MYSQL_USERNAME -e MYSQL_PASSWORD \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+**MySQL on the same machine:** `127.0.0.1` in a container is the container itself. Add
+`--network host` to the command, and `127.0.0.1:3306` works. **MySQL in Docker:** add
+`--network` with the network of its container, and use the container's name as the host.
+
+Run one container for each MySQL server, and only one. Two containers on the same server
+count everything twice.
+
+## 3. Check that it worked
+
+After a minute, open **Explore** and pick `mysql.uptime`. It should climb. If it is not
+there, read `docker logs obstack-mysql`:
+
+| the log says | what to fix |
+|---|---|
+| `Access denied for user` | the user, the password, or the address that the user may come from |
+| `connection refused` or `no such host` | `MYSQL_ENDPOINT`. For MySQL on the same machine or in Docker, see above |
+| `SELECT command denied` | one of the four grants of step 1 is missing |
+| `Too many connections` | MySQL is full. The collector gets in when a connection is free |
+| `failed to verify certificate` | the certificate, [below](#tls) |
+| `HTTP Status Code 401` | the obstack API key |
+
+`Failed to fetch replica status stats` with `Access denied`, on a server that is no replica,
+is not a problem.
+
+## What you see
+
+| question | metrics |
+|---|---|
+| Are connections running out? | `mysql.threads` with `kind` = `connected`, `mysql.max_used_connections`, and `mysql.connection.errors` with `error` = `max_connections` |
+| Does something sign in with a wrong password? | `mysql.connection.errors` with `error` = `aborted` |
+| How busy is it, and with what? | `mysql.query.client.count`, and `mysql.commands` for select, insert, update and delete |
+| Are queries slow? | `mysql.query.slow.count`: those that took longer than `long_query_time`, which is 10 seconds unless you change it. `mysql.joins` with `kind` = `full`: joins without an index |
+| Is the memory enough? | `mysql.buffer_pool.operations`: `reads` had to go to the disk, `read_requests` are all |
+| Do writes wait for each other? | `mysql.row_locks`: how many waited, and the milliseconds |
+| Is the replica behind? | `mysql.replica.time_behind_source`, in seconds |
+| Did it restart? | `mysql.uptime` drops |
+
+Every metric carries `mysql.instance.endpoint`, the address from step 2. One server makes
+about 100 series, however many tables it has. The collector's own queries are in the
+numbers: eight every 30 seconds.
+
+**For each table**, set `MYSQL_PER_TABLE=true` and pass it to the container with `-e`. Then
+`mysql.table.io.wait.count` and `mysql.table.io.wait.time` say how often each table is read
+and written, and the time that takes. That is eight more series for every table in use, so
+200 tables are 1,600. The [free plan](/docs/billing-and-plans) has room for 3,000 in all. On
+MariaDB these need `performance_schema=ON`, which is off by default.
+
+## An alert before connections run out
+
+When MySQL has as many connections as `max_connections` allows, it refuses your app. The
+limit is 151 unless you changed it: `SHOW VARIABLES LIKE 'max_connections'` says it. In
+**Alerts**, add a channel first: a Slack webhook address, or a webhook of your own. Then
+choose **New rule**:
+
+| | |
+|---|---|
+| Source | metric |
+| Metric | `mysql.threads` |
+| Watch | everything together |
+| Agg | max |
+| Window | 5m |
+| Op and threshold | `>` 120, which is 80% of 151 |
+| If no data arrives | **alert me** |
+| Filter | `kind` = `connected` |
+
+It fires while there is still room. It also fires when the numbers stop: MySQL is down, or
+cannot be reached, or the collector is not running. In our test that message came six
+minutes after MySQL stopped. The collector keeps one connection open all the time, so it
+still sees a server that is full. If MySQL stops while the rule is already firing, no second
+message comes.
+
+With more than one MySQL server, choose **each value of mysql.instance.endpoint** under
+Watch. Each one then fires on its own. **Alert me** then works only for a server that has sent
+its numbers for a day.
+
+For a replica, a second rule on `mysql.replica.time_behind_source` is worth having. Set
+**alert me** on it too: when replication stops, MySQL gives no number at all.
+
+## TLS
+
+The connection is not encrypted unless you set `MYSQL_TLS_INSECURE=false`. Then the collector
+connects over TLS and checks the certificate. Two more settings change that check. Alone, they
+do nothing. Pass each one that you set to the container with `-e`:
+
+| together with `MYSQL_TLS_INSECURE=false` | what it does |
+|---|---|
+| `MYSQL_TLS_CA_FILE` | the path of your CA file inside the container, where no public authority signed the certificate. Mount the file with `-v` |
+| `MYSQL_TLS_SKIP_VERIFY=true` | accepts every certificate. The connection is encrypted, but nothing proves that it is your MySQL |
+
+MySQL 8 makes a certificate for itself at its first start. It names no server, so no check
+of it can succeed, also not with its own CA file. With that certificate, you need
+`MYSQL_TLS_SKIP_VERIFY=true`.
+
+To see whether it is encrypted, run this as an admin. It says `SSL/TLS`, or `TCP/IP` without
+encryption:
+
+```sql
+SELECT connection_type FROM performance_schema.threads
+WHERE processlist_user = 'obstack_monitor';
+```
+
+**No managed MySQL has been tried**, such as Amazon RDS, Cloud SQL, Azure Database for MySQL
+or PlanetScale. If yours asks for TLS, use the settings above.
+
+## What it does not do
+
+- **Numbers only.** No slow query log, no error log, and no text of a query.
+- **No sizes of tables.** MySQL shows a table's size only to a user that has a right on the
+  table, and this one has none.
+- **No history.** Counting starts at the collector's second reading. Whatever happens while
+  the collector is stopped is not counted.
+- **The last seconds before a restart are lost.** MySQL starts its counters again, so up to
+  30 seconds of activity before that are never read.
+- **A replica needs MySQL to be up first.** If the collector starts while MySQL 8.4 is down,
+  it asks for the lag in the old way for as long as it runs, and gets none. Restart it.
+- **One server at a time.** Group Replication and Galera have numbers of their own, which
+  are not collected.
+
+## Next
+
+- [Send NGINX logs and metrics](/docs/connectors/nginx)
+- [Monitor the Linux server under it](/docs/guides/linux-server)
+- [All connectors](/docs/connectors/overview)

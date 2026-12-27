@@ -1,0 +1,186 @@
+# obstack-collector — the systemd journal of one Linux server.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/guides/systemd-journal/index.mdx.
+#
+# The receiver runs `journalctl` and reads what it prints. The image has no
+# `journalctl`, and one of another version may not read this server's files. So the
+# container sees the server's files read-only at /hostfs, and the receiver runs the
+# server's own `journalctl` from there. That needs root in the container.
+#
+# Installed as a package on the server, with JOURNAL_ROOT set to nothing, it runs
+# `journalctl` as any program does, and needs only the group `systemd-journal`.
+#
+# Run ONE copy per server, or every line arrives twice.
+
+receivers:
+  journald:
+    root_path: ${env:JOURNAL_ROOT:-/hostfs}
+    journalctl_path: /usr/bin/journalctl
+    # What is already in the journal stays there. Only what is written from now on is sent.
+    start_at: end
+    # The last line that was read, so that a restart goes on where it stopped.
+    storage: file_storage
+    # Empty means every service. A list, such as [nginx, my-app].
+    units: ${env:JOURNAL_UNITS:-[]}
+    # The least important level that is still sent.
+    priority: ${env:JOURNAL_LEVEL:-info}
+    # Without these two, a line over 4,096 bytes arrives empty, and one with colours as a
+    # list of numbers.
+    all: true
+    convert_message_bytes: true
+    # While the queue below is full, lines wait in the journal.
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0
+    operators:
+      # This collector's own lines, where it runs as a service or Docker writes to the
+      # journal. A line about a failed send would otherwise be sent again, for ever.
+      - type: filter
+        expr: 'body._SYSTEMD_UNIT == "obstack-journal.service" or body.CONTAINER_NAME == "obstack-journal"'
+      # An entry without a text says nothing.
+      - type: filter
+        expr: 'body.MESSAGE == nil or body.MESSAGE == ""'
+      # What is not worth storing: a regular expression that is tried on each line. It is
+      # put into the text here and not read with env(), so that one with a mistake stops
+      # the collector at its start.
+      - type: filter
+        expr: '`${env:JOURNAL_DROP_LINES:-}` != "" and body.MESSAGE matches `${env:JOURNAL_DROP_LINES:-}`'
+      # The codes that colour a line in a terminal.
+      - type: regex_replace
+        field: body.MESSAGE
+        regex_name: ansi_control_sequences
+
+      # The service. `journalctl -u nginx` also shows what systemd itself says about
+      # nginx, such as that it failed. Those entries name it in UNIT. A `run-` unit is a
+      # single command with a new name each time, and `user@` is a whole login session.
+      - type: regex_parser
+        if: 'body.UNIT != nil and body.UNIT matches "\\.service$" and not (body.UNIT matches "^(user@|run-)")'
+        parse_from: body.UNIT
+        regex: '^(?P<service>.+)\.service$'
+      - type: regex_parser
+        if: 'attributes.service == nil and body._SYSTEMD_UNIT != nil and body._SYSTEMD_UNIT matches "\\.service$" and not (body._SYSTEMD_UNIT matches "^(user@|run-)")'
+        parse_from: body._SYSTEMD_UNIT
+        regex: '^(?P<service>.+)\.service$'
+      - type: move
+        if: 'attributes.service != nil'
+        from: attributes.service
+        to: resource["service.name"]
+      # A container whose log Docker writes to the journal.
+      - type: copy
+        if: 'body.CONTAINER_NAME != nil'
+        from: body.CONTAINER_NAME
+        to: resource["service.name"]
+      # No service: the kernel, a session of a user, systemd itself. Each says its name.
+      - type: copy
+        if: 'resource["service.name"] == nil and body.SYSLOG_IDENTIFIER != nil'
+        from: body.SYSLOG_IDENTIFIER
+        to: resource["service.name"]
+      - type: copy
+        if: 'resource["service.name"] == nil and body._COMM != nil'
+        from: body._COMM
+        to: resource["service.name"]
+
+      - type: copy
+        if: 'body._HOSTNAME != nil'
+        from: body._HOSTNAME
+        to: resource["host.name"]
+
+      # The level that the journal has.
+      - type: severity_parser
+        if: 'body.PRIORITY != nil'
+        parse_from: body.PRIORITY
+        preset: none
+        mapping:
+          fatal: "0"
+          error: ["1", "2", "3"]
+          warn: "4"
+          info: ["5", "6"]
+          debug: "7"
+        overwrite_text: true
+      # Most programs print, and systemd stores each printed line as info. Docker stores
+      # each line that a container prints to stderr as an error. So the level is read from
+      # the line, where it states one: `level=error`, "level":"error", or a word in
+      # capitals such as ERROR.
+      - type: regex_parser
+        if: '((body.PRIORITY == "6" and body._TRANSPORT == "stdout") or body.CONTAINER_NAME != nil) and body.MESSAGE matches "(?i)\\b(level|severity|lvl)\\W{1,4}(trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\\b"'
+        parse_from: body.MESSAGE
+        regex: '(?i)\b(?:level|severity|lvl)\W{1,4}(?P<level>trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\b'
+        severity: &level
+          parse_from: attributes.level
+          mapping:
+            info: notice
+            warn: warning
+            error: err
+            fatal: [critical, panic]
+          overwrite_text: true
+      - type: regex_parser
+        if: '((body.PRIORITY == "6" and body._TRANSPORT == "stdout") or body.CONTAINER_NAME != nil) and attributes.level == nil and body.MESSAGE matches "\\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
+        parse_from: body.MESSAGE
+        regex: '\b(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
+        severity: *level
+      - type: remove
+        if: 'attributes.level != nil'
+        field: attributes.level
+
+      # What is kept beside the text. The journal has more, such as the whole command of
+      # the process, which can hold a password. None of it is sent.
+      - type: copy
+        if: 'body._SYSTEMD_UNIT != nil'
+        from: body._SYSTEMD_UNIT
+        to: attributes["systemd.unit"]
+      - type: copy
+        if: 'body.SYSLOG_IDENTIFIER != nil'
+        from: body.SYSLOG_IDENTIFIER
+        to: attributes["syslog.identifier"]
+      - type: copy
+        if: 'body._PID != nil'
+        from: body._PID
+        to: attributes["process.pid"]
+      - type: move
+        from: body.MESSAGE
+        to: body
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES, such as
+  # deployment.environment.name, onto every line.
+  resource_detection:
+    detectors: [env]
+    override: false
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # While obstack cannot be reached, what waits is kept on the disk and tried again.
+    retry_on_failure:
+      max_elapsed_time: 0s
+    sending_queue:
+      storage: file_storage
+      sizer: bytes
+      queue_size: 50000000
+      block_on_overflow: true
+      # Hosted ingest refuses a request over 4.5 MB, so the limit is in bytes.
+      batch:
+        sizer: bytes
+        min_size: 1000000
+        max_size: 4000000
+        flush_timeout: 1s
+
+extensions:
+  file_storage:
+    directory: /var/lib/otelcol
+    create_directory: true
+
+service:
+  extensions: [file_storage]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [journald]
+      processors: [resource_detection]
+      exporters: [otlp_http]

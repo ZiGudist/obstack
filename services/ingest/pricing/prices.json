@@ -30,6 +30,8 @@
       "long_prompt": { "over_tokens": 272000, "input_per_mtok": 40.00, "output_per_mtok": 150.00, "cache_read_per_mtok": 4.00, "cache_write_per_mtok": 50.00 } },
     { "match": "gpt-6-rosalind",               "input_per_mtok": 10.00, "output_per_mtok": 50.00,  "cache_read_per_mtok": 1.00,  "cache_write_per_mtok": 12.50,
       "long_prompt": { "over_tokens": 272000, "input_per_mtok": 20.00, "output_per_mtok": 75.00, "cache_read_per_mtok": 2.00, "cache_write_per_mtok": 25.00 } },
+    { "match": "gpt-rosalind-research",        "input_per_mtok": 5.00,  "output_per_mtok": 25.00,  "cache_read_per_mtok": 0.50 },
+    { "match": "gpt-rosalind-discovery",       "input_per_mtok": 5.00,  "output_per_mtok": 25.00,  "cache_read_per_mtok": 0.50 },
     { "match": "gpt-5.6-terra",                "input_per_mtok": 2.00,  "output_per_mtok": 12.00,  "cache_read_per_mtok": 0.20,  "cache_write_per_mtok": 2.50,
       "long_prompt": { "over_tokens": 272000, "input_per_mtok": 4.00, "output_per_mtok": 18.00, "cache_read_per_mtok": 0.40, "cache_write_per_mtok": 5.00 } },
     { "match": "gpt-5.6-luna",                 "input_per_mtok": 0.20,  "output_per_mtok": 1.20,   "cache_read_per_mtok": 0.02,  "cache_write_per_mtok": 0.25,

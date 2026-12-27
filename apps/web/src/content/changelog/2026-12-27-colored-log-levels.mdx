@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "fixed",
+  title: "Colored log lines keep their level",
+};
+
+Many programs print a log line with its level in color. obstack read the level from such a line only when a space or a bracket stood before it, so an `ERROR` in red was kept as info. Now it is an error. This is about lines from [Docker containers](/docs/guides/docker-logs), [Kubernetes](/docs/guides/monitor-kubernetes), the [systemd journal](/docs/guides/systemd-journal) and [agents that send to Loki](/docs/guides/loki-agents). In the first three the level is read by the Collector on your side, so download its file again from the guide and restart it.

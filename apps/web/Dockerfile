@@ -71,11 +71,13 @@ ENV OBSTACK_APP_ONLY=1
 # without a reachable ClickHouse. It is never read again after this step and
 # is not a NEXT_PUBLIC_ var, so it does not reach the client bundle.
 ENV CLICKHOUSE_URL=http://build-time-placeholder:8123
+# Next.js reports each build to Vercel unless it is told not to.
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build --workspace apps/web
 
 FROM node:24.24.0-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 # The whole standalone tree, copied as-is (see the header note above): this
 # lands `apps/web/server.js` + `apps/web/.next/**` next to the hoisted
 # `node_modules/` Node's resolver walks up to find from there.

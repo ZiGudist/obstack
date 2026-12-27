@@ -48,7 +48,8 @@ receivers:
         to: resource["service.name"]
 
       # The level, where the line states one: `level=error`, "level":"error",
-      # or a word in capitals such as ERROR. A line without one is kept as info.
+      # or a word in capitals such as ERROR, also right behind the code of a color, as many
+      # programs write it. A line without one is kept as info.
       - type: regex_parser
         if: 'body matches "(?i)\\b(level|severity|lvl)\\W{1,4}(trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\\b"'
         regex: '(?i)\b(?:level|severity|lvl)\W{1,4}(?P<level>trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\b'
@@ -61,8 +62,8 @@ receivers:
             error: err
             fatal: [critical, panic]
       - type: regex_parser
-        if: 'attributes.level == nil and body matches "\\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
-        regex: '\b(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
+        if: 'attributes.level == nil and body matches "(\\b|\\x1b\\[[0-9;]*m)(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
+        regex: '(?:\b|\x1b\[[0-9;]*m)(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
         parse_to: attributes
         severity: *level
 

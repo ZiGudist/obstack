@@ -299,7 +299,7 @@ var levelRules = []struct {
 	{[]string{"level", "severity", "lvl"}, true,
 		regexp.MustCompile(`(?i)\b(?:level|severity|lvl)\W{1,4}(trace|debug|info|notice|warn|warning|err|error|fatal|critical|panic)\b`)},
 	{[]string{"TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "ERROR", "FATAL", "CRITICAL", "PANIC"}, false,
-		regexp.MustCompile(`\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b`)},
+		regexp.MustCompile(`(?:\b|\x1b\[[0-9;]*m)(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b`)},
 }
 
 func levelInLine(line string) string {

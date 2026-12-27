@@ -54,7 +54,7 @@ export function CostByAttribute({
             name="by"
             defaultValue={attribute}
             aria-label="attribute to split the cost by"
-            placeholder="attribute, such as customer.id"
+            placeholder="such as customer.id"
             maxLength={MAX_FILTER_KEY_CHARS}
             autoCapitalize="none"
             spellCheck={false}

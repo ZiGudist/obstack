@@ -88,7 +88,7 @@ func TestTheStoreSaysWhoIsMissed(t *testing.T) {
 	}
 	senders := []sender{
 		host("web-1", run{0, long, 1}),
-		host(`we"b' \ 2`, run{8, long, 1}),
+		host(`we"b' \ 2`, run{11, long, 1}),
 		host("young", run{7, 20 * hour, 1}),
 		host("night", run{10, 16 * hour, 1}, run{24 * hour, 40 * hour, 1}),
 		host("noon", run{6 * hour, 14 * hour, 1}, run{22 * hour, 44 * hour, 1}),
@@ -122,7 +122,8 @@ func TestTheStoreSaysWhoIsMissed(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, g := range groups {
-			names = append(names, fmt.Sprintf("%s for %s", strings.Join(g.labels, "/"), g.quiet.Round(5*time.Minute)))
+			// Postgres keeps the start of the minute, so what stopped 7 minutes ago is quiet for up to 8.
+			names = append(names, fmt.Sprintf("%s for %s", strings.Join(g.labels, "/"), g.quiet.Truncate(5*time.Minute)))
 		}
 		return names
 	}

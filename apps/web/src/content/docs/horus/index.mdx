@@ -38,7 +38,7 @@ Horus looks every 5 minutes. How soon it asks depends on
 
 A new error is one that began in the last 6 hours. What begins in production is marked as
 urgent, and Horus can announce it in one of your alert channels. All others wait on the
-page and send no message.
+page and send no message, unless requests get [tickets in Linear](#tickets-in-linear).
 
 **Ask Horus to fix this**, beside each error on **Issues**, opens a request in any
 environment, if the error was seen in the last 24 hours. Every member can press it.
@@ -64,7 +64,7 @@ others wait at a time.
 | Read requests, evidence and the record | yes | yes |
 | Open one with **Ask Horus to fix this**, and stop Horus | yes | yes |
 | Turn watching on or off, and change the settings | yes | no |
-| Connect and disconnect GitHub | yes | no |
+| Connect and disconnect GitHub and Linear | yes | no |
 | Say yes or no | yes | no |
 | Open the pull request | yes | no |
 
@@ -117,11 +117,37 @@ A day after a merge, Horus looks again and says whether the problem stopped, goe
 cannot be judged because the service had no traffic. Horus can be wrong. Review its
 change as you would review a colleague's.
 
+## Tickets in Linear
+
+Requests can get a ticket in Linear. An owner connects Linear on the **Horus** page and
+chooses a team there. An admin of your Linear workspace has to approve it. Every request that
+opens after that gets one ticket in that team, usually within minutes. Requests from before get none.
+
+A ticket says what the request is called, how often and since when the problem was seen, and in
+which service and environment. It links to the request, and to the pull request once there is
+one. obstack adds no log lines, code or names of people. The name of a request can be the error's own
+message, and obstack hides passwords, keys and email addresses in it as well as it
+[can](#what-leaves-your-system).
+
+The page shows the ticket's number and its status in Linear, which is about 5 minutes old at
+most. A ticket that is done does not close its request, and obstack never changes the
+status of a ticket. When a problem comes back while its last ticket is still open, the new request is
+added to that ticket.
+
+If your channel for urgent requests is in Slack, it gets a message when a ticket is made, and
+one when it is done or cancelled. What Horus finds in one look is one message. An owner
+can turn these messages off.
+
+obstack asks Linear for two permissions: to read, and to create issues. The first one covers
+everything that the app may see in your Linear workspace. obstack reads its name, the list of teams
+and the status of these tickets. **Disconnect** ends the access. The tickets stay in Linear.
+
 ## What leaves your system
 
-Before a yes, the evidence stays in obstack, where your data is already. The one thing sent
-is the message about an urgent request, if you chose a channel for it. It names the problem,
-the service, the environment and how often it was seen.
+Before a yes, the evidence stays in obstack, where your data is already. Two things can be sent
+before that, and only if an owner set them up: the message about an urgent request, to the
+channel you chose, and [a ticket in Linear](#tickets-in-linear) with the messages about it.
+They name the problem, the service and the environment, and most say how often it was seen.
 
 After a yes, two things go to Anthropic, which runs Horus:
 
@@ -207,5 +233,17 @@ yes. These two parts are in an `ee` folder, under
 everything else stays free to self-host, and using these in production needs a
 subscription or a written agreement.
 
+Tickets in Linear are part of the open-source core. For them, make
+[an application in Linear](https://linear.app/settings/api/applications/new) and enter
+`https://<your address>/api/linear/connected` as its callback URL. That is the address in
+`BETTER_AUTH_URL`, or in `OBSTACK_URL` in an install with Docker. The application needs no webhook, and
+obstack asks for its two permissions by itself. Then set both of these:
+
+| Setting | What it is |
+|---|---|
+| `OBSTACK_LINEAR_CLIENT_ID`, `OBSTACK_LINEAR_CLIENT_SECRET` | the client ID and the client secret of your application in Linear |
+
+Without them the **Horus** page says nothing about Linear.
+
 If you work on obstack itself, `OBSTACK_FIXES_SCRIPTED=1` puts a stand-in in place of
-both. It plays the steps, reads no code and changes nothing on GitHub.
+GitHub, the agent and Linear. It plays the steps, reads no code and changes nothing there.

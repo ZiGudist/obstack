@@ -77,7 +77,9 @@ when we locked the table and ran it each way, with the AI Agent node in its vers
 | **Continue** | **success** | success |
 | **Continue (using error output)** | **success** | what the error path makes of it |
 
-Older versions of n8n can treat a failed tool differently, so try it once with yours.
+**n8n's own error workflow does not start when an agent's tool fails**, because the run is a
+success. It starts only when the run itself ends as an error. Older versions of n8n can treat a
+failed tool differently, so try it once with yours.
 
 With **Continue**, n8n reports the failed step as a success, to every tool that listens. Only
 its time looks odd: 3 seconds instead of 20 milliseconds. So:
@@ -90,7 +92,7 @@ its time looks odd: 3 seconds instead of 20 milliseconds. So:
 
 ## 3. Get an alert
 
-In **Alerts**, choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the
+An alert here does not depend on how the run ended. In **Alerts**, choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the
 service, 5 minutes, and above 0. It fires when any step failed, also a tool of an agent that
 answered as if all was well.
 

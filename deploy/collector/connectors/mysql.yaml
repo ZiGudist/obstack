@@ -1,0 +1,106 @@
+# obstack-collector — the MySQL connector.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/connectors/mysql/index.mdx.
+#
+# One collector watches one MySQL server. The receiver runs SHOW GLOBAL STATUS, which
+# every user may, and reads four tables of performance_schema. It reads them at every
+# collection, also where the metrics made of them are off, so the user needs all four:
+#
+#   CREATE USER 'obstack_monitor'@'%' IDENTIFIED BY 'PASSWORD' WITH MAX_USER_CONNECTIONS 3;
+#   GRANT SELECT ON performance_schema.table_io_waits_summary_by_table TO 'obstack_monitor'@'%';
+#   GRANT SELECT ON performance_schema.table_io_waits_summary_by_index_usage TO 'obstack_monitor'@'%';
+#   GRANT SELECT ON performance_schema.table_lock_waits_summary_by_table TO 'obstack_monitor'@'%';
+#   GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO 'obstack_monitor'@'%';
+#
+# On a replica also REPLICATION CLIENT, for the lag. On MariaDB also PROCESS: without it
+# one of the receiver's queries is refused at every collection. No table of yours, and no
+# text of a statement, is sent.
+#
+# Run ONE copy per MySQL server. `cumulative_to_delta` keeps the last value of each
+# counter in memory, so two copies would store every count twice.
+
+receivers:
+  mysql:
+    endpoint: "${env:MYSQL_ENDPOINT}"
+    username: "${env:MYSQL_USERNAME}"
+    password: "${env:MYSQL_PASSWORD}"
+    # obstack stores one point a minute. Two readings per point is enough for the
+    # minute's low and high of a level.
+    collection_interval: 30s
+    tls:
+      # `false` turns TLS on and checks the server's certificate.
+      insecure: ${env:MYSQL_TLS_INSECURE:-true}
+      # `true` accepts any certificate. The one that MySQL makes for itself names no
+      # server, so no check of it can succeed. Without `insecure: false` it does nothing,
+      # and the connection is not encrypted.
+      insecure_skip_verify: ${env:MYSQL_TLS_SKIP_VERIFY:-false}
+      # Only for a certificate that public CAs did not sign.
+      ca_file: "${env:MYSQL_TLS_CA_FILE:-}"
+    metrics:
+      # On upstream. Eight series for every index of every table: on a server with a few
+      # hundred tables that is more than all the rest together.
+      mysql.index.io.wait.count: { enabled: false }
+      mysql.index.io.wait.time: { enabled: false }
+      # How often each table is read and written, and the time it takes: eight series for
+      # every table that was used since MySQL started.
+      mysql.table.io.wait.count: { enabled: "${env:MYSQL_PER_TABLE:-false}" }
+      mysql.table.io.wait.time: { enabled: "${env:MYSQL_PER_TABLE:-false}" }
+      # Of the X Protocol, which few applications use.
+      mysql.mysqlx_connections: { enabled: false }
+      # Off upstream.
+      mysql.client.network.io: { enabled: true }
+      mysql.commands: { enabled: true }
+      mysql.connection.count: { enabled: true }
+      mysql.connection.errors: { enabled: true }
+      mysql.joins: { enabled: true }
+      mysql.max_used_connections: { enabled: true }
+      mysql.query.client.count: { enabled: true }
+      mysql.query.slow.count: { enabled: true }
+      # Only a replica has it.
+      mysql.replica.time_behind_source: { enabled: true }
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name,
+  # deployment.environment.name, ...) onto every metric. Only the `env` detector: the
+  # others describe the machine the COLLECTOR runs on, which may not be MySQL's.
+  resource_detection:
+    detectors: [env]
+
+  # The receiver counts how many threads were ever created together with how many there
+  # are now. The first is no level.
+  filter/created:
+    metrics:
+      datapoint:
+        - 'metric.name == "mysql.threads" and attributes["kind"] == "created"'
+
+  # Levels leave the receiver typed as a cumulative sum. So does mysql.uptime, which as a
+  # level falls to near zero when MySQL restarts.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and (metric.is_monotonic == false or metric.name == "mysql.uptime")
+
+  # The difference of the running totals has to be taken here. The receiver stamps every
+  # counter with the time the COLLECTOR started, so obstack would take everything MySQL
+  # counted since it started for new, one spike at every start of this collector.
+  # `initial_value: drop` keeps the first reading as the starting point only.
+  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  cumulative_to_delta:
+    initial_value: drop
+    max_staleness: 0
+
+  batch: {}
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+
+service:
+  pipelines:
+    metrics:
+      receivers: [mysql]
+      processors: [resource_detection, filter/created, transform/levels, cumulative_to_delta, batch]
+      exporters: [otlp_http]

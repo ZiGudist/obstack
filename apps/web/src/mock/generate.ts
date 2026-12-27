@@ -45,6 +45,18 @@ const CHAT_PROMPTS = [
   },
 ];
 
+/** Numbers and not addresses, as the guide on finding a user's traces asks for. */
+const USER_IDS = ["1007", "1019", "1042", "1058", "1063"];
+
+/**
+ * Who sent an agent run, and in which of their sessions: one for each hour. Worked out
+ * from the trace, because one more draw from `rng` would change every trace after it.
+ */
+function caller(id: string, startedAt: number): { "user.id": string; "session.id": string } {
+  const user = USER_IDS[parseInt(id.slice(0, 4), 16) % USER_IDS.length];
+  return { "user.id": user, "session.id": `sess_${user}${new Date(startedAt).toISOString().slice(11, 13)}` };
+}
+
 function weightedRoute(rng: () => number) {
   const total = ROUTES.reduce((s, r) => s + r.weight, 0);
   let roll = rng() * total;
@@ -120,6 +132,7 @@ function makeAgentTrace(
         "http.method": route.method,
         "http.route": route.name.split(" ")[1],
         "http.status_code": failed ? 500 : 200,
+        ...caller(id, startedAt),
       },
     },
     {

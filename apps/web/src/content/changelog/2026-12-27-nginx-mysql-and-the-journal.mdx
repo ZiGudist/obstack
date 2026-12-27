@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "NGINX, MySQL and the systemd journal",
+};
+
+Three more guides for servers, each with one collector and one config file. [NGINX](/docs/connectors/nginx) sends its access log and error log, with a level for each request, and its counts of requests and connections. The visitors' addresses can stay out. [MySQL](/docs/connectors/mysql) and MariaDB send their connections, slow queries and memory, and how far a MySQL replica is behind, read by a user that cannot see your tables. [The systemd journal](/docs/guides/systemd-journal) brings the logs of a Linux server's services into one list, and you can get an alert when a service fails. NGINX and MySQL also have a card on Connections. We ran all three against the real software before we wrote them down. No managed MySQL has been tried yet.

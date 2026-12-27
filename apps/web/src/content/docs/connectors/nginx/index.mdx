@@ -1,0 +1,232 @@
+export const frontmatter = {
+  title: "NGINX",
+  searchTitle: "Monitor NGINX logs and metrics with OpenTelemetry",
+  description: "Send NGINX access logs, error logs and connection counts to obstack with one small collector, and get an alert on 5xx answers.",
+};
+
+# NGINX
+
+One small container reads the access log and the error log of your NGINX, and its own
+counts of requests and connections, and sends them to obstack. You can search every
+request, and get an alert when NGINX answers with errors or stops.
+
+**Status.** Tested with NGINX 1.22 from the packages of Debian 12, and with NGINX 1.28 in
+its official Docker image. NGINX Plus has not been tried.
+
+The container is the standard
+[OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/nginxreceiver)
+with a config file from the obstack repository. It reads the log files and one address of
+NGINX. It changes nothing.
+
+## What you need
+
+- A Linux server with NGINX and Docker, and root on it. NGINX in a container has
+  [a section of its own](#nginx-in-docker).
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## 1. Let NGINX show its numbers
+
+NGINX counts its requests and connections. It shows them with
+[`stub_status`](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html), which is
+off until you ask for it. Put this in a new file, `/etc/nginx/conf.d/status.conf`:
+
+```sh
+server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    location = /nginx_status {
+        stub_status;
+    }
+}
+```
+
+`127.0.0.1` means that only programs on this server can read it. `access_log off` keeps the
+collector's own visits, two a minute, out of your log. Now load it, and look:
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl http://127.0.0.1:8081/nginx_status
+```
+
+The answer begins with `Active connections`.
+
+## 2. Start the collector
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=nginx,host.name=$(hostname)"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/nginx.yaml
+
+docker run -d --name obstack-nginx --restart unless-stopped \
+  --network host --user 0:0 \
+  -v "$PWD/nginx.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v /var/log/nginx:/var/log/nginx:ro \
+  -v obstack-nginx:/var/lib/otelcol \
+  -e NGINX_STATUS_URL -e NGINX_DROP_LINES \
+  -e NGINX_HIDE_ADDRESSES -e NGINX_HIDE_QUERIES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+- `--network host`, because the numbers are on `127.0.0.1` of the server.
+- `--user 0:0`, because the log files belong to root or to NGINX. They are mounted
+  read-only.
+- The named volume keeps how far each file was read, and what could not be sent yet.
+- The four `NGINX_` variables are [explained below](#leave-out-addresses-and-lines). Without
+  them everything is sent as it is.
+
+Run one of these for each NGINX, and only one. Two send every line twice.
+
+## 3. Check that it worked
+
+Open a page of your site. Some seconds later the request is in **Logs**, under the service
+`nginx`. After two minutes, `nginx.requests` is in **Explore**. If not, read
+`docker logs obstack-nginx`:
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the obstack API key. What was read meanwhile is lost |
+| `Exporting failed. Will retry` | the address of the ingest. The lines wait, and are sent later |
+| `connect: connection refused` after `Failed to fetch nginx stats` | step 1: NGINX was not reloaded, or listens on another port |
+| `expected 200 response, got 404` | step 1: another server block answered. `NGINX_STATUS_URL` has to be the address that `curl` showed |
+| `permission denied` | `--user 0:0` is missing |
+| `failed to compile expression` | `NGINX_DROP_LINES` has a mistake in it |
+| nothing, and no `Started watching file` | your logs are in another folder. Look for `access_log` in the output of `sudo nginx -T`, and mount that folder instead |
+
+## What you see
+
+In **Logs**, each line as NGINX wrote it, with the server and a level:
+
+| the line | the level |
+|---|---|
+| a request answered with 1xx, 2xx or 3xx | info |
+| 4xx, a mistake of the visitor | warn |
+| 5xx, a mistake of your side | error |
+| the error log | the level that NGINX wrote: `notice` is info, `crit` and `alert` are error, `emerg` is fatal |
+
+This works for NGINX's own format, `combined`, for every format that begins like it, and for
+a format in JSON with a field `status`. Lines in other formats are kept whole, without a
+level.
+
+A request has the time that NGINX wrote. A line of the error log has no time zone in it, so
+it gets the time at which it was read, less than a second later.
+
+In **Explore**, seven series for each NGINX:
+
+| question | metric |
+|---|---|
+| How many requests come in? | `nginx.requests` |
+| How many visitors are connected? | `nginx.connections_current` with `state` = `active`. The states `reading`, `writing` and `waiting` are the same connections again, so do not add all four |
+| Does it refuse connections? | `nginx.connections_handled` below `nginx.connections_accepted` |
+
+## An alert when it answers with errors
+
+In **Alerts**, add a channel first: a Slack webhook address, or a webhook of your own.
+Then choose **New rule**:
+
+| | It answers with errors | It has stopped |
+|---|---|---|
+| Source | log lines | metric |
+| What | service `nginx`, error or above | `nginx.connections_current` |
+| Watch | | everything together |
+| Agg | | max |
+| Window | 5m | 5m |
+| Alert at | more than 5 | more than 800 |
+| If no data arrives | | **alert me** |
+
+The first counts every 5xx, and every error that NGINX wrote. The second also fires when the
+numbers stop: NGINX is down, or the collector or the server. In our test that message came
+seven minutes after NGINX stopped. For the threshold take about 80% of `worker_processes`
+times `worker_connections`.
+
+**A missing file can count too.** For a file that is not there, NGINX writes a 404 to the
+access log, and on many sites also an `[error]` to the error log. Bots ask for such files all
+day. To keep them out of the error log, and out of the first alert, add this line above
+`server {` in `status.conf`, and reload NGINX:
+
+```sh
+log_not_found off;
+```
+
+The 404 stays in the access log.
+
+## Leave out addresses and lines
+
+**These logs hold personal data.** Each request has the visitor's IP address, and the name
+of a visitor who signed in with a password box of the browser. The part of an address after
+`?` can hold a search, an e-mail address or a token. Set one of these before step 2 to leave
+them out. The text is changed on your server, before it is sent:
+
+```sh
+export NGINX_HIDE_ADDRESSES="true"
+export NGINX_HIDE_QUERIES="true"
+```
+
+| | before | after |
+|---|---|---|
+| `NGINX_HIDE_ADDRESSES` | `203.0.113.9 - ann [27/Dec/…` | `- - - [27/Dec/…` |
+| `NGINX_HIDE_QUERIES` | `GET /search?q=blue+shoes` | `GET /search?-` |
+
+The first also empties `client:` in the error log, and the forwarded address at the end of
+the format `main`. It knows no other place: **in a JSON format, or a field of your own, the
+address stays**. Leave it out of the format there. Neither changes the path itself, such as
+`/users/ann`.
+
+**On the hosted service every line is an event**, and the
+[free plan](/docs/billing-and-plans) has 50,000 a month. That is one request every 52 seconds,
+and a page with pictures and scripts is many requests. To send only what went wrong, drop the
+good answers:
+
+```sh
+export NGINX_DROP_LINES='" [23]\d\d '
+```
+
+It is a regular expression that is tried on each whole line, as it is in the file. This one
+drops all lines with a status of 2xx or 3xx in the format `combined`. To drop the visits of a health check, use
+`"GET /healthz `. To combine the two, put `|` between them.
+
+To change a setting later, set the variable, remove the container with
+`docker rm -f obstack-nginx`, and run the command of step 2 again. It goes on where it
+stopped.
+
+## NGINX in Docker
+
+The official image writes its logs to the output of the container, not to files. Give it a
+folder of the server instead, and open port 8081 to the server alone. In `status.conf`,
+write `listen 8081;`:
+
+```sh
+docker run -d --name web -p 80:80 -p 127.0.0.1:8081:8081 \
+  -v "$PWD/status.conf:/etc/nginx/conf.d/status.conf:ro" \
+  -v /var/log/nginx:/var/log/nginx \
+  nginx:1.28
+```
+
+Then go on with step 2. `docker logs` of this container no longer shows its requests, and
+nothing makes the files smaller. Let `logrotate` do that, with
+`docker kill --signal=USR1 web` as its last step.
+
+If the lines alone are enough, leave the container as it is and
+[collect its output with the others](/docs/guides/docker-logs). They have no level there.
+
+## What it does not do
+
+- **No number for each address or status.** `stub_status` has only the seven counts above.
+  How long requests take is not in them, and not in the format `combined`.
+- **No filter on the status or the path.** Both are text in the line. Search for
+  `" 502 ` or `/checkout`.
+- **No old lines.** It starts with what is written after you install it.
+- **No trace.** To follow one request into your app, send traces
+  [from the app](/docs/quickstart).
+- **What happens while the collector is stopped is not counted** in the metrics. The lines
+  of that time are sent when it starts again.
+
+## Next
+
+- [Monitor the Linux server under it](/docs/guides/linux-server). With the same
+  `host.name`, its page shows the errors of NGINX too
+- [Read the logs of all services from the journal](/docs/guides/systemd-journal)
+- [What each plan includes](/docs/billing-and-plans)

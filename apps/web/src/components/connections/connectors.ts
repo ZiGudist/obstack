@@ -285,6 +285,51 @@ test -n "$SYSLOG_ADDRESS" && docker run -d --name obstack-syslog --restart unles
     ],
   },
   {
+    slug: "nginx",
+    name: "NGINX",
+    category: "Servers & containers",
+    status: "available",
+    guide: "/docs/connectors/nginx",
+    blurb: "Access logs, error logs and connection counts, from one small collector on the server.",
+    mark: "NX",
+    markColor: "var(--color-ok)",
+    connectSteps: [
+      {
+        title: "Let NGINX show its numbers",
+        body: "Put this in a new file, /etc/nginx/conf.d/status.conf, and reload NGINX. Only programs on this server can read it.",
+        snippet: `server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    location = /nginx_status {
+        stub_status;
+    }
+}`,
+      },
+      {
+        title: "Set the variables",
+        body: "On the server, which needs Docker. The logs hold the IP addresses of your visitors: to leave those out, set NGINX_HIDE_ADDRESSES and NGINX_HIDE_QUERIES to true. NGINX_DROP_LINES leaves out whole lines, and NGINX_STATUS_URL is only for another address than the one above. The guide has all four.",
+        snippet: `export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=nginx,host.name=$(hostname)"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for each NGINX, and only one. Open a page of your site: some seconds later the request is in Logs, under the service nginx. On the hosted service every line is an event.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/nginx.yaml
+
+docker run -d --name obstack-nginx --restart unless-stopped \
+  --network host --user 0:0 \
+  -v "$PWD/nginx.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v /var/log/nginx:/var/log/nginx:ro \
+  -v obstack-nginx:/var/lib/otelcol \
+  -e NGINX_STATUS_URL -e NGINX_DROP_LINES \
+  -e NGINX_HIDE_ADDRESSES -e NGINX_HIDE_QUERIES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
+      },
+    ],
+  },
+  {
     slug: "redis",
     name: "Redis",
     category: "Databases",
@@ -366,6 +411,52 @@ docker run -d --name obstack-postgres --restart unless-stopped \
   otel/opentelemetry-collector-contrib:0.158.0 \
   --config=/etc/otelcol-contrib/config.yaml \
   --feature-gates=receiver.postgresql.useOTelSemconv`,
+      },
+    ],
+  },
+  {
+    slug: "mysql",
+    name: "MySQL",
+    category: "Databases",
+    status: "available",
+    guide: "/docs/connectors/mysql",
+    blurb: "Connections, slow queries, buffer pool, row locks and replication lag of MySQL or MariaDB, from one small collector.",
+    mark: "MY",
+    markColor: "var(--color-api)",
+    connectSteps: [
+      {
+        title: "Create a MySQL user",
+        body: "Run this where mysql can sign in as an admin, and put the password in your secret store. The user can read statistics, not your tables. A replica and MariaDB need one more right each, which the guide has.",
+        snippet: String.raw`export MYSQL_PASSWORD="$(openssl rand -hex 32)"
+
+mysql -u root -p <<SQL
+CREATE USER 'obstack_monitor'@'%' IDENTIFIED BY '$MYSQL_PASSWORD' WITH MAX_USER_CONNECTIONS 3;
+GRANT SELECT ON performance_schema.table_io_waits_summary_by_table TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.table_io_waits_summary_by_index_usage TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.table_lock_waits_summary_by_table TO 'obstack_monitor'@'%';
+GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO 'obstack_monitor'@'%';
+SQL`,
+      },
+      {
+        title: "Set the variables",
+        body: "On a machine with Docker that can reach MySQL. MYSQL_PASSWORD is the one from step 1. OTEL_RESOURCE_ATTRIBUTES says what this MySQL is.",
+        snippet: `export MYSQL_ENDPOINT="db.internal:3306"
+export MYSQL_USERNAME="obstack_monitor"
+export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
+export OBSTACK_COLLECTOR_API_KEY="${API_KEY_PLACEHOLDER}"
+export OTEL_RESOURCE_ATTRIBUTES="service.name=orders-mysql,deployment.environment.name=production"`,
+      },
+      {
+        title: "Start the collector",
+        body: "Run one for each MySQL server, and only one: two count everything twice. After a minute, mysql.uptime is in Explore. The connection is not encrypted unless you ask for it; for TLS, or MySQL on the same machine, see the guide.",
+        snippet: String.raw`curl -fsSLO ${CONFIG}/mysql.yaml
+
+docker run -d --name obstack-mysql --restart unless-stopped \
+  -v "$PWD/mysql.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -e MYSQL_ENDPOINT -e MYSQL_USERNAME -e MYSQL_PASSWORD \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY \
+  -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0`,
       },
     ],
   },

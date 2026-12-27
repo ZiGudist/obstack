@@ -26,9 +26,10 @@ this file and a fork between them is the parity bug T1 exists to close (D13):
   content folded into `LlmDetail`, so search must find it. Excluding carriers
   would make every event-form trace unfindable by its own visible prompt.
 - **Row source vs reach** (PRD §7:94 / §8:115 as amended by D45): list rows,
-  totals and every structured filter come from `trace_summaries` alone. The
-  span/log legs are trace-id **semi-joins** that return ids, never rows —
-  "never scans spans" means "never builds list rows from spans". Two reads
+  totals and every structured filter but the attributes come from
+  `trace_summaries` alone. The span/log legs, and the attributes' one below, are
+  trace-id **semi-joins** that return ids, never rows — "never scans spans" means
+  "never builds list rows from spans". Two reads
   of the page's own ids add to its rows. A trace whose caller sent nothing has no
   root in its summary, so `queries/trace-roots.ts` reads its top span: that name
   is a span `name`, which the reach already holds. And `queries/missing-calls.ts`
@@ -61,6 +62,30 @@ duration (`minMs`), `model` (exact membership in models), cost range
 (below). Never re-filtered client-side (D13) — one predicate, applied where the
 data lives.
 
+## Attributes
+
+`attributes` holds names of span attributes and a value for each: `user.id` = `42`.
+
+- **Matching**: a trace matches when a span of it carries that attribute with
+  exactly that value: the same letters in the same case, blanks included, and never
+  a part of it. With several, all have to match, each on any span.
+- **Every value is text.** Ingest writes each attribute as its text, to both stores,
+  so `42` finds the number 42, `true` the boolean and `0.41` the double. The mock
+  compares `String(value)`.
+- **An empty value is not a filter**, in the URL, in the tools and in the links.
+  ClickHouse answers `''` for an attribute that is not there, so asking for an empty
+  one would mean something else in each store.
+- **Reach**: `spans.attributes`, which is what the span's detail shows, and nothing
+  else. Resource attributes, log attributes and the content columns are out. A prompt or
+  an answer that ingest moved off a model call to its own column cannot be asked for
+  by its attribute's name.
+- **Bounds**: at most 5 attributes (`MAX_ATTRIBUTE_FILTERS`), 200 characters for a
+  name and 500 for a value. The page drops what is over them, and its bar shows the
+  ones that apply. The tools refuse the call.
+- **One leg for all of them**: one trace-id semi-join reads the window's spans once,
+  however many attributes there are. The name is a bound parameter like the value,
+  because a customer's code chose it.
+
 ## Time bound (D50)
 
 - Every traces-list query carries an **explicit time bound**: trace start
@@ -74,7 +99,8 @@ data lives.
 - **Text from the assistant or an MCP client, on Postgres**: at most the last 7
   days. `query_traces` (`mcp/tools.ts`) shortens a longer `rangeMs` before it asks,
   and its answer says so in `notes`. The traces page does not go through it, and
-  offers 24 hours at most.
+  offers 24 hours at most. Attributes without a text keep the whole range: they
+  read the spans, but no prompt and no log line.
 - The reference clock is sampled **once per request** and bound into both the
   page and the count query, so the two always evaluate the same predicate.
 
@@ -84,8 +110,8 @@ data lives.
   lives in the URL.
 - The total is the **exact FILTERED total**: a count over the same grouped,
   filtered predicate the page uses (`SELECT count() FROM (<grouped, filtered
-  subquery>)` live, or `count(*) OVER ()` on the page itself for a text on
-  Postgres; `matched.length` mock) — never the page length, never an
+  subquery>)` live, or `count(*) OVER ()` on the page itself for a text or
+  attributes on Postgres; `matched.length` mock) — never the page length, never an
   unfiltered read.
 - **Deterministic order**: trace start descending, then trace id ascending as
   the mandatory tie-break — offset paging over a tie-unstable sort returns

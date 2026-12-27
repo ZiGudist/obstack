@@ -6,11 +6,11 @@ export const frontmatter = {
 
 # Connectors
 
-Any Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka,
-GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest
-of the catalog has a guide to follow, not yet tried with a live account.
+Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB,
+Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the
+rest of the catalog has a guide to follow, not yet tried with a live account.
 
-The catalog in the product holds 24 cards: **12 available** and **12 with a guide**.
+The catalog in the product holds 26 cards: **14 available** and **12 with a guide**.
 
 - **Available** means that we ran it with the real software and read the stored
   data back. The card has the steps to connect.
@@ -26,18 +26,21 @@ The catalog in the product holds 24 cards: **12 available** and **12 with a guid
 | [Kubernetes](/docs/guides/monitor-kubernetes) | One file for a cluster you already have. It sends nodes, pods, restarts, limits, events and container logs to the workspace you read the card in. |
 | Docker | One collector container that tails other containers' Docker logs and ships them as OTLP. |
 | [Syslog](/docs/guides/syslog) | One small container on your network takes the syslog of routers, firewalls, NAS boxes, hypervisors and servers, and makes it searchable. |
+| [NGINX](/docs/connectors/nginx) | One small container reads the access log and the error log of your NGINX, and its counts of requests and connections, and sends them to obstack. |
 | [Redis](/docs/connectors/redis) | One small container reads your Redis server's own statistics every 30 seconds and sends them to obstack as metrics. |
 | [PostgreSQL](/docs/connectors/postgres) | One small container reads your Postgres server's own statistics every minute and sends them to obstack as metrics. |
+| [MySQL](/docs/connectors/mysql) | One small container reads the statistics of your MySQL or MariaDB server every 30 seconds and sends them to obstack as metrics. |
 | [MongoDB](/docs/connectors/mongodb) | One small container reads your MongoDB server's own statistics every minute and sends them to obstack as metrics. |
 | [Kafka](/docs/connectors/kafka) | One small container asks your Kafka cluster about its consumer groups, topics and brokers every 30 seconds, and sends the answers to obstack as metrics. |
 | [GitHub Actions](/docs/connectors/github-actions) | One step in your workflow records each deploy, so obstack can show it beside what changed after it. |
 | [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
 | [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
 
-Two more guides are for the Docker containers on such a server: [what each of them
-uses](/docs/guides/docker-containers) and [their logs](/docs/guides/docker-logs). A third
-brings in what you already measure: [your Prometheus
-exporters](/docs/guides/prometheus-exporters).
+More guides are for what runs on such a server: [the logs of its services, from the
+systemd journal](/docs/guides/systemd-journal), [what each Docker container
+uses](/docs/guides/docker-containers) and [the logs of the
+containers](/docs/guides/docker-logs). Another one brings in what you already measure:
+[your Prometheus exporters](/docs/guides/prometheus-exporters).
 
 The OTLP card is the one that matters most: anything that speaks OTLP is already
 a connector. Your own ingest listens on both OTLP protocols, gRPC and HTTP. The

@@ -92,7 +92,7 @@ Version 7 needs its OpenTelemetry package, `@ai-sdk/otel`, registered once. The
 Next.js:
 
 ```ts
-// instrumentation.mjs — imported before anything else
+// instrumentation.mjs — imported once, before the first run
 import { OpenTelemetry } from "@ai-sdk/otel";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { NodeSDK } from "@opentelemetry/sdk-node";

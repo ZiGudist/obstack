@@ -127,6 +127,16 @@ export function mockMatches(trace: Trace, q: string): boolean {
   return terms.every((term) => hay.includes(term.toLowerCase()));
 }
 
+/**
+ * The attribute filters, mock side: each on any span, all of them. Ingest stores every
+ * value as its text, so a number here is compared as one.
+ */
+function mockCarries(trace: Trace, attributes: Record<string, string>): boolean {
+  return Object.entries(attributes).every(([key, value]) =>
+    trace.spans.some((s) => Object.hasOwn(s.attrs, key) && String(s.attrs[key]) === value),
+  );
+}
+
 /** The PRD §8 structured filters plus the D50 time bound, mock side (search-contract.md). */
 function mockMatchesFilter(trace: Trace, filter: TraceFilter, sinceMs: number): boolean {
   const status = filter.status ?? "all";
@@ -139,6 +149,7 @@ function mockMatchesFilter(trace: Trace, filter: TraceFilter, sinceMs: number): 
     (maxCost < 0 || trace.costUsd <= maxCost) &&
     (!filter.service || trace.services.includes(filter.service)) &&
     (!filter.model || trace.models.includes(filter.model)) &&
+    mockCarries(trace, filter.attributes ?? {}) &&
     mockMatches(trace, filter.q ?? "")
   );
 }

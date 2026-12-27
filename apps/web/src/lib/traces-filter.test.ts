@@ -5,9 +5,11 @@ import { HOSTILE_URL_VALUES, type HostileUrlValue } from "@/lib/hostile-url-valu
 import {
   DEFAULT_TRACE_RANGE,
   EMPTY_TRACES_FILTERS,
+  MAX_ATTRIBUTE_FILTERS,
   PAGE_PARAM,
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
+  appliedAttributes,
   onlyTraceRange,
   parseTracesUrl,
   toTraceFilter,
@@ -15,6 +17,7 @@ import {
   tracesHref,
   tracesSearchString,
   tracesViewFilters,
+  tracesWithAttribute,
   type TracesFilters,
 } from "./traces-filter";
 
@@ -36,6 +39,10 @@ const fullFilters: TracesFilters = {
   minMs: 5000,
   minCost: 0.01,
   maxCost: 1,
+  attributes: [
+    { key: "session.id", value: "s 1&2=3" },
+    { key: "user.id", value: "42" },
+  ],
   range: "24h",
   page: 3,
 };
@@ -50,7 +57,7 @@ test("every control round-trips through the URL", () => {
   const search = tracesSearchString(fullFilters);
   assert.deepEqual(
     [...new URLSearchParams(search).keys()].sort(),
-    ["maxCost", "minCost", "minMs", "model", PAGE_PARAM, "q", "range", "service", "status"].sort(),
+    ["filter.session.id", "filter.user.id", "maxCost", "minCost", "minMs", "model", PAGE_PARAM, "q", "range", "service", "status"].sort(),
   );
   // A deep link reproduces the view exactly: the parse of what the bar wrote is
   // what the bar held.
@@ -67,6 +74,7 @@ test("the URL is what the facade is asked", () => {
     minMs: 5000,
     minCostUsd: 0.01,
     maxCostUsd: 1,
+    attributes: { "session.id": "s 1&2=3", "user.id": "42" },
     rangeMs: 24 * 3_600_000,
     page: 3,
   });
@@ -281,7 +289,57 @@ test("the page parameter is this surface's PAGE_PARAM, never a second literal (D
 test("an empty list is told apart from one that a filter emptied", () => {
   assert.equal(onlyTraceRange(EMPTY_TRACES_FILTERS), true);
   assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, range: "1h", page: 3 }), true);
-  for (const narrowed of [{ q: "x" }, { status: "error" }, { service: "api" }, { model: "m" }, { minMs: 1000 }, { minCost: 0.1 }, { maxCost: 0 }] as const) {
-    assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, ...narrowed }), false, JSON.stringify(narrowed));
+  for (const narrowed of [{ q: "x" }, { status: "error" }, { service: "api" }, { model: "m" }, { minMs: 1000 }, { minCost: 0.1 }, { maxCost: 0 }, { attributes: [{ key: "user.id", value: "42" }] }]) {
+    assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, ...(narrowed as Partial<TracesFilters>) }), false, JSON.stringify(narrowed));
+  }
+  assert.equal(onlyTraceRange({ ...EMPTY_TRACES_FILTERS, attributes: [{ key: "user.id", value: "" }] }), true, "a row that is not finished yet");
+});
+
+// ---- the attribute filters
+
+const parsed = (search: string) => parseTracesUrl(Object.fromEntries(new URLSearchParams(search)));
+const withAttributes = (...attributes: [string, string][]): TracesFilters => ({
+  ...EMPTY_TRACES_FILTERS,
+  attributes: attributes.map(([key, value]) => ({ key, value })),
+});
+
+test("an attribute and its value come back from the address as they were typed, whatever is in them", () => {
+  const odd = ["it's \"quoted\"", "'; DROP TABLE spans; --", "a.b.c", "filter.x", "100%", "%00", "a=b&c", "back\\slash", "größe 🙂", "__proto__", "constructor", "toString", " padded ", "1", "k".repeat(200)];
+  for (const text of odd) {
+    const bar = withAttributes([text, text]);
+    assert.deepEqual(parsed(tracesSearchString(bar)), bar, JSON.stringify(text));
+    const { attributes } = toTraceFilter(bar);
+    assert.deepEqual(Object.entries(attributes ?? {}), [[text, text]], `the store is asked for ${JSON.stringify(text)}`);
+  }
+});
+
+test("two bars that ask the same have the same address, in whatever order it was typed", () => {
+  const search = tracesSearchString(withAttributes(["user.id", "42"], ["session.id", "s_1"]));
+  assert.equal(search, "filter.session.id=s_1&filter.user.id=42");
+  assert.equal(tracesSearchString(withAttributes(["session.id", "s_1"], ["user.id", "42"])), search);
+});
+
+test("a row that is not finished, too long, or there twice asks nothing", () => {
+  for (const [key, value] of [["", "42"], [" ", "42"], ["user.id", ""], ["k".repeat(201), "42"], ["user.id", "v".repeat(501)]]) {
+    assert.equal(tracesSearchString(withAttributes([key, value])), "", `${key.length} and ${value.length} characters`);
+    assert.deepEqual(parseTracesUrl({ [`filter.${key}`]: value }), EMPTY_TRACES_FILTERS);
+  }
+  assert.deepEqual(appliedAttributes(withAttributes(["user.id", ""], ["user.id", "42"], ["user.id", "43"]).attributes), [["user.id", "42"]]);
+  assert.deepEqual(parseTracesUrl({ "filter.user.id": ["42", "43"] }).attributes, [{ key: "user.id", value: "42" }]);
+
+  const many = Array.from({ length: MAX_ATTRIBUTE_FILTERS + 2 }, (_, i): [string, string] => [`k${i}`, "v"]);
+  assert.deepEqual(parsed(new URLSearchParams(many.map(([key, value]) => [`filter.${key}`, value])).toString()).attributes, withAttributes(...many.slice(0, MAX_ATTRIBUTE_FILTERS)).attributes);
+});
+
+test("a span's attribute leads to the list with exactly that filter, or nowhere", () => {
+  assert.equal(tracesWithAttribute("user.id", "42"), "/app/traces?filter.user.id=42&range=24h");
+  for (const [key, value] of [["it's", "a=b&c"], ["größe", "🙂".repeat(20)], ["__proto__", "x"], ["pad", " x "]]) {
+    const href = tracesWithAttribute(key, value);
+    assert.ok(href, key);
+    assert.deepEqual(parsed(href.slice(href.indexOf("?") + 1)), { ...withAttributes([key, value]), range: "24h" });
+  }
+  // The last one is short enough for a filter, and in an address each of its letters takes nine characters.
+  for (const value of ["", "a\nb", "a\tb", "a\0b", "v".repeat(501), "語".repeat(400)]) {
+    assert.equal(tracesWithAttribute("k", value), null, `${value.length} characters`);
   }
 });

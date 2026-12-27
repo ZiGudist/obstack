@@ -3,9 +3,10 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
+import { CONTACT_EMAIL } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
 import { METRIC_HISTORY_MINUTES, METRIC_MINUTES_KEPT_DAYS } from "@/lib/metrics-types";
-import { HOSTED_PLANS, shortNumber, yearlyPrice, type PlanNumbers } from "@/lib/plans";
+import { COMPANY_FROM_USD, HOSTED_PLANS, shortNumber, yearlyPrice, type PlanNumbers } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 import { SERIES_CAP } from "@/server/plan-limits";
 
@@ -48,6 +49,14 @@ const rows: [string, ...(number | string)[]][] = [
   ["Explain runs a month", free.explainRuns, pro.explainRuns, scale.explainRuns, "no limit"],
 ];
 
+/** What a company can get by writing to us. Each is agreed one by one. */
+const COMPANY = [
+  "More events and metric series than Scale",
+  `Data kept for longer than ${scale.retentionDays} days`,
+  "A commercial licence, if you run obstack yourself",
+];
+
+/** The look of a link in a text. */
 const LINK = "text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current";
 /** Four cards beside each other are narrow: the words of a button still fit in one line. */
 const BUTTON = "block rounded-md border px-4 py-2 text-center text-[14px] font-medium lg:px-1";
@@ -145,7 +154,11 @@ export default function PricingPage() {
         <p className="mt-2 max-w-[65ch] text-[14.5px] leading-relaxed text-mid">
           We host obstack for you on Free, Pro or Scale. Or you run it yourself for nothing. A plan is for one workspace,
           and there is no price per person. Scale takes more events than Pro and twice the metric series, and has more
-          Explain runs. It keeps data for as long as Pro.
+          Explain runs. It keeps data for as long as Pro. A company that needs more can{" "}
+          <a href="#company" className={LINK}>
+            write to us
+          </a>
+          .
         </p>
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -188,6 +201,48 @@ export default function PricingPage() {
         <p className="mt-4 max-w-[70ch] text-[13.5px] leading-relaxed text-mid">
           A yearly plan renews each year. Cancel any time and it stays until the end of the year you paid for.
         </p>
+
+        <section id="company" className="mt-8 scroll-mt-24 rounded-lg border border-line bg-surface p-5 text-[14px] leading-relaxed text-mid">
+          <div className="grid gap-x-10 gap-y-5 sm:grid-cols-2">
+            <div>
+              <h2 className="text-[16px] font-semibold text-ink">Company</h2>
+              <p className="mt-1 text-[13.5px]">
+                from <span className="font-display text-[34px] leading-tight font-bold text-ink">${COMPANY_FROM_USD}</span> a
+                month
+              </p>
+              <p className="mt-3">
+                For companies that need more than Scale, or a licence other than the AGPL. Tell us what you send, and we
+                agree the limits and the price with you in writing.
+              </p>
+            </div>
+            <div className="flex flex-col">
+              <ul className="flex flex-col gap-2 leading-snug">
+                {COMPANY.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <Check aria-hidden className="mt-px h-4 w-4 shrink-0 text-ok" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <a
+                  href={CONTACT_EMAIL ? `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("obstack for our company")}` : "/contact"}
+                  className={`${BUTTON} border-line-strong text-ink hover:bg-raised lg:px-4!`}
+                >
+                  Write to us
+                </a>
+                <span className="text-[13px]">{CONTACT_EMAIL}</span>
+              </div>
+            </div>
+          </div>
+          {/* None of these can be promised today, and somebody who needs one has to know before they write. */}
+          <p className="mt-5 border-t border-line pt-4 text-[13.5px]">
+            <strong className="font-semibold text-ink">Not ready yet:</strong> single sign-on, an uptime guarantee, fixed
+            support times, and fixes that <Link href="/docs/horus" className={LINK}>Horus</Link> prepares in every
+            workspace. They are not part of the price today. If you need one of them, tell us: it helps us decide what
+            comes next.
+          </p>
+        </section>
 
         <section id="compare" className="mt-12 scroll-mt-24 text-mid">
           <h2 className={HEADING}>Side by side</h2>
@@ -326,11 +381,11 @@ export default function PricingPage() {
           </Question>
           <Question q="What if Pro is too small?">
             Scale takes {n(scale.events)} events a month and {n(scale.series)} active metric series. For more than that
-            there is no plan today. Your own install has no limit on events. You can also{" "}
-            <Link href="/contact" className={LINK}>
-              tell us what you need
-            </Link>
-            .
+            there is{" "}
+            <a href="#company" className={LINK}>
+              Company
+            </a>
+            , where we agree the limits with you. Your own install has no limit on events.
           </Question>
         </Part>
 

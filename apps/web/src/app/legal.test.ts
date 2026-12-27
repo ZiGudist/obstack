@@ -106,7 +106,8 @@ test("without an address, or on somebody's own install, nothing names them", asy
     await assert.rejects(privacy, notFound);
     assert.deepEqual((await footer()).links, ["/pricing", "/llm-cost-calculator", "/contact"]);
     for (const page of [await pricing(), await signup()]) {
-      assert.doesNotMatch(page.words, /\bterms\b|privacy|refund|agree/i);
+      // Not a bare "agree": `/pricing` says that we agree a company's limits with it.
+      assert.doesNotMatch(page.words, /\bterms\b|privacy|refund|you agree/i);
       assert.ok(!page.links.some((href) => /^\/(terms|privacy)/.test(href)));
     }
     const { publicPaths } = await import("@/lib/public-pages");
@@ -125,6 +126,10 @@ test("with an address, on our own app, everything leads to them", async () => {
   assert.ok(form.links.includes("/terms") && form.links.includes("/privacy"));
 
   const price = await pricing();
+  assert.ok(price.links.includes(`mailto:${ADDRESS}?subject=obstack%20for%20our%20company`));
+  assert.match(price.words, /from \$499 a month/);
+  // What a buyer of a plan this size looks for first, and none of it exists.
+  assert.match(price.words, /Not ready yet: single sign-on, an uptime guarantee, fixed support times, and fixes that Horus prepares/);
   assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later payments are not refunded/);
   assert.ok(price.links.includes("/terms#refunds"));
   assert.match(price.words, /then Billing & usage, and press Upgrade to Pro or Pay yearly\./);

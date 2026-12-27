@@ -102,6 +102,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-27-ai-framework-guides" },
   { slug: "2026-12-27-attribute-names" },
   { slug: "2026-12-27-colored-log-levels" },
+  { slug: "2026-12-27-company-plan" },
   { slug: "2026-12-27-cost-by-user" },
   { slug: "2026-12-27-find-traces-by-user" },
   { slug: "2026-12-27-horus" },

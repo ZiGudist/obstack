@@ -23,6 +23,8 @@ export const liveWiredRoutes: readonly string[] = [
   "/app/services", // the trace-derived catalog
   "/app/services/", // and one service's scorecard, under the same derivation
   "/app/users", // impacted users, keyed by enduser.id / user.id on the first span of a request
+  "/app/sessions", // conversations, put together by session.id / gen_ai.conversation.id
+  "/app/sessions/", // and one of them, turn by turn
   "/app/issues", // error spans grouped by fingerprint
   "/app/infra", // the workspace's own nodes and pods, from the collector's k8s metrics
   "/app/infra/servers/", // and one of its servers over time

@@ -19,6 +19,9 @@ test("a page asked for by name is found, however it is said", () => {
     ["show errors", "/app/traces?status=error"],
     ["pull up slow traces", "/app/traces?minMs=5000"],
     ["Costs", "/app/costs"],
+    ["show me the sessions", "/app/sessions"],
+    // The agent's own, not those of the agents it watches.
+    ["show me my conversations", "/app/agent"],
   ];
   for (const [said, href] of wants) assert.equal(pageAsked(said, true)?.href, href, said);
 });

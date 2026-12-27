@@ -1,7 +1,8 @@
 /** What the demo workspace spent on model calls, in the shape the costs page reads (`lib/costs-types.ts`). */
+import { carrierOf, type Carrier } from "@/lib/carrier";
 import {
   COSTS_GROUP_CAP,
-  DEFAULT_COSTS_ATTRIBUTE,
+  costsNames,
   type CostsByAttribute,
   type CostsPoint,
   type CostsRange,
@@ -10,7 +11,6 @@ import {
   type ServiceCost,
   type TracesCost,
 } from "@/lib/costs-types";
-import type { Span } from "@/lib/types";
 import { NOW } from "./generate";
 import { between, mulberry32 } from "./rand";
 import { allTraces } from "./traces";
@@ -110,22 +110,6 @@ export function costsReport(range: CostsRange): CostsReport {
   };
 }
 
-interface Carrier {
-  value: string;
-  carriedBy: string;
-}
-
-/** The value on a trace's earliest span that carries one: the rule of `server/queries/costs.ts`. */
-export function carrierOf(spans: Pick<Span, "id" | "startMs" | "attrs">[], names: string[]): Carrier | null {
-  for (const { attrs } of spans.toSorted((a, b) => a.startMs - b.startMs || (a.id < b.id ? -1 : 1))) {
-    for (const name of names) {
-      const value = Object.hasOwn(attrs, name) ? String(attrs[name]) : "";
-      if (value !== "") return { value, carriedBy: name };
-    }
-  }
-  return null;
-}
-
 /**
  * The same split as the product's, for any attribute that the demo's traces carry. Those
  * traces are a few hours of the 30 days, so what a service cost is shared out as they
@@ -133,7 +117,7 @@ export function carrierOf(spans: Pick<Span, "id" | "startMs" | "attrs">[], names
  * traces are not among them has named nobody.
  */
 export function costsByAttribute(range: CostsRange, attribute: string): CostsByAttribute {
-  const names = attribute === DEFAULT_COSTS_ATTRIBUTE ? ["enduser.id", attribute] : [attribute];
+  const names = costsNames(attribute);
   const groups = new Map<string, TracesCost & { carrier: Carrier | null }>();
   for (const service of costsReport(range).byService) {
     const sampled = allTraces.flatMap((trace) => {

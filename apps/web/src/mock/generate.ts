@@ -161,7 +161,12 @@ function makeAgentTrace(
       startMs: 28,
       durationMs: total - 60,
       status: failed ? "error" : "ok",
-      attrs: { "obstack.agent.name": "support-agent", "obstack.agent.steps": 5 },
+      attrs: {
+        "obstack.agent.name": "support-agent",
+        "obstack.agent.steps": 5,
+        "input.value": chat.q,
+        ...(failed ? {} : { "output.value": chat.a }),
+      },
     },
     {
       id: `${id}-classify`,

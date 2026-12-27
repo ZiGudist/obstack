@@ -120,6 +120,17 @@ SELECT ${SUMMARY_COLUMNS_PG}
 FROM telemetry.trace_summaries
 WHERE workspace_id = {workspace_id:String} AND trace_id = {trace_id:String}`;
 
+const SUMMARIES_BY_ID_SQL = `
+SELECT ${SUMMARY_COLUMNS}
+FROM obstack.trace_summaries
+WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)}
+GROUP BY workspace_id, trace_id`;
+
+const SUMMARIES_BY_ID_SQL_PG = `
+SELECT ${SUMMARY_COLUMNS_PG}
+FROM telemetry.trace_summaries
+WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)})`;
+
 /**
  * Free-text legs (D45, ../search-contract.md): per term, OR across the summary
  * fields and two trace-id SEMI-JOINS — `trace_summaries` stays the only row
@@ -757,9 +768,16 @@ export async function queryTraceSearch(
   } else {
     [rows, counts] = await Promise.all([readPage(), readTotal()]);
   }
+  return { traces: await toSummaries(ch, rows), total: Number(counts[0]?.total ?? 0) };
+}
+
+async function toSummaries(ch: ScopedClickHouse, rows: TraceSummaryRow[]): Promise<Trace[]> {
   const [named, missing] = await Promise.all([withRoots(ch, rows), missingByTrace(ch, rows)]);
-  return {
-    traces: named.map((row) => ({ ...toTraceSummary(row), ...missing.get(row.trace_id) })),
-    total: Number(counts[0]?.total ?? 0),
-  };
+  return named.map((row) => ({ ...toTraceSummary(row), ...missing.get(row.trace_id) }));
+}
+
+/** The traces with these ids, as the list shows them, in no order. */
+export async function querySummaries(ch: ScopedClickHouse, ids: string[]): Promise<Trace[]> {
+  if (ids.length === 0) return [];
+  return toSummaries(ch, await ch.queryRows<TraceSummaryRow>(forStore(SUMMARIES_BY_ID_SQL, SUMMARIES_BY_ID_SQL_PG), { trace_ids: ids }));
 }

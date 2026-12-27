@@ -11,7 +11,9 @@ import {
   type CostsTotals,
   type TracesCost,
 } from "@/lib/costs-types";
+import { SESSION_ID } from "@/lib/sessions-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { SESSION, SESSION_IS_OTHER, SESSION_IS_OTHER_PG, SESSION_PG, sessionIdAttribute } from "@/server/queries/session-id";
 import { USER_ID, USER_ID_IS_OLDER, USER_ID_IS_OLDER_PG, USER_ID_PG, userIdAttribute } from "@/server/queries/user-id";
 import { forStore } from "@/server/telemetry-store";
 import { TOKENS_MISSING, TOKENS_MISSING_PG } from "@/server/token-counts";
@@ -498,6 +500,27 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
  */
 const LOOK_BACK_HOURS = 1;
 
+/** What reads a value that goes by two names, in both stores, and which of the two carried it. */
+interface TwoNames {
+  value: string;
+  valuePg: string;
+  /** 1 for one of the two and 0 for the other; `attribute` turns the `min()` of several back into a name. */
+  which: string;
+  whichPg: string;
+  attribute: (which: number) => string;
+}
+
+const TWO_NAMES = new Map<string, TwoNames>([
+  [
+    DEFAULT_COSTS_ATTRIBUTE,
+    { value: USER_ID, valuePg: USER_ID_PG, which: USER_ID_IS_OLDER, whichPg: USER_ID_IS_OLDER_PG, attribute: userIdAttribute },
+  ],
+  [
+    SESSION_ID,
+    { value: SESSION, valuePg: SESSION_PG, which: SESSION_IS_OTHER, whichPg: SESSION_IS_OTHER_PG, attribute: sessionIdAttribute },
+  ],
+]);
+
 /**
  * The rule of `CostsByAttribute` in one read: one row for each value up to the
  * cap, one for all the values beyond it and one for the traces without a value.
@@ -509,14 +532,14 @@ const LOOK_BACK_HOURS = 1;
  * apart by their ids, so both stores choose the same one. Spans without a trace id have
  * nothing to do with each other: their calls are "not set", and no trace.
  *
- * The name of the attribute is bound: a customer's code chose it. A user has two names
- * (`user-id.ts`), and both are texts of the statement.
+ * The name of the attribute is bound: a customer's code chose it. A user and a session
+ * have two names each, and those are texts of the statement (`TWO_NAMES`).
  */
-const byAttributeSql = (ofUser: boolean): string => `
+const byAttributeSql = (named: TwoNames | undefined): string => `
 SELECT
     part,
     shown                       AS value,
-    min(n_older)                AS older_name,
+    min(n_which)                AS which_name,
     sum(cost)                   AS cost_usd,
     toString(sum(n_calls))      AS calls,
     toString(sum(n_uncounted))  AS uncounted_calls,
@@ -534,7 +557,7 @@ FROM (
         FROM (
             SELECT
                 first_value.1    AS carried,
-                min(first_value.2) AS n_older,
+                min(first_value.2) AS n_which,
                 sum(trace_cost)  AS cost,
                 sum(called)      AS n_calls,
                 sum(uncounted)   AS n_uncounted,
@@ -543,7 +566,7 @@ FROM (
                 sum(traced)      AS n_traces
             FROM (
                 SELECT
-                    argMinIf((carries, older), (start_time, span_id), carries != '' AND trace_id != '') AS first_value,
+                    argMinIf((carries, which), (start_time, span_id), carries != '' AND trace_id != '') AS first_value,
                     if(trace_id = '', 0, 1)      AS traced,
                     sumIf(cost_usd, kind != '')  AS trace_cost,
                     countIf(kind != '')          AS called,
@@ -558,10 +581,10 @@ FROM (
                         cost_usd,
                         if(layer = 'llm' AND start_time >= now() - toIntervalHour({window_hours:UInt32}), ${KIND}, '') AS kind,
                         ${
-                          ofUser
-                            ? `${USER_ID_IS_OLDER} AS older,
-                        ${USER_ID} AS carries`
-                            : `0 AS older,
+                          named
+                            ? `${named.which} AS which,
+                        ${named.value} AS carries`
+                            : `0 AS which,
                         attributes[{attribute:String}] AS carries`
                         }
                     FROM obstack.spans
@@ -583,11 +606,11 @@ ORDER BY cost_usd DESC, sum(n_calls) DESC, value`;
  * `OFFSET 0` keeps Postgres from working out the attributes again in every place that
  * uses them, and from carrying them whole through the sort by trace.
  */
-const byAttributeSqlPg = (ofUser: boolean): string => `
+const byAttributeSqlPg = (named: TwoNames | undefined): string => `
 SELECT
     part,
     shown                       AS value,
-    min(n_older)                AS older_name,
+    min(n_which)                AS which_name,
     sum(cost)                   AS cost_usd,
     sum(n_calls)::text          AS calls,
     sum(n_uncounted)::text      AS uncounted_calls,
@@ -605,7 +628,7 @@ FROM (
         FROM (
             SELECT
                 carried,
-                min(older)       AS n_older,
+                min(which)       AS n_which,
                 sum(trace_cost)  AS cost,
                 sum(called)      AS n_calls,
                 sum(uncounted)   AS n_uncounted,
@@ -615,7 +638,7 @@ FROM (
             FROM (
                 SELECT
                     coalesce((array_agg(carries ORDER BY start_time, span_id) FILTER (WHERE carries <> '' AND trace_id <> ''))[1], '') AS carried,
-                    coalesce((array_agg(older ORDER BY start_time, span_id) FILTER (WHERE carries <> '' AND trace_id <> ''))[1], 0)    AS older,
+                    coalesce((array_agg(which ORDER BY start_time, span_id) FILTER (WHERE carries <> '' AND trace_id <> ''))[1], 0)    AS which,
                     CASE WHEN trace_id = '' THEN 0 ELSE 1 END   AS traced,
                     sum(cost_usd) FILTER (WHERE kind <> '')  AS trace_cost,
                     count(*) FILTER (WHERE kind <> '')          AS called,
@@ -630,16 +653,16 @@ FROM (
                         cost_usd,
                         CASE WHEN layer = 'llm' AND start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600) THEN ${KIND_PG} END AS kind,
                         ${
-                          ofUser
-                            ? `${USER_ID_IS_OLDER_PG} AS older,
-                        ${USER_ID_PG} COLLATE pg_c_utf8 AS carries`
-                            : `0 AS older,
+                          named
+                            ? `${named.whichPg} AS which,
+                        ${named.valuePg} COLLATE pg_c_utf8 AS carries`
+                            : `0 AS which,
                         (attributes ->> {attribute:String}) COLLATE pg_c_utf8 AS carries`
                         }
                     FROM telemetry.spans
                     WHERE workspace_id = {workspace_id:String}
                       AND start_time >= telemetry.seconds_ago(({window_hours:UInt32} + ${LOOK_BACK_HOURS}) * 3600)
-                      AND (layer = 'llm' OR ${ofUser ? USER_ID_PG : "attributes ->> {attribute:String}"} <> '')
+                      AND (layer = 'llm' OR ${named ? named.valuePg : "attributes ->> {attribute:String}"} <> '')
                     OFFSET 0
                 ) AS span
                 GROUP BY trace_id
@@ -655,7 +678,7 @@ ORDER BY cost_usd DESC, sum(n_calls) DESC, value`;
 interface AttributeRowSql {
   part: "value" | "others" | "unset";
   value: string;
-  older_name: number;
+  which_name: number;
   cost_usd: number;
   calls: string;
   uncounted_calls: string;
@@ -682,10 +705,10 @@ export async function queryCostsByAttribute(
   range: CostsRange,
   attribute: string,
 ): Promise<CostsByAttribute> {
-  const ofUser = attribute === DEFAULT_COSTS_ATTRIBUTE;
+  const named = TWO_NAMES.get(attribute);
   const rows = await ch.queryRows<AttributeRowSql>(
-    forStore(byAttributeSql(ofUser), byAttributeSqlPg(ofUser)),
-    { window_hours: RANGES[range].windowHours, cap: COSTS_GROUP_CAP, ...(ofUser ? {} : { attribute }) },
+    forStore(byAttributeSql(named), byAttributeSqlPg(named)),
+    { window_hours: RANGES[range].windowHours, cap: COSTS_GROUP_CAP, ...(named ? {} : { attribute }) },
     BY_ATTRIBUTE_TIMEOUT_S,
     // By trace, the index leads to rows all over the table: for a month that is every page
     // of it, in no order. Postgres takes that way when it hopes to save the sort.
@@ -704,7 +727,7 @@ export async function queryCostsByAttribute(
   const values = rows.filter((row) => row.part === "value");
   return {
     attribute,
-    values: values.map((row) => ({ value: row.value, carriedBy: ofUser ? userIdAttribute(row.older_name) : attribute, ...costOf(row) })),
+    values: values.map((row) => ({ value: row.value, carriedBy: named ? named.attribute(row.which_name) : attribute, ...costOf(row) })),
     totalValues: values.length + Number(others?.value_count ?? 0),
     others: others ? costOf(others) : null,
     unset: unset ? costOf(unset) : null,

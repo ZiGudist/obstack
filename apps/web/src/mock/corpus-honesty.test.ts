@@ -8,6 +8,7 @@ import { SEVERITY_ORDER } from "@/lib/logs-filter";
 import { COSTS_GROUP_CAP, COSTS_RANGES } from "@/lib/costs-types";
 import { MCP_API_KEY_PLACEHOLDER, MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { sloBudget, validateSloIndicator } from "@/lib/slo-types";
+import { sessionHref } from "@/lib/sessions-types";
 import { parseTracesUrl, toTraceFilter, tracesWithAttribute } from "@/lib/traces-filter";
 import { mockLogMatches, mockSearchTraces } from "@/server/data";
 import { costsByAttribute, costsReport } from "./economics";
@@ -15,6 +16,7 @@ import { alertChannels, alertEvents, alertRules } from "./intelligence";
 import { streamLogs } from "./logstream";
 import { complianceItems } from "./security";
 import { slos } from "./slos";
+import { sessionPage, sessions, turnTexts } from "./sessions";
 import { allTraces } from "./traces";
 import { modelPrices } from "./workspace";
 
@@ -355,6 +357,31 @@ test("the demo's cost by user adds up to the page above it, and each value opens
       }
     }
   }
+});
+
+test("the demo's sessions are its traces, their pages add up to the list, and one of them reads as a conversation", () => {
+  const all = sessions({ range: "7d", session: "", user: "", errors: false });
+  assert.equal(all.total, new Set(allTraces.flatMap((t) => t.spans.flatMap((s) => s.attrs["session.id"] ?? []))).size);
+  let talks = 0;
+  for (const row of all.sessions) {
+    const page = sessionPage(row.id, "7d")!;
+    assert.ok(sessionHref(row.id));
+    assert.deepEqual(page.session, row);
+    assert.equal(page.turns.length, row.traces);
+    assert.equal(page.turns.filter((turn) => turn.error).length, row.failed, row.id);
+    assert.equal(page.turns.reduce((sum, turn) => sum + turn.calls, 0), row.calls, row.id);
+    assert.ok(Math.abs(page.turns.reduce((sum, turn) => sum + turn.costUsd, 0) - row.costUsd) < 0.0002 * row.traces, row.id);
+    const times = page.turns.map((turn) => Date.parse(turn.startedAt));
+    assert.deepEqual(times, times.toSorted((a, b) => a - b));
+    assert.deepEqual([sessions({ range: "7d", session: row.id, user: row.user, errors: row.failed > 0 }).total], [1]);
+
+    const texts = turnTexts(page.turns.map((turn) => turn.traceId));
+    // An agent's own words, never the instructions it gives a model.
+    assert.ok([...texts.values()].every(({ asked }) => !/^(Classify|You are|Draft|Score)/.test(asked?.text ?? "")), `${row.id} shows a prompt as what a person asked`);
+    if (page.turns.length >= 3 && page.turns.every((turn) => texts.get(turn.traceId)?.asked) && row.failed === 1) talks++;
+  }
+  assert.ok(talks >= 1, "no session of the demo has three turns with words and one that failed");
+  assert.equal(sessionPage("nobody", "30d"), null);
 });
 
 test("the compliance rows claim nothing obstack does not have", () => {

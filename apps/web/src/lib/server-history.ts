@@ -12,6 +12,7 @@ import {
   SERVER_NETWORK_METRIC,
 } from "./infra-types";
 import { CONTAINER_ATTR, type MetricRange } from "./metrics-types";
+import { restOfPath } from "./rest-of-path";
 
 // ---- the time every chart of the page shares --------------------------------
 
@@ -37,23 +38,8 @@ type UrlParam = string | string[] | undefined;
 export const readServerRange = (param: UrlParam, retentionDays: number): ServerRange =>
   offeredRanges(retentionDays).find((range) => range === param) ?? DEFAULT_SERVER_RANGE;
 
-/**
- * The name in an address, from the segments as a page is given them: Next leaves them
- * encoded there, and decodes them for `generateMetadata` (measured with 16.5.3, in
- * development and in a build). A slash in the name is written %2F, and a proxy in
- * front of an own copy may turn that into a real one, so the rest of the path belongs
- * to the name.
- */
-export const serverNameFrom = (segments: string[]): string =>
-  segments
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment);
-      } catch {
-        return segment;
-      }
-    })
-    .join("/");
+/** The name in an address. */
+export const serverNameFrom = restOfPath;
 
 export function serverHref(name: string, range: ServerRange = DEFAULT_SERVER_RANGE): string {
   const path = `/app/infra/servers/${encodeURIComponent(name)}`;

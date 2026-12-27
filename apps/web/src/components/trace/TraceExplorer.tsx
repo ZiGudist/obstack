@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Link2, Sparkles, Check, GitCompareArrows } from "lucide-react";
 import { fmtMs, timeAgo } from "@/lib/format";
@@ -18,7 +18,7 @@ import { AgentReplay } from "./AgentReplay";
 /** One definition of the correlated-log rail's anchor: the section carries it, the evidence links reach for it. */
 const LOGS_ANCHOR = "correlated-logs";
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <span className="flex items-baseline gap-1.5">
       <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{label}</span>
@@ -45,12 +45,18 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function TraceExplorer({
   trace,
   nowMs,
+  session,
+  openAt,
   compare,
   explain,
 }: {
   trace: Trace;
   /** the request's reference clock, per mode (D50/D64) — never sampled here */
   nowMs: number;
+  /** the conversation this trace is part of; its href is null for an id that no address can hold */
+  session: { name: string; href: string | null } | null;
+  /** the id of the span to show first, as the address asks for it */
+  openAt: string | null;
   compare: { href: string } | null;
   explain: { live: boolean; used: number; quota: number | null };
 }) {
@@ -59,7 +65,7 @@ export function TraceExplorer({
     [trace],
   );
   const [selectedId, setSelectedId] = useState<string>(
-    (firstError ?? trace.spans[0]).id,
+    (trace.spans.find((s) => s.id === openAt) ?? firstError ?? trace.spans[0]).id,
   );
   const [explainOpen, setExplainOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -188,6 +194,25 @@ export function TraceExplorer({
           value={String(new Set(trace.spans.map((s) => s.pod).filter(Boolean)).size)}
         />
         <Stat label="started" value={timeAgo(trace.startedAt, nowMs)} />
+        {session && (
+          <Stat
+            label="session"
+            value={
+              session.href ? (
+                <Link
+                  href={session.href}
+                  prefetch={false}
+                  title="the whole conversation"
+                  className="underline decoration-line underline-offset-2 [overflow-wrap:anywhere] hover:decoration-line-strong"
+                >
+                  {session.name}
+                </Link>
+              ) : (
+                <span className="[overflow-wrap:anywhere]">{session.name}</span>
+              )
+            }
+          />
+        )}
       </div>
 
       {/* the pipeline this trace traveled, trigger to finish */}

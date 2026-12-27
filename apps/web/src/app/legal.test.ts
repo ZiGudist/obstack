@@ -182,7 +182,7 @@ test("the privacy page counts what the website counts", async () => {
 test("both pages say there is no AI model for as long as the docs do", async () => {
   given(OURS, ADDRESS);
   const docs = readFileSync(path.join(process.cwd(), "src/content/docs/explain/index.mdx"), "utf8");
-  assert.match(docs, /The hosted obstack runs Explain in fake mode\s+today/, "a model is connected: change /terms and /privacy too");
+  assert.match(docs, /On the hosted obstack no model is connected for\s+customers yet/, "a model is connected: change /terms and /privacy too");
   assert.match((await terms()).words, /Explain and the agent have no AI model connected in the hosted app\./);
   assert.match((await privacy()).words, /Explain and the agent have no AI model connected in the hosted app, so they send no customer data to one\./);
 });

@@ -77,7 +77,7 @@ beforeEach(() => {
 test("before connecting it says who has to approve, what goes to Linear and what obstack can read", async () => {
   answers.connectLinear = { ok: true, url: "https://linear.example.test/authorize" };
   const { text, buttons, press } = show(null);
-  for (const said of ["A Linear admin has to approve this", "obstack adds no log lines, code or names of people.", "can then read what its app may see", "the status of these tickets"]) assert.ok(text.includes(said), said);
+  for (const said of ["A Linear admin has to approve this", "obstack adds no log lines, code or names of people.", "can then read what its app may see", "the status of these tickets", "everybody in this workspace can also ask obstack's agent about the tickets of the team you choose"]) assert.ok(text.includes(said), said);
   assert.deepEqual(buttons, ["Connect Linear"]);
   await press("Connect Linear");
   assert.deepEqual(calls, [["connectLinear"], ["away to", "https://linear.example.test/authorize"]]);

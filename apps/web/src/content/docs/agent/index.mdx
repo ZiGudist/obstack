@@ -9,6 +9,7 @@ export const frontmatter = {
 Ask in plain words what is wrong. The agent reads your workspace's traces, logs,
 metrics, recurring errors, alerts, incidents, changes, SLOs, service map, servers and
 cluster, shows what it read beside its answer, and works through the problem with you.
+Where Linear is connected, it also finds and suggests [tickets](#tickets-in-linear).
 
 ## Two ways to use obstack
 
@@ -43,8 +44,8 @@ back sound until you have clicked something on the page.
 
 Name a page, as in "show me costs", and it opens. That does not use a run.
 
-**A spoken yes creates nothing.** To open an incident or add an alert rule you
-press the button.
+**A spoken yes creates nothing.** To open an incident, add an alert rule or make a
+ticket you press the button.
 
 **Your browser does the listening and the speaking.** obstack receives the words,
 as if you had typed them, and never the sound. Some browsers, Chrome among them,
@@ -70,8 +71,8 @@ that people can still ask. You can switch this off on the agent's page.
 
 ## What it can and cannot do
 
-It can suggest an incident or an alert rule. You see a card, and nothing is
-created until a person presses the button on it.
+It can suggest an incident, an alert rule or a ticket in Linear. You see a card, and
+nothing is created until a person presses the button on it.
 
 It cannot restart a service, roll back a deploy or edit code, and it has not seen
 your code. When the fix belongs there, it writes down what to change and how to
@@ -83,11 +84,35 @@ A link in an answer is kept only when it points at something the agent read. Any
 other link is removed before you see it. An answer can still be wrong, so the
 evidence beside it is drawn from your data and never from the answer.
 
+## Tickets in Linear
+
+Ask "Is there a ticket for the failed payments?" and the agent searches Linear, open
+tickets and closed ones. It can open one by its number and read its description. Ask it to
+make a ticket and it writes a title and a description, with links to what it read. This
+works once an owner has [connected Linear](/docs/horus#tickets-in-linear) on the **Horus**
+page and chosen a team there.
+
+**Only the team that the owner chose.** Tickets of other teams are not found, also when you
+ask for one by its number. The agent does not read comments, or who a ticket is assigned to.
+
+**Everybody in your obstack workspace can read that team's tickets through the agent**,
+also somebody who has no account in Linear. Think of that when you choose the team. What the
+agent read of a ticket stays in the conversation for as long as [that is kept](#runs-and-limits),
+also after somebody disconnects Linear.
+
+**A person makes the ticket.** The card shows the title and the description that Linear will
+get. Read them before you press the button, because they can name what the agent found in
+your data. obstack hides passwords, keys and email addresses in them as well as it
+[can](/docs/horus#what-leaves-your-system). One card makes one ticket, however often it is
+pressed, and obstack does not change that ticket afterwards.
+
 ## What is sent to the AI provider
 
 Your question, the earlier messages in that conversation, and the results of what
 the agent read to answer it. That includes trace and span names, error messages,
-service and pod names, metric values and **log lines as your apps wrote them**.
+service and pod names, metric values and **log lines as your apps wrote them**. When it
+looks at tickets in Linear, it includes **their titles and descriptions as your team wrote
+them**, with their status and dates.
 
 **The prompts and completions of your traced LLM calls are never sent.** Neither
 is anything from another workspace.
@@ -114,6 +139,8 @@ The agent uses the key and endpoint that Explain uses. If you installed obstack 
 restart it. `OBSTACK_AGENT_MODEL` picks another model for the agent alone. An
 endpoint of your own is set up as on [the Explain page](/docs/explain#configuring-it-on-a-self-hosted-deployment).
 
-With no model connected, or with `OBSTACK_EXPLAIN_MODE=fake`, the agent's page says
-so and answers nothing. The hosted obstack runs in fake mode today, so its agent
-is not connected yet.
+To connect the model for some workspaces only, leave `OBSTACK_EXPLAIN_MODE` out and put
+their ids in `OBSTACK_AI_WORKSPACES`, as on [the Explain page](/docs/explain#a-model-for-some-workspaces-only).
+
+In a workspace with no model connected, the agent's page says so and answers nothing.
+On the hosted obstack no model is connected for customers yet.

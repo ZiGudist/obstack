@@ -195,7 +195,7 @@ export function ModeNotice({ mode }: { mode: AgentMode }) {
   const words = {
     demo: "Sample data. These answers were written for the demo. In your own workspace the agent reads your data, once an AI model is connected.",
     scripted: "Test mode. Answers are scripted from your data and no AI model reads it.",
-    none: "No AI model is connected to this deployment.",
+    none: "No AI model is connected for this workspace.",
   }[mode];
   return (
     <p className={`text-[12.5px] leading-relaxed ${mode === "none" ? "text-warn" : "text-mid"}`}>

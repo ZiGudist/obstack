@@ -68,7 +68,10 @@ export function Linear({ connection, channel, isOwner, demo, notice }: { connect
             A Linear admin has to approve this. A ticket says what the request is called, how often and since when the problem was seen, in which service and environment, and
             links to the request. A pull request is linked too. obstack adds no log lines, code or names of people.
           </p>
-          <p className={`${TEXT} mt-2`}>obstack can then read what its app may see in your Linear workspace. It reads the list of teams and the status of these tickets.</p>
+          <p className={`${TEXT} mt-2`}>
+            obstack can then read what its app may see in your Linear workspace. For Horus it reads the list of teams and the status of these tickets. Where an AI model is
+            connected, everybody in this workspace can also ask obstack&apos;s agent about the tickets of the team you choose.
+          </p>
           {isOwner ? (
             <button type="button" disabled={pending} onClick={connect} className={`${PRIMARY} mt-3`}>
               Connect Linear

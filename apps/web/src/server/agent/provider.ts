@@ -6,7 +6,7 @@ import { fakeAgent } from "./fake";
 import type { AgentModel } from "./model";
 
 export const NO_MODEL_DETAIL =
-  "No AI model is connected to this deployment, so the agent cannot answer. Set OBSTACK_EXPLAIN_MODE=anthropic and " +
+  "No AI model is connected for this workspace, so the agent cannot answer. Set OBSTACK_EXPLAIN_MODE=anthropic and " +
   "ANTHROPIC_API_KEY on the server, then restart it.";
 
 const none: AgentModel = {

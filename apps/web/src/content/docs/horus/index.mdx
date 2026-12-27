@@ -139,8 +139,16 @@ one when it is done or cancelled. What Horus finds in one look is one message. A
 can turn these messages off.
 
 obstack asks Linear for two permissions: to read, and to create issues. The first one covers
-everything that the app may see in your Linear workspace. obstack reads its name, the list of teams
-and the status of these tickets. **Disconnect** ends the access. The tickets stay in Linear.
+everything that the app may see in your Linear workspace. For Horus, obstack reads its name, the
+list of teams and the status of these tickets.
+
+**[obstack's agent](/docs/agent#tickets-in-linear) can read more, where an AI model is connected.**
+It then finds and opens the tickets of the team you chose, also those that obstack did not make,
+for everybody in your obstack workspace. What it reads goes to the AI provider. It can also
+suggest a ticket, and a person makes it with a button. Without a model it reads nothing.
+
+**Disconnect** ends the access for both. The tickets stay in Linear, and what the agent read of
+them stays in its conversations for as long as [these are kept](/docs/agent#runs-and-limits).
 
 Connect a Linear workspace to one obstack workspace only. For each workspace Linear keeps one access
 for an app, so connecting it a second time can end the first connection.

@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { fmtMs } from "@/lib/format";
 import { tokensInOut } from "@/lib/llm-labels";
 import { layerColor, layerLabel } from "@/lib/layers";
+import { memoryKills } from "@/lib/memory-kills";
 import { agentSteps } from "@/lib/span-tree";
 import { StatusPill } from "@/components/ui/StatusPill";
-import type { Span, Trace } from "@/lib/types";
+import type { K8sEvent, Span, Trace } from "@/lib/types";
 
 /**
  * Conversation-style step-through of an agent run — the trace as a readable
@@ -43,13 +44,52 @@ function PromptBlock({ label, text, defaultOpen }: { label: string; text: string
   );
 }
 
-function StepCard({ span, active, index }: { span: Span; active: boolean; index: number }) {
+/** Where a container was killed for its memory. It is no step, so the keys and the count pass it by. */
+function KillCard({ kill }: { kill: K8sEvent }) {
+  return (
+    <div className="relative">
+      {/* the waterfall draws the same event as the same diamond */}
+      <span
+        aria-hidden
+        className="absolute top-4 -left-[26px] h-[9px] w-[9px] rotate-45"
+        style={{ background: "var(--color-err)", boxShadow: "0 0 0 2px var(--color-bg)" }}
+      />
+      <div
+        className="rounded-lg border p-3.5"
+        style={{
+          borderColor: "color-mix(in srgb, var(--color-err) 55%, var(--color-line))",
+          background: "color-mix(in srgb, var(--color-err) 8%, var(--color-surface))",
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span
+            className="flex h-5 items-center rounded-[3px] px-1.5 font-mono text-[9.5px] tracking-wide"
+            style={{ color: layerColor.infra, background: `color-mix(in srgb, ${layerColor.infra} 12%, transparent)` }}
+          >
+            {layerLabel.infra}
+          </span>
+          <span className="font-mono text-[13px] font-medium" style={{ color: "var(--color-err)" }}>
+            out of memory
+          </span>
+          <span className="ml-auto font-mono text-[10.5px] text-faint">
+            {fmtOffset(kill.atMs)} · {kill.pod}
+          </span>
+        </div>
+        <p className="mt-2 font-mono text-[11px] leading-snug text-mid [overflow-wrap:anywhere]">{kill.label}</p>
+      </div>
+    </div>
+  );
+}
+
+function StepCard({ span, active, index, more }: { span: Span; active: boolean; index: number; more: boolean }) {
   const err = span.status === "error";
   const color = layerColor[span.layer];
   return (
     <div
       id={`replay-step-${index}`}
-      className="relative rounded-lg border bg-surface p-3.5 transition-colors"
+      // With a kill below it, the step stops far enough from the edge to show the kill too,
+      // above the bar that floats there.
+      className={`relative rounded-lg border bg-surface p-3.5 transition-colors${more ? " scroll-mb-64" : ""}`}
       style={{
         borderColor: active
           ? `color-mix(in srgb, ${color} 55%, var(--color-line))`
@@ -112,6 +152,7 @@ function StepCard({ span, active, index }: { span: Span; active: boolean; index:
 
 export function AgentReplay({ trace }: { trace: Trace }) {
   const steps = useMemo(() => agentSteps(trace.spans), [trace]);
+  const kills = useMemo(() => memoryKills(trace, steps), [trace, steps]);
   const others = trace.spans.length - steps.length;
 
   const [current, setCurrent] = useState(0);
@@ -166,19 +207,23 @@ export function AgentReplay({ trace }: { trace: Trace }) {
       </div>
 
       <div ref={containerRef} className="relative ml-2 space-y-3 border-l border-line-strong pl-5">
+        {kills.get(0)?.map((kill) => <KillCard key={kill.id} kill={kill} />)}
         {steps.map((s, i) => (
-          <div key={i} className="relative">
-            <button
-              type="button"
-              onClick={() => setCurrent(i)}
-              aria-label={`Go to step ${i + 1}`}
-              className="absolute top-4 -left-[27px] h-[11px] w-[11px] rounded-full border-2 border-bg"
-              style={{
-                background: i <= current ? layerColor[s.layer] : "var(--color-line-strong)",
-              }}
-            />
-            <StepCard span={s} active={i === current} index={i} />
-          </div>
+          <Fragment key={i}>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setCurrent(i)}
+                aria-label={`Go to step ${i + 1}`}
+                className="absolute top-4 -left-[27px] h-[11px] w-[11px] rounded-full border-2 border-bg"
+                style={{
+                  background: i <= current ? layerColor[s.layer] : "var(--color-line-strong)",
+                }}
+              />
+              <StepCard span={s} active={i === current} index={i} more={kills.has(i + 1)} />
+            </div>
+            {kills.get(i + 1)?.map((kill) => <KillCard key={kill.id} kill={kill} />)}
+          </Fragment>
         ))}
       </div>
       {others > 0 && (

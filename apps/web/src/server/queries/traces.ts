@@ -562,7 +562,9 @@ export const K8S_EVENT_CAP = 50;
  * Kubernetes events on the trace's infra track: `obstack.logs` rows written by
  * the collector's `k8s_events` receiver (contrib v0.158.0), which turns each
  * event into one log record — body = the event message, severity from the
- * event Type (`normal` → Info, `warning` → Warn).
+ * event Type (`normal` → Info, `warning` → Warn). Kubernetes makes no event of a
+ * container killed for its memory: the collector reads that from the pod's status and
+ * writes it in this same form, reason `OOMKilled` (`transform/killed` in its config).
  *
  * These rows do NOT look like pod logs, and that is what shapes every clause
  * below. The receiver puts pod identity in the RESOURCE attribute

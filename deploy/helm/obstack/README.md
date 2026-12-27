@@ -90,6 +90,24 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.12.0
+
+**A container that is killed for its memory now shows on the timeline of its trace**,
+with the pod, the container and its limit. Kubernetes makes no event of such a kill. It
+only notes it in the pod's status, and the chart read events, so it never showed one.
+
+What changes for an install that is running:
+
+- **The cluster collector's pod rolls once.** Nothing else restarts.
+- **It watches pods too.** It had the right to already, for `k8s_cluster`. Of all that it
+  sees, it sends one line for a kill: names, limit and time. The rest of the pod's object
+  stops in the collector, and with it the values in its environment.
+- **It runs with `--feature-gates ottl.functions.enableLambda`.** Without that, the
+  pinned collector refuses the config. If `collector.image` is your own choice, check that
+  its version knows this switch.
+- No right, value or object is added, removed or renamed, and the CPU-request budget is
+  unchanged.
+
 ## Upgrading to 0.11.0
 
 **Upgrade for this one: it takes away a right to run commands in your containers.**
@@ -1065,7 +1083,9 @@ backfilled. Events are the API server's own short-lived, best-effort records
 (default TTL one hour), not a durable log, so a volume bought to chase them
 would be a checkpoint over data the cluster itself has already discarded.
 
-No `transform` processor runs on the events pipeline either. The receiver
+No `transform` processor runs on the events pipeline either. (`logs/killed` is another
+pipeline: it makes a record of the same form out of a pod's status, for the one thing
+that has no event, a container killed for its memory.) The receiver
 puts the involved object
 on the Resource (`k8s.object.kind`, `k8s.object.name`, `k8s.object.uid`,
 `k8s.node.name`) and the event itself on the record (`k8s.event.reason`,

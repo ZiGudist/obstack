@@ -282,8 +282,8 @@ plain OpenTelemetry pointed at the in-cluster ingest Service with the issued
 key as a bearer header ([Bring your own OTel](/docs/sdks/bring-your-own-otel)).
 The collector needs nothing from your manifests: the DaemonSet tails every
 pod's stdout on its node and scrapes the kubelet, the cluster collector ships
-events and cluster state, and `/app/infra` and each trace's timeline render
-your namespaces as they are.
+events, memory kills and cluster state, and `/app/infra` and each trace's timeline
+render your namespaces as they are.
 
 The exit: one request through your service, and its trace resolves at
 `/app/traces/<id>` with its layers, the prompt and completion on the `llm`

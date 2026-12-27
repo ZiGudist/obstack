@@ -365,10 +365,12 @@ collector:
   # from a node, in one single-replica Deployment
   # (templates/collector/cluster-deployment.yaml):
   #
-  #   - cluster EVENTS (scheduling failures, image pull errors, OOMKills,
-  #     probe failures — the API server's own Event objects), shipped as OTLP
-  #     log records so they land in `obstack.logs` next to application logs
-  #     instead of being visible only to `kubectl get events`;
+  #   - cluster EVENTS (scheduling failures, image pull errors, probe failures —
+  #     the API server's own Event objects), shipped as OTLP log records so they
+  #     land in `obstack.logs` next to application logs instead of being visible
+  #     only to `kubectl get events`;
+  #   - MEMORY KILLS, as the same kind of log record. Kubernetes makes no event of
+  #     them and only notes them in the pod's status, which is read for that alone;
   #   - cluster METRICS (node readiness and memory pressure, allocatable CPU
   #     and memory, pod phase, container restarts, and each container's
   #     requests and limits), shipped as OTLP metrics and read by `/app/infra`.

@@ -242,6 +242,12 @@ test("the page does not wait for the split, and does not fail with it", () => {
   assert.match(PAGE, /await unlessLate\(queryCostsByAttribute\(ch, range, attribute\)\)\.catch\(/, "too slow and broken are sentences in its place");
 });
 
+test("the names to split by are read when the field is used, and never by the page", () => {
+  assert.match(SPLIT, /<AttributeNameInput\s+key=\{attribute\}\s+range=\{range\}\s+name="by"/);
+  assert.ok(SPLIT.includes('defaultValue={attribute === DEFAULT_COSTS_ATTRIBUTE ? "" : attribute}'), "a browser offers every name in an empty field only");
+  assert.doesNotMatch(`${PAGE}${LIVE}${MOCK}`, /attributeNames|AttributeNames/i);
+});
+
 test("the split tells what its costs leave out, as the tables above do, and links only a value", () => {
   assert.equal(SPLIT.includes('"use client"'), false, "it is drawn on the server too");
   assert.ok(SPLIT.includes("{costCell(cost.costUsd, missing(cost), cost.calls)}"));

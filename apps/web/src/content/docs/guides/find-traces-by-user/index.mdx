@@ -135,7 +135,10 @@ def answer_question(job):
 
 - **On the Traces page**, press **add attribute filter**, and type `user.id` and the
   value, such as `42`. Add another one for `session.id`, or combine it with the other
-  filters: the failed runs of one user, or the ones above a cost.
+  filters: the failed runs of one user, or the ones above a cost. The field lists the
+  names that your latest spans carry, users and customers first, so you can see what your
+  app sends. The field on **Costs** does the same. A name that is not on the list, because
+  it is rare, a long text or different on every span, works as well: type it.
 - **From a run you have open**, click a span. The magnifier beside each attribute opens
   the traces with the same value.
 - **From the Users page**, click an id. From **Costs**, click a user or a customer, or the

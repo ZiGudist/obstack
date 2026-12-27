@@ -9,6 +9,7 @@ import { costCell, withUnknown } from "@/lib/llm-labels";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
 import { AddAttributeFilter, AttributeFilters } from "@/components/traces/AttributeFilters";
+import { useAttributeNames } from "@/components/ui/AttributeNames";
 import {
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
@@ -53,10 +54,11 @@ const COST_STEPS = [0.01, 0.1, 1] as const;
  * rule for telling an echo of this bar's own navigation from someone else's is
  * one tested module, not one implementation per surface.
  *
- * `service`, `model` and the attributes are typed exactly rather than picked from
- * a list: the facade has no distinct-values entry point, and a hardcoded option
+ * `service` and `model` are typed exactly rather than picked from a list: the
+ * facade has no distinct-values entry point for them, and a hardcoded option
  * list would be the mock's vocabulary — buttons that reliably return nothing on
- * real data, which is why the shipped presets were dropped (D47(iv)).
+ * real data, which is why the shipped presets were dropped (D47(iv)). The names
+ * of the attributes are typed too, with those of the workspace's own spans on offer.
  */
 export function TracesSearch({
   traces,
@@ -74,6 +76,7 @@ export function TracesSearch({
 }) {
   const router = useRouter();
   const [edited, setEdited] = useState<TracesFilters>(filters);
+  const { names, ask } = useAttributeNames(edited.range);
 
   useFilterUrlSync({
     urlSearch: tracesSearchString(filters),
@@ -200,7 +203,12 @@ export function TracesSearch({
           filters={tracesViewFilters(edited)}
           onApply={(view) => setEdited(parseTracesUrl(view))}
         />
-        <AttributeFilters filters={edited.attributes} onChange={(attributes) => update({ attributes })} />
+        <AttributeFilters
+          filters={edited.attributes}
+          names={names}
+          onAskNames={ask}
+          onChange={(attributes) => update({ attributes })}
+        />
       </div>
 
       {/* results */}

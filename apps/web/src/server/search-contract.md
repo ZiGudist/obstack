@@ -85,6 +85,10 @@ data lives.
 - **One leg for all of them**: one trace-id semi-join reads the window's spans once,
   however many attributes there are. The name is a bound parameter like the value,
   because a customer's code chose it.
+- **The names on offer** in the bar, and in "cost by" on Costs, are those on the newest
+  2,000 spans of the range (`queries/attribute-names.ts`), users and customers first.
+  `suggestedNames` in `lib/attribute-names.ts` has the rule. It decides what is offered
+  and never what matches: every name can be typed.
 
 ## Time bound (D50)
 

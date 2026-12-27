@@ -2,24 +2,31 @@
 
 import { Plus } from "lucide-react";
 import { FIELD, NOTE, RemoveFilter } from "@/components/metrics/FilterRow";
+import { ATTRIBUTE_NAMES, AttributeNames } from "@/components/ui/AttributeNames";
 import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "@/lib/metric-filters";
 import { MAX_ATTRIBUTE_FILTERS, type AttributeFilter } from "@/lib/traces-filter";
 
 /**
  * The attribute filters of the traces bar: the row that a chart's filter has, with both
- * halves typed, because nothing lists the attributes of a workspace's spans.
+ * halves typed. The names that the newest spans carry are on offer (`useAttributeNames`),
+ * and any other one can be typed: a rare one is not among them.
  */
 export function AttributeFilters({
   filters,
+  names,
+  onAskNames,
   onChange,
 }: {
   filters: readonly AttributeFilter[];
+  names: readonly string[];
+  onAskNames: () => void;
   onChange: (filters: AttributeFilter[]) => void;
 }) {
   if (filters.length === 0) return null;
   return (
     // A line of its own under the bar, also where the rows alone would fit beside a button.
     <div className="basis-full">
+      <AttributeNames names={names} />
       <div className="max-w-2xl space-y-2">
         {filters.map(({ key, value }, i) => (
           // By place: a row is only its two inputs, and those are controlled.
@@ -29,6 +36,8 @@ export function AttributeFilters({
                 aria-label="attribute"
                 value={key}
                 onChange={(e) => onChange(filters.with(i, { key: e.target.value, value }))}
+                onFocus={onAskNames}
+                list={ATTRIBUTE_NAMES}
                 placeholder="user.id"
                 maxLength={MAX_FILTER_KEY_CHARS}
                 autoCapitalize="none"

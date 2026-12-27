@@ -54,6 +54,7 @@ const fakeData: WorkspaceData = {
   workspaceId: "ws_a",
   getTrace: async (id) => [TRACE, CUT_TRACE].find((trace) => trace.id === id),
   searchTraces: never,
+  getAttributeNames: never,
   getOverview: never,
   searchLogs: never,
   olderLogs: never,

@@ -9,7 +9,9 @@ import { NOW } from "@/mock/generate";
 import { streamLogDetail, streamLogs } from "@/mock/logstream";
 import { statCards, timeseries } from "@/mock/metrics";
 import { allTraces, getTrace as getMockTrace } from "@/mock/traces";
+import { suggestedNames } from "@/lib/attribute-names";
 import { DEFAULT_LOG_SEVERITY, SEVERITY_ORDER } from "@/lib/logs-filter";
+import { queryAttributeNames } from "@/server/queries/attribute-names";
 import {
   DEFAULT_LOG_RANGE_MS,
   capLogRows,
@@ -179,6 +181,25 @@ export function mockSearchTraces(all: Trace[], filter: TraceFilter): TraceSearch
   return { traces: matched.slice(start, start + TRACE_PAGE_SIZE), total: matched.length };
 }
 
+/** The mock half of `queryAttributeNames`: the same rule over the spans of the demo's traces. */
+export function mockAttributeNames(all: Trace[], windowHours: number): string[] {
+  const sinceMs = NOW - windowHours * 3_600_000;
+  const valuesOf = new Map<string, string[]>();
+  for (const { attrs } of all.filter((t) => Date.parse(t.startedAt) >= sinceMs).flatMap((t) => t.spans)) {
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value !== "") valuesOf.set(name, [...(valuesOf.get(name) ?? []), String(value)]);
+    }
+  }
+  return suggestedNames(
+    [...valuesOf].map(([name, values]) => ({
+      name,
+      spans: values.length,
+      values: new Set(values).size,
+      longest: Math.max(...values.map((value) => value.length)),
+    })),
+  );
+}
+
 /**
  * Mock free text on the LOGS surface — the mock half of the `/app/logs` search
  * rule (live half: `queries/logs.ts`). Reach is the **body only** (D51(e)): a
@@ -254,6 +275,8 @@ export interface WorkspaceData {
   getTrace(id: string): Promise<Trace | undefined>;
   /** the traces-list read (D44): one page plus the exact filtered total */
   searchTraces(filter?: TraceFilter): Promise<TraceSearchResult>;
+  /** the names to offer where a person types an attribute's: those on the newest spans of the last `windowHours` */
+  getAttributeNames(windowHours: number): Promise<string[]>;
   getOverview(range?: OverviewRange): Promise<Overview>;
   /** the `/app/logs` read: the newest lines of a window plus its filter options (D48) */
   searchLogs(filter?: LogFilter): Promise<LogSearchResult>;
@@ -276,6 +299,9 @@ const MOCK_DATA: WorkspaceData = {
   },
   async searchTraces(filter = {}) {
     return mockSearchTraces(allTraces, filter);
+  },
+  async getAttributeNames(windowHours) {
+    return mockAttributeNames(allTraces, windowHours);
   },
   async getOverview() {
     const points = timeseries();
@@ -309,6 +335,7 @@ export function dataForWorkspace(workspaceId: string): WorkspaceData {
     workspaceId,
     getTrace: (id) => queryTrace(ch, id),
     searchTraces: (filter = {}) => queryTraceSearch(ch, filter),
+    getAttributeNames: (windowHours) => queryAttributeNames(ch, windowHours),
     getOverview: (range = "6h") => queryOverview(ch, range),
     searchLogs: (filter = {}) => queryLogSearch(ch, filter),
     olderLogs: (filter, after, nowMs) => queryOlderLogs(ch, filter, after, nowMs),

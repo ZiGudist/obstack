@@ -9,6 +9,7 @@ import {
 } from "@/lib/users-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { topSpansInWindow, topSpansInWindowPg } from "@/server/queries/trace-roots";
+import { USER_ID, USER_ID_IS_OLDER, USER_ID_IS_OLDER_PG, USER_ID_PG, userIdAttribute } from "@/server/queries/user-id";
 import { forStore } from "@/server/telemetry-store";
 
 /**
@@ -16,14 +17,14 @@ import { forStore } from "@/server/telemetry-store";
  * are one list, column by column.
  */
 const REQUEST = `trace_id, name, start_time, duration_ns, status_code,
-        if(attributes['enduser.id'] != '', attributes['enduser.id'], attributes['user.id']) AS identity`;
+        ${USER_ID} AS identity, ${USER_ID_IS_OLDER} AS older`;
 const MORE_PG = `name, duration_ns, status_code,
-        coalesce(nullif(attributes ->> 'enduser.id', ''), attributes ->> 'user.id') COLLATE pg_c_utf8 AS identity`;
+        ${USER_ID_PG} COLLATE pg_c_utf8 AS identity, ${USER_ID_IS_OLDER_PG} AS older`;
 
 /**
  * `listImpactedUsers` (D398, frozen). Identity is `attributes['enduser.id']`,
  * falling back to `attributes['user.id']` (current semconv) — both key
- * strings are SQL-TEXT LITERALS below, never a parameter or interpolation
+ * strings are SQL-TEXT LITERALS (`user-id.ts`), never a parameter or interpolation
  * (D11): there is no caller input anywhere in this statement that could name
  * a different key.
  *
@@ -49,6 +50,7 @@ const MORE_PG = `name, duration_ns, status_code,
 const SQL = `
 SELECT
     identity,
+    min(older)                                                 AS older_name,
     toString(count())                                          AS requests,
     toString(countIf(status_code = 'error'))                   AS failures,
     toString(countIf(duration_ns >= {slow_ns:UInt64}))         AS slow,
@@ -72,6 +74,7 @@ LIMIT ${USERS_CAP}`;
 const SQL_PG = `
 SELECT
     identity,
+    min(older)                                                    AS older_name,
     count(*)::text                                                AS requests,
     (count(*) FILTER (WHERE status_code = 'error'))::text         AS failures,
     (count(*) FILTER (WHERE duration_ns >= {slow_ns:UInt64}))::text AS slow,
@@ -87,7 +90,7 @@ FROM (
       AND parent_span_id = ''
       AND start_time >= telemetry.seconds_ago(${WINDOW_HOURS} * 3600)
     UNION ALL
-    SELECT trace_id, start_time, name, duration_ns, status_code, identity
+    SELECT trace_id, start_time, name, duration_ns, status_code, identity, older
     FROM (${topSpansInWindowPg(MORE_PG, WINDOW_HOURS)}
     ) AS tops
 ) AS requests
@@ -98,6 +101,7 @@ LIMIT ${USERS_CAP}`;
 
 interface Row {
   identity: string;
+  older_name: number;
   requests: string;
   failures: string;
   slow: string;
@@ -130,6 +134,7 @@ export async function listImpactedUsers(ch: ScopedClickHouse): Promise<ImpactedU
     const slow = Number(row.slow);
     return {
       userId: row.identity,
+      carriedBy: userIdAttribute(row.older_name),
       requests,
       failures,
       slow,

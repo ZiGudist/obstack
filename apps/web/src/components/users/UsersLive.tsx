@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { tracesWithAttribute } from "@/lib/traces-filter";
 import { USERS_CAP, type ImpactedUser } from "@/lib/users-types";
 
 const riskStyle = {
@@ -68,6 +69,7 @@ export function UsersLive({
       <div className="space-y-2" data-tour="users">
         {users.map((u) => {
           const r = riskStyle[u.risk];
+          const traces = tracesWithAttribute(u.carriedBy, u.userId);
           return (
             <section
               key={u.userId}
@@ -86,7 +88,17 @@ export function UsersLive({
                 >
                   {r.label}
                 </span>
-                <span className="min-w-0 truncate font-mono text-[13px] text-ink">{u.userId}</span>
+                {traces ? (
+                  <Link
+                    href={traces}
+                    prefetch={false}
+                    className="min-w-0 truncate font-mono text-[13px] text-ink hover:underline"
+                  >
+                    {u.userId}
+                  </Link>
+                ) : (
+                  <span className="min-w-0 truncate font-mono text-[13px] text-ink">{u.userId}</span>
+                )}
                 <span className="ml-auto flex items-center gap-5">
                   <span className="text-right">
                     <span className="block font-mono text-[13px] text-ink">{u.requests.toLocaleString()}</span>

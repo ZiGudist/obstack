@@ -445,7 +445,8 @@ test("D322: the docs render the snippets, and no page carries a copy of one", ()
   // Every install command and every OTLP exporter variable in the corpus comes
   // from the component. A line matching one of these is a hand-copy.
   const install = /pip install|npm install (?:(?:\.\/)?obstack|https:|--allow-remote|@opentelemetry\/)/;
-  const exporter = /OTEL_EXPORTER_OTLP_/;
+  // n8n has variables of its own, with its name in front. None of our snippets has those.
+  const exporter = /(?<!N8N_)OTEL_EXPORTER_OTLP_/;
   // One page has to print the exporter variables itself: they are how Claude
   // Code is configured, with values of its own (a plain space after `Bearer`,
   // delta metrics) that the quickstart's snippets do not have.

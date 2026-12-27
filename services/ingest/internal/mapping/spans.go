@@ -79,7 +79,7 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		TraceID:       span.TraceID().String(),
 		SpanID:        span.SpanID().String(),
 		ParentSpanID:  span.ParentSpanID().String(),
-		Name:          span.Name(),
+		Name:          spanName(span),
 		Kind:          kindOf(span.Kind()),
 		Service:       res.service,
 		Environment:   res.environment,
@@ -123,6 +123,22 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 	}
 
 	return row, nil
+}
+
+// spanName is the name a person looks for. n8n calls every run workflow.execute and every
+// step node.execute, and has the name that somebody gave the workflow or the node in an
+// attribute. Without it a list of its traces is one name over and over.
+func spanName(span ptrace.Span) string {
+	key := ""
+	switch span.Name() {
+	case "workflow.execute":
+		key = "n8n.workflow.name"
+	case "node.execute":
+		key = "n8n.node.name"
+	default:
+		return span.Name()
+	}
+	return cmp.Or(strings.TrimSpace(attrText(span.Attributes(), key)), span.Name())
 }
 
 // addException keeps the error that an SDK recorded on a span. It arrives as an event of

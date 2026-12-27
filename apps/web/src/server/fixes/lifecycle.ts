@@ -2,6 +2,8 @@ import "server-only";
 import type { FixStatus, FixUrgency, RefusedChange, Repository } from "@/lib/fix-types";
 import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
+import { listedForSlack } from "@/server/slack/settings";
+import { claimConnections as claimSlack } from "@/server/slack/store";
 import { getUsage } from "@/server/usage";
 import { isStillOwner, requireOwner } from "./access";
 import { checkPatch, PatchRefusal } from "./patch";
@@ -9,6 +11,8 @@ import { fixerState, isScripted, realDeps, type Deps } from "./providers";
 import { refuseSecrets, resultOf } from "./pull-request";
 import { refusedChange } from "./refused";
 import { seal, unseal } from "./seal";
+import { tellSlack } from "./slack";
+import { setAnswered } from "./slack-store";
 import * as store from "./store";
 import type { RequestRow } from "./store";
 import { claimConnections, ticketsToMake, workspacesToTell } from "./ticket-store";
@@ -226,16 +230,33 @@ export async function requestFix(session: SessionContext, fingerprint: string, d
     false,
   );
   if (!made) throw new Error("a person's request was turned away as if obstack had made it");
-  // Whoever asked waits for the request and not for Linear. Without somebody who waits for it, the next turn makes the ticket.
-  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear).then(() => tellTickets(workspaceId, deps.linear)));
+  // Whoever asked waits for the request and not for Slack or Linear. Without somebody who waits for them, the next turn does this.
+  if (made.opened) deps.goOn?.(tellOfNew(workspaceId, made.id, deps));
   // It went into a request that is open there already, and whoever says yes to that one reads about this one too.
   if (!made.opened) await deps.problems.read(ctx).then((found) => readAgain(workspaceId, made.id, found, retentionDays, deps)).catch((error) => log("the evidence of a request could not be read again", error));
   return made.id;
 }
 
+/** Slack and Linear hear of it beside each other, and Slack once more when there is a ticket. */
+async function tellOfNew(workspaceId: string, id: string, deps: Deps): Promise<void> {
+  const told = await Promise.allSettled([tellSlack(workspaceId, deps), makeTicket(workspaceId, id, deps.linear).then(() => tellTickets(workspaceId, deps.linear))]);
+  await tellSlack(workspaceId, deps);
+  for (const one of told) if (one.status === "rejected") throw one.reason;
+}
+
 // ---------------------------------------------------------- the yes and the no
 
-export async function decline(session: SessionContext, id: string): Promise<void> {
+/** Where an answer was given, when that was not in obstack: the Slack account that pressed the button. */
+export interface InSlack {
+  slackUserId: string;
+}
+
+/** Slack shows a change at once where somebody waits for what goes on after an answer. The next turn does it otherwise. */
+const tell = (workspaceId: string, deps: Deps) => {
+  if (deps.goOn) deps.goOn(tellSlack(workspaceId, deps));
+};
+
+export async function decline(session: SessionContext, id: string, deps: Deps = realDeps(), from: InSlack | null = null): Promise<void> {
   await requireOwner(session, queryRows);
   const { workspaceId, userId } = session;
   await withTransaction(async (query) => {
@@ -243,8 +264,11 @@ export async function decline(session: SessionContext, id: string): Promise<void
     if (!held) throw new FixRefusal(NO_REQUEST);
     if (held.status !== "waiting") throw tooLate(held.status);
     await store.setDecision(workspaceId, id, userId, query);
-    await store.endRequest({ workspaceId, id, status: "declined", steps: [{ by: { person: userId }, kind: "declined", text: "Said no. Horus will not ask about this again for 7 days." }] }, query);
+    if (from) await setAnswered(workspaceId, id, from.slackUserId, query);
+    const text = `Said no${from ? " in Slack" : ""}. Horus will not ask about this again for 7 days.`;
+    await store.endRequest({ workspaceId, id, status: "declined", steps: [{ by: { person: userId }, kind: "declined", text }] }, query);
   });
+  tell(workspaceId, deps);
 }
 
 /**
@@ -260,6 +284,7 @@ export async function approve(
   id: string,
   choice: { connectionId: string; repositoryId: string },
   deps: Deps = realDeps(),
+  from: InSlack | null = null,
 ): Promise<void> {
   await requireOwner(session, queryRows);
   const { workspaceId, userId } = session;
@@ -291,10 +316,18 @@ export async function approve(
       query,
     );
     if (!taken) throw new FixRefusal(NO_REPOSITORY);
-    await store.addSteps(workspaceId, id, [{ by: { person: userId }, kind: "approved", text: `Said yes, in ${repository.name}.` }], query);
+    if (from) await setAnswered(workspaceId, id, from.slackUserId, query);
+    await store.addSteps(workspaceId, id, [{ by: { person: userId }, kind: "approved", text: `Said yes${from ? " in Slack" : ""}, in ${repository.name}.` }], query);
     return store.lockRequest(workspaceId, id, query);
   });
-  if (claimed) await start(claimed, connection.installationId, deps);
+  tell(workspaceId, deps);
+  try {
+    if (claimed) await start(claimed, connection.installationId, deps);
+  } catch (error) {
+    // It is over already, and the message above may still say that Horus works on it.
+    tell(workspaceId, deps);
+    throw error;
+  }
 }
 
 async function start(row: RequestRow, installationId: string, deps: Deps): Promise<void> {
@@ -522,6 +555,7 @@ export async function stop(session: SessionContext, id: string, deps: Deps = rea
     if (held.openedPrBy) throw new FixRefusal("The pull request is being opened. Look again in a few minutes.");
     await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped Horus." : "Put the change aside." }, query);
   });
+  tell(workspaceId, deps);
   // An agent can take half a minute to come to rest. The person need not wait for that: what is not done by then, the scheduler finishes.
   await within(5_000, cleanUp(workspaceId, id, deps), deps.goOn).catch((error) => log("what a run left could not be read", error));
 }
@@ -599,6 +633,7 @@ export async function openPullRequest(session: SessionContext, id: string, deps:
   }
   try {
     await openFor(row, userId, deps);
+    tell(workspaceId, deps);
   } catch (error) {
     const refused = error instanceof FixRefusal;
     // A clear no opened nothing. After an earlier click that got no answer, there may be one from then.
@@ -784,16 +819,16 @@ function turnWith<Part extends string>(report: Report<Part>, budgetMs: number, g
 }
 
 /** `failed` counts the things that threw. The log has them. */
-export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "followed" | "tickets" | "told">;
+export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "followed" | "tickets" | "told" | "posted">;
 
 /**
  * One turn of everything that nobody has to click. What has started comes first, then looking
- * for new problems with the time that is left. After `budgetMs` only tickets are still begun, and
- * what is going a little later is left to the claim that it holds.
+ * for new problems with the time that is left. After `budgetMs` only tickets and messages are still
+ * begun, and what is going a little later is left to the claim that it holds.
  */
 export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<TickReport> {
-  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 };
-  const { linear } = deps;
+  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, posted: 0, failed: 0 };
+  const { linear, slack } = deps;
   const { inTime, each, listed, finish } = turnWith(report, budgetMs, deps.goOn);
   const turn = async () => {
     await each(await listed(store.requestsToMove(200, among, queryRows)), 0.6, "moved", ({ workspaceId, id }) => moveOn(workspaceId, id, deps));
@@ -829,6 +864,12 @@ export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: s
     if (linear.available()) await each(await listed(ticketsToMake(200, among, queryRows)), 1.1, "tickets", ({ workspaceId, id }) => makeTicket(workspaceId, id, linear));
     // Last, so that all that this turn made or saw for one workspace is one message.
     if (linear.available()) await each(await listed(workspacesToTell(200, among, queryRows)), 1.12, "told", (workspaceId) => tellTickets(workspaceId, linear));
+    // The very last: a message shows what all of the above has changed, and a Slack that does not answer keeps none of it waiting.
+    while (slack.available() && inTime(1.14)) {
+      const due = await listed(claimSlack(4, among, listedForSlack(), queryRows));
+      if (due.length === 0) break;
+      await each(due, Infinity, "posted", (workspaceId) => tellSlack(workspaceId, deps, () => inTime(1.14)));
+    }
   };
   await finish(turn());
   return report;

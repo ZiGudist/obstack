@@ -4,6 +4,7 @@ import type { FixEvidence } from "@/lib/fix-types";
 import { createFakeLinear, type FakeLinear } from "@/server/linear/fake";
 import { getPool, queryRows } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
+import { createFakeSlack, type FakeSlack } from "@/server/slack/fake";
 import { createFakeCodeHost, createFakeFixAgent, FAKE_INSTALLATION, FAKE_PERSON, type FakeCodeHost, type FakeFixAgent } from "./fake";
 import type { SeenProblem } from "./problems";
 import type { Deps } from "./providers";
@@ -78,6 +79,7 @@ export interface World extends Deps {
   host: FakeCodeHost;
   agent: FakeFixAgent;
   linear: FakeLinear;
+  slack: FakeSlack;
   /** What the telemetry says now, for each workspace. */
   found: Map<string, SeenProblem[]>;
   /** What is seen after a merge. */
@@ -93,6 +95,7 @@ export function makeWorld(over: { hostMode?: "github" | "fake"; agentMode?: "hos
     host: createFakeCodeHost(over.hostMode ?? "github"),
     agent: createFakeFixAgent(over.agentMode ?? "hosted", 0),
     linear: createFakeLinear(),
+    slack: createFakeSlack(),
     found: new Map(),
     after: { problem: false, traffic: true },
     problems: {

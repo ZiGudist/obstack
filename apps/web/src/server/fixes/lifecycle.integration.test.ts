@@ -1283,7 +1283,7 @@ test("nobody answered: it expires when the problem stopped by itself, or when it
     await change(ids.get("old")!, "evidence_expires_at = now() - interval '1 minute'");
     world.found.set(a.workspaceId, []);
     const report = await lifecycle.tick(world, 5_000, [a.workspaceId]);
-    assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 2, watched: 1, followed: 0, tickets: 0, told: 0, failed: 0 });
+    assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 2, watched: 1, followed: 0, tickets: 0, told: 0, posted: 0, failed: 0 });
     assert.match((await load(a, ids.get("gone")!)).outcome, /stopped by itself/);
     assert.match((await load(a, ids.get("old")!)).outcome, /older than this workspace keeps/);
     assert.equal((await rowOf(ids.get("old")!)).evidence, null);

@@ -105,6 +105,11 @@ export async function setRefused({ workspaceId, sealed, channelId }: Pick<Connec
   await query(`UPDATE slack_connections SET refused = $4 WHERE workspace_id = $1 AND access_token = $2 AND channel_id = $3`, [workspaceId, sealed, channelId, refused]);
 }
 
+/** Before an owner has it tried again. */
+export async function clearRefused(workspaceId: string, query: QueryRows): Promise<void> {
+  await query(`UPDATE slack_connections SET refused = '', wait_until = NULL WHERE workspace_id = $1`, [workspaceId]);
+}
+
 export async function setWaiting({ workspaceId }: Pick<Connected, "workspaceId">, seconds: number, query: QueryRows): Promise<void> {
   await query(`UPDATE slack_connections SET wait_until = greatest(wait_until, now() + make_interval(secs => $2::int)) WHERE workspace_id = $1`, [workspaceId, seconds]);
 }

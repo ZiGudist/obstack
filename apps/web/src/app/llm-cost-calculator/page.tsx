@@ -133,6 +133,10 @@ export default function LlmCostCalculatorPage() {
               and Llama, whose price depends on the host you use.
             </p>
             <p>
+              &quot;Over 272K tokens&quot; and lines like it have the prices of a call with more input than that, cached
+              tokens among it. All of the call pays them, not only the part above the limit.
+            </p>
+            <p>
               &quot;None&quot; means that our list has no cache price for the model. &quot;As input&quot; means that it
               has no extra price for writing to the cache, so that counts as ordinary input.
             </p>
@@ -169,9 +173,10 @@ export default function LlmCostCalculatorPage() {
             <Point name="Reasoning.">
               {sellers} bill the tokens a model thinks with as output, even if you never see them. The output tokens you put in have to include them.
             </Point>
-            <Point name="Long prompts.">
-              Some models cost more above a certain length of the prompt. Our list has one price for each model, the one
-              for shorter prompts, so a call above that length costs more than you see here.
+            <Point name="Prompts of different length.">
+              Some models cost more when a prompt is long, and then all of the call does. The calculator knows that price,
+              but it takes every call to be as long as the one you put in. If only some of yours are over the limit, put
+              those in by themselves.
             </Point>
             <Point name="Other ways to buy.">
               These are list prices for ordinary calls. Batches, faster or slower modes, processing in one region and a

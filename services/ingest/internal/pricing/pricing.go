@@ -17,6 +17,10 @@
 // Input read from a provider's cache, and at some providers input written to it,
 // has a price of its own. Without one, all input is charged as ordinary input.
 //
+// Some models cost more when the prompt is long. Their row has a second set of
+// prices, and a call whose prompt is over the row's limit pays those for all of its
+// tokens (Rate.pricesFor).
+//
 // A workspace may hold its own rows (D108): WithOverrides layers them over the
 // embedded list. Those rows are read from Postgres once per cache refresh and
 // the layered table is built there, not per span.
@@ -52,14 +56,29 @@ const tokensPerMTok = 1_000_000.0
 // text and image output cost different amounts) but whose name extends a priced
 // row. Without its own row it would silently take that row's price; with this
 // one it stays a counted gap. A 0/0 row would not: it reads as a free model.
+//
+// LongPrompt is nil for a model with one price, which is always so for a
+// workspace's own row.
 type Rate struct {
-	Match               string  `json:"match"`
+	Match               string      `json:"match"`
+	InputPerMTok        float64     `json:"input_per_mtok"`
+	OutputPerMTok       float64     `json:"output_per_mtok"`
+	CacheReadPerMTok    float64     `json:"cache_read_per_mtok"`
+	CacheWritePerMTok   float64     `json:"cache_write_per_mtok"`
+	CacheWrite1hPerMTok float64     `json:"cache_write_1h_per_mtok"`
+	LongPrompt          *LongPrompt `json:"long_prompt"`
+	Unpriced            bool        `json:"unpriced"`
+}
+
+// LongPrompt is what a model costs when a call's prompt has more than OverTokens
+// tokens. The fields mean what they mean on Rate.
+type LongPrompt struct {
+	OverTokens          int64   `json:"over_tokens"`
 	InputPerMTok        float64 `json:"input_per_mtok"`
 	OutputPerMTok       float64 `json:"output_per_mtok"`
 	CacheReadPerMTok    float64 `json:"cache_read_per_mtok"`
 	CacheWritePerMTok   float64 `json:"cache_write_per_mtok"`
 	CacheWrite1hPerMTok float64 `json:"cache_write_1h_per_mtok"`
-	Unpriced            bool    `json:"unpriced"`
 }
 
 // Usage is what one call used, in tokens.
@@ -75,6 +94,18 @@ type Usage struct {
 	CacheWrite1h int64
 	// CacheOutside says that Input does not hold the cached tokens.
 	CacheOutside bool
+	// ManyRequests says that the counts are of several requests to the provider,
+	// added up. How long the prompt of any of them was is then not known.
+	ManyRequests bool
+}
+
+// promptTokens is the length of the prompt as the providers count it, with the
+// tokens that came from the cache or went to it.
+func (u Usage) promptTokens() int64 {
+	if u.CacheOutside {
+		return u.Input + u.CacheRead + u.CacheWrite
+	}
+	return u.Input
 }
 
 // file is the on-disk shape of a price list: the rows under a date saying when
@@ -137,7 +168,10 @@ func Load(data []byte) (*Table, error) {
 		if r.CacheWrite1hPerMTok != 0 && r.CacheWritePerMTok == 0 {
 			return nil, fmt.Errorf("price list row %q has a one-hour cache write price but no cache write price", r.Match)
 		}
-		if r.Unpriced && (r.InputPerMTok != 0 || r.OutputPerMTok != 0 || r.CacheReadPerMTok != 0) {
+		if err := r.LongPrompt.check(r); err != nil {
+			return nil, fmt.Errorf("price list row %q: long_prompt %w", r.Match, err)
+		}
+		if r.Unpriced && (r.InputPerMTok != 0 || r.OutputPerMTok != 0 || r.CacheReadPerMTok != 0 || r.LongPrompt != nil) {
 			return nil, fmt.Errorf("price list row %q is marked unpriced but has a price", r.Match)
 		}
 		if _, dup := seen[r.Match]; dup {
@@ -151,6 +185,32 @@ func Load(data []byte) (*Table, error) {
 		return len(rates[i].Match) > len(rates[j].Match)
 	})
 	return &Table{AsOf: f.AsOf, rates: rates}, nil
+}
+
+// check refuses a second set that would charge a long prompt less than a short one,
+// which is what a price left out of it does.
+func (l *LongPrompt) check(short Rate) error {
+	if l == nil {
+		return nil
+	}
+	if l.OverTokens <= 0 {
+		return fmt.Errorf("has no limit in over_tokens")
+	}
+	for _, price := range []struct {
+		name        string
+		short, long float64
+	}{
+		{"input_per_mtok", short.InputPerMTok, l.InputPerMTok},
+		{"output_per_mtok", short.OutputPerMTok, l.OutputPerMTok},
+		{"cache_read_per_mtok", short.CacheReadPerMTok, l.CacheReadPerMTok},
+		{"cache_write_per_mtok", short.CacheWritePerMTok, l.CacheWritePerMTok},
+		{"cache_write_1h_per_mtok", short.CacheWrite1hPerMTok, l.CacheWrite1hPerMTok},
+	} {
+		if price.long < price.short || (price.short == 0) != (price.long == 0) {
+			return fmt.Errorf("has %s at %v, and the row has it at %v", price.name, price.long, price.short)
+		}
+	}
+	return nil
 }
 
 func mustLoad(data []byte) *Table {
@@ -177,7 +237,8 @@ func mustLoad(data []byte) *Table {
 //
 // An override has no cache prices, and the list's are not mixed into it: a
 // discount off a price the workspace does not pay would be a guess. Its input
-// price is charged for the input count as reported.
+// price is charged for the input count as reported. For the same reason it has one
+// price, however long the prompt.
 //
 // Rows that could not price anything — no match, a negative price, a second row
 // for a prefix already taken — are skipped rather than refused: overrides arrive
@@ -269,9 +330,28 @@ func endsInDigit(s string) bool { return s != "" && isDigit(s[len(s)-1]) }
 
 func isDigit(b byte) bool { return '0' <= b && b <= '9' }
 
+// pricesFor is the row with the prices that a call pays: the second set when its
+// prompt is over the limit, and at the limit still the first. A sum over several
+// requests pays the first, since none of them has to be over it.
+func (r Rate) pricesFor(u Usage) Rate {
+	long := r.LongPrompt
+	if long == nil || u.ManyRequests || u.promptTokens() <= long.OverTokens {
+		return r
+	}
+	return Rate{
+		Match:               r.Match,
+		InputPerMTok:        long.InputPerMTok,
+		OutputPerMTok:       long.OutputPerMTok,
+		CacheReadPerMTok:    long.CacheReadPerMTok,
+		CacheWritePerMTok:   long.CacheWritePerMTok,
+		CacheWrite1hPerMTok: long.CacheWrite1hPerMTok,
+	}
+}
+
 // cost is what a call costs at this row's prices. A row without a cache price
 // charges the input count as the span reports it, cached tokens and all.
 func (r Rate) cost(u Usage) float64 {
+	r = r.pricesFor(u)
 	input := float64(u.Input) * r.InputPerMTok
 	if r.CacheReadPerMTok > 0 {
 		write := r.CacheWritePerMTok

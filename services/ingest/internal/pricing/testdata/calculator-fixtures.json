@@ -14,6 +14,21 @@
     { "model": "gemini-2.5-pro", "input": 7000, "cached": 3500, "output": 800, "usd": 0.01675 },
     { "model": "us.anthropic.claude-opus-5-6", "input": 20000, "cached": 16000, "output": 600, "usd": 0.03432 },
     { "model": "us.anthropic.claude-opus-4-1", "input": 20000, "cached": 16000, "output": 600, "usd": 0.129 },
-    { "model": "mistral-small", "input": 2000, "cached": 1000, "output": 300, "usd": 0.00058 }
+    { "model": "mistral-small", "input": 2000, "cached": 1000, "output": 300, "usd": 0.00058 },
+
+    { "model": "claude-haiku-5-5", "input": 99999, "cached": 80000, "output": 600, "usd": 0.0030999 },
+    { "model": "claude-haiku-5-5", "input": 100000, "cached": 80000, "output": 600, "usd": 0.0031 },
+    { "model": "claude-haiku-5-5", "input": 100001, "cached": 80000, "output": 600, "usd": 0.0155005 },
+    { "model": "eu.anthropic.claude-haiku-5-5", "input": 100000, "cached": 80000, "output": 600, "usd": 0.00341 },
+    { "model": "eu.anthropic.claude-haiku-5-5", "input": 100001, "cached": 80000, "output": 600, "usd": 0.01705055 },
+    { "model": "gpt-6.3-astra", "input": 271999, "cached": 200000, "output": 600, "usd": 0.679992 },
+    { "model": "gpt-6.3-astra", "input": 272000, "cached": 200000, "output": 600, "usd": 0.68 },
+    { "model": "gpt-6.3-astra", "input": 272001, "cached": 200000, "output": 600, "usd": 1.348016 },
+    { "model": "gpt-5.5-pro", "input": 272000, "cached": 200000, "output": 600, "usd": 8.268 },
+    { "model": "gpt-5.5-pro", "input": 272001, "cached": 200000, "output": 600, "usd": 16.48206 },
+    { "model": "gemini-3.1-pro-preview", "input": 199999, "cached": 150000, "output": 600, "usd": 0.137198 },
+    { "model": "gemini-3.1-pro-preview", "input": 200000, "cached": 150000, "output": 600, "usd": 0.1372 },
+    { "model": "gemini-3.1-pro-preview", "input": 200001, "cached": 150000, "output": 600, "usd": 0.270804 },
+    { "model": "gemini-4-neon", "input": 900000, "cached": 0, "output": 600, "usd": 2.709 }
   ]
 }

@@ -1,12 +1,24 @@
 "use client";
 
-import { useId, useState } from "react";
-import { fmtRate, type Provider } from "@/lib/llm-cost";
+import { Fragment, useId, useState } from "react";
+import { fmtRate, type Prices, type Provider } from "@/lib/llm-cost";
 
 const COLUMNS = ["Input", "Output", "Cache read", "Cache write"];
 
 /** How many digits stand behind the point. */
 const decimals = (price: string) => price.length - price.indexOf(".") - 1;
+
+/** The four prices of a line. `most` is how many decimals each column has at most. */
+function PriceCells({ input, output, read, write, most }: Prices & { most: number[] }) {
+  return (
+    <>
+      <Price usd={input} most={most[0]} />
+      <Price usd={output} most={most[1]} />
+      <Price usd={read} instead="none" most={most[2]} />
+      <Price usd={write} instead={read === undefined ? "none" : "as input"} most={most[3]} />
+    </>
+  );
+}
 
 /** A price, or the words that stand where there is none. A shorter one keeps the room of the digits it lacks, so that the points line up. */
 function Price({ usd, instead = "", most }: { usd?: number; instead?: string; most: number }) {
@@ -33,8 +45,9 @@ export function LlmPriceTable({ providers }: { providers: Provider[] }) {
 
   // Of the whole list, so that a column does not move while somebody types.
   const all = providers.flatMap(({ models }) => models);
+  const lines: Prices[] = all.flatMap((model) => (model.long ? [model, model.long] : [model]));
   const most = (["input", "output", "read", "write"] as const).map((column) =>
-    Math.max(...all.map((model) => (model[column] === undefined ? 0 : decimals(fmtRate(model[column]))))),
+    Math.max(...lines.map(({ [column]: price }) => (price === undefined ? 0 : decimals(fmtRate(price))))),
   );
 
   return (
@@ -86,16 +99,24 @@ export function LlmPriceTable({ providers }: { providers: Provider[] }) {
                   {provider.name}
                 </th>
               </tr>
-              {provider.models.map(({ name, input, output, read, write }) => (
-                <tr key={name}>
-                  <th scope="row" className="py-2 pl-3 text-left font-mono text-[11.5px] font-normal break-words text-ink sm:pl-4 sm:text-[12.5px]">
-                    {name}
-                  </th>
-                  <Price usd={input} most={most[0]} />
-                  <Price usd={output} most={most[1]} />
-                  <Price usd={read} instead="none" most={most[2]} />
-                  <Price usd={write} instead={read === undefined ? "none" : "as input"} most={most[3]} />
-                </tr>
+              {provider.models.map((model) => (
+                <Fragment key={model.name}>
+                  <tr className={model.long && "[&>*]:border-b-0!"}>
+                    <th scope="row" className="py-2 pl-3 text-left font-mono text-[11.5px] font-normal break-words text-ink sm:pl-4 sm:text-[12.5px]">
+                      {model.name}
+                    </th>
+                    <PriceCells {...model} most={most} />
+                  </tr>
+                  {model.long && (
+                    <tr data-long-prompt="" className="[&>*]:pt-0">
+                      <th scope="row" className="pb-2 pl-5 text-left text-[11.5px] leading-tight font-normal text-mid sm:pl-7 sm:text-[12.5px]">
+                        <span className="sr-only">{model.name}, </span>
+                        over {model.long.over / 1000}K tokens
+                      </th>
+                      <PriceCells {...model.long} most={most} />
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           ))}

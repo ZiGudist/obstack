@@ -471,7 +471,7 @@ func TestDefaultTableClaudeRows(t *testing.T) {
 		{"claude-sonnet-5-6", "claude-sonnet-5-6", 2, 10},
 		{"claude-sonnet-5-5", "claude-sonnet-5-5", 2, 10},
 		{"claude-sonnet-5", "claude-sonnet-5", 2, 10},
-		// The price for prompts up to 100K tokens; a row holds one price.
+		// For prompts up to 100,000 tokens; TestDefaultTableLongPromptPrices has the rest.
 		{"claude-haiku-5-5", "claude-haiku-5-5", 0.1, 0.5},
 
 		{"claude-opus-4-8", "claude-opus-4-8", 5, 25},
@@ -502,7 +502,7 @@ func TestDefaultTableClaudeRows(t *testing.T) {
 }
 
 // The price each OpenAI, Google and Amazon Bedrock model resolves to, by the
-// name the provider documents. Prices were read on 2026-12-24 from
+// name the provider documents. Prices were read on 2026-12-27 from
 // developers.openai.com/api/docs/pricing, aistudio.google.com/docs/pricing and
 // the AWS price list behind aws.amazon.com/bedrock/pricing.
 func TestDefaultTableOpenAIGeminiAndBedrockRows(t *testing.T) {
@@ -544,6 +544,7 @@ func TestDefaultTableOpenAIGeminiAndBedrockRows(t *testing.T) {
 		{"gemini-4-argon", "gemini-4-argon", 4, 20},
 		{"gemini-4-neon", "gemini-4-neon", 3, 15},
 		{"gemini-4-hydrogen", "gemini-4-hydrogen", 1.5, 7.5},
+		{"gemini-helium", "gemini-helium", 1.5, 7.5},
 		// Google doubles the next four on 2027-01-01.
 		{"gemini-3.8-flash", "gemini-3.8-flash", 0.75, 3.75},
 		{"gemini-3.8-flash-tts", "gemini-3.8-flash-tts", 0.5, 9},
@@ -660,6 +661,7 @@ func TestDefaultTableCachePrices(t *testing.T) {
 		// Writing gets a price, 1.25 times input, on all Gemini 4 models on
 		// 2027-01-12.
 		{"gemini-4-carbon", 0.2, 0},
+		{"gemini-helium", 0.075, 0},
 		{"gemini-2.5-flash", 0.03, 0},
 		{"gemini-2.5-pro", 0, 0},
 	} {
@@ -710,6 +712,173 @@ func TestDefaultTableOneHourCachePrices(t *testing.T) {
 		sold := strings.Contains(r.Match, "claude-") && r.CacheWritePerMTok != 0 && !strings.HasSuffix(r.Match, "anthropic.claude-opus-4-1")
 		if sold != (r.CacheWrite1hPerMTok != 0) {
 			t.Errorf("%s: one-hour cache write price %v, sold: %v", r.Match, r.CacheWrite1hPerMTok, sold)
+		}
+	}
+}
+
+// Every row that has a second set of prices, by the pages named above and, for
+// Bedrock, the "Long Context" prices of the AWS price list. A row that should have
+// one and is not here fails too.
+func TestDefaultTableLongPromptPrices(t *testing.T) {
+	const anthropic, openAI, google = 100_000, 272_000, 200_000
+	want := map[string]LongPrompt{
+		"claude-haiku-5-5":                  {anthropic, 0.5, 2.5, 0.05, 0.625, 1},
+		"global.anthropic.claude-haiku-5-5": {anthropic, 0.5, 2.5, 0.05, 0.625, 1},
+		"us.anthropic.claude-haiku-5-5":     {anthropic, 0.55, 2.75, 0.055, 0.6875, 1.1},
+		"eu.anthropic.claude-haiku-5-5":     {anthropic, 0.55, 2.75, 0.055, 0.6875, 1.1},
+		"jp.anthropic.claude-haiku-5-5":     {anthropic, 0.55, 2.75, 0.055, 0.6875, 1.1},
+		"au.anthropic.claude-haiku-5-5":     {anthropic, 0.55, 2.75, 0.055, 0.6875, 1.1},
+		"anthropic.claude-haiku-5-5":        {anthropic, 0.55, 2.75, 0.055, 0.6875, 1.1},
+
+		"gpt-6.3-astra":          {openAI, 16, 60, 0.8, 20, 0},
+		"gpt-6.2-astra":          {openAI, 16, 60, 0.8, 20, 0},
+		"gpt-6-astra":            {openAI, 20, 75, 2, 25, 0},
+		"gpt-6-astra-healthcare": {openAI, 20, 75, 2, 0, 0},
+		"gpt-6-astra-law":        {openAI, 20, 75, 2, 0, 0},
+		"gpt-6.2-sol":            {openAI, 4, 15, 0.2, 5, 0},
+		"gpt-6.1-sol":            {openAI, 4, 15, 0.2, 5, 0},
+		"gpt-6.1-sol-healthcare": {openAI, 4, 15, 0.2, 0, 0},
+		"gpt-6-sol":              {openAI, 4, 15, 0.4, 5, 0},
+		"gpt-6.1-terra":          {openAI, 2, 7.5, 0.1, 2.5, 0},
+		"gpt-6-luna":             {openAI, 0.2, 0.75, 0.02, 0.25, 0},
+		"gpt-6.2-cyber":          {openAI, 80, 300, 4, 100, 0},
+		"gpt-6-cyber":            {openAI, 40, 150, 4, 50, 0},
+		"gpt-6-rosalind":         {openAI, 20, 75, 2, 25, 0},
+		"gpt-5.6":                {openAI, 10, 45, 1, 12.5, 0},
+		"gpt-5.6-terra":          {openAI, 4, 18, 0.4, 5, 0},
+		"gpt-5.6-luna":           {openAI, 0.4, 1.8, 0.04, 0.5, 0},
+		"gpt-5.5":                {openAI, 10, 45, 1, 0, 0},
+		"gpt-5.5-pro":            {openAI, 60, 270, 0, 0, 0},
+		"gpt-5.4":                {openAI, 5, 22.5, 0.5, 0, 0},
+		"gpt-5.4-pro":            {openAI, 60, 270, 0, 0, 0},
+
+		"gemini-3.1-pro-preview": {google, 4, 18, 0.4, 0, 0},
+	}
+	for _, r := range Default.rates {
+		long, listed := want[r.Match]
+		delete(want, r.Match)
+		if (r.LongPrompt != nil) != listed || listed && *r.LongPrompt != long {
+			t.Errorf("%s: %+v for a long prompt, want %+v (listed %v)", r.Match, r.LongPrompt, long, listed)
+		}
+		if !listed {
+			continue
+		}
+		if w := long.CacheWritePerMTok; w != 0 && !closeTo(w, long.InputPerMTok*1.25) {
+			t.Errorf("%s: writing to the cache costs %v, want 1.25 times input", r.Match, w)
+		}
+		if h := long.CacheWrite1hPerMTok; h != 0 && !closeTo(h, long.InputPerMTok*2) {
+			t.Errorf("%s: writing to the cache for an hour costs %v, want 2 times input", r.Match, h)
+		}
+	}
+	for match := range want {
+		t.Errorf("no row for %s", match)
+	}
+
+	// Names that share a row and have the same second price on the provider's page.
+	for model, match := range map[string]string{
+		"gpt-5.6-sol":                        "gpt-5.6",
+		"gpt-6.3-astra-law":                  "gpt-6.3-astra",
+		"gpt-6-luna-healthcare":              "gpt-6-luna",
+		"gpt-6.1-terra-healthcare":           "gpt-6.1-terra",
+		"gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview",
+	} {
+		if got, ok := Default.Lookup(model); !ok || got.Match != match || got.LongPrompt == nil {
+			t.Errorf("Lookup(%q) = %+v (found %v), want %q with a price for long prompts", model, got, ok, match)
+		}
+	}
+
+	// Names that begin like one of those and that the provider gives no such price.
+	for _, model := range []string{"gpt-5.6-cyber", "gpt-5.5-cyber-preview", "gpt-5.4-mini", "gpt-5.4-nano"} {
+		if got, ok := Default.Lookup(model); !ok || got.LongPrompt != nil {
+			t.Errorf("Lookup(%q) = %+v (found %v), want a row with one price", model, got, ok)
+		}
+	}
+}
+
+// What a call costs around each provider's limit. All of its tokens pay the second
+// price, and only from the first token over the limit.
+func TestCostAroundTheLongPromptLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, model string
+		used        Usage
+		want        float64 // for a million of each token
+	}{
+		// Anthropic reports cached tokens beside the input, and most libraries add them.
+		{"Anthropic, at the limit", "claude-haiku-5-5",
+			Usage{Input: 100_000, CacheRead: 60_000, CacheWrite: 30_000, CacheWrite1h: 10_000, Output: 1000},
+			10_000*0.1 + 60_000*0.01 + 20_000*0.125 + 10_000*0.2 + 1000*0.5},
+		{"Anthropic, over it", "claude-haiku-5-5",
+			Usage{Input: 100_001, CacheRead: 60_000, CacheWrite: 30_000, CacheWrite1h: 10_000, Output: 1000},
+			10_001*0.5 + 60_000*0.05 + 20_000*0.625 + 10_000*1 + 1000*2.5},
+		{"Anthropic, at the limit, cached tokens beside the input", "claude-haiku-5-5",
+			Usage{Input: 10_000, CacheRead: 60_000, CacheWrite: 30_000, Output: 1000, CacheOutside: true},
+			10_000*0.1 + 60_000*0.01 + 30_000*0.125 + 1000*0.5},
+		{"Anthropic, over it by a token read from the cache", "claude-haiku-5-5",
+			Usage{Input: 10_000, CacheRead: 60_001, CacheWrite: 30_000, Output: 1000, CacheOutside: true},
+			10_000*0.5 + 60_001*0.05 + 30_000*0.625 + 1000*2.5},
+		{"Anthropic, over it by a token written to the cache", "claude-haiku-5-5",
+			Usage{Input: 10_000, CacheRead: 60_000, CacheWrite: 30_001, Output: 1000, CacheOutside: true},
+			10_000*0.5 + 60_000*0.05 + 30_001*0.625 + 1000*2.5},
+		{"Bedrock in a region, over it", "us.anthropic.claude-haiku-5-5",
+			Usage{Input: 1, CacheRead: 100_000, Output: 1000, CacheOutside: true},
+			1*0.55 + 100_000*0.055 + 1000*2.75},
+		{"another Claude, far over it", "claude-sonnet-5-6",
+			Usage{Input: 900_000, Output: 1000}, 900_000*2 + 1000*10},
+
+		{"OpenAI, below the limit", "gpt-6-sol",
+			Usage{Input: 271_999, CacheRead: 200_000, CacheWrite: 50_000, Output: 1000},
+			21_999*2 + 200_000*0.2 + 50_000*2.5 + 1000*10},
+		{"OpenAI, at the limit", "gpt-6-sol",
+			Usage{Input: 272_000, CacheRead: 200_000, CacheWrite: 50_000, Output: 1000},
+			22_000*2 + 200_000*0.2 + 50_000*2.5 + 1000*10},
+		{"OpenAI, over it", "gpt-6-sol",
+			Usage{Input: 272_001, CacheRead: 200_000, CacheWrite: 50_000, Output: 1000},
+			22_001*4 + 200_000*0.4 + 50_000*5 + 1000*15},
+		{"OpenAI, over it, writing costs what input costs", "gpt-5.5",
+			Usage{Input: 272_001, CacheRead: 200_000, CacheWrite: 50_000, Output: 1000},
+			72_001*10 + 200_000*1 + 1000*45},
+		{"OpenAI, at the limit, no cache price", "gpt-5.5-pro",
+			Usage{Input: 272_000, CacheRead: 200_000, Output: 1000}, 272_000*30 + 1000*180},
+		{"OpenAI, over it, no cache price", "gpt-5.5-pro",
+			Usage{Input: 272_001, CacheRead: 200_000, Output: 1000}, 272_001*60 + 1000*270},
+		{"OpenAI, output does not count", "gpt-6-sol",
+			Usage{Input: 272_000, Output: 100_000}, 272_000*2 + 100_000*10},
+		{"OpenAI, several requests added up", "gpt-6-sol",
+			Usage{Input: 900_000, CacheRead: 800_000, Output: 1000, ManyRequests: true},
+			100_000*2 + 800_000*0.2 + 1000*10},
+
+		{"Google, at the limit", "gemini-3.1-pro-preview",
+			Usage{Input: 200_000, CacheRead: 150_000, Output: 1000}, 50_000*2 + 150_000*0.2 + 1000*12},
+		{"Google, over it", "gemini-3.1-pro-preview",
+			Usage{Input: 200_001, CacheRead: 150_000, Output: 1000}, 50_001*4 + 150_000*0.4 + 1000*18},
+	} {
+		if got := Default.Cost(tc.model, "", tc.used); !closeTo(got, tc.want/1e6) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want/1e6)
+		}
+	}
+
+	// A workspace's own price is one price, however long the prompt.
+	own := Default.WithOverrides([]Rate{{Match: "claude-haiku-5-5", InputPerMTok: 0.08, OutputPerMTok: 0.4}})
+	if got, want := own.Cost("claude-haiku-5-5", "", Usage{Input: 500_000, CacheRead: 400_000, Output: 1000}), (500_000*0.08+1000*0.4)/1e6; !closeTo(got, want) {
+		t.Errorf("a workspace's own price: %v, want %v", got, want)
+	}
+}
+
+func TestLoadRefusesABadLongPrompt(t *testing.T) {
+	const row = `"match": "m", "input_per_mtok": 1, "output_per_mtok": 5, "cache_read_per_mtok": 0.1`
+	for _, tc := range []struct {
+		name, row string
+		ok        bool
+	}{
+		{"complete", row + `, "long_prompt": {"over_tokens": 10, "input_per_mtok": 2, "output_per_mtok": 5, "cache_read_per_mtok": 0.2}`, true},
+		{"no limit", row + `, "long_prompt": {"input_per_mtok": 2, "output_per_mtok": 5, "cache_read_per_mtok": 0.2}`, false},
+		{"a price missing", row + `, "long_prompt": {"over_tokens": 10, "input_per_mtok": 2, "output_per_mtok": 5}`, false},
+		{"a price the row has not", row + `, "long_prompt": {"over_tokens": 10, "input_per_mtok": 2, "output_per_mtok": 5, "cache_read_per_mtok": 0.2, "cache_write_per_mtok": 3}`, false},
+		{"a lower price", row + `, "long_prompt": {"over_tokens": 10, "input_per_mtok": 0.5, "output_per_mtok": 5, "cache_read_per_mtok": 0.2}`, false},
+		{"unpriced", `"match": "m", "unpriced": true, "long_prompt": {"over_tokens": 10}`, false},
+	} {
+		if _, err := Load([]byte(`{"as_of": "2026-01-02", "prices": [{` + tc.row + `}]}`)); (err == nil) != tc.ok {
+			t.Errorf("%s: Load error = %v, want accepted %v", tc.name, err, tc.ok)
 		}
 	}
 }
@@ -809,7 +978,6 @@ func TestDefaultTableLeavesUnclearModelsUnpriced(t *testing.T) {
 		"gemini-3.8-live",
 		"gemini-4-live",
 		"gemini-3.5-flash",
-		"gemini-helium",
 		"us-gov.anthropic.claude-opus-5-6",
 		"us.anthropic.claude-3-haiku-20240307-v1:0",
 		"anthropic.claude-sonnet-4-20250514-v1:0",

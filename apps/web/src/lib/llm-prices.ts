@@ -1,6 +1,6 @@
 import "server-only";
 import priceList from "../../../../services/ingest/pricing/prices.json";
-import type { ModelPrice, Provider } from "./llm-cost";
+import type { ModelPrice, Prices, Provider } from "./llm-cost";
 
 /**
  * The models that `/llm-cost-calculator` shows, out of the one price list there is. Ingest
@@ -13,13 +13,17 @@ import type { ModelPrice, Provider } from "./llm-cost";
  * a model that gets a row tomorrow is on the page with the next build.
  */
 
-interface Row {
-  match: string;
-  unpriced?: boolean;
+interface RowPrices {
   input_per_mtok?: number;
   output_per_mtok?: number;
   cache_read_per_mtok?: number;
   cache_write_per_mtok?: number;
+}
+
+interface Row extends RowPrices {
+  match: string;
+  unpriced?: boolean;
+  long_prompt?: RowPrices & { over_tokens: number };
 }
 
 /** The day the prices were last checked, YYYY-MM-DD. */
@@ -55,7 +59,8 @@ export function whyLeftOut(row: Row): string | null {
     first.input_per_mtok === row.input_per_mtok &&
     first.output_per_mtok === row.output_per_mtok &&
     first.cache_read_per_mtok === row.cache_read_per_mtok &&
-    first.cache_write_per_mtok === row.cache_write_per_mtok;
+    first.cache_write_per_mtok === row.cache_write_per_mtok &&
+    JSON.stringify(first.long_prompt) === JSON.stringify(row.long_prompt);
 
   if (row.unpriced) return "we have no price for it";
   if (rows.some((other) => match.endsWith(`.${other.match}`))) return "a cloud's name for a model on the list";
@@ -68,13 +73,19 @@ export function whyLeftOut(row: Row): string | null {
   return null;
 }
 
-const asPrice = (row: Row): ModelPrice => ({
-  name: row.match,
-  input: row.input_per_mtok!,
-  output: row.output_per_mtok!,
+const prices = (from: RowPrices): Prices => ({
+  input: from.input_per_mtok!,
+  output: from.output_per_mtok!,
   // Left out and not `undefined`: every byte of this goes to the browser.
-  ...(row.cache_read_per_mtok ? { read: row.cache_read_per_mtok } : {}),
-  ...(row.cache_write_per_mtok ? { write: row.cache_write_per_mtok } : {}),
+  ...(from.cache_read_per_mtok ? { read: from.cache_read_per_mtok } : {}),
+  ...(from.cache_write_per_mtok ? { write: from.cache_write_per_mtok } : {}),
+});
+
+/** A row the way the calculator reads it. */
+export const asPrice = (row: Row): ModelPrice => ({
+  name: row.match,
+  ...prices(row),
+  ...(row.long_prompt ? { long: { over: row.long_prompt.over_tokens, ...prices(row.long_prompt) } } : {}),
 });
 
 /** What the page shows: each provider with its models, in the order of the price list. */

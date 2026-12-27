@@ -282,3 +282,81 @@ func TestCacheWritesKeptForAnHour(t *testing.T) {
 		}
 	}
 }
+
+// A prompt over the limit of its model costs more, and what counts is the whole
+// prompt, wherever the span puts its cached tokens. claude-haiku-5-5 has its limit at
+// 100,000 tokens, gpt-6-sol at 272,000 and gemini-3.1-pro-preview at 200,000.
+func TestLongPromptsPayTheSecondPrice(t *testing.T) {
+	type attrs = map[string]any
+	const (
+		input = "gen_ai.usage.input_tokens"
+		read  = "gen_ai.usage.cache_read.input_tokens"
+		write = "gen_ai.usage.cache_creation.input_tokens"
+		hour  = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+
+		inside  = "com.anthropic.sdk.python"
+		outside = "opentelemetry.instrumentation.botocore.bedrock-runtime"
+	)
+	workspace := pricing.Default.WithOverrides([]pricing.Rate{{Match: "gpt-6", InputPerMTok: 1, OutputPerMTok: 6}})
+	for _, tc := range []struct {
+		name, scope, model string
+		prices             *pricing.Table
+		extra              attrs // beside 100 output tokens
+		want               float64
+	}{
+		{"cached tokens in the count, at the limit", inside, "claude-haiku-5-5", pricing.Default,
+			attrs{input: 100_000, read: 60_000, write: 30_000}, (10_000*0.1 + 60_000*0.01 + 30_000*0.125 + 100*0.5) / 1e6},
+		{"cached tokens in the count, over it", inside, "claude-haiku-5-5", pricing.Default,
+			attrs{input: 100_001, read: 60_000, write: 30_000, hour: 30_000}, (10_001*0.5 + 60_000*0.05 + 30_000*1 + 100*2.5) / 1e6},
+		{"cached tokens beside the count, at the limit", outside, "us.anthropic.claude-haiku-5-5", pricing.Default,
+			attrs{input: 50_000, read: 30_000, write: 20_000}, (50_000*0.11 + 30_000*0.011 + 20_000*0.1375 + 100*0.55) / 1e6},
+		{"cached tokens beside the count, over it", outside, "us.anthropic.claude-haiku-5-5", pricing.Default,
+			attrs{input: 50_000, read: 30_001, write: 20_000}, (50_000*0.55 + 30_001*0.055 + 20_000*0.6875 + 100*2.75) / 1e6},
+		{"more cached tokens than the count, from anybody", "my.own.tracer", "claude-haiku-5-5", pricing.Default,
+			attrs{input: 1000, read: 100_000}, (1000*0.5 + 100_000*0.05 + 100*2.5) / 1e6},
+		// The prompt may have 140,000 tokens. Nothing says so, and the count alone decides.
+		{"nobody knows what the count holds", "my.own.tracer", "claude-haiku-5-5", pricing.Default,
+			attrs{input: 80_000, read: 60_000}, (80_000*0.1 + 100*0.5) / 1e6},
+
+		// AI SDK 5 says what was read from the cache only on a streamed call.
+		{"AI SDK 5, streamed", "ai", "claude-haiku-5-5", pricing.Default,
+			attrs{"ai.usage.inputTokens": 1000, "ai.usage.cachedInputTokens": 100_000}, (1000*0.5 + 100_000*0.05 + 100*2.5) / 1e6},
+		{"AI SDK 5, not streamed", "ai", "claude-haiku-5-5", pricing.Default,
+			attrs{"ai.usage.inputTokens": 1000}, (1000*0.1 + 100*0.5) / 1e6},
+
+		{"OpenAI, at the limit", "obstack-js/openai", "gpt-6-sol", pricing.Default,
+			attrs{input: 272_000, read: 200_000}, (72_000*2 + 200_000*0.2 + 100*10) / 1e6},
+		{"OpenAI, over it", "obstack-js/openai", "gpt-6-sol", pricing.Default,
+			attrs{input: 272_001, read: 200_000}, (72_001*4 + 200_000*0.4 + 100*15) / 1e6},
+		{"OpenAI by way of a gateway", "obstack-js/openai", "openai/gpt-6-sol", pricing.Default,
+			attrs{input: 272_001}, (272_001*4 + 100*15) / 1e6},
+		{"Google, at the limit", "openinference.instrumentation.google_genai", "gemini-3.1-pro-preview", pricing.Default,
+			attrs{"llm.token_count.prompt": 200_000, "llm.token_count.prompt_details.cache_read": 150_000}, (50_000*2 + 150_000*0.2 + 100*12) / 1e6},
+		{"Google, over it", "openinference.instrumentation.google_genai", "gemini-3.1-pro-preview", pricing.Default,
+			attrs{"llm.token_count.prompt": 200_001, "llm.token_count.prompt_details.cache_read": 150_000}, (50_001*4 + 150_000*0.4 + 100*18) / 1e6},
+
+		// Ten requests of 60,000 tokens, in the one span that is left of a turn.
+		{"a turn of OpenAI Codex", "obstack", "gpt-6-sol", pricing.Default,
+			attrs{input: 600_000, read: 500_000, "codex.turn.token_usage.total_tokens": 600_100}, (100_000*2 + 500_000*0.2 + 100*10) / 1e6},
+		{"a workspace's own price", "obstack-js/openai", "gpt-6-sol", workspace,
+			attrs{input: 272_001, read: 200_000}, (272_001*1 + 100*6) / 1e6},
+		{"a gateway's charge", "litellm", "gpt-6-sol", pricing.Default,
+			attrs{input: 272_001, "gen_ai.cost.total_cost": 0.0123}, 0.0123},
+	} {
+		td, span := newSpan(t)
+		td.ResourceSpans().At(0).ScopeSpans().At(0).Scope().SetName(tc.scope)
+		a := span.Attributes()
+		a.PutStr("gen_ai.operation.name", "chat")
+		a.PutStr("gen_ai.request.model", tc.model)
+		a.PutInt("gen_ai.usage.output_tokens", 100)
+		for k, v := range tc.extra {
+			if err := a.PutEmpty(k).FromRaw(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, _ := mapping.SpanRows(workspaceID, td, tc.prices)
+		if got := rows[0].CostUSD; math.Abs(got-tc.want) > 1e-12 {
+			t.Errorf("%s: cost_usd = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

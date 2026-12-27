@@ -8,10 +8,11 @@ import {
   costsOf,
   EXAMPLES,
   fmtCosts,
+  fmtRate,
   fmtTimes,
   LIMITS,
-  LONG_PROMPT,
   MOST_MODELS,
+  pricesFor,
   readAddress,
   readNumber,
   USAGE_FIELDS,
@@ -214,12 +215,6 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
           {field("calls")}
           {field("requests")}
         </div>
-        {usage && usage.input > LONG_PROMPT && (
-          <p className="mt-2 text-[13px] leading-relaxed text-mid">
-            Some models cost more for a prompt this long. Our list has one price for each, the one for shorter prompts, so
-            the cost can be too low here. Look at the provider&apos;s own page.
-          </p>
-        )}
       </section>
 
       <section aria-labelledby={`${id}-costs`} className="mt-4 rounded-lg border border-line bg-surface p-4 sm:p-5">
@@ -234,6 +229,8 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
         <ul ref={list} className="mt-3 flex flex-col">
           {models.map((model, i) => {
             const cost = costs[i]?.call ?? 0;
+            const price = prices.get(model)!;
+            const paid = usage ? pricesFor(price, usage.input) : price;
             const isCheapest = models.length > 1 && cheapest.includes(model);
             return (
               <li key={i} className="border-t border-line py-4 last:pb-1">
@@ -289,7 +286,14 @@ export function LlmCostCalculator({ providers, first }: { providers: Provider[];
                     style={{ width: most > 0 ? `${Math.max(0.5, (cost / most) * 100)}%` : 0 }}
                   />
                 </div>
-                {usage && usage.cached > 0 && !prices.get(model)!.read && (
+                {price.long && paid !== price && (
+                  <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+                    With more than {whole(price.long.over)} input tokens, all of the call costs more: {fmtRate(paid.input)} for a
+                    million input tokens and not {fmtRate(price.input)}, {fmtRate(paid.output)} for output and not{" "}
+                    {fmtRate(price.output)}.
+                  </p>
+                )}
+                {usage && usage.cached > 0 && !price.read && (
                   <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
                     Our list has no cache price for this model, so all of the input counts at the full price.
                   </p>

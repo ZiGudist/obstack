@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "improved",
+  title: "See in the replay when a container ran out of memory",
+};
+
+When Kubernetes kills a container for its memory in the middle of an agent's run, the replay now shows it between the steps, at the moment it happened, with the pod and the limit. Before, you saw the answer that was cut off and had to go back to the waterfall for the reason. For your own cluster there was more to repair: Kubernetes makes no event of such a kill, so our collector never sent one. Now it does. If you use the file from [the Kubernetes guide](/docs/guides/monitor-kubernetes), apply it again. If you use the Helm chart, upgrade to chart 0.12.0.

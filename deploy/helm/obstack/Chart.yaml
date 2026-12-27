@@ -72,7 +72,11 @@ type: application
 # node collector also sends obstack.container.memory_limit_percent, and rolls once for
 # it. No value is new and no object is added, removed or renamed — README.md,
 # "Upgrading to 0.11.0".
-version: 0.11.0
+# 0.12.0: a container that is killed for its memory reaches the timeline of its trace.
+# Kubernetes makes no event of it, so the chart never sent one: the cluster collector
+# now also reads it from the pod's status, and rolls once for it. No right, value or
+# object is added, removed or renamed — README.md, "Upgrading to 0.12.0".
+version: 0.12.0
 appVersion: "0.1.0"
 annotations:
   artifacthub.io/license: AGPL-3.0-only

@@ -282,6 +282,9 @@ export function toLogRecord(row: LogRow, index: number): LogRecord {
  * omission: scaling and throttling events attach to Deployment/HPA/Node
  * objects, which `K8S_EVENTS_SQL`'s `k8s.object.kind = 'Pod'` filter excludes,
  * and `reindex` is not a Kubernetes concept at all.
+ *
+ * `OOMKilled` is what our collector writes, since Kubernetes makes no event of a kill.
+ * `OOMKilling` is the reason another tool may give to it.
  */
 const EVENT_KINDS: Record<string, K8sEvent["kind"]> = {
   OOMKilling: "oom_kill",

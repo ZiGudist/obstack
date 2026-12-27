@@ -94,7 +94,7 @@ daemonset/obstack-node deployment/obstack-cluster --namespace obstack-monitor`.
 | Which limit is far too high? | the same list, once 12 hours were observed |
 | What did that pod write before it stopped? | the pod's **logs** link |
 | What does staging write, and not production? | **Logs**, with the namespace filter |
-| Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs |
+| Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs, and containers killed for their memory |
 | How did it change over time? | **Explore**: 18 metrics, by node, namespace, pod or container |
 
 **What it uses of your plan.** Metrics are not events, but their series have a limit. A pod
@@ -156,9 +156,36 @@ A rule can also count log lines. Choose **log lines** as the source:
 |---|---|---|
 | An app writes errors | service: the app, lowest severity: error or above | more than the number you accept in 5 minutes |
 | Pods do not start | service: `kubernetes-events`, text: `back-off` | more than 0 in 15 minutes |
+| A container ran out of memory | service: `kubernetes-events`, text: `OOMKilled` | more than 0 in 15 minutes |
 
 The form shows how many lines match now, so you can see what is normal before you
 choose the number.
+
+## When a container runs out of memory
+
+Kubernetes kills a container that goes over its memory limit, and makes no event of it.
+It only notes it in the pod's status. The collector reads it there and sends one line:
+
+```text
+OOMKilled: container "app" ran out of memory (limit: 512Mi)
+```
+
+If a trace ran in that pod, the kill stands on it: in the waterfall as a red diamond, and
+for an AI agent also in the **replay**, between the steps, at the moment it happened. So
+an answer that stops halfway has its cause right below it.
+
+- It arrives up to 15 seconds after the kill. The time is in whole seconds, because
+  Kubernetes gives no more.
+- The step that was going on is often missing. It died with the app, before it could be
+  sent.
+- In **Logs**, a container that keeps being killed can have the same line twice.
+- A runtime that stops itself, such as Node.js with "JavaScript heap out of memory", was
+  not killed by Kubernetes. Look for that in the app's own log.
+- A kill of an init container is not sent. When two containers of one pod are killed
+  within the same minute, you may see only one of them.
+
+If you added the collector before 27 December 2026, apply the file again to get this. If
+you had changed `OBSTACK_LOG_NAMESPACES`, set it again after that.
 
 ## Send your apps' traces the same way
 

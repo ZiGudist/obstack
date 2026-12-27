@@ -121,6 +121,30 @@ test("the kubernetes file sends every metric that its guide counts and names", (
   assert.deepEqual(alerts.filter(([, , watch]) => !offered.includes(watch)), []);
 });
 
+// Kubernetes makes no event of a memory kill, so both of our collectors for a cluster make
+// that line themselves, out of a pod's status. A pod's object can hold passwords.
+test("both cluster collectors report a memory kill the same way, and send nothing else of a pod", () => {
+  const read = (file: string) => readFileSync(path.join(repoRoot, file), "utf8");
+  const files = ["deploy/collector/connectors/kubernetes.yaml", "deploy/helm/obstack/files/collector-cluster-config.yaml"].map(read);
+  const [ours, chart] = files.map((file) => {
+    const from = (key: string, next: RegExp) => {
+      const body = file.slice(file.search(new RegExp(`^ +${key}:$`, "m")));
+      return body.slice(0, body.search(next)).split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#"));
+    };
+    return [...from("k8s_objects", /^ +k8s_cluster:$/m), ...from("transform/killed", /^ +(exporters|filter\/k8s):$|^exporters:$/m)];
+  });
+  assert.ok(ours.length > 30, "the rule is not found");
+  assert.deepEqual(chart, ours);
+  for (const file of files) {
+    const steps = file.match(/receivers: \[k8s_objects\]\n +processors: \[(.+)\]/)?.[1].split(", ") ?? [];
+    assert.deepEqual(steps.slice(0, 4), ["transform/killed", "filter/killed", "log_dedup", "transform/killed_time"]);
+    assert.equal(file.match(/\[k8s_objects\]/g)?.length, 1, "the pods also go somewhere without the filter");
+  }
+  // `Find` is refused by this version of the collector without its switch.
+  const chartRuns = read("deploy/helm/obstack/templates/collector/cluster-deployment.yaml");
+  for (const file of [files[0], chartRuns]) assert.ok(file.includes('"--feature-gates", "ottl.functions.enableLambda"'));
+});
+
 // The share of the memory limit is made in two processors, because a rule cannot read what
 // another rule of the same one made. A container without a limit is taken out before them.
 test("the kubernetes file works out the memory limit before the share of it", () => {

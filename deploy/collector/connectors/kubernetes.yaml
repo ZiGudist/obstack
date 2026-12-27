@@ -282,6 +282,15 @@ data:
       k8s_events:
         auth_type: serviceAccount
 
+      # Kubernetes makes no event when a container is killed for its memory. It
+      # only writes it in the pod's status. So the pods are watched too, and of
+      # all that comes in, only such a kill is kept: see `transform/killed`.
+      k8s_objects:
+        auth_type: serviceAccount
+        objects:
+          - name: pods
+            mode: watch
+
       k8s_cluster:
         auth_type: serviceAccount
         collection_interval: 30s
@@ -328,6 +337,51 @@ data:
           - set(resource.attributes["service.name"], "kubernetes-events")
           - set(resource.attributes["k8s.pod.name"], resource.attributes["k8s.object.name"]) where resource.attributes["k8s.object.kind"] == "Pod"
 
+      # A container killed for its memory, written like an event about its pod.
+      # The status keeps the last kill for as long as the pod lives, so only one of
+      # the last minute counts. The reason is looked for in the text of the state,
+      # because `Find` gives up at the first container that has no such key, and then
+      # a healthy one hides the killed one behind it. `Find` is still behind a switch
+      # in this version of the collector: `--feature-gates` below turns it on.
+      transform/killed:
+        error_mode: silent
+        log_statements:
+          - set(log.cache["killed"], Find(log.body["object"]["status"]["containerStatuses"], (_, c) => IsMatch(String(c["state"]), "\"reason\":\"OOMKilled\"") and Now() - Time(c["state"]["terminated"]["finishedAt"], "%Y-%m-%dT%H:%M:%SZ") < Duration("1m")))
+          - set(log.cache["end"], log.cache["killed"]["state"]["terminated"]) where log.cache["killed"] != nil
+          - set(log.cache["killed"], Find(log.body["object"]["status"]["containerStatuses"], (_, c) => IsMatch(String(c["lastState"]), "\"reason\":\"OOMKilled\"") and Now() - Time(c["lastState"]["terminated"]["finishedAt"], "%Y-%m-%dT%H:%M:%SZ") < Duration("1m"))) where log.cache["end"] == nil
+          - set(log.cache["end"], log.cache["killed"]["lastState"]["terminated"]) where log.cache["end"] == nil and log.cache["killed"] != nil
+          - set(log.cache["name"], log.cache["killed"]["name"]) where log.cache["end"] != nil
+          - set(log.cache["limit"], "none")
+          - set(log.cache["limit"], Find(log.body["object"]["spec"]["containers"], (_, c) => c["name"] == log.cache["name"])["resources"]["limits"]["memory"]) where log.cache["end"] != nil
+          - keep_keys(log.attributes, [])
+          - set(log.attributes["k8s.event.reason"], "OOMKilled") where log.cache["end"] != nil
+          - set(log.attributes["k8s.event.uid"], log.cache["end"]["containerID"]) where log.cache["end"] != nil
+          - set(log.attributes["k8s.event.start_time"], log.cache["end"]["finishedAt"]) where log.cache["end"] != nil
+          - set(log.attributes["k8s.namespace.name"], log.body["object"]["metadata"]["namespace"])
+          - set(resource.attributes["k8s.object.kind"], "Pod")
+          - set(resource.attributes["k8s.object.name"], log.body["object"]["metadata"]["name"])
+          - set(resource.attributes["k8s.node.name"], log.body["object"]["spec"]["nodeName"])
+          - set(log.severity_number, SEVERITY_NUMBER_WARN)
+          - set(log.severity_text, "Warning")
+          - 'set(log.body, Format("OOMKilled: container \"%s\" ran out of memory (limit: %s)", [log.cache["name"], log.cache["limit"]])) where log.cache["end"] != nil'
+
+      # All other changes of a pod stop here. A pod's object can hold passwords, in
+      # its environment, and none of it is sent.
+      filter/killed:
+        error_mode: propagate
+        log_conditions:
+          - log.attributes["k8s.event.reason"] == nil or not IsString(log.body)
+
+      # The status changes two or three times around one kill. Those of the same 10
+      # seconds are one line, and it gets the time of the kill back, which the merging
+      # replaces.
+      log_dedup:
+        interval: 10s
+      transform/killed_time:
+        log_statements:
+          - set(log.time, Time(log.attributes["k8s.event.start_time"], "%Y-%m-%dT%H:%M:%SZ"))
+          - keep_keys(log.attributes, ["k8s.event.reason", "k8s.event.uid", "k8s.event.start_time", "k8s.namespace.name"])
+
     exporters:
       otlp_http:
         endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
@@ -344,6 +398,10 @@ data:
         logs:
           receivers: [k8s_events]
           processors: [transform/events, batch]
+          exporters: [otlp_http]
+        logs/killed:
+          receivers: [k8s_objects]
+          processors: [transform/killed, filter/killed, log_dedup, transform/killed_time, transform/events, batch]
           exporters: [otlp_http]
         metrics:
           receivers: [k8s_cluster]
@@ -447,7 +505,7 @@ spec:
       containers:
         - name: collector
           image: otel/opentelemetry-collector-k8s:0.158.0
-          args: ["--config", "/etc/otelcol/config.yaml"]
+          args: ["--config", "/etc/otelcol/config.yaml", "--feature-gates", "ottl.functions.enableLambda"]
           env:
             - name: OBSTACK_INGEST_ENDPOINT
               valueFrom:

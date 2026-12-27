@@ -58,7 +58,8 @@ not `kubeletstats`, the same convention as `file_log` and `k8s_attributes`;
 
 ```bash
 docker run --rm -v "$PWD/../helm/obstack/files/collector-cluster-config.yaml:/etc/otelcol/config.yaml" \
-  otel/opentelemetry-collector-k8s:0.158.0 validate --config=/etc/otelcol/config.yaml
+  otel/opentelemetry-collector-k8s:0.158.0 validate --config=/etc/otelcol/config.yaml \
+  --feature-gates=ottl.functions.enableLambda
 ```
 
 ## Bearer key (D39 rider)
@@ -316,8 +317,7 @@ with the name set but no ServiceAccount directory, on `cert path
 ## Cluster events (Kubernetes only)
 
 Neither config in this directory ships Kubernetes `Event` objects —
-`FailedScheduling`, a failed image pull, `Unhealthy` from a probe, the
-`Killing` after an OOM. They are not in `config.yaml` on purpose. The
+`FailedScheduling`, a failed image pull, `Unhealthy` from a probe. They are not in `config.yaml` on purpose. The
 `k8s_events` receiver watches the API server rather than the node it runs
 on, so a DaemonSet running it would deliver the whole cluster's event stream
 once per node; that is a duplicate of the same family as D37.3's, and it
@@ -329,7 +329,9 @@ with its own config, `deploy/helm/obstack/files/collector-cluster-config.yaml`
 (`templates/collector/cluster-deployment.yaml`, gated on
 `collector.cluster.enabled`, default on). Its logs pipeline runs one receiver
 into `batch` into the same bearer-key `otlp_http` export these files use, so
-events arrive at ingest as OTLP log records and land in `obstack.logs`. It
+events arrive at ingest as OTLP log records and land in `obstack.logs`. A second
+one, `logs/killed`, does the same for a container that was killed for its memory:
+Kubernetes makes no event of that and only notes it in the pod's status. It
 reuses this collector's ServiceAccount, which is why the chart's ClusterRole
 grows `get`/`list`/`watch` on core `events` behind the same flag — a
 widening for `k8s_events`, not for `k8s_attributes`, whose extract set is

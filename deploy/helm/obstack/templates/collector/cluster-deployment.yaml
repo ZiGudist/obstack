@@ -65,7 +65,9 @@ spec:
       containers:
         - name: collector
           image: {{ .Values.collector.image }}
-          args: ["--config", "/etc/otelcol/config.yaml"]
+          # The switch is for `Find`, which `transform/killed` needs to look through
+          # a pod's containers. Without it this version refuses the config.
+          args: ["--config", "/etc/otelcol/config.yaml", "--feature-gates", "ottl.functions.enableLambda"]
           # D283: requests AND limits. Same ruling as collector.resources, on
           # its own numbers — this pod holds API watches, one 30s cluster list
           # and a batch buffer, a smaller and flatter footprint than the log

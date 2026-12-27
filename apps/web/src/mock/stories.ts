@@ -1,7 +1,7 @@
 import type { Explanation, LogRecord, Span, Trace } from "@/lib/types";
 
 /**
- * The three scripted failure stories. These are the demo's proof of the wedge:
+ * The scripted failure stories. These are the demo's proof of the wedge:
  * cause in one layer, symptom in another, joined on one screen.
  *
  * Every prepared explanation cites its evidence by the story's OWN span and log
@@ -1181,4 +1181,128 @@ const exportChat: Trace[] = [
   }),
 ];
 
-export const storyTraces: Trace[] = [oomTrace, slowTrace, rateTrace, pipelineTrace, ...exportChat];
+/* ------------------------------------------------------------------ */
+/* An n8n workflow that n8n calls a success, with a write that was lost */
+/* ------------------------------------------------------------------ */
+
+const N8N_ID = "5e1f7c3a90d2b864";
+const N8N_TIMEOUT = "canceling statement due to statement timeout";
+
+/** A step as n8n sends it: its numbers and names, and nothing of what a customer or the agent wrote. */
+function n8nStep(
+  id: string,
+  [name, type, layer]: [name: string, type: string, layer: Span["layer"]],
+  [startMs, durationMs]: [startMs: number, durationMs: number],
+  { attrs, ...rest }: Partial<Span> = {},
+): Span {
+  return span(N8N_ID, {
+    id,
+    parentId: "s-n8n-root",
+    name,
+    layer,
+    service: "n8n",
+    startMs,
+    durationMs,
+    status: "ok",
+    attrs: {
+      "n8n.workflow.name": "Refund requests",
+      "n8n.execution.id": "4812",
+      "n8n.node.name": name,
+      "n8n.node.type": type,
+      ...attrs,
+    },
+    ...rest,
+  });
+}
+
+const n8nModelCall = (id: string, at: [startMs: number, durationMs: number], inputTokens: number, outputTokens: number): Span =>
+  n8nStep(id, ["Chat model", "@n8n/n8n-nodes-langchain.lmChatAnthropic", "llm"], at, {
+    parentId: "s-n8n-agent",
+    attrs: { "gen_ai.request.model": "claude-haiku-4-5" },
+    llm: {
+      model: "claude-haiku-4-5",
+      inputTokens,
+      outputTokens,
+      costUsd: +((inputTokens + outputTokens * 5) / 1_000_000).toFixed(4),
+      prompt: "",
+      completion: "",
+    },
+  });
+
+const n8nSpans: Span[] = [
+  span(N8N_ID, {
+    id: "s-n8n-root",
+    parentId: null,
+    name: "Refund requests",
+    layer: "other",
+    service: "n8n",
+    startMs: 0,
+    durationMs: 7412,
+    status: "ok",
+    attrs: {
+      "n8n.workflow.name": "Refund requests",
+      "n8n.workflow.node_count": 7,
+      "n8n.execution.id": "4812",
+      "n8n.execution.mode": "webhook",
+      "n8n.execution.status": "success",
+    },
+  }),
+  n8nStep("s-n8n-form", ["Refund form", "n8n-nodes-base.webhook", "other"], [3, 1]),
+  n8nStep("s-n8n-agent", ["Refund agent", "@n8n/n8n-nodes-langchain.agent", "agent"], [9, 6958]),
+  n8nModelCall("s-n8n-model-1", [21, 1184], 912, 74),
+  n8nStep("s-n8n-find", ["Find invoice", "n8n-nodes-base.postgresTool", "tool"], [1214, 38], {
+    parentId: "s-n8n-agent",
+    attrs: { "gen_ai.tool.name": "Find invoice" },
+  }),
+  n8nModelCall("s-n8n-model-2", [1261, 1046], 1088, 91),
+  n8nStep("s-n8n-save", ["Save refund", "n8n-nodes-base.postgresTool", "tool"], [2316, 3021], {
+    parentId: "s-n8n-agent",
+    status: "error",
+    statusMessage: `NodeOperationError: ${N8N_TIMEOUT}`,
+    attrs: {
+      "gen_ai.tool.name": "Save refund",
+      "exception.type": "NodeOperationError",
+      "exception.message": N8N_TIMEOUT,
+      "exception.stacktrace": `NodeOperationError: ${N8N_TIMEOUT}\n    at parsePostgresError (nodes/Postgres/v2/helpers/utils.ts:124:9)\n    at ExecuteContext.execute (nodes/Postgres/v2/actions/database/insert.operation.ts:214:11)`,
+    },
+  }),
+  n8nModelCall("s-n8n-model-3", [5349, 1612], 1236, 168),
+  n8nStep("s-n8n-email", ["Email the customer", "n8n-nodes-base.emailSend", "other"], [6974, 431]),
+];
+
+const n8nExplanation: Explanation = {
+  headline: "The refund was never saved, and n8n calls the run a success",
+  failedWhere: "The agent's tool Save refund, in the n8n workflow Refund requests. Every other step ended well, and so did the workflow.",
+  rootCause:
+    "Postgres stopped the write after 3 seconds. n8n gave that error to the agent, the agent went on, and the run ended as a success. The email to the customer went out 1.6 seconds later, and n8n's own error workflow did not start, because it only starts when a run fails.",
+  evidence: [
+    { label: "span · Save refund", detail: `NodeOperationError: ${N8N_TIMEOUT}, after 3.02s`, spanId: "s-n8n-save" },
+    { label: "span · Refund requests", detail: "n8n.execution.status=success, although a step inside it failed", spanId: "s-n8n-root" },
+    { label: "span · Email the customer", detail: "sent at +6.97s, after the failed write", spanId: "s-n8n-email" },
+  ],
+  suggestion:
+    "Add a step after the agent that looks whether the refund is in the database, and end the run with a Stop and Error node when it is not. Then no customer gets the email, and the error workflow starts.",
+};
+
+const n8nCalls = n8nSpans.flatMap(({ llm }) => llm ?? []);
+
+export const n8nTrace: Trace = {
+  id: N8N_ID,
+  rootName: "Refund requests",
+  method: "—",
+  service: "n8n",
+  startedAt: "2026-08-09T12:14:08.000Z",
+  durationMs: 7412,
+  status: "error",
+  spanCount: n8nSpans.length,
+  totalTokens: n8nCalls.reduce((sum, call) => sum + (call.inputTokens ?? 0) + (call.outputTokens ?? 0), 0),
+  costUsd: +n8nCalls.reduce((sum, call) => sum + (call.costUsd ?? 0), 0).toFixed(4),
+  services: ["n8n"],
+  models: ["claude-haiku-4-5"],
+  spans: n8nSpans,
+  logs: [],
+  k8sEvents: [],
+  explanation: n8nExplanation,
+};
+
+export const storyTraces: Trace[] = [oomTrace, slowTrace, rateTrace, pipelineTrace, n8nTrace, ...exportChat];

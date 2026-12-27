@@ -3,6 +3,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import { getAuth } from "@/server/auth";
 import { queryRows, type QueryRows } from "@/server/postgres";
+import { sessionHolds } from "@/server/sso/rules";
 
 /** Who is asking, and which workspace their request reads (D114). */
 export type SessionContext = { userId: string; orgId: string; workspaceId: string };
@@ -47,22 +48,34 @@ const ACTIVE_WORKSPACE_SQL = `
  * rather than imported (D113's rule for the scoped ClickHouse client, applied
  * to this store): it is the half a test can drive without a server.
  *
- * A signed-in user with no workspace is the half-state D117's signup contract
- * forbids, so it throws rather than returning null — null here means "no
- * session", and answering it for a user who HAS one would send them back to
- * /login in a loop instead of surfacing the broken row.
+ * Null when there is no workspace at all: somebody was removed from the only
+ * organization they belonged to, and this request came a moment before their
+ * session was deleted. There is nothing left for them to be signed in to, so
+ * every caller treats it as signed out. Signup never leaves this state behind
+ * (D117), so it is logged.
  */
 export async function resolveSessionContext(
   userId: string,
   query: QueryRows,
-): Promise<SessionContext> {
+): Promise<SessionContext | null> {
   const [row] = await query<{ org_id: string; workspace_id: string }>(ACTIVE_WORKSPACE_SQL, [
     userId,
   ]);
   if (!row) {
-    throw new Error(`signed-in user ${userId} has no workspace — signup left a half-state`);
+    console.warn(`[session] user ${userId} is signed in and has no workspace`);
+    return null;
   }
   return { userId, orgId: row.org_id, workspaceId: row.workspace_id };
+}
+
+/**
+ * The signed-in person and their session, or null. Everything in this app that
+ * asks who is there asks here, because the library alone does not know that a
+ * password has stopped counting (`sso/rules.ts`).
+ */
+export async function getSignedIn(requestHeaders: Headers) {
+  const signedIn = await getAuth().api.getSession({ headers: requestHeaders });
+  return signedIn && (await sessionHolds(signedIn.session)) ? signedIn : null;
 }
 
 /**
@@ -94,7 +107,6 @@ export async function resolveSessionContext(
  * else; the signature and the semantics are the ones D114(f) fixed.
  */
 export const getSessionContext = cache(async (): Promise<SessionContext | null> => {
-  const session = await getAuth().api.getSession({ headers: await headers() });
-  if (!session) return null;
-  return resolveSessionContext(session.user.id, queryRows);
+  const signedIn = await getSignedIn(await headers());
+  return signedIn && resolveSessionContext(signedIn.user.id, queryRows);
 });

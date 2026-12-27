@@ -212,8 +212,8 @@ test("both pages say what Horus sends and keeps, as the app, the docs and the co
 test("the privacy page counts its cookies and its companies right", async () => {
   given(OURS, ADDRESS);
   const { words } = await privacy();
-  const cookies = /We use four cookies: ?(.*?)\.Your browser also/.exec(words);
-  assert.equal(cookies?.[1].split(";").length, 4);
+  const cookies = /We use five cookies: ?(.*?)\.Your browser also/.exec(words);
+  assert.equal(cookies?.[1].split(";").length, 5);
   assert.equal(words.match(/\(USA\)/g)?.length, 5);
   assert.match(words, /All five are American companies/);
 });

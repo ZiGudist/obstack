@@ -372,8 +372,9 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   ```
 
   It prints what the workspace has now. `days` is how long the data is kept (with ClickHouse
-  never more than 90), and `fixes` is how many Horus may prepare in a month. Run it again
-  with other numbers to change them. Ingest follows within half a minute.
+  never more than 90), and `fixes` is how many Horus may prepare in a month. Its organization
+  gets company sign-in too (below). Run it again with other numbers to change them. Ingest
+  follows within half a minute.
 
   - Give the limits first, and only then cancel the subscription that the company had, in
     Polar and immediately. The other way round it is on Free in between, and the next
@@ -390,6 +391,21 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
     DELETE FROM plans WHERE workspace_id = 'ws_...';
     DELETE FROM fix_allowances WHERE workspace_id = 'ws_...';
     ```
+
+    Company sign-in stays until its row is taken away, as below.
+- **Company sign-in.** Off until it is turned on, in this order:
+  1. Run step 2 with `0029_company_sign_in.sql`, before the web app that knows it. It locks
+     the tables of accounts and sessions for a moment. If it says `lock timeout`, run it again.
+  2. Set `OBSTACK_SSO=on` on the web app project, and redeploy.
+  3. `company-plan.sql` gives it to the organization of its workspace. To give it to another
+     one, take the id that `SELECT id, name FROM "organization"` shows:
+
+     ```sql
+     INSERT INTO sso_allowances (org_id) VALUES ('<organization>') ON CONFLICT DO NOTHING;
+     ```
+
+  Its owner sets up the rest in the settings. Deleting the row, or taking the setting away, stops it
+  at once: whoever signs in only through their company can then no longer get in.
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in
   `services/ingest`. When it can't tell, it builds. So the newest ingest build can

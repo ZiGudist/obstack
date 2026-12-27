@@ -103,5 +103,6 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["compare", "helicone"], section: "Compare" },
   { slug: ["billing-and-plans"], section: "Plans" },
   { slug: ["accounts-and-access"], section: "Account" },
+  { slug: ["single-sign-on"], section: "Account" },
   { slug: ["what-obstack-does-not-do"], section: "Absences" },
 ];

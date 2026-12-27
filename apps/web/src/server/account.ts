@@ -3,6 +3,8 @@ import { NAME_MAX } from "@/lib/account-types";
 import { getAuth } from "@/server/auth";
 import { plansApply } from "@/server/plan-limits";
 import type { QueryRows } from "@/server/postgres";
+import { getSignedIn } from "@/server/session";
+import { requireFreeAddress } from "@/server/sso/rules";
 
 /**
  * The signed-in PERSON's own record (D707): name, sign-in address, password,
@@ -85,7 +87,7 @@ export interface AccountSession {
  * needs both. Not memoized: the page and each action read it once.
  */
 export async function readAccount(requestHeaders: Headers): Promise<AccountSession | null> {
-  const session = await getAuth().api.getSession({ headers: requestHeaders });
+  const session = await getSignedIn(requestHeaders);
   if (!session) return null;
   return {
     userId: session.user.id,
@@ -139,6 +141,9 @@ const USER_EMAIL_SQL = `SELECT email FROM "user" WHERE id = $1`;
  * told the truth. The disclosure this makes is the one `/signup` already makes
  * with its `exists` member (D129), behind a per-account rate limit (D713),
  * and it is made to a signed-in person rather than to the internet.
+ *
+ * An address of a company's proved domain is refused before any of that, and so
+ * is every change to an account that signs in with a company (`sso/rules.ts`).
  */
 export async function changeSignInEmail(
   userId: string,
@@ -146,6 +151,7 @@ export async function changeSignInEmail(
   requestHeaders: Headers,
   query: QueryRows,
 ): Promise<void> {
+  await requireFreeAddress(userId, newEmail, query);
   await getAuth().api.changeEmail({ body: { newEmail }, headers: requestHeaders });
   const [row] = await query<{ email: string }>(USER_EMAIL_SQL, [userId]);
   if (row?.email !== newEmail.toLowerCase()) throw new EmailTaken(newEmail);

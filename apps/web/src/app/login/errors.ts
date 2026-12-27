@@ -1,3 +1,10 @@
+import { SIGN_IN_RESULTS, type SignInResult } from "@/lib/company-sign-in";
+
+/** How a company sign-in ended, under names of its own: they come back from another site. */
+const COMPANY = Object.fromEntries(
+  Object.entries(SIGN_IN_RESULTS).map(([name, sentence]) => [`company-${name}`, sentence]),
+) as { [name in SignInResult as `company-${name}`]: string };
+
 /**
  * The closed vocabulary of `/login?error=` (D121) — the signup vocabulary's
  * counterpart, kept separate because the two surfaces fail at different things
@@ -17,7 +24,9 @@
  * action (`app/login/actions.ts`) never routes a rate-limit refusal through
  * `loginErrorCode` — it already knows the refusal at the call site, ahead of
  * `signInEmail`, and returns this code directly. `loginErrorCode` stays a
- * pure library-code mapping and gains no new arm for it.
+ * pure library-code mapping and gains no new arm for it. `company-required` is
+ * chosen in the same place, from the address alone: it says what a company
+ * asks for, and not whether there is an account.
  */
 export const LOGIN_ERRORS = {
   "missing-fields": "Email and password are both required.",
@@ -25,6 +34,9 @@ export const LOGIN_ERRORS = {
   "invalid-credentials": "Invalid email or password.",
   rate_limited: "Too many attempts from this address. Try again later.",
   "login-failed": "Sign-in failed. Please try again.",
+  "missing-email": "Enter your work email first.",
+  "company-required": "Your company asks everybody to sign in with its own sign-in. Use the second button. Only an owner can still use a password.",
+  ...COMPANY,
 } as const;
 
 export type LoginErrorCode = keyof typeof LOGIN_ERRORS;

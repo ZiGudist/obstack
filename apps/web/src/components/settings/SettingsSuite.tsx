@@ -14,6 +14,8 @@ import { apiKeys, ingest, members, modelPrices, usage } from "@/mock/workspace";
 import type { Member } from "@/mock/workspace";
 import { auditLog } from "@/mock/inbox";
 import { complianceItems } from "@/mock/security";
+import { CompanySignIn } from "@/components/settings/CompanySignIn";
+import { AskFirst } from "@/components/ui/AskFirst";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { SampleMark } from "@/components/ui/SampleMark";
 import { DemoSignUp, DemoSignUpLink } from "@/components/demo/DemoSignUp";
@@ -23,11 +25,13 @@ import {
   deleteOverride,
   inviteTeammate,
   issueKey,
+  removeTeammate,
   revokeKey,
   saveOverride,
 } from "@/app/app/settings/actions";
 import { manageSubscription, startCheckout } from "@/app/app/settings/billing-actions";
 import type { PlanChoice, PlanWay } from "@/app/app/settings/plan-choices";
+import type { CompanySignInState, SignInResult } from "@/lib/company-sign-in";
 import { CONTACT_URL } from "@/lib/contact-url";
 import { forgetOpener } from "@/lib/opened-by";
 import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
@@ -48,10 +52,10 @@ import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
  *
  * All five live tabs are fed by the page's props (D182): a tab is a view of what
  * the server already read, and none of them fetches anything when it is opened.
- * The two override writes are the only calls this file makes that answer with a
- * value instead of a redirect — they revalidate, so the new list arrives as new
- * props, and the value they return is the refusal, so a refused override keeps
- * the form the operator typed into.
+ * The two override writes and the removal of a member are the only calls this
+ * file makes that answer with a value instead of a redirect — they revalidate, so
+ * the new list arrives as new props, and the value they return is the refusal, so
+ * a refused override keeps the form the operator typed into.
  */
 
 const tabs = ["General", "Members", "API keys", "Billing & usage", "Data & ingest", "Audit log", "Compliance"] as const;
@@ -160,6 +164,8 @@ export interface LiveSettings {
   workspaceId: string;
   /** The viewer's own role in this organization (D717): `owner` sees the invitations and their controls, `member` reads the roster. */
   role: string;
+  /** Which row of the roster is the viewer. */
+  userId: string;
   members: LiveMember[];
   /** Open invitations; empty for a member, who may not read them. */
   invites: LiveInvite[];
@@ -170,8 +176,12 @@ export interface LiveSettings {
   errorMessage: string | null;
   /** That message is about paying, so it opens the billing tab and says how to reach us. */
   billingError: boolean;
-  /** `?tab=billing`: a link from the prices, whose reader wants to upgrade. */
-  billingAsked: boolean;
+  /** `?tab=`: a link from the prices, whose reader wants to upgrade, or the way back from a test of the company sign-in. */
+  asked: "Billing & usage" | "Members" | null;
+  /** How the company signs in, for an owner. Null for a member, and where this server has no such thing. */
+  company: CompanySignInState | null;
+  /** How the test ended that the owner comes back from. */
+  companyResult: SignInResult | "tested" | null;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -311,10 +321,44 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
   );
 }
 
+/** Takes somebody out, after a question that says what stays: a key is not a person's. */
+function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, run] = useTransition();
+  const remove = () =>
+    run(async () => {
+      try {
+        setError((await removeTeammate(member.userId)).error);
+      } catch (failure) {
+        console.error("[settings] remove member", failure);
+        setError(INGEST_UNREACHABLE);
+      }
+    });
+  return (
+    <>
+      <AskFirst ask="Remove" label={`Remove ${member.name}`} yes="Remove" keep="Keep" pending={pending} onYes={remove}>
+        <p className="break-words">
+          Remove <span className="text-ink">{member.name}</span> ({member.email}) from {orgName}? From their next click on, they see
+          nothing of it. They come back only if you invite them again.
+        </p>
+        <p className="mt-1.5">
+          API keys belong to the organization and go on working. If {member.name} may know one, make a new key and revoke the old one
+          on the API keys tab.
+        </p>
+      </AskFirst>
+      {error && (
+        <p role="alert" className="w-full text-[12.5px]" style={{ color: "var(--color-err)" }}>
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
- * The roster, the open invitations, and the one form that adds to them (D148 —
- * there is no member-removal control here, and the endpoint that would back one
- * stays closed).
+ * The roster, the open invitations, and the one form that adds to them. An owner
+ * can also take somebody out (`server/members.ts`, never the library's endpoint,
+ * which stays closed) and set how the company signs in.
  *
  * Both sentences under the form are present tense and describe what the product
  * does today (D140). Membership is additive: an invitee gains a member row in
@@ -340,6 +384,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
               <span className="block font-mono text-[10.5px] text-faint">{m.email}</span>
             </span>
             <span className="font-mono text-[11px] text-mid">{m.role}</span>
+            {owner && m.userId !== live.userId && <RemoveMember member={m} orgName={live.orgName} />}
           </div>
         ))}
         {/* The roster shows a name and an address it does not own: both are the
@@ -398,12 +443,19 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             </p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
-              from the workspace switcher. Two things stay with you, the owner: inviting people, and what
-              Horus may do with your code. A member can do everything else here.
+              from the workspace switcher. These things stay with you, the owner: who is a member,{" "}
+              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}and what Horus may do with your
+              code. A member can do everything else here.
             </p>
           </>
         )}
       </Section>
+
+      {owner && live.company && (
+        <Section title="company sign-in">
+          <CompanySignIn state={live.company} result={live.companyResult} />
+        </Section>
+      )}
     </>
   );
 }
@@ -1472,22 +1524,22 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   // Billing & usage — opening on General would hide the outcome of a payment
   // behind a click.
   const router = useRouter();
-  const isAsked = live?.billingAsked ?? false;
+  const asked = live?.asked ?? null;
   // One object and not two states: pressing the tab that is already open would leave an
   // update behind in React's queue, which undoes one made while drawing.
-  const [view, setView] = useState<{ tab: Tab; wasAsked: boolean }>({
+  const [view, setView] = useState<{ tab: Tab; wasAsked: Tab | null }>({
     // A payment that did not work out is answered on the same tab.
-    tab: live?.billing.upgraded || live?.billingError || isAsked ? "Billing & usage" : "General",
-    wasAsked: isAsked,
+    tab: live?.billing.upgraded || live?.billingError ? "Billing & usage" : (asked ?? "General"),
+    wasAsked: asked,
   });
   const { tab } = view;
-  const setTab = (next: Tab) => setView({ tab: next, wasAsked: isAsked });
+  const setTab = (next: Tab) => setView({ tab: next, wasAsked: asked });
   // The banner's link asks for it too, and Settings may be open on another tab already.
-  if (isAsked !== view.wasAsked) setTab(isAsked ? "Billing & usage" : tab);
+  if (asked !== view.wasAsked) setTab(asked ?? tab);
   const show = (next: Tab) => {
     setTab(next);
-    // It opened Billing & usage, and says so there for as long as the reader stays.
-    if (next !== "Billing & usage") forgetOpener(router, "upgraded", "tab");
+    // It opened one tab, and says so there for as long as the reader stays.
+    if (next !== (asked ?? "Billing & usage")) forgetOpener(router, "upgraded", "tab", "sign-in");
   };
   return (
     <div className="mx-auto max-w-3xl px-5 py-6">

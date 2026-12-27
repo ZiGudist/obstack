@@ -9,6 +9,7 @@ import {
   type LiveSettings,
 } from "@/components/settings/SettingsSuite";
 import { avatarPath } from "@/lib/account-types";
+import { signInResult } from "@/lib/company-sign-in";
 import { listApiKeys } from "@/server/api-keys";
 import { listAvatarEtags } from "@/server/avatars";
 import {
@@ -34,6 +35,7 @@ import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
 import { activeSeriesCount } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
+import { companySignInState } from "@/server/sso/view";
 import { getUsage, listPlans } from "@/server/usage";
 import { isBillingError, settingsErrorMessage } from "./errors";
 import { planChoices } from "./plan-choices";
@@ -140,6 +142,7 @@ export default async function SettingsPage({
     error?: string | string[];
     upgraded?: string | string[];
     tab?: string | string[];
+    "sign-in"?: string | string[];
     [CHECKOUT_RETURN_PARAM]?: string | string[];
   }>;
 }) {
@@ -191,8 +194,9 @@ export default async function SettingsPage({
   // half, not the enforcing half. A viewer with no row here is impossible (the
   // session resolved through one), and `member` is the safer reading of it.
   const role = members.find((member) => member.userId === session.userId)?.role ?? "member";
-  const [invites, avatars] = await Promise.all([
+  const [invites, company, avatars] = await Promise.all([
     listInvitesForRole(role, session.orgId, requestHeaders),
+    role === "owner" ? companySignInState(session.orgId, queryRows) : null,
     // Which members have a picture (D718): ids and etags only, the route serves
     // the bytes to a viewer who shares the organization — which the roster is.
     listAvatarEtags(
@@ -266,6 +270,7 @@ export default async function SettingsPage({
     orgName,
     workspaceId: session.workspaceId,
     role,
+    userId: session.userId,
     members: members.map((member) => {
       const etag = avatars.get(member.userId);
       return { ...member, avatar: etag ? avatarPath(member.userId, etag) : null };
@@ -289,8 +294,10 @@ export default async function SettingsPage({
     // The code from the URL is mapped to fixed copy and never rendered (D121).
     errorMessage: settingsErrorMessage(params.error),
     billingError: isBillingError(params.error),
-    // The one tab a link can open, which `lib/after-sign-in.ts` does.
-    billingAsked: params.tab === "billing",
+    // The two tabs that an address can open: `lib/after-sign-in.ts` and `ee/sso/sign-in.ts` do.
+    asked: params.tab === "billing" ? "Billing & usage" : params.tab === "members" ? "Members" : null,
+    company,
+    companyResult: signInResult(params["sign-in"]),
   };
 
   return <SettingsSuite live={live} />;

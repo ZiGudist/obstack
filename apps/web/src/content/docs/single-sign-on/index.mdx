@@ -1,0 +1,216 @@
+export const frontmatter = {
+  title: "Company sign-in",
+  searchTitle: "Single sign-on with OpenID Connect",
+  description: "Let people sign in to obstack through Google Workspace, Microsoft Entra, Okta, Keycloak or another OpenID Connect provider: what to enter where, and what happens to accounts.",
+};
+
+# Company sign-in
+
+With company sign-in, also called single sign-on, people open obstack through the
+provider where your company manages its accounts. Close an account there, and
+whoever came in with it is out of obstack within 24 hours.
+
+It works with OpenID Connect, which Google Workspace, Microsoft Entra, Okta and Keycloak
+all speak. There is no SAML.
+
+On your own server, [one setting turns it on](#on-your-own-server). On the hosted obstack it
+isn't part of Free, Pro or Scale: [contact us](/contact) if your company needs it.
+
+## Signing in with your company
+
+On the sign-in page, enter your work email and press **Sign in with your company**. You sign
+in at your company's own page and come back. You need no password for obstack.
+
+The first time, you become a `member` of your company's organization. The other rights of a
+member are on [Accounts and access](/docs/accounts-and-access#organizations-workspaces-and-teammates).
+
+A sign-in lasts 24 hours at most, however busy you are. After that you go through your
+company again.
+
+## Set it up
+
+Only an owner can. You need somebody who can add an app at your provider, and somebody who
+can change the DNS of your domain. Open **Settings → Members** and go to **Company sign-in**.
+
+1. **Add obstack at your provider.** Settings shows a **callback** address. Your provider asks
+   for it, and gives you a client id and a client secret. [What to enter where](#what-to-enter-at-your-provider)
+   is below.
+2. **Enter your provider in obstack:** your domain, the issuer, the client id and the client
+   secret. The secret is stored encrypted and never shown again.
+3. **Prove the domain.** Settings shows a TXT record, with a name like `_obstack.example.com`.
+   Add it to your DNS, press **Check the record**, and leave the record there. A new one can take
+   an hour to show.
+4. **Test the connection.** You sign in at your provider with an address of the domain and come
+   back. A test changes nothing for anybody.
+5. **Turn it on.** From then on, everybody with an address of the domain whom your provider
+   lets in becomes a member. If only some may see obstack, choose them at your provider.
+
+The domain is matched exactly: with `example.com`, an address at `mail.example.com` doesn't
+count. One organization has one domain and one provider, and a domain belongs to one
+organization on a server. Public mail services such as gmail.com or outlook.com are refused.
+
+## What to enter at your provider
+
+**We have not tried these four with a live account.** The steps are from each provider's own
+documentation. What we have tried, from the first click to the last, is
+[Dex](https://dexidp.io), an open-source provider, with two companies on one server.
+Tell us [if a step is wrong](/contact).
+
+obstack asks each of them for `openid`, `email` and `profile`, and for nothing else.
+
+### Google Workspace
+
+In [Google Auth Platform](https://console.cloud.google.com/auth/clients), in a project that
+belongs to your organization:
+
+1. Under **Audience**, choose **Internal**. Then only accounts of your organization can use it.
+2. Under **Clients**, press **Create client** and choose **Web application**.
+3. Enter the callback address under **Authorized redirect URIs**, and create the client.
+4. Copy the client id and the client secret at once. Google shows the whole secret only then.
+
+The issuer is `https://accounts.google.com`.
+
+Only accounts that a company manages get in. A private Google account with an address of
+your domain is refused. Google's own steps:
+[clients](https://support.google.com/cloud/answer/15549257),
+[audience](https://support.google.com/cloud/answer/15549945).
+
+### Microsoft Entra
+
+In the [Microsoft Entra admin center](https://entra.microsoft.com), under **Entra ID → App
+registrations**:
+
+1. Press **New registration**, give it a name, and choose **Single tenant only**.
+2. On the app's **Overview**, copy the **Application (client) ID** and the **Directory (tenant) ID**.
+3. Under **Authentication**, press **Add Redirect URI**, choose **Web**, and enter the callback address.
+4. Under **Certificates & secrets → Client secrets**, press **New client secret**. Copy its
+   **Value**, not its id. Microsoft shows it once.
+
+The issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`, with your own tenant id. An
+address with `common` or `organizations` in it is refused, because it stands for every company
+at Microsoft.
+
+A secret at Microsoft ends after 24 months at most. Write the date down: from that day people can't
+sign in with the company until an owner enters a new one. Owners still get in with their password.
+Everybody who signs in needs an email address in Entra. Guests of your tenant are refused. Microsoft's own steps:
+[the app](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app),
+[the redirect URI](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri),
+[the secret](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials).
+
+### Okta
+
+In the Admin Console, under **Applications**:
+
+1. Press **Create App Integration**, choose **OIDC - OpenID Connect** and then **Web Application**.
+2. Enter the callback address under **Sign-in redirect URIs**.
+3. Under **Assignments**, choose who may sign in to obstack, and save.
+4. On the **General** tab, copy the client id and the client secret.
+
+The issuer is the address of your Okta, such as `https://example.okta.com`, without `-admin`. If you
+use an authorization server of your own, it is the address that this server shows as its issuer.
+
+Okta says for each person whether their address is verified. One that isn't is refused. Okta's
+own steps: [the app](https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_oidc.htm),
+[the issuer](https://developer.okta.com/docs/concepts/auth-servers/).
+
+### Keycloak
+
+In the admin console, in your realm:
+
+1. Under **Clients**, press **Create client**. Leave the type at **OpenID Connect** and enter a client id.
+2. Turn **Client authentication** on, and leave **Standard flow** on.
+3. Enter the callback address under **Valid redirect URIs**, exactly and without a `*`.
+4. On the **Credentials** tab, copy the client secret.
+
+The issuer is `https://<your keycloak>/realms/<realm>`. People need **Email verified** on their
+account in Keycloak, or obstack refuses them: somebody could have typed the address of a
+colleague. Keycloak has to have a public address with https. Keycloak's own steps:
+[Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/).
+
+### Another provider
+
+Any provider with OpenID Connect works if it has a public https address, a client secret, and the
+page `/.well-known/openid-configuration` below its issuer. For each person it has to send
+`email`, and `email_verified` as true.
+
+## Accounts that exist already
+
+obstack verifies no email address, so anybody could have signed up with one of yours. When
+somebody signs in with your company for the first time and there is an account with their
+address, it becomes theirs. In that moment **its password stops working, and everybody who was
+signed in to it is signed out**.
+
+- They keep what the account had. If it belongs to other organizations too, it still opens
+  those. So the company that has proved a domain decides who gets into every account with an
+  address of it.
+- An owner of the organization keeps their password, so that a broken provider locks nobody out
+  for good.
+- While you have the domain, nobody can change their account to an address of it. Somebody who
+  came in with the company can't change theirs in obstack at all: it follows your provider.
+- An address that your provider gives to another person later doesn't open the old account.
+  obstack says so, and an owner can remove the member and invite the address again.
+
+## Require it
+
+Once it is on, you can require it. People with an address of your domain then can't sign in or
+sign up with a password, and those who are signed in with one are signed out. Owners of the
+organization still can. It is about the domain: a member with an address from elsewhere goes on
+using their password.
+
+## When somebody leaves
+
+Close their account at your provider. If they came in with it, they are out of obstack within 24
+hours. To have them out at the next click, [remove them](/docs/accounts-and-access#removing-a-member-and-leaving)
+in **Settings → Members**. Do that too for a member who still has a password, as people have who
+never signed in with the company.
+
+Somebody whom you removed can't come back by themselves, even if your provider still lets them
+in. They need a new invitation.
+
+## When the DNS record goes
+
+obstack looks for the record again about once a day while people sign in. If it is gone,
+Settings says so, and company sign-in goes on for 7 days. After that it is off, and the domain is
+free: nobody new comes in, and whoever is still signed in is out within 24 hours. Put the record
+back, check it, and turn it on again. If your DNS only doesn't answer, nothing changes.
+
+If another organization proves the domain while your record is gone, it gets the domain at once.
+
+## Turn it off
+
+**Turn off** signs out everybody who came in with the company, and keeps what you entered. **Remove
+company sign-in** also deletes the provider and its secret. Members stay members. Those who have no
+password can't get in until it is on again, and Settings says how many they are.
+
+## What it doesn't do
+
+- No SAML, and no SCIM: your provider can't add or remove people by itself.
+- No start from your provider's list of apps. People begin on obstack's sign-in page.
+- No roles from your provider. Everybody comes in as a `member`.
+- No second domain and no second provider for one organization.
+
+## What obstack stores
+
+The domain, the issuer, the client id, the encrypted secret and the record. For each person: the
+address, the name, the number your provider has for them, and which sessions came from it. obstack
+keeps no key to your provider's data about them. For somebody who was removed or left, it keeps
+the address and the date, to know that they need an invitation.
+
+## On your own server
+
+| Setting | What it is |
+| --- | --- |
+| `OBSTACK_SSO` | `on` turns company sign-in on. Without it, no page shows it |
+| The address of obstack | Company sign-in needs it to send people back. It is `OBSTACK_URL` in [an install with Docker](/docs/self-hosting/install#settings), and `BETTER_AUTH_URL` of the web app everywhere else |
+
+Your server has to reach the provider and the DNS. obstack asks only public https addresses, so a
+provider that is reachable only inside your network doesn't work.
+
+The [Helm chart](/docs/self-hosting/helm-chart) has no place for `OBSTACK_SSO` yet.
+
+The client secrets are encrypted with `BETTER_AUTH_SECRET`. If you change that, each owner has to
+enter their secret again.
+
+This part is in an `ee` folder, under
+[the commercial licence](https://github.com/ZiGudist/obstack/blob/master/LICENSING.md): using it in
+production needs a subscription or a written agreement. Removing members is in the open core.

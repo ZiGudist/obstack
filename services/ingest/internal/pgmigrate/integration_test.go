@@ -618,6 +618,23 @@ ON CONFLICT (key_id) DO UPDATE
 	})
 }
 
+// setBefore is the embedded set up to a version, without it.
+func setBefore(t *testing.T, version string) fstest.MapFS {
+	t.Helper()
+	before := fstest.MapFS{}
+	for _, v := range embeddedVersions(t) {
+		if v >= version {
+			continue
+		}
+		body, err := fs.ReadFile(pgmigrations.FS, v+".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[v+".sql"] = &fstest.MapFile{Data: body}
+	}
+	return before
+}
+
 // 0019 runs while the web app it was written for is not deployed yet, and stays
 // if that deploy is taken back. So an account must be the same row whichever
 // better-auth wrote it: 1.7.1 names the issuer, 1.7.3 and later do not.
@@ -626,22 +643,7 @@ func TestAnAccountIsTheSameRowWithOrWithoutAnIssuer(t *testing.T) {
 	dsn := freshSchema(ctx, t)
 
 	const version = "0019_account_issuer_default"
-	before := fstest.MapFS{}
-	entries, err := pgmigrations.FS.ReadDir(".")
-	if err != nil {
-		t.Fatalf("read embedded set: %v", err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= version {
-			continue
-		}
-		body, err := pgmigrations.FS.ReadFile(entry.Name())
-		if err != nil {
-			t.Fatalf("read %s: %v", entry.Name(), err)
-		}
-		before[entry.Name()] = &fstest.MapFile{Data: body}
-	}
-	if _, err := Run(ctx, dsn, before); err != nil {
+	if _, err := Run(ctx, dsn, setBefore(t, version)); err != nil {
 		t.Fatalf("Run the set before %s: %v", version, err)
 	}
 
@@ -664,7 +666,8 @@ VALUES ($1, $2, 'credential', $2, now())`
 	}
 	row := queryText(ctx, t, dsn, `SELECT account::text FROM account WHERE id = 'acc_old'`)
 
-	if ran, err := Run(ctx, dsn, pgmigrations.FS); err != nil || len(ran) == 0 || ran[0] != version {
+	// Up to 0029, which takes the column away.
+	if ran, err := Run(ctx, dsn, setBefore(t, "0029")); err != nil || len(ran) == 0 || ran[0] != version {
 		t.Fatalf("Run = %v, %v; want it to start at %s", ran, err, version)
 	}
 
@@ -705,18 +708,7 @@ func TestTheAlertGroupsMigrationGivesWayToARunningEvaluation(t *testing.T) {
 	dsn := freshSchema(ctx, t)
 	const version = "0024_alert_rule_groups"
 
-	before := fstest.MapFS{}
-	for _, v := range embeddedVersions(t) {
-		if v >= version {
-			continue
-		}
-		body, err := fs.ReadFile(pgmigrations.FS, v+".sql")
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[v+".sql"] = &fstest.MapFile{Data: body}
-	}
-	if _, err := Run(ctx, dsn, before); err != nil {
+	if _, err := Run(ctx, dsn, setBefore(t, version)); err != nil {
 		t.Fatalf("the migrations before it: %v", err)
 	}
 
@@ -750,4 +742,90 @@ func TestTheAlertGroupsMigrationGivesWayToARunningEvaluation(t *testing.T) {
 	if err != nil || len(applied) == 0 || applied[0] != version {
 		t.Fatalf("run again = %v, %v", applied, err)
 	}
+}
+
+// 0029 runs on a database with accounts and sessions in it while the web app before it is
+// live, and that app goes on writing to it.
+func TestCompanySignInLeavesWhatIsThereAlone(t *testing.T) {
+	ctx := requirePostgres(t)
+	dsn := freshSchema(ctx, t)
+	const version = "0029_company_sign_in"
+	if _, err := Run(ctx, dsn, setBefore(t, version)); err != nil {
+		t.Fatalf("the migrations before it: %v", err)
+	}
+	must := func(sql string, args ...any) {
+		t.Helper()
+		if err := exec(ctx, t, dsn, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	refused := func(why, sql string, args ...any) {
+		t.Helper()
+		if err := exec(ctx, t, dsn, sql, args...); err == nil {
+			t.Error(why)
+		}
+	}
+
+	// As the app before it writes them.
+	const user = `INSERT INTO "user" (id, name, email, "emailVerified") VALUES ($1, $1, $1 || '@obstack.invalid', false)`
+	const password = `INSERT INTO account (id, "accountId", "providerId", "userId", password, "updatedAt") VALUES ('acc_' || $1, $1, 'credential', $1, 'hash', now())`
+	const session = `INSERT INTO session (id, token, "userId", "createdAt", "updatedAt", "expiresAt") VALUES ('s_' || $1, 't_' || $1, $1, now(), now(), now() + interval '7 days')`
+	for _, sql := range []string{user, password, session} {
+		must(sql, "ann")
+	}
+	const rows = `SELECT (SELECT string_agg(id || "accountId" || "providerId" || password, ',') FROM account) || (SELECT string_agg(id || token || "expiresAt", ',') FROM session)`
+	was := queryText(ctx, t, dsn, rows)
+
+	// Beside a sign-up that takes its time, it gives up and leaves nothing behind.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	signUp, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signUp.Exec(ctx, user, "slow"); err != nil {
+		t.Fatal(err)
+	}
+	var pgErr *pgconn.PgError
+	if _, err := Run(ctx, dsn, pgmigrations.FS); !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatalf("beside a sign-up = %v, want the lock timeout", err)
+	}
+	if appliedInDB(ctx, t, dsn, version) || tableExists(ctx, t, dsn, "ssoProvider") {
+		t.Error("the migration that gave up left something behind")
+	}
+	if err := signUp.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := Run(ctx, dsn, pgmigrations.FS); err != nil || len(ran) == 0 || ran[0] != version {
+		t.Fatalf("Run = %v, %v; want it to start at %s", ran, err, version)
+	}
+
+	if is := queryText(ctx, t, dsn, rows); is != was {
+		t.Errorf("the rows changed:\n got %s\nwant %s", is, was)
+	}
+	for _, sql := range []string{user, password, session} {
+		must(sql, "bob") // the same statements, from the app that is still live
+	}
+	refused("somebody got a second password account",
+		`INSERT INTO account (id, "accountId", "providerId", "userId", "updatedAt") VALUES ('again', 'ann', 'credential', 'ann', now())`)
+
+	// The same number for a person, at the providers of two companies.
+	const linked = `INSERT INTO account (id, "accountId", "providerId", "userId", "updatedAt") VALUES ($1, '7', $2, $3, now())`
+	must(linked, "l1", "org_a", "ann")
+	must(linked, "l2", "org_b", "bob")
+	refused("one person at a provider opened two accounts", linked, "l3", "org_a", "bob")
+
+	const company = `INSERT INTO session (id, token, "userId", "createdAt", "updatedAt", "expiresAt", "companyOrganizationId") VALUES ($1, $1, 'ann', now(), now(), now() + $2::interval, 'org_a')`
+	must(company, "c1", "24 hours")
+	refused("a company's session was made to last longer than a day", company, "c2", "25 hours")
+	refused("a company's session was made longer", `UPDATE session SET "expiresAt" = "expiresAt" + interval '1 minute' WHERE id = 'c1'`)
+
+	const provider = `INSERT INTO "ssoProvider" (id, issuer, "userId", "providerId", "organizationId", domain, "domainVerified", "recordValue", "configuredAt") VALUES ($1, 'https://login.example', 'ann', $1, $1, 'example.com', $2, 'record', now())`
+	must(provider, "org_a", false)
+	must(provider, "org_b", true) // several can enter a domain, and one can prove it
+	refused("two organizations have one domain", `UPDATE "ssoProvider" SET "domainVerified" = true WHERE id = 'org_a'`)
+	refused("one organization has two providers", provider, "org_b", false)
 }

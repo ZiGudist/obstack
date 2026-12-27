@@ -47,6 +47,10 @@ export const SETTINGS_ERRORS = {
   "invite-member-exists": "That person is already a member of this organization.",
   "invite-pending": "That address already has an open invite — copy the link from the list below.",
   "invite-not-owner": "Only the organization's owner can invite teammates or cancel invitations.",
+  "member-not-owner": "Only an owner can remove somebody.",
+  "member-not-found": "That person isn't a member any more. Reload the page to see who is.",
+  "member-last-owner": "That's the only owner. An organization always has one.",
+  "member-rate-limited": "Too many removals. Wait ten minutes and try again.",
   "override-match-invalid": `Use the start of a model name — letters, digits, . _ : / - and up to ${OVERRIDE_MATCH_MAX} characters, like gpt-4o or your fine-tune's name.`,
   "override-price-invalid": `Each price is US dollars per million tokens: a number from 0 to ${PRICE_PER_MTOK_MAX.toLocaleString("en-US")}.`,
   "override-limit": `This workspace already has ${OVERRIDE_MAX} price overrides, which is the most it can hold. Remove one to add another.`,
@@ -117,8 +121,9 @@ export function isBillingError(raw: string | string[] | undefined): boolean {
  * 1.7.31, `crud-invites.mjs:88`, `:130`, `:135`); the permission, member-not-found
  * and organization-not-found arms are deliberately generic, because none of them
  * describes anything an owner inviting into her own org can do differently. And
- * our own three — `UnknownApiKey` (`server/api-keys.ts`), `OverrideLimit` and
- * `UnknownOverride` (`server/ingest-health.ts`) — matched by `name`, like the
+ * our own four — `UnknownApiKey` (`server/api-keys.ts`), `MemberRefusal`
+ * (`server/members.ts`), `OverrideLimit` and `UnknownOverride`
+ * (`server/ingest-health.ts`) — matched by `name`, like the
  * `APIError` check, so no error class is imported to be matched against.
  *
  * Total by construction: anything else is `settings-failed`.
@@ -126,6 +131,16 @@ export function isBillingError(raw: string | string[] | undefined): boolean {
 export function settingsErrorCode(error: unknown): SettingsErrorCode {
   const named = error as { name?: string; body?: { code?: string } } | null;
   if (named?.name === "UnknownApiKey") return "key-not-found";
+  if (named?.name === "MemberRefusal") {
+    switch ((error as { problem?: string }).problem) {
+      case "not-owner":
+        return "member-not-owner";
+      case "not-a-member":
+        return "member-not-found";
+      case "last-owner":
+        return "member-last-owner";
+    }
+  }
   if (named?.name === "OverrideLimit") return "override-limit";
   if (named?.name === "UnknownOverride") return "override-not-found";
   if (named?.name === "APIError") {

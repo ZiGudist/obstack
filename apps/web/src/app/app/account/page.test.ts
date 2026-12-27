@@ -23,6 +23,8 @@ const LIVE_PATH = resolve("../../../components/account/AccountLive.tsx");
 const LIVE = readFileSync(LIVE_PATH, "utf8");
 /** The one client island on the page (D718): its form is an offered action too. */
 const PICKER = readFileSync(resolve("../../../components/account/AvatarPicker.tsx"), "utf8");
+/** It asks first, so it calls its action from a button and has no form. */
+const LEAVE = readFileSync(resolve("../../../components/account/LeaveOrganization.tsx"), "utf8");
 
 test("the mock branch returns before any live-only read runs (D125/D150)", () => {
   const mockBranch = PAGE.indexOf('if (dataMode !== "live") {');
@@ -46,9 +48,14 @@ test("the live body is a server component with no mock import and the tour ancho
   assert.ok(LIVE.includes('data-tour="account"'));
 });
 
-test("every form on the live body posts to one of the seven gated actions, and every action is offered", () => {
-  const offered = [...`${LIVE}\n${PICKER}`.matchAll(/<form[^>]*\baction=\{(\w+)\}/g)].map((m) => m[1]).sort();
+test("every form on the live body posts to one of the eight gated actions, and every action is offered", () => {
+  const offered = [...`${LIVE}\n${PICKER}`.matchAll(/<form[^>]*\baction=\{(\w+)\}/g)].map((m) => m[1]);
+  assert.match(LIVE, /<LeaveOrganization/);
+  assert.match(LEAVE, /leaveOrganization\(/);
+  offered.push("leaveOrganization");
+  offered.sort();
   assert.deepEqual([...new Set(offered)], [
+    "leaveOrganization",
     "removeAvatar",
     "revokeOtherSessions",
     "revokeSession",

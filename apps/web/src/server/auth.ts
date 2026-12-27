@@ -3,8 +3,12 @@ import { randomBytes } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { organization } from "better-auth/plugins/organization";
+import { ssoPlugins } from "@/ee/sso";
 import { getPool, queryRows, type SqlClient } from "@/server/postgres";
 import { RateLimitedError, checkRateLimit, getClientIp } from "@/server/rate-limit";
+import { databaseHooks, sessionFields } from "@/server/sso/hooks";
+import { requireFreeForPassword } from "@/server/sso/rules";
+import { ssoOn, testOrigins } from "@/server/sso/switch";
 
 /**
  * better-auth, email + password, no email verification (U4). The organization
@@ -18,8 +22,10 @@ import { RateLimitedError, checkRateLimit, getClientIp } from "@/server/rate-lim
  * ingest binary applies alongside our own tables (D95/D117), and later files
  * there change it. An option below that adds a field, or a new version of the
  * library, needs the next numbered migration; `deploy/compose/ddl-drift-check.mts`
- * says which. Sign-in with any other provider needs one too: 0019 fills
- * `account.issuer` with the value for a password account.
+ * says which.
+ *
+ * With `OBSTACK_SSO=on` a company can sign in with its own provider as well. That part is
+ * in `ee/sso`, and what holds for every session and account is in `server/sso/hooks.ts`.
  */
 export function authConfig() {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -40,10 +46,21 @@ export function authConfig() {
     // stays the same 52 endpoints, `/change-email` among the fifty refused
     // (D120).
     user: { changeEmail: { enabled: true, updateEmailWithoutVerification: true } },
+    session: { additionalFields: sessionFields },
+    // What we keep about somebody's account at a provider is who they are there, once.
+    account: { updateAccountOnSignIn: false },
+    databaseHooks,
+    // Empty in production, see `sso/switch.ts`: a provider that a test runs on this machine.
+    trustedOrigins: testOrigins(),
     // nextCookies stays last: it is the after-hook that writes the session
     // cookie through `next/headers`, and better-auth warns when a cookie
     // plugin is not the final entry.
-    plugins: [organization(), nextCookies()],
+    //
+    // The cast leaves the plugins of `ee/sso` out of the type: the core calls nothing of them.
+    plugins: [organization(), ...(ssoOn() ? ssoPlugins() : []), nextCookies()] as unknown as [
+      ReturnType<typeof organization>,
+      ReturnType<typeof nextCookies>,
+    ],
     // D359: staging measured better-auth's OWN limiter — the mounted HTTP
     // router (`get-session`/`sign-out`), never the in-process signup/login
     // path D339 already owns — warning "Rate limiting could not determine a
@@ -199,6 +216,9 @@ export async function signUpWithWorkspace(input: {
   password: string;
 }): Promise<{ orgId: string; workspaceId: string }> {
   await assertNotRateLimited();
+  // Here and not in a hook: the library signs up inside a transaction, where a second
+  // connection could wait for itself.
+  await requireFreeForPassword(input.email, queryRows);
 
   const { user } = await getAuth().api.signUpEmail({
     body: { name: input.name, email: input.email, password: input.password },

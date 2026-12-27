@@ -4851,6 +4851,55 @@ try {
     `dev=${JSON.stringify(devKey)} alice=${JSON.stringify(aliceKeys.map((k) => [k.prefix, k.scope, k.revoked_at ? "revoked" : "live"]))} bob=${JSON.stringify(bobKeys.map((k) => [k.name, k.scope, k.revoked_at ? "revoked" : "live"]))}`,
   );
 
+  // Last of what needs two people: bob is a member of her organization up to here.
+  step("alice removes bob while he has her workspace open: from his next request on, nothing of it answers him");
+  await bob.goto("/app", `!!document.querySelector('select[name="workspaceId"]')`);
+  must(
+    await bob.evaluate(`(() => {
+      const select = document.querySelector('select[name="workspaceId"]');
+      if (!select) return false;
+      select.value = ${JSON.stringify(alice.workspaceId)};
+      select.form.requestSubmit();
+      return true;
+    })()`),
+    "bob belongs to two organizations and has no workspace switcher",
+  );
+  must(
+    await bob.waitFor(`document.querySelector("[data-workspace-id]")?.dataset.workspaceId === ${JSON.stringify(alice.workspaceId)}`, 20_000),
+    "bob never got to alice's workspace",
+  );
+  const asMember = await pageFor(bob, `/app/traces/${FIRST_TRACE_ID}`);
+  check(
+    "as a member he reads her trace, so the removal has something to end",
+    labelHits(asMember.html, FIRST_LABEL) > 0,
+    `${asMember.status} · ${labelHits(asMember.html, FIRST_LABEL)}× ${FIRST_LABEL}`,
+  );
+  await openTab(alice, "Members", `document.querySelector("main")?.textContent.includes("members · 2")`);
+  must(await alice.evaluate(clickLabel(`Remove ${ACTORS.bob.name}`)), "the roster has no way to remove bob");
+  must(
+    await alice.waitFor(`document.querySelector("main")?.textContent.includes("only if you invite them again")`),
+    "removing bob asks nothing first",
+  );
+  must(await alice.evaluate(clickText("Remove")), "the question about bob has no yes");
+  must(
+    await alice.waitFor(`document.querySelector("main")?.textContent.includes("members · 1")`, 20_000),
+    "bob is still on the roster",
+  );
+  const asStranger = await pageFor(bob, `/app/traces/${FIRST_TRACE_ID}`);
+  await bob.goto("/app", `!!document.querySelector("[data-workspace-id]")`);
+  const bobAfter = await bob.evaluate(STATE);
+  check(
+    "with the session he had, he is back in his own workspace, and her trace is not found",
+    bobAfter.workspaceAttr === bob.workspaceId && labelHits(asStranger.html, FIRST_LABEL) === 0,
+    `${bobAfter.workspaceAttr} vs ${bob.workspaceId} · ${asStranger.status} · ${labelHits(asStranger.html, FIRST_LABEL)}× ${FIRST_LABEL}`,
+  );
+  const bobKeeps = await pgRows(`SELECT "organizationId" AS org_id, role FROM "member" WHERE "userId" = $1`, [bobUserId]);
+  check(
+    "his own organization is still his, and it is the only one",
+    bobKeeps.length === 1 && bobKeeps[0].org_id === bobOrgId && bobKeeps[0].role === "owner",
+    JSON.stringify(bobKeeps),
+  );
+
   // ------------------------------------------------- session, then none
   step("alice signs out — the one cookie goes, and so does the shell");
   await alice.goto("/app/traces", `!!document.querySelector("[data-workspace-id]")`);

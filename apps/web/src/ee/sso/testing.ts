@@ -43,7 +43,7 @@ export interface Provider {
   /** Who is at the keyboard at the provider's page. */
   person: Person;
   /** To break one thing at a time. */
-  broken: { authorize?: Record<string, string>; token?: { status: number; body: unknown }; idToken?: Record<string, unknown>; metadata?: Record<string, unknown> };
+  broken: { redirect?: { from: string; to: string }; authorize?: Record<string, string>; token?: { status: number; body: unknown }; idToken?: Record<string, unknown>; metadata?: Record<string, unknown> };
 }
 
 /** All on one origin, each under a path of its own: the app reads the origins it may trust once. */
@@ -88,7 +88,9 @@ function provider(issuer: string, clientId: string) {
 
   const handle = async (request: IncomingMessage, response: ServerResponse, url: URL) => {
     const json = (body: unknown, status = 200) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-    switch (url.href.split("?")[0].slice(issuer.length)) {
+    const path = url.href.split("?")[0].slice(issuer.length);
+    if (path === provider.broken.redirect?.from) return response.writeHead(307, { location: provider.broken.redirect.to }).end();
+    switch (path) {
       case "/.well-known/openid-configuration":
         return json({
           issuer,

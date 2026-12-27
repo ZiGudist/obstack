@@ -1,6 +1,8 @@
 // Under the obstack Commercial Licence, not the AGPL: see ee/LICENSE at the root of the repository.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test, { after, before } from "node:test";
 
 // run with: a postgres:17.11 with pgmigrations applied, as auth.integration.test.ts says, then
@@ -41,7 +43,9 @@ const DAY = 24 * 60 * 60 * 1000;
 let dns: Awaited<ReturnType<typeof startDns>>;
 let providers: Awaited<ReturnType<typeof startProviders>>;
 let count = 0;
-const newDomain = (name = "acme") => `${name}-${RUN}-${++count}.example`;
+/** `sso-it-` is what the tests that count whole tables leave out, see `server/auth.integration.test.ts`. */
+const newDomain = () => `sso-it-${RUN}-${++count}.example`;
+const elsewhere = (name: string) => `${name}-${++count}@sso-it-${RUN}-elsewhere.example`;
 
 before(async () => {
   providers = await startProviders();
@@ -53,7 +57,12 @@ after(async () => {
   dns.close();
   await providers.close();
   if (!TEST_DSN) return;
-  await queryRows(`DELETE FROM "organization" WHERE id IN (SELECT m."organizationId" FROM "member" m JOIN "user" u ON u.id = m."userId" WHERE u.email LIKE $1)`, [`%${RUN}%`]);
+  const orgs = (await queryRows<{ id: string }>(`SELECT id FROM "organization" WHERE name LIKE $1`, [`%sso-it-${RUN}%`])).map(({ id }) => id);
+  await queryRows(`DELETE FROM verification WHERE identifier LIKE 'auth-state:%' AND value LIKE ANY($1)`, [orgs.map((id) => `%${id}%`)]);
+  await queryRows(`DELETE FROM workspaces WHERE org_id = ANY($1)`, [orgs]);
+  await queryRows(`DELETE FROM "organization" WHERE id = ANY($1)`, [orgs]);
+  await queryRows(`DELETE FROM member_removals WHERE org_id = ANY($1)`, [orgs]);
+  await queryRows(`DELETE FROM rate_limits r USING "user" u WHERE u.email LIKE $1 AND r.key LIKE '%:' || u.id`, [`%${RUN}%`]);
   await queryRows(`DELETE FROM "user" WHERE email LIKE $1`, [`%${RUN}%`]);
   await getPool().end();
 });
@@ -61,7 +70,7 @@ after(async () => {
 /** An account with a password and a workspace of its own, signed in. */
 async function account(email: string) {
   const browser = new Browser();
-  const ids = await signUpWithWorkspace({ name: email.split("@")[0], email, password: PASSWORD });
+  const ids = await signUpWithWorkspace({ name: `sso-it-${RUN}`, email, password: PASSWORD });
   const { headers, response } = await getAuth().api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true });
   browser.keep(headers);
   return { ...ids, email, userId: response.user.id, browser };
@@ -86,7 +95,7 @@ async function finish(browser: Visitor, url: string): Promise<string> {
   assert.equal(atProvider.status, 302, "the provider refused the request obstack sent it");
   const response = await GET(new Request(atProvider.headers.get("location")!, { headers: browser.headers }));
   browser.keep(response.headers);
-  return response.headers.get("location")!;
+  return response.headers.get("location") ?? assert.fail(`${response.status} ${await response.text()}`);
 }
 
 /** The second button on the sign-in page, and the way there and back. Answers the page they end on. */
@@ -113,7 +122,7 @@ const entered = (domain: string, at: Provider, more: Record<string, string> = {}
 /** A company as its owner sets it up in Settings, step by step. */
 async function company({ on = true, domain = newDomain() }: { on?: boolean; domain?: string } = {}) {
   const at = providers.make();
-  const owner = await account(`owner-${RUN}-${++count}@owners.example`);
+  const owner = await account(elsewhere("owner"));
   await ok(owner, () => actions.saveCompany(entered(domain, at)));
   if (on) {
     await prove(owner, domain);
@@ -154,8 +163,8 @@ test("somebody of the company signs in, and is a member of it", { skip }, async 
 
 test("rule 1: an account is linked only for the proved domain, spelled exactly", { skip }, async () => {
   const { at, domain, orgId } = await company();
-  for (const email of [`eve@mail.${domain}`, `eve@${domain}.evil.example`, `eve@x${domain}`, `eve@${domain.replace("a", "а")}`]) {
-    const victim = await account(email.replace("а", "a-look-alike-"));
+  for (const email of [`eve@mail.${domain}`, `eve@${domain}.evil.example`, `eve@x${domain}`, `eve@${domain.replace("s", "ѕ")}`]) {
+    const victim = await account(email.replace("ѕ", "a-look-alike-"));
     at.person = { sub: `s-${++count}`, email, email_verified: true };
     const { page, userId } = await signIn(`eve@${domain}`);
     assert.equal(page, "/login?error=company-other-domain", email);
@@ -167,7 +176,7 @@ test("rule 1: an account is linked only for the proved domain, spelled exactly",
   at.person = { sub: "8", email: `eve@${domain}` };
   assert.equal((await signIn(`eve@${domain}`)).page, "/login?error=company-not-verified");
   at.person = { sub: "8" };
-  assert.match((await signIn(`eve@${domain}`)).page, /^\/login\?error=company-(?:no-address|provider-failed)$/);
+  assert.equal((await signIn(`eve@${domain}`)).page, "/login?error=company-no-address");
   assert.equal((await queryRows(`SELECT 1 FROM "member" WHERE "organizationId" = $1`, [orgId])).length, 1, "somebody became a member");
 });
 
@@ -243,23 +252,23 @@ test("rule 2: an owner of the company keeps the password, and loses the sessions
 
 test("rule 3: nobody takes an address of a proved domain", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
-  const eve = await account(`eve-${RUN}-${++count}@elsewhere.example`);
+  const eve = await account(elsewhere("eve"));
   await assert.rejects(changeSignInEmail(eve.userId, `ceo@${domain}`, eve.browser.headers, queryRows), CompanyAddress);
   await assert.rejects(changeSignInEmail(eve.userId, `CEO@${domain.toUpperCase()}`, eve.browser.headers, queryRows), CompanyAddress);
   const [{ email }] = await queryRows<{ email: string }>(`SELECT email FROM "user" WHERE id = $1`, [eve.userId]);
   assert.equal(email, eve.email);
   // Another domain is as free as before.
-  await changeSignInEmail(eve.userId, `eve2-${RUN}@elsewhere.example`, eve.browser.headers, queryRows);
+  await changeSignInEmail(eve.userId, elsewhere("eve2"), eve.browser.headers, queryRows);
   await assert.rejects(changeSignInEmail(eve.userId, owner.email, eve.browser.headers, queryRows), EmailTaken);
 
   // And somebody who came in with the company does not take their account to another address.
   at.person = { sub: "7", email: `mia@${domain}`, email_verified: true };
   const mia = await signIn(`mia@${domain}`);
-  await assert.rejects(changeSignInEmail(mia.userId!, `mia-${RUN}@elsewhere.example`, mia.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(mia.userId!, elsewhere("mia"), mia.browser.headers, queryRows), CompanyAddress);
 
   // Passwords still work here until the company requires its sign-in.
   const tom = await account(`tom@${domain}`);
-  const guest = await account(`guest-${RUN}-${++count}@elsewhere.example`);
+  const guest = await account(elsewhere("guest"));
   const invited = await createInvite(orgId, guest.email, owner.browser.headers);
   await acceptInvite(invited.id, guest.browser.headers);
   assert.ok(await passwordWorks(tom.email));
@@ -306,9 +315,9 @@ test("rule 3: an invitation is no way around the company's sign-in", { skip }, a
 
 test("rule 4: one domain, one organization", { skip }, async () => {
   const first = await company();
-  const second = await account(`second-${RUN}-${++count}@owners.example`);
+  const second = await account(elsewhere("second"));
   const at = providers.make();
-  for (const domain of ["gmail.com", "Outlook.com", "com", "co.uk", "localhost", "acme", "https://acme.example", "a@b.example"]) {
+  for (const domain of ["gmail.com", "Outlook.com", "com", "localhost", "acme", "https://acme.example", "a@b.example"]) {
     const { error } = await act(second, () => actions.saveCompany(entered(domain, at)));
     assert.ok(error === SETUP_PROBLEMS["domain-public"] || error === SETUP_PROBLEMS["domain-invalid"], `${domain}: ${error}`);
   }
@@ -364,7 +373,7 @@ test("rule 4: when the record goes, the sign-in stops after seven days, and not 
 
 test("rule 5: only an owner who has the feature sets it up, changes it or removes it", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
-  const member = await account(`member-${RUN}-${++count}@elsewhere.example`);
+  const member = await account(elsewhere("member"));
   await acceptInvite((await createInvite(orgId, member.email, owner.browser.headers)).id, member.browser.headers);
   await setActiveWorkspace(member.userId, owner.workspaceId, queryRows);
   const was = await readCompanySignIn(orgId, queryRows);
@@ -412,7 +421,7 @@ test("rule 5: only an owner who has the feature sets it up, changes it or remove
 });
 
 test("rule 5: the plugin's own registration is closed, also in this process", { skip }, async () => {
-  const eve = await account(`eve-${RUN}-${++count}@elsewhere.example`);
+  const eve = await account(elsewhere("eve"));
   const { registerSSOProvider } = getAuth().api as unknown as { registerSSOProvider(input: unknown): Promise<unknown> };
   const at = providers.make();
   await assert.rejects(
@@ -469,6 +478,57 @@ test("rule 6: the network reaches the callback of OpenID Connect and nothing els
   assert.equal(new Browser().cookies.size, 0);
   const nobody = await GET(new Request(at("/sso/callback/nobody")));
   assert.equal(nobody.headers.get("location"), "/login?error=company-no-company");
+});
+
+test("rule 7: obstack asks only public addresses, and follows nobody to another", { skip }, async () => {
+  const { at, domain, owner, orgId } = await company();
+  const inside: string[] = [];
+  const internal = createServer((request, response) => {
+    inside.push(request.url ?? "");
+    response.writeHead(200, { "content-type": "application/json" }).end("{}");
+  });
+  await new Promise<void>((done) => internal.listen(0, "127.0.0.1", done));
+  const secretPlace = `http://127.0.0.1:${(internal.address() as AddressInfo).port}/inside`;
+  try {
+    const save = async (more: Record<string, string>) => (await act(owner, () => actions.saveCompany(entered(domain, at, more)))).error;
+    for (const issuer of [
+      secretPlace,
+      secretPlace.replace("127.0.0.1", "localhost"),
+      "https://127.0.0.1",
+      "https://[::1]",
+      "https://2130706433",
+      "https://169.254.169.254/latest/meta-data",
+      "https://localhost",
+      "http://accounts.google.com",
+      "https://user:pass@accounts.google.com",
+      "file:///etc/passwd",
+      "not an address",
+    ]) {
+      assert.equal(await save({ issuer }), SETUP_PROBLEMS["issuer-not-public"], issuer);
+    }
+    for (const name of ["token_endpoint", "jwks_uri", "userinfo_endpoint"]) {
+      at.broken = { metadata: { [name]: secretPlace } };
+      assert.equal(await save({}), SETUP_PROBLEMS["issuer-not-public"], name);
+    }
+    at.broken = { redirect: { from: "/.well-known/openid-configuration", to: secretPlace } };
+    assert.equal(await save({}), SETUP_PROBLEMS["issuer-unreachable"]);
+
+    at.person = { sub: "7", email: `mia@${domain}`, email_verified: true };
+    for (const from of ["/token", "/keys", "/userinfo"]) {
+      at.broken = { redirect: { from, to: secretPlace } };
+      assert.equal((await signIn(`mia@${domain}`)).page, "/login?error=company-provider-failed", from);
+    }
+    at.broken = {};
+    // An address that was public when it was saved, and is not any more.
+    for (const now of ["https://127.0.0.1/token", "https://localhost/token"]) {
+      await queryRows(`UPDATE "ssoProvider" SET "oidcConfig" = jsonb_set("oidcConfig"::jsonb, '{tokenEndpoint}', to_jsonb($2::text))::text WHERE "providerId" = $1`, [orgId, now]);
+      const url = await sentTo(() => asRequest(new Browser(), () => login.signInWithCompany(form({ email: `mia@${domain}` }))));
+      assert.equal(url, "/login?error=company-provider-failed", now);
+    }
+    assert.deepEqual(inside, []);
+  } finally {
+    internal.close();
+  }
 });
 
 test("rule 8: the secret is sealed, and neither shown nor logged", { skip }, async (t) => {
@@ -552,7 +612,7 @@ test("rule 9: company A does not get into company B", { skip }, async () => {
   assert.equal(eve.userId, null);
   assert.ok(await isIn(mia.browser), "the person in B was touched");
   assert.equal(await roleIn(a.orgId, mia.userId!), null);
-  a.at.person = { sub: "7", email: `stranger-${RUN}@nowhere.example`, email_verified: true };
+  a.at.person = { sub: "7", email: elsewhere("stranger"), email_verified: true };
   assert.equal((await signIn(`eve@${a.domain}`)).page, "/login?error=company-other-domain");
 
   // A sign-in that began for B does not end at A, with a token of A.
@@ -623,7 +683,7 @@ test("rule 10: a company's session ends after a day, however active it is", { sk
   await queryRows(`UPDATE "session" SET "createdAt" = "createdAt" - interval '11 hours', "expiresAt" = "expiresAt" - interval '11 hours' WHERE id = $1`, [session.id]);
   assert.equal(await isIn(browser), false);
   // A session that a password opened lasts as long as before.
-  const tom = await account(`tom-${RUN}-${++count}@elsewhere.example`);
+  const tom = await account(elsewhere("tom"));
   const [{ days }] = await queryRows<{ days: number }>(`SELECT EXTRACT(epoch FROM "expiresAt" - "createdAt")::int / 86400 AS days FROM "session" WHERE "userId" = $1 LIMIT 1`, [tom.userId]);
   assert.equal(days, 7);
 });

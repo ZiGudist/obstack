@@ -67,7 +67,8 @@ function resultOf(response: Response | null): SignInResult {
   const [error, why] = [said.get("error") ?? "", said.get("error_description") ?? ""];
   if (error === "access_denied") return "cancelled";
   if (/^(?:invalid_state|state_|please_restart|SSO_PROVIDER_CHANGED)/.test(error) || error === "state_mismatch") return "expired";
-  if (/client|unauthori[sz]ed|AADSTS7000/i.test(why)) return "client-refused";
+  if (why === "missing_user_info") return "no-address";
+  if (/client|secret|credential|unauthori[sz]ed|HTTP 401/i.test(why)) return "client-refused";
   return "provider-failed";
 }
 

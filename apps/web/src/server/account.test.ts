@@ -73,6 +73,7 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "email-invalid",
     "email-same",
     "email-taken",
+    "email-company",
     "email-rate-limited",
     "password-missing",
     "password-mismatch",
@@ -82,6 +83,10 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "password-long",
     "password-rate-limited",
     "session-not-found",
+    "organization-company",
+    "organization-owner",
+    "organization-not-found",
+    "organization-rate-limited",
     "avatar-missing",
     "avatar-too-large",
     "avatar-not-image",
@@ -96,6 +101,7 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
     "sessions",
     "avatar",
     "avatar-removed",
+    "organization-left",
   ]);
   for (const [code, copy] of Object.entries(ACCOUNT_ERRORS)) {
     assert.equal(accountErrorMessage(code), copy);

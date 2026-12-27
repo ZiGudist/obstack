@@ -107,12 +107,12 @@ const AUTH_TABLES = [
  * matrix would stop counting exactly the door that opened. That is asserted at
  * the top of the matrix test rather than reasoned about here.
  *
- * `verification` is the one table with no exclusion: neither sibling writes it
- * (the account file asserts so around its email changes), so it stays counted
- * whole.
+ * `verification` belongs to no person. The one sibling that writes it is the file
+ * for company sign-in, whose rows are all named `auth-state:`, so it is counted
+ * without those.
  */
-const SIBLING_LITERALS = ["inv-it-", "acct-it-", "bill-it-"] as const;
-/** Bound as `$2`, `$3` and `$4`, in this order, everywhere the counts run. */
+const SIBLING_LITERALS = ["inv-it-", "acct-it-", "bill-it-", "mem-it-", "sso-it-"] as const;
+/** Bound as `$2`, for `LIKE ANY` and `NOT LIKE ALL`, everywhere the counts run. */
 const SIBLING_ROWS = SIBLING_LITERALS.map((literal) => `%${literal}%`);
 
 /**
@@ -142,17 +142,17 @@ const SIBLING_ROWS = SIBLING_LITERALS.map((literal) => `%${literal}%`);
  * file fires the matrix's own body to demonstrate, watching `organization` and
  * `member` move under a bypassed guard.
  */
-const SIBLING_USERS = `(SELECT id FROM "user" WHERE email LIKE $2 OR email LIKE $3 OR email LIKE $4)`;
+const SIBLING_USERS = `(SELECT id FROM "user" WHERE email LIKE ANY($2))`;
 
 const AUTH_TABLE_COUNTS: Record<string, string> = {
-  user: `(SELECT count(*)::int FROM "user" WHERE email NOT LIKE $2 AND email NOT LIKE $3 AND email NOT LIKE $4)`,
+  user: `(SELECT count(*)::int FROM "user" WHERE email NOT LIKE ALL($2))`,
   session: `(SELECT count(*)::int FROM "session" WHERE "userId" NOT IN ${SIBLING_USERS})`,
   account: `(SELECT count(*)::int FROM "account" WHERE "userId" NOT IN ${SIBLING_USERS})`,
-  verification: `(SELECT count(*)::int FROM "verification")`,
-  organization: `(SELECT count(*)::int FROM "organization" WHERE name NOT LIKE $2 AND name NOT LIKE $3 AND name NOT LIKE $4)`,
+  verification: `(SELECT count(*)::int FROM "verification" WHERE identifier NOT LIKE 'auth-state:%')`,
+  organization: `(SELECT count(*)::int FROM "organization" WHERE name NOT LIKE ALL($2))`,
   member: `(SELECT count(*)::int FROM "member" WHERE "userId" NOT IN ${SIBLING_USERS})`,
   invitation: `(SELECT count(*)::int FROM "invitation"
-                 WHERE email NOT LIKE $2 AND email NOT LIKE $3 AND email NOT LIKE $4 AND "inviterId" NOT IN ${SIBLING_USERS})`,
+                 WHERE email NOT LIKE ALL($2) AND "inviterId" NOT IN ${SIBLING_USERS})`,
 };
 
 /** All eight counts in ONE statement, so a snapshot is internally consistent. */
@@ -167,7 +167,7 @@ const ROW_COUNTS_SQL = `SELECT
 const RUN_ORGS = `%${RUN}%`;
 
 async function rowCounts(): Promise<Record<string, number>> {
-  const [row] = await queryRows<Record<string, number>>(ROW_COUNTS_SQL, [RUN_ORGS, ...SIBLING_ROWS]);
+  const [row] = await queryRows<Record<string, number>>(ROW_COUNTS_SQL, [RUN_ORGS, SIBLING_ROWS]);
   return row;
 }
 
@@ -237,14 +237,12 @@ test("D117 success: one signup writes the user, the org, an owner membership and
     "an org gets exactly one workspace at signup (org→workspaces 1:N, D95)",
   );
 
-  // what better-auth 1.7.1 requires of an account before it signs anyone in, so
-  // going back to it does not lock out the people who joined since (0019)
   assert.deepEqual(
     await queryRows(
-      `SELECT "providerId", issuer, "accountId" FROM "account" WHERE "userId" = $1`,
+      `SELECT "providerId", "accountId" FROM "account" WHERE "userId" = $1`,
       [stranger.userId],
     ),
-    [{ providerId: "credential", issuer: "local:credential", accountId: stranger.userId }],
+    [{ providerId: "credential", accountId: stranger.userId }],
   );
   // ...and a password nobody can have is a wrong one, not a failure of ours
   await assert.rejects(

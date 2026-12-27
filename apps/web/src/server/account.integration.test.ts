@@ -200,7 +200,7 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
   if (noPostgres(t)) return;
   const alice = await signUpStranger("email");
   const bob = await signUpStranger("emailbob");
-  const [{ n: verificationBefore }] = await queryRows<{ n: string }>(`SELECT count(*)::text AS n FROM "verification"`);
+  const [{ n: verificationBefore }] = await queryRows<{ n: string }>(`SELECT count(*)::text AS n FROM "verification" WHERE identifier NOT LIKE 'auth-state:%'`);
 
   const mixedCase = `${PREFIX}-${RUN}-Email-New@Obstack.invalid`;
   await changeSignInEmail(alice.userId, mixedCase, alice.headers, queryRows);
@@ -258,7 +258,7 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
   // signs a JWT and never touches the table (`routes/email-verification.mjs`).
   // `auth.integration.test.ts` counts that table whole, so this is what keeps
   // the two files from measuring each other.
-  const [{ n: verificationAfter }] = await queryRows<{ n: string }>(`SELECT count(*)::text AS n FROM "verification"`);
+  const [{ n: verificationAfter }] = await queryRows<{ n: string }>(`SELECT count(*)::text AS n FROM "verification" WHERE identifier NOT LIKE 'auth-state:%'`);
   assert.equal(verificationAfter, verificationBefore, "an email change wrote a verification row");
 });
 

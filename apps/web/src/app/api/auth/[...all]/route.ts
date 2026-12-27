@@ -72,7 +72,7 @@ export function isAllowedEndpoint(url: string): boolean {
  */
 export function companyCallback(url: string): string | null {
   if (!ssoOn()) return null;
-  return /^\/api\/auth\/sso\/callback\/([A-Za-z0-9]{1,64})$/.exec(new URL(url).pathname)?.[1] ?? null;
+  return /^\/api\/auth\/sso\/callback\/([A-Za-z0-9_-]{1,64})$/.exec(new URL(url).pathname)?.[1] ?? null;
 }
 
 /**

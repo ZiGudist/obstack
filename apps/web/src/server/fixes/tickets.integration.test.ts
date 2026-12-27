@@ -72,6 +72,16 @@ const turn = async (stage: Stage, ...places: Place[]) => {
   await queryRows(`UPDATE linear_connections SET looked_at = looked_at - interval '5 minutes' WHERE workspace_id = ANY($1)`, [among]);
   return lifecycle.tick(stage.world, 5_000, among);
 };
+const channel = async ({ workspaceId }: Place, kind = "slack_webhook") => {
+  await queryRows(`INSERT INTO notification_channels (id, workspace_id, name, kind, target) VALUES ($1, $1, 'x', $2, 'https://example.test/x')`, [workspaceId, kind]);
+  assert.ok(await requests.setChannel(workspaceId, workspaceId, queryRows));
+};
+/** What went to the channel about tickets. An urgent problem has a message of its own, which is `critical`. */
+const told = ({ workspaceId }: Place) =>
+  queryRows<{ title: string; detail: string; link: string }>(
+    `SELECT title, detail, link FROM alert_events WHERE workspace_id = $1 AND severity = 'info' AND channel_id = $1 AND rule_id IS NULL AND slo_id IS NULL AND delivery = 'pending' ORDER BY created_at, id`,
+    [workspaceId],
+  );
 const asked = ({ linear }: World, method: string) => linear.calls.filter((call) => call.method === method);
 const away = (held: string) => (method: string) => {
   if (method === held) throw new NoAnswer("away");
@@ -448,18 +458,92 @@ test("somebody disconnects while Linear makes the ticket: it is a link, and not 
   assert.deepEqual([(await shown(a, id, world))?.identifier, (await row(id)).followed], ["ENG-1", false]);
 }));
 
-// ---------------------------------------------------------------- telling
+// ------------------------------------------------------ a problem comes back
 
-const channel = async ({ workspaceId }: Place, kind = "slack_webhook") => {
-  await queryRows(`INSERT INTO notification_channels (id, workspace_id, name, kind, target) VALUES ($1, $1, 'x', $2, 'https://example.test/x')`, [workspaceId, kind]);
-  assert.ok(await requests.setChannel(workspaceId, workspaceId, queryRows));
+const KEY = "error:abc";
+/** The same problem again, after somebody said no to its request and a week went by. */
+const again = async (place: Place, world: World, id: string): Promise<string> => {
+  await lifecycle.decline(place.owner, id);
+  await queryRows(`UPDATE fix_requests SET decided_at = decided_at - interval '30 days', ended_at = ended_at - interval '30 days' WHERE id = $1`, [id]);
+  return open(place, world, { key: KEY });
 };
-/** What went to the channel about tickets. An urgent problem has a message of its own, which is `critical`. */
-const told = ({ workspaceId }: Place) =>
-  queryRows<{ title: string; detail: string; link: string }>(
-    `SELECT title, detail, link FROM alert_events WHERE workspace_id = $1 AND severity = 'info' AND channel_id = $1 AND rule_id IS NULL AND slo_id IS NULL AND delivery = 'pending' ORDER BY created_at, id`,
-    [workspaceId],
-  );
+
+test("a problem that comes back while its ticket is open gets the same ticket, linked once more, and no message", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const { linear } = world;
+  await channel(a);
+  const first = await open(a, world, { key: KEY });
+  await turn(stage);
+  const [issue] = linear.made.values();
+  Object.assign(issue, { identifier: "OPS-7", url: "https://linear.app/demo/issue/OPS-7", state: { name: "In Progress", type: "started" } });
+  const second = await again(a, world, first);
+  await turn(stage);
+  assert.equal(linear.made.size, 1);
+  assert.deepEqual(await shown(a, second, world), { identifier: "OPS-7", url: "https://linear.app/demo/issue/OPS-7", status: "In Progress" });
+  assert.deepEqual(await notes(a, second), ["obstack: Added to ticket OPS-7 in Linear, which is still open from an earlier request."]);
+  assert.deepEqual(issue.links.map(({ url }) => url), [first, second].map((id) => `https://obstack.example.test/app/horus/${id}`));
+  assert.deepEqual((await told(a)).map(({ title }) => title.split(":")[0]), ["Ticket ENG-1"]);
+
+  issue.state = { name: "Done", type: "completed" };
+  await turn(stage);
+  await turn(stage);
+  for (const id of [first, second]) assert.equal((await notes(a, id)).at(-1), "obstack: OPS-7 is done in Linear.");
+  assert.deepEqual((await told(a)).slice(1).map(({ title, link }) => [title.split(":")[0], link]), [["OPS-7 is done in Linear", `/app/horus/${second}`]], "one ticket is done once");
+}));
+
+test("a problem that comes back after its ticket ended, or was deleted, gets a new one", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const { linear } = world;
+  let id = await open(a, world, { key: KEY });
+  await turn(stage);
+  const last = () => [...linear.made.values()].at(-1)!;
+  for (const [n, end] of [
+    () => (last().state = { name: "Done", type: "completed" }),
+    () => (last().state = { name: "No", type: "canceled" }),
+    () => (last().trashed = true),
+    () => linear.made.delete(last().id) && linear.made.set("somebody's own", { ...last() }),
+  ].entries()) {
+    // Nobody has read that yet, so what Linear says at that moment is what counts.
+    end();
+    id = await again(a, world, id);
+    await makeTicket(a.workspaceId, id, linear);
+    assert.deepEqual([linear.made.size, (await notes(a, id))[0]], [n + 2, `obstack: Made ticket ENG-${n + 2} in Linear.`]);
+  }
+}));
+
+test("the same problem in another workspace, or a ticket in another Linear, is not the same ticket", { skip }, staged(async (stage) => {
+  const { a, b, world } = stage;
+  const { linear } = world;
+  await joinLinear(b, world);
+  const first = await open(a, world, { key: KEY });
+  await turn(stage);
+  await open(b, world, { key: KEY });
+  await turn(stage, a, b);
+  assert.equal(linear.made.size, 2);
+  linear.workspaceNow = { id: "9b0c6f0e-53a4-4f0f-8f0e-1d6c2a9b7e99", name: "other" };
+  await joinLinear(a, world);
+  await again(a, world, first);
+  await turn(stage);
+  assert.equal(linear.made.size, 3);
+}));
+
+test("a ticket that Linear made and nobody heard of is found, and not left for the earlier one", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const { linear } = world;
+  const first = await open(a, world, { key: KEY });
+  await turn(stage);
+  const [issue] = linear.made.values();
+  issue.state = { name: "Done", type: "completed" };
+  const second = await again(a, world, first);
+  linear.after = away("createIssue");
+  await assert.rejects(makeTicket(a.workspaceId, second, linear), NoAnswer);
+  linear.after = usual;
+  issue.state = { name: "Todo", type: "unstarted" };
+  await turn(stage);
+  assert.deepEqual([linear.made.size, (await shown(a, second, world))?.identifier], [2, "ENG-2"]);
+}));
+
+// ---------------------------------------------------------------- telling
 
 test("the Slack channel hears once that a ticket was made and once that it is done", { skip }, staged(async (stage) => {
   const { a, world } = stage;

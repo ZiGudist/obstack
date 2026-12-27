@@ -41,6 +41,8 @@ export interface Wanted {
   issueId: string;
   /** Nobody can have asked Linear for this id before. */
   isNew: boolean;
+  /** The ticket of the last request that was opened for the same problem, or null. Whether it is still open is Linear's to say. */
+  earlierIssueId: string | null;
   tries: number;
   claim: string;
   title: string;
@@ -68,7 +70,10 @@ export async function claimTicket(workspaceId: string, requestId: string, issueI
   if (!mine) return null;
   const [about] = await query<Omit<Wanted, "issueId" | "isNew" | "tries" | "claim">>(
     `SELECT r.id AS "requestId", r.workspace_id AS "workspaceId", c.linear_id AS "linearId", c.team_id AS "teamId", r.title, r.service, r.environment,
-            p.occurrences::float8 AS occurrences, p.first_seen_at AS "firstSeenAt", p.last_seen_at AS "lastSeenAt"
+            p.occurrences::float8 AS occurrences, p.first_seen_at AS "firstSeenAt", p.last_seen_at AS "lastSeenAt",
+            (SELECT t.issue_id FROM fix_problems e JOIN fix_tickets t ON t.request_id = e.request_id
+              WHERE e.workspace_id = $1 AND e.problem_key = p.problem_key AND e.main AND e.request_id <> r.id AND t.linear_id = c.linear_id AND t.identifier IS NOT NULL
+              ORDER BY t.created_at DESC, t.request_id LIMIT 1) AS "earlierIssueId"
        FROM fix_requests r JOIN linear_connections c ON c.workspace_id = r.workspace_id AND c.team_id IS NOT NULL
        JOIN fix_problems p ON p.request_id = r.id AND p.main
       WHERE r.id = $2 AND r.workspace_id = $1`,
@@ -92,6 +97,20 @@ export async function setMade({ workspaceId, requestId, issueId }: Wanted, issue
   if (rows.length === 0) return false;
   await query(`UPDATE linear_connections SET refused = '' WHERE workspace_id = $1 AND refused <> ''`, [workspaceId]);
   return true;
+}
+
+/**
+ * Gives a request the ticket that its problem has already, in place of the one that was to be made
+ * for it. False when somebody else has it by now, because they may be making that one.
+ */
+export async function setShared({ workspaceId, requestId, claim }: Wanted, issue: Issue, query: TxQuery): Promise<boolean> {
+  const rows = await query(
+    `UPDATE fix_tickets t SET issue_id = $4, identifier = $5, url = $6, state_name = $7, state_type = $8, asked_at = now(), tries = 0, try_at = NULL,
+            followed = EXISTS (SELECT 1 FROM linear_connections c WHERE c.workspace_id = t.workspace_id AND c.linear_id = t.linear_id)
+      WHERE t.request_id = $2 AND t.workspace_id = $1 AND t.identifier IS NULL AND t.try_at = $3::timestamptz RETURNING t.request_id`,
+    [workspaceId, requestId, claim, issue.id, issue.identifier, issue.url, issue.state.name, issue.state.type],
+  );
+  return rows.length > 0;
 }
 
 /** Linear said no. It is asked again in `minutes`, or never when that is null, and then the panel says `why`. False when somebody else has it by now. */

@@ -4,14 +4,14 @@ import type { FixRequestSummary, FixTicket } from "@/lib/fix-types";
 import { clip, inCode, linearHref, MAX_TITLE, oneLine, signsIn } from "@/lib/linear-text";
 import { openConnection, withKey, type Access } from "@/server/linear/connect";
 import { MOST_ISSUES, SaidNo, type IssueLink, type Linear } from "@/server/linear/types";
-import { queryRows, withTransaction } from "@/server/postgres";
+import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import { requestUrl } from "./pull-request";
 import { addSteps, announce } from "./store";
 import { kept } from "./text";
 import * as store from "./ticket-store";
 
 /**
- * The tickets that Horus makes in Linear, one for each request, and where they stand. A ticket
+ * The tickets that Horus makes in Linear, one for each request or for a problem that comes back, and where they stand. A ticket
  * only tells: obstack never changes its status, and its status never changes a request.
  *
  * Linear is asked outside of every transaction. What was asked for is in the row before that, so
@@ -128,27 +128,37 @@ export function ticketNews(news: readonly store.News[]): Message[] {
 // ------------------------------------------------------------------- making
 
 /**
- * Makes the ticket of a request that needs one. When nobody can say whether Linear made it, the
- * claim runs out by itself, and whoever is next looks for the issue before asking for it again.
+ * Makes the ticket of a request that needs one, or gives it the one that its problem has from an
+ * earlier request, while that is still open in Linear. When nobody can say whether Linear made it,
+ * the claim runs out by itself, and whoever is next looks for the issue before asking for it again.
  */
 export async function makeTicket(workspaceId: string, requestId: string, linear: Linear): Promise<void> {
   if (!linear.available()) return;
   const access = await openConnection(workspaceId, linear);
   const wanted = access && (await store.claimTicket(workspaceId, requestId, randomUUID(), queryRows));
   if (!wanted) return;
+  const { issueId, earlierIssueId } = wanted;
+  const said = (text: string, query: TxQuery) => addSteps(workspaceId, requestId, [{ by: "obstack", kind: "note", text }], query);
   try {
-    const known = wanted.isNew ? undefined : (await withKey(access, (key) => linear.issues(key, [wanted.issueId])))[0];
-    const issue = known ?? (await withKey(access, (key) => linear.createIssue(key, { id: wanted.issueId, teamId: wanted.teamId, ...ticketText(wanted, requestUrl(requestId)) })));
-    await withTransaction(async (query) => {
-      if (!(await store.setMade(wanted, issue, query))) return;
-      await addSteps(workspaceId, requestId, [{ by: "obstack", kind: "note", text: `Made ticket ${issue.identifier} in Linear.` }], query);
-    });
+    const ids = [wanted.isNew ? null : issueId, earlierIssueId].filter((id) => id !== null);
+    const there = ids.length === 0 ? [] : await withKey(access, (key) => linear.issues(key, ids));
+    const known = there.find(({ id }) => id === issueId);
+    const open = there.find(({ id, state, trashed }) => id === earlierIssueId && !trashed && !closedAs(state.type));
+    if (!known && open) {
+      await withTransaction(async (query) => {
+        if (await store.setShared(wanted, open, query)) await said(`Added to ticket ${open.identifier} in Linear, which is still open from an earlier request.`, query);
+      });
+    } else {
+      const issue = known ?? (await withKey(access, (key) => linear.createIssue(key, { id: issueId, teamId: wanted.teamId, ...ticketText(wanted, requestUrl(requestId)) })));
+      await withTransaction(async (query) => {
+        if (await store.setMade(wanted, issue, query)) await said(`Made ticket ${issue.identifier} in Linear.`, query);
+      });
+    }
   } catch (error) {
     if (!(error instanceof SaidNo)) throw error;
     const wait = waitAfterNo(wanted.tries);
     await withTransaction(async (query) => {
-      if (!(await store.setRefused(wanted, wait, REFUSED, query)) || wait !== null) return;
-      await addSteps(workspaceId, requestId, [{ by: "obstack", kind: "note", text: "Linear refused a ticket for this request five times, so it has none." }], query);
+      if ((await store.setRefused(wanted, wait, REFUSED, query)) && wait === null) await said("Linear refused a ticket for this request five times, so it has none.", query);
     });
     return;
   }

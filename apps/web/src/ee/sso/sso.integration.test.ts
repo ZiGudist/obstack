@@ -520,7 +520,7 @@ test("rule 7: obstack asks only public addresses, and follows nobody to another"
     }
     at.broken = {};
     // An address that was public when it was saved, and is not any more.
-    for (const now of ["https://127.0.0.1/token", "https://localhost/token"]) {
+    for (const now of ["https://127.0.0.1/token", "https://localhost/token", "https://nobody.invalid/token"]) {
       await queryRows(`UPDATE "ssoProvider" SET "oidcConfig" = jsonb_set("oidcConfig"::jsonb, '{tokenEndpoint}', to_jsonb($2::text))::text WHERE "providerId" = $1`, [orgId, now]);
       const url = await sentTo(() => asRequest(new Browser(), () => login.signInWithCompany(form({ email: `mia@${domain}` }))));
       assert.equal(url, "/login?error=company-provider-failed", now);

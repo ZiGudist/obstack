@@ -7,6 +7,10 @@ import { SetupRefusal } from "./refusal";
 const PATH = "/.well-known/openid-configuration";
 const withoutSlash = (address: string) => address.replace(/\/+$/, "");
 
+const MICROSOFT = /^https:\/\/login\.(?:microsoftonline\.com|microsoftonline\.us|partner\.microsoftonline\.cn)\/([0-9a-f-]{36})\/v2\.0$/i;
+/** The tenant, when the issuer is one company's own at Microsoft. */
+export const microsoftTenant = (issuer: string): string | null => MICROSOFT.exec(issuer)?.[1].toLowerCase() ?? null;
+
 export type Endpoints = Omit<ProviderConfig, "clientId" | "clientSecret">;
 
 /** The addresses that obstack's own server sends requests to. The page to sign in at is only opened by the browser. */
@@ -38,7 +42,8 @@ export async function discover(typed: string, options: PublicOptions = {}): Prom
   const authorizationEndpoint = text("authorization_endpoint");
   const tokenEndpoint = text("token_endpoint");
   const jwksEndpoint = text("jwks_uri");
-  const userInfoEndpoint = text("userinfo_endpoint") || undefined;
+  // Microsoft signs the same facts and more into the token, and says to read them there.
+  const userInfoEndpoint = (!microsoftTenant(issuer) && text("userinfo_endpoint")) || undefined;
   if (!authorizationEndpoint || !tokenEndpoint || !jwksEndpoint) throw new SetupRefusal("issuer-incomplete");
 
   const methods = Array.isArray(found.token_endpoint_auth_methods_supported) ? found.token_endpoint_auth_methods_supported : ["client_secret_basic"];

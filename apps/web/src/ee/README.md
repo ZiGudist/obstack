@@ -4,6 +4,11 @@ Everything in this folder is under the [obstack Commercial Licence](../../../../
 not the AGPL. You can read it and change it for development and testing. Using it in
 production needs a paid subscription or a written agreement.
 
+There are two parts, each in its own folder and off until you turn it on: `fixes/` for Horus, and
+[`sso/` for company sign-in](#company-sign-in).
+
+# Horus
+
 ## What is here
 
 `fixes/` is the part of Horus that talks to the outside: it connects GitHub, and it runs the
@@ -199,3 +204,63 @@ hard, not impossible.
 `.claude/skills` from the repository, and has no setting to turn that off. Whoever can write
 those files can influence the agent. It still has only the read key, and a person still reads
 the change.
+
+# Company sign-in
+
+`sso/` signs people in through their company's own provider, with OpenID Connect. The page for
+the people who use it, with what to enter at each provider, is
+[Company sign-in](https://obstack.dev/docs/single-sign-on). Removing a member is in the open core.
+
+| File | What it does |
+| --- | --- |
+| `sso/plugin.ts` | Turns on the parts of `@better-auth/sso` that are used, and no others |
+| `sso/discovery.ts` | Reads what a provider says about itself. Only public https addresses are asked |
+| `sso/save.ts` | Keeps what an owner entered |
+| `sso/config.ts` | Encrypts the client secret before it is stored |
+| `sso/resolve.ts` | Decides who gets in, and into which account |
+| `sso/sign-in.ts` | The way to a provider and back |
+| `sso/index.ts` | What the rest of the app imports |
+
+The rules that hold for everybody, such as who may use an address of a proved domain, are in the
+core: `server/sso/`. The core works without this folder's setting, and then reads none of its
+tables.
+
+## Turn it on
+
+| Variable | What it is |
+| --- | --- |
+| `OBSTACK_SSO` | `on`. Anything else, or nothing, leaves the whole feature off |
+| `BETTER_AUTH_URL` | The address people open obstack at. Providers send people back to it, so company sign-in needs it |
+| `BETTER_AUTH_SECRET` | You have it already. The client secrets are encrypted with it. If it changes, every owner has to enter theirs again |
+
+**Which organizations have it:** all of them where plans are off (`OBSTACK_BILLING_MODE=off`).
+Everywhere else none, until somebody adds one in the database:
+
+```sql
+INSERT INTO sso_allowances (org_id) VALUES ('<organization>') ON CONFLICT DO NOTHING;
+```
+
+## Turn it off again
+
+**Before you do either of these, tell the company.** People who came in with their company have no
+password, and nobody can give them one.
+
+- `OBSTACK_SSO=off` turns it off for the whole server. What owners entered stays, and works again
+  when you turn it on.
+- Deleting the row in `sso_allowances` turns it off for one organization.
+
+Whoever is signed in through a company then stays in for the rest of their 24 hours.
+
+## What leaves the server
+
+- **To the company's provider:** the client id and secret, and the email address that somebody
+  typed on the sign-in page. obstack asks for `openid`, `email` and `profile`, keeps no token and
+  asks nothing later.
+- **To the DNS:** the question for the TXT record of the domain, about once a day while people
+  sign in.
+
+## Before you update `@better-auth/sso`
+
+It is held at one exact version. Read what changed, and run `sso/sso.integration.test.ts` with a
+database. It has one test or more for each rule, against the installed version. `server/auth.test.ts`
+lists every address that the plugin adds: only the way back from a provider is open.

@@ -135,6 +135,8 @@ services:
       OBSTACK_EXPLAIN_BASE_URL: ${OBSTACK_EXPLAIN_BASE_URL:-}
       OBSTACK_EXPLAIN_MODEL: ${OBSTACK_EXPLAIN_MODEL:-}
       OBSTACK_AGENT_MODEL: ${OBSTACK_AGENT_MODEL:-}
+      # Company sign-in: `on` turns it on. It needs OBSTACK_URL. /docs/single-sign-on says the rest.
+      OBSTACK_SSO: ${OBSTACK_SSO:-}
       # Horus: `on` turns it on. The others are your GitHub App and the agent. /docs/horus says how to make them.
       OBSTACK_FIXES: ${OBSTACK_FIXES:-}
       OBSTACK_GITHUB_APP_ID: ${OBSTACK_GITHUB_APP_ID:-}

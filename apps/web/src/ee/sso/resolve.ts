@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { SSOOptions } from "@better-auth/sso";
 import type { SignInResult } from "@/lib/company-sign-in";
 import { domainOf, parseAddress } from "@/server/sso/domains";
+import { microsoftTenant } from "./discovery";
 
 /**
  * Who somebody is, once the provider has said so. The plugin has checked the token by now and
@@ -38,8 +39,6 @@ type Invitation = Row & { expiresAt: Date };
 type Removal = { removedAt: Date };
 
 const GOOGLE = "https://accounts.google.com";
-/** Microsoft leaves `email_verified` out. In a company's own tenant only its admins set the address. */
-const MICROSOFT = /^https:\/\/login\.(?:microsoftonline\.com|microsoftonline\.us|partner\.microsoftonline\.cn)\/([0-9a-f-]{36})\/v2\.0$/i;
 
 const says = (value: unknown) => (value === true || value === "true" ? "yes" : value === undefined || value === null ? "nothing" : "no");
 
@@ -53,11 +52,12 @@ export function readAddress(
   if (address.domain !== domain) return { refused: "other-domain" };
 
   // A guest of the company's tenant has an account somewhere else, and its address comes from there.
-  const tenant = MICROSOFT.exec(issuer)?.[1];
+  const tenant = microsoftTenant(issuer);
   const { idp } = verifiedIdTokenClaims;
-  if (tenant && idp !== undefined && !String(idp).toLowerCase().includes(tenant.toLowerCase())) return { refused: "guest" };
+  if (tenant && idp !== undefined && !String(idp).toLowerCase().includes(tenant)) return { refused: "guest" };
 
   // At some providers people type their own address, and this is what tells it from a real one.
+  // Microsoft leaves it out: in a company's own tenant only its admins set the address.
   const verified = [providerClaims.email_verified, verifiedIdTokenClaims.email_verified].map(says);
   if (verified.includes("no")) return { refused: "not-verified" };
   if (!verified.includes("yes") && !tenant) return { refused: "not-verified" };

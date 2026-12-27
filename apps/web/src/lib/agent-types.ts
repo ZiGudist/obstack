@@ -179,8 +179,17 @@ export const MAX_QUESTION = 4000;
 /** What stands behind the agent in this deployment. */
 export type AgentMode = "demo" | "ready" | "scripted" | "none";
 
-/** Offered before anything has been asked. Each one can be answered from any workspace that has sent data. */
-export const LIVE_SUGGESTIONS = ["Is anything wrong right now?", "Why did the last run fail?", "What changed in the last day?", "What is costing the most?"];
+/**
+ * Offered before anything has been asked. Each one can be answered from any workspace that has sent
+ * data. The one about tickets needs a team in Linear, and is early enough for the bar, which has room for four.
+ */
+export const liveSuggestions = (tickets: boolean): string[] => [
+  "Is anything wrong right now?",
+  "Why did the last run fail?",
+  ...(tickets ? ["Does our newest error have a ticket in Linear?"] : []),
+  "What changed in the last day?",
+  "What is costing the most?",
+];
 
 export function encodeAgentEvent(event: AgentEvent): string {
   return `${JSON.stringify(event)}\n`;

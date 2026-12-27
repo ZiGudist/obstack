@@ -7,7 +7,7 @@ import { setTeam } from "@/server/linear/store";
 import { NoAnswer, NotAccepted, SaidNo } from "@/server/linear/types";
 import { queryRows, withTransaction } from "@/server/postgres";
 import * as store from "./store";
-import { decideTicket, ticketsOf } from "./tickets";
+import { decideTicket, hasTickets, ticketsOf } from "./tickets";
 
 // Runs against a migrated Postgres when OBSTACK_TEST_POSTGRES_DSN names one, and
 // skips when it is unset, like every other store's integration test
@@ -54,6 +54,23 @@ test("the agent reads the tickets of the chosen team and of no other one", { ski
   await chooseTeam(a, linear, DESIGN);
   assert.deepEqual((await tickets.search("checkout", 10)).tickets.map(({ identifier }) => identifier), ["DES-2"]);
   assert.equal((await tickets.open("ENG-1")).ticket, null);
+}));
+
+test("tickets are offered only where a model, Linear and a team are all there", { skip }, staged(async (a, linear, b) => {
+  const { OBSTACK_AGENT_SCRIPTED: before } = process.env;
+  try {
+    delete process.env.OBSTACK_AGENT_SCRIPTED;
+    assert.equal(await hasTickets(a.workspaceId, linear), false, "no model is connected");
+    process.env.OBSTACK_AGENT_SCRIPTED = "1";
+    assert.equal(await hasTickets(a.workspaceId, linear), true);
+    assert.equal(await hasTickets(b.workspaceId, linear), false, "Linear is not connected");
+    await queryRows(`UPDATE linear_connections SET team_id = NULL, team_since = NULL WHERE workspace_id = $1`, [a.workspaceId]);
+    assert.equal(await hasTickets(a.workspaceId, linear), false, "no team is chosen");
+  } finally {
+    if (before === undefined) delete process.env.OBSTACK_AGENT_SCRIPTED;
+    else process.env.OBSTACK_AGENT_SCRIPTED = before;
+  }
+  assert.deepEqual(linear.calls, []);
 }));
 
 test("without a team, a connection or Horus, Linear is not asked, and the sentence says who can change it", { skip }, staged(async (a, linear, b) => {

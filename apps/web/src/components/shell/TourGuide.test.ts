@@ -338,5 +338,5 @@ test("the tour is offered once an app sent a trace, because nearly all of its st
   // Whether it is known or not, the rest of the shell is there.
   assert.ok(layout.includes("sentTraces(forWorkspace(session.workspaceId)).catch(() => false)"));
   // The demo has everything the tour names, and asks no store.
-  assert.ok(layout.includes(": [MOCK_BANNER, [], new Map<string, string>(), true];"));
+  assert.ok(layout.includes(": [MOCK_BANNER, [], new Map<string, string>(), true, fixesOn()];"));
 });

@@ -20,6 +20,8 @@ interface Script {
   panels: AgentPanel[];
   answer: string;
   proposal?: AgentProposal;
+  /** About Linear, which only an obstack with Horus has. */
+  tickets?: true;
 }
 
 const logsPanel = (trace: Trace, title: string): AgentPanel => ({
@@ -129,6 +131,50 @@ const scripts: Script[] = [
     ].join("\n\n"),
   },
   {
+    question: "Do our newest errors have a ticket in Linear?",
+    // Not "ticket": the sample company answers support tickets, and a question about those is another one.
+    match: /\blinear\b/i,
+    tickets: true,
+    steps: [
+      { label: "Read recurring errors", detail: "last 24 hours", layer: "tool" },
+      { label: "Searched tickets in Linear", detail: 'matching "search_kb timeout"', layer: "tool" },
+      { label: "Searched tickets in Linear", detail: 'matching "OOMKilled agent-worker"', layer: "tool" },
+      { label: "Opened a trace", detail: oomTrace.id, layer: "agent" },
+    ],
+    panels: [
+      {
+        key: "tickets:search_kb timeout",
+        title: "Tickets in Linear, Engineering",
+        href: null,
+        kind: "table",
+        total: 1,
+        columns: ["Ticket", "Title", "Status", "Updated, UTC"],
+        rows: [{ cells: ["ENG-118", "search_kb: timeout after 5000ms", "In Progress", "2026-08-09 13:36"] }],
+      },
+      tracePanel(oomTrace),
+    ],
+    answer: [
+      "**One does and one does not.** The `search_kb` timeouts have ENG-118, which is in progress. Nobody has written one for `agent-worker` running out of memory.",
+      `It was killed 3 times since 12:31, and each time a customer's reply was cut off, as in [this run](/app/traces/${oomTrace.id}). I wrote a ticket for it. You can read it below, and it is made when you press the button.`,
+    ].join("\n\n"),
+    proposal: {
+      id: "demo-ticket",
+      status: "pending",
+      resultId: null,
+      kind: "linear_ticket",
+      input: {
+        title: "agent-worker runs out of memory while it streams a reply",
+        description: [
+          "`agent-worker` was killed 3 times between 12:31 and 13:22 UTC for going over its limit of 512 MiB. Each time the reply to a customer was cut off and the request ended in a 502.",
+          `Evidence: [the run at 13:22](/app/traces/${oomTrace.id}). The pod was at 498 MiB just before it was killed.`,
+          "After the fix, check that the pod does not restart for a day and that long replies arrive whole.",
+        ].join("\n\n"),
+      },
+      team: { id: "team-engineering", key: "ENG", name: "Engineering" },
+      app: null,
+    },
+  },
+  {
     question: "What is driving our LLM cost?",
     match: /cost|spend|token|expensive|money|bill/i,
     steps: [{ label: "Read LLM costs", detail: "by model, last 30 days", layer: "llm" }],
@@ -150,7 +196,7 @@ const scripts: Script[] = [
   },
 ];
 
-export const demoSuggestions = scripts.map((script) => script.question);
+export const demoSuggestions = (tickets: boolean): string[] => scripts.filter((script) => tickets || !script.tickets).map((script) => script.question);
 
 const NOT_SCRIPTED = "This is the demo, so the agent only has written answers to the questions it suggests. In your own workspace it reads your data and answers anything you ask about it.";
 

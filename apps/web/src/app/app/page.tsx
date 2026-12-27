@@ -13,7 +13,8 @@ import { dataForSession, dataMode, referenceNowMs, type WorkspaceData } from "@/
 import { listOrgMembers } from "@/server/invites";
 import { getOnboardingStatus } from "@/server/onboarding";
 import { agentMode } from "@/server/agent/provider";
-import { readHomeHealth } from "@/server/home";
+import { fixesOn } from "@/server/fixes/switch";
+import { readHomeHealth, readHorusLead } from "@/server/home";
 import { queryRows } from "@/server/postgres";
 import { readInfraBrief, whoReports } from "@/server/queries/infra";
 import { listIssues } from "@/server/queries/issues";
@@ -31,9 +32,10 @@ import {
 import { AgentHome } from "@/components/home/AgentHome";
 import { NothingYet } from "@/components/onboarding/NothingYet";
 import { LayerChip } from "@/components/ui/LayerChip";
-import type { HomeHealth } from "@/lib/home-health";
+import { horusLead, type HomeHealth, type HomeLead } from "@/lib/home-health";
 import type { PinnedWidget, WidgetLoad } from "@/lib/dashboard-types";
 import { defaultView, VIEW_COOKIE, viewOf } from "@/lib/view";
+import { demoFixes } from "@/mock/fixes";
 import { demoHomeHealth } from "@/mock/home";
 import { infraSnapshot } from "@/mock/infra";
 import { WINDOW_HOURS } from "@/lib/issues-types";
@@ -186,13 +188,36 @@ async function LiveTopIssues() {
   );
 }
 
-/** What the agent leads with, read only for someone who has the agent leading. */
-async function liveHealth(data: WorkspaceData): Promise<HomeHealth | null> {
+/** What Horus waits for. The agent-led home says it by itself, so this is for the dashboard. */
+function HorusWaits({ lead: { headline, detail, link } }: { lead: HomeLead }) {
+  return (
+    <div className="classic-only">
+      <section aria-label="Horus" className="mb-4 flex items-center justify-between gap-x-6 gap-y-2.5 rounded-lg border border-line-strong bg-surface px-4 py-2.5 max-sm:flex-col max-sm:items-start">
+        <p className="min-w-0 text-[13px] leading-relaxed wrap-anywhere text-mid">
+          <span className="font-medium text-ink">{headline}</span> {detail}
+        </p>
+        {link && (
+          <Link href={link.href} className="shrink-0 rounded-md border border-line-strong px-3 py-1.5 text-[13px] text-ink hover:bg-raised">
+            {link.label}
+          </Link>
+        )}
+      </section>
+    </div>
+  );
+}
+
+interface Leads {
+  health: HomeHealth | null;
+  horus: HomeLead | null;
+}
+
+/** What the agent leads with, read only for someone who has the agent leading. Everybody else gets the one line about Horus. */
+async function liveLeads(data: WorkspaceData): Promise<Leads> {
   const session = await getSessionContext();
   if (!session) redirect("/login");
   const view = viewOf((await cookies()).get(VIEW_COOKIE)?.value, defaultView(agentMode(session.workspaceId)));
-  if (view !== "agent") return null;
-  return readHomeHealth(session, data);
+  if (view !== "agent") return { health: null, horus: await readHorusLead(session.workspaceId) };
+  return { health: await readHomeHealth(session, data), horus: null };
 }
 
 /** The sample company's restarts are in its snapshot. */
@@ -208,11 +233,11 @@ export default async function OverviewPage() {
   // second resolution that could disagree with them (D13/D21).
   const data = await dataForSession();
   const ch = data.workspaceId === null ? null : forWorkspace(data.workspaceId);
-  const [{ points, stats, requests, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, health, reporting] = await Promise.all([
+  const [{ points, stats, requests, callsWithoutTokens = 0, unfinished }, checklist, { pinned, loads }, { health, horus }, reporting] = await Promise.all([
     data.getOverview(),
     live ? liveChecklistFlags(data) : null,
     live ? liveWatchWidgets() : EMPTY_WATCH,
-    live ? liveHealth(data) : demoHomeHealth(),
+    live ? liveLeads(data) : { health: demoHomeHealth(), horus: fixesOn() ? horusLead(demoFixes.requests) : null },
     ch && whoReports(ch),
   ]);
   // Zeros and empty charts would say that all is quiet, where nothing was ever sent.
@@ -255,6 +280,8 @@ export default async function OverviewPage() {
           )}
         </span>
       </div>
+
+      {horus && <HorusWaits lead={horus} />}
 
       {/* No SampleMark: its rows are this workspace's own answers now (D211). */}
       {nothingYet ? null : checklist ? <OnboardingChecklist flags={{ ...checklist, firstTrace: checklist.firstTrace || app, infrastructure: hasInfra }} /> : <DemoIntro />}

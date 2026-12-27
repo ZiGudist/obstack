@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homeHealth, homeLead, sickShare, type HomeFacts } from "./home-health";
+import { homeHealth, homeLead, horusLead, sickShare, type HomeFacts, type HorusRequest } from "./home-health";
 import type { Issue } from "./issues-types";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -31,6 +31,39 @@ test("the agent's own finding is used once it has one, and costs no second run",
 test("a request that Horus announced leads to that request", () => {
   assert.equal(homeLead(facts({ inbox: [alert()] })).link?.href, "/app/alerts");
   assert.deepEqual(homeLead(facts({ inbox: [alert({ request: "/app/horus/fix_0123456789abcdef" })] })).link, { href: "/app/horus/fix_0123456789abcdef", label: "Open the request" });
+});
+
+const waits = (id: string, over: Partial<HorusRequest> = {}): HorusRequest => ({
+  id, status: "waiting", urgency: "quiet", title: "timeout after 5000ms", service: "tools", updatedAt: "2026-03-01T10:00:00Z", ...over,
+});
+
+test("a fix that is ready is said before all is called quiet, with a way to open it", () => {
+  const lead = homeLead(facts({ horus: [waits("fix_1", { status: "ready" })] }));
+  assert.equal(lead.headline, "Horus has a fix ready.");
+  assert.equal(lead.detail, "The change for “timeout after 5000ms” in tools waits for somebody to read it.");
+  assert.deepEqual(lead.link, { href: "/app/horus/fix_1", label: "Open the fix" });
+  // Also where no app sent a request, which would say that nothing has arrived.
+  assert.equal(homeLead(facts({ requests: 0, horus: [waits("fix_1", { status: "ready" })] })).state, "request");
+  // What is going wrong right now comes first.
+  assert.equal(homeLead(facts({ issues: [issue({ inLastHour: 1 })], horus: [waits("fix_1")] })).state, "errors");
+});
+
+test("an urgent problem leads, then a fix that is ready, then the newest, and the rest is counted", () => {
+  const plain = waits("fix_1", { updatedAt: "2026-03-01T11:00:00Z" });
+  const older = waits("fix_2");
+  const ready = waits("fix_3", { status: "ready" });
+  const urgent = waits("fix_4", { urgency: "now", service: "" });
+  const said = (...all: HorusRequest[]) => horusLead(all);
+  assert.equal(said(older, plain, ready, urgent)?.link?.href, "/app/horus/fix_4");
+  assert.equal(said(older, plain, ready, urgent)?.detail, "It asks about “timeout after 5000ms”. 3 more requests wait.");
+  assert.equal(said(older, plain, ready)?.link?.href, "/app/horus/fix_3");
+  assert.equal(said(older, plain)?.link?.href, "/app/horus/fix_1");
+  assert.match(said(older, plain)?.detail ?? "", / 1 more request waits\.$/);
+});
+
+test("a request that waits for nobody is not led with", () => {
+  for (const status of ["working", "opened", "merged", "declined", "expired", "failed"] as const) assert.equal(horusLead([waits("fix_1", { status })]), null);
+  assert.equal(homeLead(facts({ horus: [waits("fix_1", { status: "working" })] })).headline, "All quiet.");
 });
 
 test("quiet is only said when nothing failed in the last hour", () => {

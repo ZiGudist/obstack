@@ -6,6 +6,7 @@ import { openConnection, theLinear, withKey } from "@/server/linear/connect";
 import { readConnection } from "@/server/linear/store";
 import { LinearProblem, NotAccepted, SaidNo, type Issue, type Linear, type OpenTicket, type Ticket } from "@/server/linear/types";
 import { queryRows } from "@/server/postgres";
+import { agentMode } from "./provider";
 import { dismissTicket, readTicket, setTicketAsked, setTicketMade } from "./store";
 
 /**
@@ -34,6 +35,19 @@ async function placeOf(workspaceId: string, linear: Linear): Promise<LinearTeam>
   if (connection.isBroken) throw new SaidNo(BROKEN);
   if (!connection.team) throw new SaidNo(NO_TEAM);
   return connection.team;
+}
+
+/** Whether the agent can find tickets here and suggest new ones, so that a page offers it only then. Asks only our own rows. */
+export async function hasTickets(workspaceId: string, linear: Linear = theLinear()): Promise<boolean> {
+  if (agentMode(workspaceId) === "none") return false;
+  try {
+    await placeOf(workspaceId, linear);
+    return true;
+  } catch (error) {
+    // The shell asks on every page, so whatever goes wrong here takes away an offer and never the page.
+    if (!(error instanceof LinearProblem)) console.error("[agent] the connection to Linear could not be read:", error);
+    return false;
+  }
 }
 
 /** The team, and a way to ask Linear with the workspace's key. */

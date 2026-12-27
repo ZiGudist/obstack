@@ -6,9 +6,11 @@ import { Search } from "lucide-react";
 import type { ConnectedSource } from "@/mock/types";
 import { categories, connectors, guideHref, type Connector } from "./connectors";
 import { ConnectModal, type ModalEndpoints } from "./ConnectModal";
+import { Tools } from "./Tools";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { fmtPerMin } from "@/lib/format";
 import { refusalNote, sourceErrors, type RefusedCounts } from "@/lib/key-refusals";
+import type { Tool } from "@/lib/tools";
 
 const sourceStatus: Record<
   ConnectedSource["status"],
@@ -135,9 +137,12 @@ const liveStatusStyle: Record<
 
 export function ConnectionsHub({
   data,
+  tools,
   endpoints,
 }: {
   data: ConnectedPanel;
+  /** Not sources, so they are neither in the catalog nor in its counts. */
+  tools: Tool[];
   // D281: the server-resolved OTLP pair, passed by the live page. Our own demo
   // passes the hosted address (`demoIngestEndpoints`). Any other demo passes
   // nothing and falls back to the same client-safe loopback constants this
@@ -168,6 +173,8 @@ export function ConnectionsHub({
     [q],
   );
 
+  const foundTools = tools.filter(({ name, blurb }) => `${name} ${blurb}`.toLowerCase().includes(q.toLowerCase()));
+
   const bySlug = new Map(connectors.map((c) => [c.slug, c]));
 
   // Live: only the keys records have been counted on (a key nothing ever hit is
@@ -181,7 +188,7 @@ export function ConnectionsHub({
         <div>
           <h1 className="font-display text-[19px] font-semibold text-ink">Connections</h1>
           <p className="mt-0.5 text-[12.5px] text-mid">
-            Every source of logs and traces you run, wired into one place.
+            Every source of logs and traces you run, and the tools obstack works with.
           </p>
         </div>
         <div className="relative w-64">
@@ -189,7 +196,7 @@ export function ConnectionsHub({
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search sources…"
+            placeholder="Search sources and tools…"
             className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
         </div>
@@ -351,6 +358,8 @@ export function ConnectionsHub({
         )}
       </section>
 
+      {foundTools.length > 0 && <Tools tools={foundTools} />}
+
       {/* catalog */}
       {categories.map((cat) => {
         const items = filtered.filter((c) => c.category === cat);
@@ -423,9 +432,9 @@ export function ConnectionsHub({
         );
       })}
 
-      {filtered.length === 0 && (
+      {filtered.length === 0 && foundTools.length === 0 && (
         <p className="py-10 text-center text-[13px] text-faint">
-          No sources match “{q}”. Try a different name, or request it — the catalog grows by demand.
+          Nothing matches “{q}”. Try a different name, or request it — the catalog grows by demand.
         </p>
       )}
 

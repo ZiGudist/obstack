@@ -441,8 +441,9 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             </p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
-              from the workspace switcher. Three things stay with you, the owner: who is a member, how your
-              company signs in, and what Horus may do with your code. A member can do everything else here.
+              from the workspace switcher. These things stay with you, the owner: who is a member,{" "}
+              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}and what Horus may do with your
+              code. A member can do everything else here.
             </p>
           </>
         )}

@@ -207,7 +207,8 @@ The run above is 6 events. An answer without a tool is 3, and each further round
 tool adds 3. Without `excludeSpanTypes` the same run was 15.
 
 `signals: { logs: false }` keeps Mastra's warnings and errors out. Each one would be an
-event too. To send them, remove that line.
+event too. To send them, remove that line. If none arrive, add the package
+`@opentelemetry/exporter-logs-otlp-proto@0.223.3`.
 
 ## Before your program ends
 

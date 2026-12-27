@@ -93,8 +93,10 @@ logfire.configure(send_to_logfire=False)
 logfire.instrument_pydantic_ai()
 ```
 
-`send_to_logfire=False` sends them to obstack only. The trace is the same as below.
-Everything else that you record with Logfire arrives as well, and each span is an event.
+`send_to_logfire=False` sends them to obstack only. The trace is the same as below. Checked
+with `logfire` 6.3.0. Everything else that you record with Logfire arrives as well, and
+each span is an event. Logfire also sends metrics. They are not events. In our test they
+were 3 [active series](/docs/billing-and-plans#metrics-are-limited-by-series-not-by-events).
 
 ## What you see
 

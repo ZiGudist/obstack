@@ -121,7 +121,12 @@ test("a second channel for urgent requests is said, and so is a Horus that can't
   assert.match(show(CONNECTED, { channel }).text, /Urgent ones are announced in #incidents too/);
   for (const other of [show(CONNECTED), show(CONNECTED, { channel: { ...channel, isSlack: false } }), show(null, { channel })]) assert.doesNotMatch(other.text, /#incidents|Urgent/);
   for (const [fixer, isSaid] of [["ready", false], ["scripted", false], ["not_connected", true], ["not_included", true], ["used_up", true]] as const) {
-    assert.equal(show(CONNECTED, { fixer }).text.includes("The buttons for an answer are there when Horus can prepare fixes here."), isSaid, fixer);
+    // Where no message asks for an answer, nothing says that an owner can give one, and there is no account to link.
+    for (const { text, buttons } of [show(null, { fixer }), show(CONNECTED, { fixer })]) {
+      assert.equal(text.includes("The buttons for an answer are there when Horus can prepare fixes here."), isSaid, fixer);
+      if (isSaid) assert.doesNotMatch(text, /can (say yes or no|answer) there|so nobody can answer/, fixer);
+      if (isSaid) assert.ok(!buttons.includes("Link my Slack account"), fixer);
+    }
   }
 });
 

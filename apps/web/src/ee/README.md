@@ -130,8 +130,8 @@ hosted agents use.
 | `OBSTACK_FIX_AGENT_ID` | From the set-up script |
 | `OBSTACK_FIX_ENVIRONMENT_ID` | From the set-up script |
 
-Tickets in Linear need two more settings and nothing from this folder. The
-[page about Horus](https://obstack.dev/docs/horus#run-it-yourself) says which.
+Tickets in Linear need two more settings, Horus in Slack needs three, and neither needs anything
+from this folder. The [page about Horus](https://obstack.dev/docs/horus#run-it-yourself) says which.
 
 GitHub needs all of its five, and the agent all of its three. With one missing, obstack says
 that this server has no agent. The private key, the client secret and the API key are secrets.

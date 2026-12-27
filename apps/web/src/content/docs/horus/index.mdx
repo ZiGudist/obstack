@@ -38,7 +38,8 @@ Horus looks every 5 minutes. How soon it asks depends on
 
 A new error is one that began in the last 6 hours. What begins in production is marked as
 urgent, and Horus can announce it in one of your alert channels. All others wait on the
-page and send no message, unless requests get [tickets in Linear](#tickets-in-linear).
+page and send no message, unless requests get [tickets in Linear](#tickets-in-linear) or
+go to [a channel in Slack](#horus-in-slack).
 
 **Ask Horus to fix this**, beside each error on **Issues**, opens a request in any
 environment, if the error was seen in the last 24 hours. Every member can press it.
@@ -64,7 +65,7 @@ others wait at a time.
 | Read requests, evidence and the record | yes | yes |
 | Open one with **Ask Horus to fix this**, and stop Horus | yes | yes |
 | Turn watching on or off, and change the settings | yes | no |
-| Connect and disconnect GitHub and Linear | yes | no |
+| Connect and disconnect GitHub, Linear and Slack | yes | no |
 | Say yes or no | yes | no |
 | Open the pull request | yes | no |
 
@@ -153,11 +154,41 @@ them stays in its conversations for as long as [these are kept](/docs/agent#runs
 Connect a Linear workspace to one obstack workspace only. For each workspace Linear keeps one access
 for an app, so connecting it a second time can end the first connection.
 
+## Horus in Slack
+
+Every request can be a message in Slack. An owner connects Slack on the **Horus** page and
+chooses the channel on Slack's own page. An admin of your Slack workspace may have to approve
+it. Slack says there that it has not reviewed the app: it is not in Slack's Marketplace.
+Requests that open after that are posted, and those from before are not.
+
+A message says what the request is called, how often and since when the problem was seen, and in
+which service and environment. What becomes of the request follows in its thread, with the
+repository, the ticket, the pull request and the Slack account that answered. obstack sends
+no log lines and no code. Everybody in the channel can read what is there.
+
+**Where Horus can [prepare fixes](/pricing#company), an owner can answer in Slack.**
+**Yes, prepare a fix** asks for the repository and says what a yes agrees to, as the page does.
+**No** closes the request. Only an owner who has linked their Slack account to obstack can answer.
+Whoever connects Slack is linked by that, and every other owner links their own account on the
+**Horus** page. Somebody else who presses a button gets a line that only they see, and nothing
+happens. Reading the change and opening the pull request stay in obstack. Everywhere else the messages have no
+buttons for an answer.
+
+Horus can only write in Slack: it asks for no permission to read messages, channels or people.
+If it can't write in the channel, for example in a private one, the **Horus** page says so.
+Then type `/invite @Horus` in that channel and press **Try again**.
+
+If your channel for urgent requests is in Slack too, urgent ones are announced there as well.
+
+**Disconnect** ends the access and takes the linked accounts out of obstack. The messages stay
+in Slack. One Slack workspace goes with one obstack workspace.
+
 ## What leaves your system
 
-Before a yes, the evidence stays in obstack, where your data is already. Two things can be sent
+Before a yes, the evidence stays in obstack, where your data is already. Three things can be sent
 before that, and only if an owner set them up: the message about an urgent request, to the
-channel you chose, and [a ticket in Linear](#tickets-in-linear) with the messages about it.
+channel you chose, [a ticket in Linear](#tickets-in-linear) with the messages about it, and
+[a message in Slack](#horus-in-slack) for each request.
 They name the problem, the service and the environment, and most say how often it was seen.
 
 After a yes, two things go to Anthropic, which runs Horus:
@@ -256,5 +287,36 @@ obstack asks for its two permissions by itself. Then set both of these:
 
 Without them the **Horus** page says nothing about Linear.
 
+Horus in Slack is part of the open-source core too. For it, make
+[an app in Slack](https://api.slack.com/apps?new_app=1) from this manifest, with your own address in it:
+
+```json
+{
+  "display_information": { "name": "Horus" },
+  "features": { "bot_user": { "display_name": "Horus", "always_online": false } },
+  "oauth_config": {
+    "redirect_urls": ["https://obstack.example.com/api/slack/connected"],
+    "scopes": { "bot": ["incoming-webhook", "chat:write", "chat:write.public"] }
+  },
+  "settings": {
+    "interactivity": { "is_enabled": true, "request_url": "https://obstack.example.com/api/slack/action" },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
+```
+
+The address is the one in `BETTER_AUTH_URL`, or in `OBSTACK_URL` in an install with Docker. For the
+buttons, Slack has to reach it from the internet over HTTPS. Then set all three of these, which the
+app's page shows under **App Credentials**:
+
+| Setting | What it is |
+|---|---|
+| `OBSTACK_SLACK_CLIENT_ID`, `OBSTACK_SLACK_CLIENT_SECRET` | the client ID and the client secret of your app in Slack |
+| `OBSTACK_SLACK_SIGNING_SECRET` | its signing secret. With it obstack knows that a press comes from Slack |
+
+Without them the **Horus** page says nothing about Slack.
+
 If you work on obstack itself, `OBSTACK_FIXES_SCRIPTED=1` puts a stand-in in place of
-GitHub, the agent and Linear. It plays the steps, reads no code and changes nothing there.
+GitHub, the agent, Linear and Slack. It plays the steps, reads no code and changes nothing there.

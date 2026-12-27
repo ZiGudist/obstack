@@ -21,7 +21,7 @@ async function readHorusTools(workspaceId: string) {
     theLinear().available() ? readConnection(workspaceId, queryRows).then((connection) => ({ connection })) : null,
     listConnections(workspaceId, queryRows),
     fixerState(workspaceId),
-    usesSlack(workspaceId) ? readSlackConnection(workspaceId, queryRows) : null,
+    usesSlack(workspaceId) ? readSlackConnection(workspaceId, queryRows).then((connection) => ({ connection })) : null,
   ]);
-  return { linear, github: fixer === "not_connected" ? null : { accounts: accounts.map(({ account }) => account), isIncluded: fixer !== "not_included" }, slack };
+  return { linear, github: fixer === "not_connected" ? null : { accounts: accounts.map(({ account }) => account), isIncluded: fixer !== "not_included" }, slack: slack && { ...slack, canAnswer: fixer === "ready" || fixer === "scripted" } };
 }

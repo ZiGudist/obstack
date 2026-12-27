@@ -224,3 +224,11 @@ export async function listPlans(query: QueryRows): Promise<Plan[]> {
     priceUsdMonth: toCount(row.price_usd_month),
   }));
 }
+
+/** The cheapest plan that takes more of what is running out. Null when none does, and where no plan applies. */
+export async function nextPlan(planId: string, more: "eventQuota" | "seriesLimit", query: QueryRows): Promise<Plan | null> {
+  if (!plansApply()) return null;
+  const plans = await listPlans(query);
+  const mine = plans.find((plan) => plan.id === planId);
+  return plans.find((plan) => mine && plan.priceUsdMonth > mine.priceUsdMonth && plan[more] > mine[more]) ?? null;
+}

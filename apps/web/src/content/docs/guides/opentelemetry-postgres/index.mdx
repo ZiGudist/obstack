@@ -1,0 +1,154 @@
+export const frontmatter = {
+  title: "Telemetry in Postgres alone",
+  searchTitle: "How to store OpenTelemetry traces, logs and metrics in Postgres",
+  description: "Run an OpenTelemetry backend whose only database is Postgres: install it, read the data with SQL, and see how fast it is with 5 million rows.",
+};
+
+# How to store OpenTelemetry traces, logs and metrics in Postgres
+
+obstack can keep all your telemetry in Postgres, in the same database as your accounts and
+settings. You run three containers on your own machine, back up one database, and can read
+every span, log line and metric with SQL.
+
+**Status.** Tested with Postgres 17, Docker Engine 29 and Compose 5.
+
+## When Postgres is enough
+
+| | Postgres alone | Postgres and ClickHouse |
+|---|---|---|
+| Containers | 3 | 4 |
+| Good for | up to a few million spans and log lines in what you keep | more than that |
+| Accepts | OpenTelemetry over HTTP | OpenTelemetry over HTTP and gRPC |
+| Metrics by the minute | the last 7 days, then one value for every 15 minutes | for as long as you keep data |
+| Backup | one `pg_dump` | that, and one of ClickHouse |
+
+The pages, alerts and objectives are the same with both. **Choose before you install**,
+because nothing moves the data from one to the other later.
+
+## 1. Install it
+
+You need Git, and Docker with Compose 2.24 or newer.
+
+```bash
+git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh --store postgres
+```
+
+It writes new random passwords, builds the images from source and starts them. The first
+build takes a few minutes. Then create your account at `http://localhost:3000/signup`.
+[Install with one command](/docs/self-hosting/install) has the settings, backups and
+upgrades.
+
+## 2. Send something
+
+Open **Quickstart** in the menu and press **Issue a key**. **Test with curl** sends one
+trace and one log line, and the page shows how to connect your app.
+
+An app that already uses OpenTelemetry only needs a new address and the key:
+[bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel). Use its HTTP exporter,
+because this install does not answer gRPC.
+
+## 3. Read it with SQL
+
+The telemetry is in a schema of its own, `telemetry`. In the folder that holds `.env`,
+`obstack/deploy/self-host`, run:
+
+```bash
+docker compose exec postgres psql -U obstack
+```
+
+| Table | One row is |
+|---|---|
+| `telemetry.spans` | a span, with its attributes, tokens and cost |
+| `telemetry.logs` | a log line |
+| `telemetry.trace_summaries` | a trace: its start, length, errors, tokens and cost |
+| `telemetry.metric_series` | a metric with one set of labels |
+| `telemetry.metric_points_1m` | one minute of such a series, for 7 days |
+| `telemetry.metric_points_15m` | 15 minutes of it, for as long as you keep data |
+
+Put your workspace id in each query, because the indexes start with it. It is in
+**Settings → General**. Times are nanoseconds since 1970, and
+`telemetry.seconds_ago(3600)` is one hour ago.
+
+The slowest calls of the last day:
+
+```sql
+SELECT service, name, count(*) AS calls,
+       percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ns) / 1000000 AS p95_ms
+  FROM telemetry.spans
+ WHERE workspace_id = 'ws_…' AND start_time > telemetry.seconds_ago(86400)
+ GROUP BY service, name
+ ORDER BY p95_ms DESC
+ LIMIT 10;
+```
+
+What each model cost this week:
+
+```sql
+SELECT gen_ai_request_model AS model, count(*) AS calls,
+       sum(input_tokens) AS tokens_in, sum(output_tokens) AS tokens_out,
+       round(sum(cost_usd)::numeric, 2) AS usd
+  FROM telemetry.spans
+ WHERE workspace_id = 'ws_…' AND layer = 'llm'
+   AND start_time > telemetry.seconds_ago(7 * 86400)
+ GROUP BY model
+ ORDER BY usd DESC;
+```
+
+The errors in the logs of the last hour:
+
+```sql
+SELECT to_timestamp(timestamp / 1e9) AS at, service, body
+  FROM telemetry.logs
+ WHERE workspace_id = 'ws_…' AND severity_number >= 17
+   AND timestamp > telemetry.seconds_ago(3600)
+ ORDER BY timestamp DESC
+ LIMIT 50;
+```
+
+**Read, and do not write.** obstack keeps totals beside the rows, and a row that you change
+or delete by hand stays in them. An upgrade can change the tables, so check your own
+queries after one.
+
+## How fast it is
+
+We filled Postgres with 5 million rows over 30 days, 70% spans and 30% log lines, and gave
+it one processor and 4 GB of memory. These are the times until the whole page had arrived:
+
+| Page | Nothing in memory yet | Opened again |
+|---|---|---|
+| Overview | 0.6 s | 0.1 s |
+| Traces of the last 24 hours | 0.1 s | under 0.1 s |
+| One trace | 0.1 s | under 0.1 s |
+| Service map | 0.6 s | 0.2 s |
+| Search the logs of 24 hours for a word | 0.3 s | under 0.1 s |
+| Search the traces of 24 hours for a word | 1.5 s | 0.4 s |
+| Costs of 7 days | 1.7 s | 1 s |
+| Costs of 30 days | 8 s | 4.5 s |
+
+**Where it ends:** [the agent](/docs/agent) can search traces for a word over 30 days. With
+these 5 million rows that took about 28 seconds, and one search was stopped at 30. Longer
+charts, more rows or many people at once are reasons to take ClickHouse.
+
+This was one test on one machine, with no new data arriving meanwhile. Yours will differ.
+
+## How much disk it takes
+
+The same 5 million rows took 4.6 GB with their indexes: about 1 KB for a span and 0.8 KB for
+a log line. The prompts and answers in them were short, about 330 characters for each span.
+Long ones take more. `OBSTACK_RETENTION_DAYS` in `.env` says how many days to keep, 30 unless
+you change it.
+
+## What it does not do
+
+- **No gRPC.** Exporters have to send OTLP over HTTP.
+- **No minute-by-minute metrics after 7 days.** What stays is the sum, average, lowest and
+  highest of every 15 minutes. [Retention](/docs/retention) says more.
+- **No move to ClickHouse later.** A second install starts empty.
+- **No Postgres of your own.** The installer starts one beside the app.
+
+## Next
+
+- [Monitor a Linux server](/docs/guides/linux-server)
+- [Collect Docker container logs](/docs/guides/docker-logs)
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Back up, restore and upgrade](/docs/self-hosting/install#back-up)

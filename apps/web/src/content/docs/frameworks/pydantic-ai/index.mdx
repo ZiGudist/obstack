@@ -1,0 +1,181 @@
+export const frontmatter = {
+  title: "Pydantic AI",
+  searchTitle: "Pydantic AI tracing with OpenTelemetry",
+  description: "Trace Pydantic AI agents with OpenTelemetry: the setup in Python, what one run looks like, tokens and cost, Logfire, and the limits.",
+};
+
+# Pydantic AI
+
+Pydantic AI has OpenTelemetry built in. One line turns it on, and every run becomes a
+trace with its tool calls and its model calls. You need no other library for the spans.
+
+Checked with Python 3.13 and `pydantic-ai-slim` 2.84.0, against a test server that answers
+like OpenAI's API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `pydantic-ai` or `pydantic-ai-slim[openai]`:
+
+   ```text
+   opentelemetry-sdk
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+   from pydantic_ai import Agent
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+
+   Agent.instrument_all()
+   ```
+
+4. Import it in the file that starts your app:
+
+   ```python
+   import tracing
+
+   from pydantic_ai import Agent
+
+   agent = Agent("openai:gpt-5.4-mini", name="support_agent")
+
+
+   @agent.tool_plain
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   answer = agent.run_sync("Where is my order A-1001?")
+   print(answer.output)
+   ```
+
+It works for all your agents, also for one that was made before the import.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## If you use Logfire
+
+Logfire is Pydantic's own product, and its Python library is OpenTelemetry too. If your
+app already has it, you need no `tracing.py`. Set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), and Logfire sends its spans to
+obstack:
+
+```python
+import logfire
+
+logfire.configure(send_to_logfire=False)
+logfire.instrument_pydantic_ai()
+```
+
+`send_to_logfire=False` sends them to obstack only. The trace is the same as below.
+Everything else that you record with Logfire arrives as well, and each span is an event.
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+invoke_agent support_agent       agent
+├─ chat gpt-5.4-mini             llm
+├─ execute_tool order_status     tool
+└─ chat gpt-5.4-mini             llm
+```
+
+Each `chat` is one model call, with the model, tokens, cost, prompt and answer. The
+first one asks for the tool, and the second one writes the answer.
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it. Checked with a request span that we made ourselves.
+- **A tool that fails** is an error. Pydantic AI stops the run there, so the agent is an
+  error too. The message is on the agent's span. On the tool's span it is empty.
+- **A tool that raises `ModelRetry`** is an error as well, and the run goes on. What you
+  told the model is the result of the tool.
+- **A model call that fails** is one model call with an error and no tokens. The OpenAI
+  client tries three times before it gives up, and the trace does not show each try.
+- **Streamed answers** have their tokens too.
+
+## Prompts and answers
+
+They are sent by default. So are your instructions, and what goes into your tools and
+comes out. To keep the text out of obstack, replace the last line of `tracing.py`:
+
+```python
+from pydantic_ai import InstrumentationSettings
+
+Agent.instrument_all(InstrumentationSettings(include_content=False))
+```
+
+You still see that there was a prompt, a tool call and an answer, but not what they said.
+The names and descriptions of your tools still arrive. The text of an error does not.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+Pydantic AI sends an estimate of its own too, and obstack does not use it. A model that
+is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 4 events. An answer without a tool is 2, and each further round with a
+tool adds 2.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them. At the end of a job, send them yourself:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Use one source
+
+Turn on one instrumentation for your model calls. With OpenInference's OpenAI
+instrumentation next to this one, each call arrived twice, and tokens and cost were
+doubled. The same goes for a gateway that sends its own traces, such as
+[LiteLLM](/docs/gateways/litellm) or [OpenRouter](/docs/gateways/openrouter).
+
+## Limits
+
+- **A stream that you leave early has no tokens** for that model call, so its cost is
+  missing. The part of the answer that had arrived is there.
+- Only OpenAI models were tried, through the Responses API, and one embedding.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [Google ADK](/docs/frameworks/google-adk), the
+  [OpenAI Agents SDK](/docs/frameworks/openai-agents) and
+  [LangChain](/docs/frameworks/langchain)

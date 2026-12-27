@@ -2591,6 +2591,18 @@ try {
     meter.main.slice(0, 400),
   );
 
+  // Settings is open on General when the link is pressed, so the page has to change its tab and not only its address.
+  await openTab(alice, "General", `document.querySelector("main")?.textContent.includes("workspace id")`);
+  must(await alice.evaluate(clickText("upgrade to Pro")), "the banner does not name the plan that takes more");
+  check(
+    "the banner names the next plan, and its link opens the tab where that plan is sold",
+    await alice.waitFor(
+      `location.search === "?tab=billing" && document.querySelector("main")?.textContent.includes("change plan")`,
+      20_000,
+    ),
+    await alice.evaluate(`location.pathname + location.search`),
+  );
+
   step("the Data & ingest tab: what this workspace's keys carried and shed, and where its refusals are (D100/D141)");
   // The tab is per WORKSPACE and sums its keys (`getIngestHealth`), so the
   // denominator here is the drive's own sum over both of alice's health rows —

@@ -12,7 +12,7 @@ import { metricListInTime, queryMetricSeries } from "@/server/queries/metrics";
 import { activeSeriesInTime } from "@/server/queries/series-cap";
 import { getSessionContext } from "@/server/session";
 import { ReadTimeout } from "@/server/telemetry-store";
-import { getUsage } from "@/server/usage";
+import { getUsage, nextPlan } from "@/server/usage";
 
 export const metadata: Metadata = { title: "Explore metrics — obstack" };
 
@@ -50,7 +50,7 @@ export default async function ExplorePage({
   // list, read straight from `server/dashboards.ts` rather than through the
   // mutation-only server actions in `components/dashboards/actions.ts`. The first two
   // grow with the workspace, so the page opens without them when they take too long.
-  const [catalog, active, { seriesLimit }, dashboards] = await Promise.all([
+  const [catalog, active, { planId, seriesLimit }, dashboards] = await Promise.all([
     metricListInTime(ch),
     activeSeriesInTime(ch),
     getUsage(session.workspaceId, queryRows),
@@ -58,10 +58,13 @@ export default async function ExplorePage({
   ]);
 
   const { offered, query } = readExploreUrl(await searchParams, catalog);
+  const capReached = active !== null && active >= seriesLimit;
+  const bigger = capReached ? await nextPlan(planId, "seriesLimit", queryRows) : null;
   const page = {
     listTooLate: catalog === null,
     seriesCap: seriesLimit,
-    capReached: active !== null && active >= seriesLimit,
+    capReached,
+    biggerPlan: bigger && { name: bigger.name, seriesLimit: bigger.seriesLimit },
     dashboards,
   };
 

@@ -107,11 +107,12 @@ var sdkAttributeDuties = map[string]bool{
 	"attrGenAIOutputMessages": false,
 
 	// Other producers' conventions: OTel GenAI semconv, OpenInference,
-	// OpenLLMetry, the Vercel AI SDK's own spans and Claude Code. Ingest reads
+	// OpenLLMetry, Mastra, the Vercel AI SDK's own spans and Claude Code. Ingest reads
 	// them so that those tools work without obstack's SDKs; the SDKs emit the D8
 	// names instead, which win over every one of these.
 	"attrGenAIOperation":                false,
 	"attrOpenInferenceKind":             false,
+	"attrMastraSpanType":                false,
 	"attrTraceloopKind":                 false,
 	"attrAIOperation":                   false,
 	"attrGenAIProvider":                 false,

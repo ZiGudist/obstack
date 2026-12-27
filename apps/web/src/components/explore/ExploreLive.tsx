@@ -17,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BILLING_PAGE } from "@/lib/after-sign-in";
 import { chartRows, type ChartRow, onceByName, OPEN_DASH, openPart, wholePart } from "@/lib/chart-end";
 import { exploreHref, filterName, openMetric, withFilter, withoutFilter } from "@/lib/explore-query";
 import { tooMuchData, unfiltered, valueText } from "@/lib/metric-filters";
@@ -143,6 +144,7 @@ export function ExploreLive({
   result,
   seriesCap,
   capReached,
+  biggerPlan,
   dashboards,
 }: {
   catalog: MetricCatalogEntry[];
@@ -156,6 +158,8 @@ export function ExploreLive({
   seriesCap: number;
   /** Packet §2: this workspace's active-series count has reached the cap — computed from `metric_series`, never estimated. */
   capReached: boolean;
+  /** With the cap reached: the next plan, and how many series it takes. Null when there is none to have. */
+  biggerPlan: { name: string; seriesLimit: number } | null;
   /**
    * This workspace's dashboards (D433), read by `explore/page.tsx`'s live branch and handed to `SaveToDashboardLive`.
    * `null` in the demo, which has no store to save to.
@@ -196,6 +200,15 @@ export function ExploreLive({
       <p className="font-mono text-[11.5px] text-ink">
         Series limit reached ({seriesCap.toLocaleString("en-US")}) — data points for new series are
         being dropped.
+        {biggerPlan && (
+          <>
+            {" "}
+            {biggerPlan.name} takes {biggerPlan.seriesLimit.toLocaleString("en-US")}.{" "}
+            <Link href={BILLING_PAGE} className="underline underline-offset-2">
+              See plans
+            </Link>
+          </>
+        )}
       </p>
     </div>
   );

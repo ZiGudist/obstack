@@ -273,7 +273,7 @@
 //	http.request.method or http.route       -> api
 //	otherwise                               -> other
 //
-// "The span says" means one of four attributes, asked in this order; a value
+// "The span says" means one of five attributes, asked in this order; a value
 // that is not listed says nothing and the next one is asked:
 //
 //	gen_ai.operation.name    llm    chat, text_completion, generate_content,
@@ -283,6 +283,9 @@
 //	                         tool   execute_tool, retrieval, rerank, and the
 //	                                memory operations
 //	                         other  fetch_response, user_speech
+//	mastra.span.type         agent  model_generation, workflow_*
+//	                         tool   *tool_call
+//	                         other  every other kind
 //	openinference.span.kind  llm    LLM, EMBEDDING
 //	                         agent  AGENT, CHAIN
 //	                         tool   TOOL, RETRIEVER, RERANKER
@@ -410,6 +413,7 @@ const (
 const (
 	attrGenAIOperation    = "gen_ai.operation.name"
 	attrOpenInferenceKind = "openinference.span.kind"
+	attrMastraSpanType    = "mastra.span.type"
 	attrTraceloopKind     = "traceloop.span.kind"
 	attrAIOperation       = "ai.operationId"
 

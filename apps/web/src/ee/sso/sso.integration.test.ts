@@ -29,7 +29,8 @@ import { CompanyAddress, CompanySignInRequired } from "@/server/sso/rules";
 import { companyOf, readCompanySignIn } from "@/server/sso/store";
 import { companySignInState } from "@/server/sso/view";
 import { setActiveWorkspace } from "@/server/workspaces";
-import { startCompanySignIn } from "./index";
+import { closeConfig, openConfig } from "./config";
+import { answerCallback, startCompanySignIn } from "./index";
 
 const TEST_DSN = process.env.OBSTACK_TEST_POSTGRES_DSN;
 const skip = TEST_DSN ? false : "OBSTACK_TEST_POSTGRES_DSN is unset — no Postgres to sign in to";
@@ -480,6 +481,28 @@ test("rule 6: the network reaches the callback of OpenID Connect and nothing els
   assert.equal(nobody.headers.get("location"), "/login?error=company-no-company");
 });
 
+test("Microsoft: the signed token alone is enough, and says nothing about a verified address", { skip }, async () => {
+  const { at, domain, orgId } = await company();
+  // What `discover` keeps for a tenant at Microsoft: no address to ask about people. The rest of
+  // the row is the test provider's, which signs its token in the tenant's name.
+  const issuer = "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0";
+  const [{ oidcConfig }] = await queryRows<{ oidcConfig: string }>(`SELECT "oidcConfig" FROM "ssoProvider" WHERE "providerId" = $1`, [orgId]);
+  const config = { ...JSON.parse(openConfig(oidcConfig) as string), issuer, userInfoEndpoint: undefined };
+  await queryRows(`UPDATE "ssoProvider" SET issuer = $2, "oidcConfig" = $3 WHERE "providerId" = $1`, [orgId, issuer, closeConfig(config)]);
+  at.broken = { idToken: { iss: issuer }, redirect: { from: "/userinfo", to: "http://127.0.0.1:1/" } };
+
+  at.person = { sub: "7", email: `mia@${domain}`, name: "Mia" };
+  const { page, userId } = await signIn(`mia@${domain}`);
+  assert.equal(page, "/app");
+  assert.equal(await roleIn(orgId, userId!), "member");
+  at.person = { sub: "8", email: `guest@${domain}` };
+  at.broken.idToken!.idp = "https://sts.windows.net/99999999-2222-3333-4444-555555555555/";
+  assert.equal((await signIn(`guest@${domain}`)).page, "/login?error=company-guest");
+  delete at.broken.idToken!.idp;
+  at.person = { sub: "9" };
+  assert.equal((await signIn(`nobody@${domain}`)).page, "/login?error=company-no-address");
+});
+
 test("rule 7: obstack asks only public addresses, and follows nobody to another", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
   const inside: string[] = [];
@@ -519,12 +542,18 @@ test("rule 7: obstack asks only public addresses, and follows nobody to another"
       assert.equal((await signIn(`mia@${domain}`)).page, "/login?error=company-provider-failed", from);
     }
     at.broken = {};
-    // An address that was public when it was saved, and is not any more.
+    // An address that was public when it was saved, and is not any more. The plugin would let the
+    // last one pass, and the way back must not even get to it.
+    let reached = 0;
+    const plugin = { api: getAuth().api, handler: async () => ((reached += 1), new Response(null, { status: 302 })) };
     for (const now of ["https://127.0.0.1/token", "https://localhost/token", "https://nobody.invalid/token"]) {
       await queryRows(`UPDATE "ssoProvider" SET "oidcConfig" = jsonb_set("oidcConfig"::jsonb, '{tokenEndpoint}', to_jsonb($2::text))::text WHERE "providerId" = $1`, [orgId, now]);
       const url = await sentTo(() => asRequest(new Browser(), () => login.signInWithCompany(form({ email: `mia@${domain}` }))));
       assert.equal(url, "/login?error=company-provider-failed", now);
+      const back = await answerCallback(plugin, orgId, new Request(`http://localhost:3000/api/auth/sso/callback/${orgId}?code=c&state=s`));
+      assert.equal(back.headers.get("location"), "/login?error=company-provider-failed", now);
     }
+    assert.equal(reached, 0);
     assert.deepEqual(inside, []);
   } finally {
     internal.close();

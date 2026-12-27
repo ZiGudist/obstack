@@ -200,6 +200,8 @@ import {
   LOG_TRACE,
   metricNames,
   PROMPT_TRACE,
+  sessionWords,
+  SHARED_SESSION,
   SLO_AVAILABILITY,
   SLO_AVAILABILITY_TARGET,
   SLO_AVAILABILITY_WINDOW,
@@ -3110,6 +3112,34 @@ try {
     );
   }
 
+  step("two strangers have a conversation with the same id, and each reads their own");
+  for (const [actor, label, other] of [
+    [alice, aliceLabel, bobLabel],
+    [bob, bobLabel, aliceLabel],
+  ]) {
+    const list = await pageFor(actor, "/app/sessions");
+    const [firstUser] = endUserIds(label);
+    check(
+      `/app/sessions of ${label} lists one session, with the user of their own, and nothing of ${other}'s`,
+      list.status === 200 &&
+        !list.html.includes("SAMPLE DATA") &&
+        list.html.includes("1 of 1 sessions") &&
+        list.html.includes(SHARED_SESSION) &&
+        list.html.includes(firstUser) &&
+        labelHits(list.html, other) === 0,
+      `HTTP ${list.status} · ${list.html.match(/\d+ of [\d,]+ sessions/)?.[0] ?? "no count"} · ` +
+        `user ${list.html.includes(firstUser)} · ${labelHits(list.html, other)}× ${other}`,
+    );
+    const one = await pageFor(actor, `/app/sessions/${encodeURIComponent(SHARED_SESSION)}`);
+    const missing = sessionWords(label).filter((words) => !one.html.includes(words));
+    const turns = new Set(idsIn(one.html)).size;
+    check(
+      `and its page has the two turns of ${label}: the question, the answer and the failure in their words, and none of ${other}'s`,
+      one.status === 200 && !one.html.includes("SAMPLE DATA") && turns === 2 && missing.length === 0 && labelHits(one.html, other) === 0,
+      `HTTP ${one.status} · ${turns} turns · missing: ${missing.join(" | ") || "none"} · ${labelHits(one.html, other)}× ${other}`,
+    );
+  }
+
   // ---------------------------------------------------- dashboards (S6.3)
   /**
    * PLACED HERE, and both halves of the placement are load-bearing. It is AFTER
@@ -4859,6 +4889,9 @@ try {
     "/app/services",
     `/app/services/${CHAIN_AGENT}`,
     "/app/users",
+    // The conversations of a workspace, and one of them.
+    "/app/sessions",
+    `/app/sessions/${encodeURIComponent(SHARED_SESSION)}`,
     "/app/issues",
     `/app/traces/diff?a=${PROMPT_TRACE}`,
     // S6.2 too, reclaimed in S7.4: the two surfaces the S6.2 arm asserted

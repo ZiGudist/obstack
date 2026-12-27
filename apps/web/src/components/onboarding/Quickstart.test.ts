@@ -15,6 +15,7 @@ import {
   snippetsFor,
   type ResolvedEndpoints,
 } from "./snippets";
+import { n8nTab } from "./n8n-tab";
 
 // run with: npm test --workspace apps/web
 //
@@ -146,6 +147,23 @@ test("both tabs say what happens to message text", () => {
     assert.ok(code.includes("# To keep them out of obstack, set up plain OpenTelemetry instead."));
   }
   assert.ok(typescript.includes("recordInputs: false and recordOutputs: false"));
+});
+
+test("the n8n tab has both ways of the card, with the key and the address in them", () => {
+  const { code } = n8nTab("ok_live_example", { http: "https://ingest.example.test", grpc: null });
+  assert.deepEqual(code?.split("\n").filter((line) => line && !line.startsWith("#")), [
+    "OTLP endpoint:  https://ingest.example.test",
+    "Header key:     authorization",
+    "Header value:   Bearer ok_live_example",
+    "      - N8N_OTEL_ENABLED=true",
+    "      - N8N_OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.example.test",
+    "      - N8N_OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer ok_live_example",
+  ]);
+  const grpcOnly = n8nTab("ok_live_example", { http: null, grpc: "https://ingest.example.test:4317" });
+  assert.equal(grpcOnly.code, null);
+  assert.ok(grpcOnly.absence?.includes("OBSTACK_PUBLIC_OTLP_HTTP_ENDPOINT"));
+  // The editor's runs are not sent, so a first try from there looks like a wrong key.
+  assert.ok(source.replace(/\s+/g, " ").includes("but not those that you start in the editor"));
 });
 
 // It is pasted into a shell, so it is read by one here: `curl` is a function that prints

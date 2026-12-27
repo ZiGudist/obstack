@@ -7,10 +7,10 @@ export const frontmatter = {
 # Connectors
 
 Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB,
-Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the
-rest of the catalog has a guide to follow, not yet tried with a live account.
+Kafka, GitHub Actions, Claude Code, OpenAI Codex, n8n and any OpenTelemetry source today;
+the rest of the catalog has a guide to follow, not yet tried with a live account.
 
-The catalog in the product holds 26 cards: **14 available** and **12 with a guide**.
+The catalog in the product holds 27 cards: **15 available** and **12 with a guide**.
 
 - **Available** means that we ran it with the real software and read the stored
   data back. The card has the steps to connect.
@@ -35,6 +35,7 @@ The catalog in the product holds 26 cards: **14 available** and **12 with a guid
 | [GitHub Actions](/docs/connectors/github-actions) | One step in your workflow records each deploy, so obstack can show it beside what changed after it. |
 | [Claude Code](/docs/connectors/claude-code) | You set a few variables, and obstack shows the model calls, tokens, cost, tool runs and errors of every session. |
 | [OpenAI Codex](/docs/connectors/codex) | You run one small OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its model, tokens, cost and tool calls. |
+| [n8n](/docs/guides/n8n) | You enter your address and key in an n8n that you host yourself, and every workflow run is a trace, with its nodes, its AI Agents and their failed tools. |
 
 More guides are for what runs on such a server: [the logs of its services, from the
 systemd journal](/docs/guides/systemd-journal), [what each Docker container

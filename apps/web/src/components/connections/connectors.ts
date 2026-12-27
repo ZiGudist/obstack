@@ -646,6 +646,37 @@ metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/metrics"
       },
     ],
   },
+  {
+    slug: "n8n",
+    name: "n8n",
+    category: "LLM & AI",
+    status: "available",
+    guide: "/docs/guides/n8n",
+    blurb: "Every workflow run as a trace: each node, the AI Agent's model calls with their cost, and its failed tools.",
+    mark: "N8",
+    markColor: "var(--color-llm)",
+    // The Quickstart's n8n tab has the first two, with the key in them (`onboarding/n8n-tab.ts`).
+    connectSteps: [
+      {
+        title: "Enter your address and key in n8n",
+        body: "For an n8n that you host yourself, from version 2.27. Open Settings → OpenTelemetry, turn it on, enter these values and save. Send test trace shows whether they are right. From then on, n8n sends every run of a published workflow, but not those that you start in the editor.",
+        snippet: `OTLP endpoint:  ${OTLP_HTTP_PLACEHOLDER}
+Header key:     authorization
+Header value:   Bearer ${API_KEY_PLACEHOLDER}`,
+      },
+      {
+        title: "Or add three lines to your Compose file",
+        body: "From version 2.19. They go under environment of the n8n service. Then start n8n again with docker compose up -d. If you set variables somewhere else, use the same names and values, without the dashes.",
+        snippet: `      - N8N_OTEL_ENABLED=true
+      - N8N_OTEL_EXPORTER_OTLP_ENDPOINT=${OTLP_HTTP_PLACEHOLDER}
+      - N8N_OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer ${API_KEY_PLACEHOLDER}`,
+      },
+      {
+        title: "Get told when a step fails",
+        body: "In Alerts, add a channel, then a new rule: trace, error_rate_pct, service n8n, 5m, > 0. It also fires when only a tool of an AI Agent failed and n8n calls the run a success.",
+      },
+    ],
+  },
 
   /* ---------- coming soon ---------- */
   // Each of these is built, tested and has a guide that a reader can follow

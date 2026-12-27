@@ -6,7 +6,7 @@ export const frontmatter = {
 
 # How to monitor n8n workflows and AI agents
 
-n8n can send a trace of every run by itself. Three settings point it at obstack, and each
+n8n can send a trace of every run by itself. You give it your address and key, and each
 run becomes one trace: the workflow, every node with its time and its error, and for an
 AI Agent the tools it called and its model calls with tokens and cost. You install nothing
 in n8n.
@@ -25,18 +25,37 @@ so it may change.
 
 ## 1. Turn it on in n8n
 
-With Docker Compose, add three variables to n8n:
+**From version 2.27, in n8n itself.** Sign in as the owner or an admin, open **Settings →
+OpenTelemetry** and turn it on. Enter your address as the **OTLP endpoint**, add one header
+under **Custom headers**, and save. You do not have to start n8n again.
+The quickstart in your workspace has a tab for n8n, with your address and key filled in.
+
+```text
+OTLP endpoint:  <the HTTP address of your ingest>
+Header key:     authorization
+Header value:   Bearer <your API key>
+```
+
+Then choose **Send test trace**. A few seconds later, **Traces** has one called
+`n8n.test_trace`. If the key is wrong, n8n says `Unauthorized`.
+
+**From version 2.19, with variables.** With Docker Compose, add three lines under
+`environment` of the n8n service, and start n8n again with `docker compose up -d`:
 
 ```yaml
 services:
   n8n:
     environment:
-      N8N_OTEL_ENABLED: "true"
-      N8N_OTEL_EXPORTER_OTLP_ENDPOINT: "<the HTTP address of your ingest>"
-      N8N_OTEL_EXPORTER_OTLP_HEADERS: "authorization=Bearer $OBSTACK_API_KEY"
+      - N8N_OTEL_ENABLED=true
+      - N8N_OTEL_EXPORTER_OTLP_ENDPOINT=<the HTTP address of your ingest>
+      - N8N_OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer $OBSTACK_API_KEY
 ```
 
-Then start n8n again. Three things to know:
+Compose takes `$OBSTACK_API_KEY` from the `.env` file beside it. If your file
+writes its variables as `NAME: "value"`, write these the same way: a list and a map do not
+mix. A variable wins over the same setting in n8n.
+
+Three things to know:
 
 - **The address has no path.** n8n adds `/v1/traces` to it.
 - **n8n ignores the usual OpenTelemetry variables**, those that start with `OTEL_`. Use its own
@@ -45,8 +64,8 @@ Then start n8n again. Three things to know:
   both, set `N8N_OTEL_TRACES_PRODUCTION_ONLY` to `false`.
 
 In queue mode, n8n wants the variables on the main instance and on every worker and webhook
-processor. From 2.27 on you can also enter all of this in n8n, under
-[Instance settings → OpenTelemetry](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/set-up-tracing).
+processor. What you enter in n8n itself reaches them by itself, says
+[n8n's page about it](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/set-up-tracing).
 
 ## 2. Read a run
 

@@ -270,6 +270,13 @@ const ANSWER = "the checkout deploy at 14:02 is the likeliest cause";
 export const endUserIds = (label) => [`${label}-user-1`, `${label}-user-2`];
 
 /**
+ * An attribute's NAME that one label's spans carry and the other's do not. The filter of
+ * Traces and the split of Costs offer such names, and what an app calls its attributes is
+ * its own words as much as their values are.
+ */
+export const labelledAttribute = (label) => `${label}.tenant_id`;
+
+/**
  * The chain's services, root first. Exported for the same reason: `/app/map`
  * draws one edge per hop between them, and `/app/services` lists all three.
  */
@@ -310,8 +317,8 @@ export const sessionWords = (label) => [
  */
 function endUserAttributes(i, label) {
   const [first, second] = endUserIds(label);
-  if (i % 5 === 2) return { "enduser.id": first };
-  if (i % 5 === 3) return { "enduser.id": second };
+  if (i % 5 === 2) return { "enduser.id": first, [labelledAttribute(label)]: "1" };
+  if (i % 5 === 3) return { "enduser.id": second, [labelledAttribute(label)]: "2" };
   return {};
 }
 

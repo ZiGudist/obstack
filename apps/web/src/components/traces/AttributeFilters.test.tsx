@@ -24,9 +24,20 @@ const elements = (node: ReactNode): ReactElement<Props>[] => {
 
 function rows(...filters: [string, string][]) {
   const asked: AttributeFilter[][] = [];
-  const seen = elements(AttributeFilters({ filters: filters.map(([key, value]) => ({ key, value })), onChange: (next) => asked.push(next) }));
+  let namesAsked = 0;
+  const seen = elements(
+    AttributeFilters({
+      filters: filters.map(([key, value]) => ({ key, value })),
+      names: ["user.id", "http.route"],
+      onAskNames: () => namesAsked++,
+      onChange: (next) => asked.push(next),
+    }),
+  );
   return {
     asked,
+    namesAsked: () => namesAsked,
+    lists: seen.filter((e) => e.type === "datalist").map((e) => e.props),
+    options: seen.filter((e) => e.type === "option").map((e) => e.props.value),
     inputs: seen.filter((e) => e.type === "input").map((e) => e.props),
     removes: seen.filter((e) => e.type === "button").map((e) => e.props),
     notes: seen.filter((e) => e.type === "p").map((e) => [e.props.children].flat().join("")),
@@ -47,6 +58,17 @@ test("each half of a row changes only itself, and the button takes the whole row
   assert.deepEqual(inputs.map((input) => input["aria-label"]), ["attribute", "value of user.id", "attribute", "value of session.id"]);
 });
 
+test("every name has the one list of names, asked for when a name gets the focus and not when a value does", () => {
+  const { lists, options, inputs, namesAsked } = rows(["user.id", "42"], ["", ""]);
+  assert.equal(lists.length, 1);
+  assert.deepEqual(options, ["user.id", "http.route"]);
+  assert.deepEqual(inputs.map((input) => input.list), [lists[0].id, undefined, lists[0].id, undefined]);
+  assert.equal(namesAsked(), 0);
+  (inputs[2].onFocus as () => void)();
+  assert.equal(namesAsked(), 1);
+  assert.equal(inputs[1].onFocus, undefined);
+});
+
 test("an attribute that is there twice says which one counts, and a new row is ready to type in", () => {
   const { inputs, notes } = rows(["user.id", "42"], ["user.id", "43"], ["", ""]);
   assert.equal(notes[0], "There is a filter for user.id already. Only the first one counts.");
@@ -55,7 +77,7 @@ test("an attribute that is there twice says which one counts, and a new row is r
 });
 
 test("no row and no words until there is a filter, and no sixth row", () => {
-  assert.equal(AttributeFilters({ filters: [], onChange: () => {} }), null);
+  assert.equal(AttributeFilters({ filters: [], names: [], onAskNames: () => {}, onChange: () => {} }), null);
   assert.ok(AddAttributeFilter({ count: MAX_ATTRIBUTE_FILTERS - 1, onAdd: () => {} }));
   assert.equal(AddAttributeFilter({ count: MAX_ATTRIBUTE_FILTERS, onAdd: () => {} }), null);
 });

@@ -196,6 +196,7 @@ import {
   endUserIds,
   errorSignatures,
   EVIDENCE_FREE_QUOTA,
+  labelledAttribute,
   LOG_BODY_TOKEN,
   LOG_TRACE,
   metricNames,
@@ -1739,6 +1740,13 @@ try {
       `${self.label}'s log lines are written in ${mine} and carry no ${theirs}${when}`,
       labelHits(logs.html, mine) >= 200 && labelHits(logs.html, theirs) === 0,
       `${labelHits(logs.html, mine)}× ${mine}, ${labelHits(logs.html, theirs)}× ${theirs}`,
+    );
+    // No page carries this list: the browser reads it when a field for a name is used.
+    const names = await pageFor(self, "/app/traces/attribute-names?range=24h");
+    check(
+      `the attribute names on offer to ${self.label} have ${labelledAttribute(mine)} among the first and no ${theirs}${when}`,
+      names.status === 200 && JSON.parse(names.html).slice(0, 5).includes(labelledAttribute(mine)) && labelHits(names.html, theirs) === 0,
+      `HTTP ${names.status} ${names.html.slice(0, 200)}`,
     );
     // The product's own search, pointed at the other tenant's vocabulary. The
     // positive control is the same search for the actor's OWN label, which must
@@ -4971,6 +4979,14 @@ try {
     "/app/onboarding/status with no session is a bare 401 — no redirect, no body (D203/D216)",
     pollUnauthed.status === 401 && pollBody === "",
     `HTTP ${pollUnauthed.status} ${pollUnauthed.headers.get("location") ?? ""} ${pollBody.slice(0, 80)}`,
+  );
+  // The other read that a page's own script makes and no page shows: the names of a workspace's attributes.
+  const namesUnauthed = await fetch(`${BASE}/app/traces/attribute-names?range=24h`, { redirect: "manual" });
+  const namesBody = await namesUnauthed.text();
+  check(
+    "/app/traces/attribute-names with no session is a bare 401 too",
+    namesUnauthed.status === 401 && namesBody === "",
+    `HTTP ${namesUnauthed.status} ${namesUnauthed.headers.get("location") ?? ""} ${namesBody.slice(0, 80)}`,
   );
 
   step("the server log: clean everywhere, with exactly one named exception (D132)");

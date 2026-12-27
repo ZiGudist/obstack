@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Form from "next/form";
 import Link from "next/link";
+import { AttributeNameInput } from "@/components/ui/AttributeNames";
 import {
   COSTS_GROUP_CAP,
   DEFAULT_COSTS_ATTRIBUTE,
@@ -48,11 +49,13 @@ export function CostByAttribute({
         </h2>
         <Form action="/app/costs" scroll={false} className="flex w-full items-center gap-2 sm:w-auto">
           <input type="hidden" name="range" value={range} />
-          <input
+          <AttributeNameInput
             // An input keeps what was typed over a change of the address, such as "back".
             key={attribute}
+            range={range}
             name="by"
-            defaultValue={attribute}
+            // Empty on the default, which the heading names: only in an empty field does a browser offer every name.
+            defaultValue={attribute === DEFAULT_COSTS_ATTRIBUTE ? "" : attribute}
             aria-label="attribute to split the cost by"
             placeholder="such as customer.id"
             maxLength={MAX_FILTER_KEY_CHARS}

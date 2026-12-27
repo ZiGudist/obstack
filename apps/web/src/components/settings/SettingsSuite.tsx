@@ -1461,19 +1461,19 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
   // Billing & usage — opening on General would hide the outcome of a payment
   // behind a click.
   const router = useRouter();
-  // A payment that did not work out is answered on the same tab.
-  const [tab, setTab] = useState<Tab>(
-    live?.billing.upgraded || live?.billingError || live?.billingAsked ? "Billing & usage" : "General",
-  );
-  // The banner's link leads here too, and Settings may be open on another tab already.
   const isAsked = live?.billingAsked ?? false;
-  const [wasAsked, setWasAsked] = useState(isAsked);
-  if (isAsked !== wasAsked) {
-    setWasAsked(isAsked);
-    if (isAsked) setTab("Billing & usage");
-  }
+  // One object and not two states: pressing the tab that is already open would leave an
+  // update behind in React's queue, which undoes one made while drawing.
+  const [view, setView] = useState<{ tab: Tab; wasAsked: boolean }>({
+    // A payment that did not work out is answered on the same tab.
+    tab: live?.billing.upgraded || live?.billingError || isAsked ? "Billing & usage" : "General",
+    wasAsked: isAsked,
+  });
+  // The banner's link asks for it too, and Settings may be open on another tab already.
+  if (isAsked !== view.wasAsked) setView({ tab: isAsked ? "Billing & usage" : view.tab, wasAsked: isAsked });
+  const { tab } = view;
   const show = (next: Tab) => {
-    setTab(next);
+    setView({ tab: next, wasAsked: view.wasAsked });
     // It opened Billing & usage, and says so there for as long as the reader stays.
     if (next !== "Billing & usage") forgetOpener(router, "upgraded", "tab");
   };

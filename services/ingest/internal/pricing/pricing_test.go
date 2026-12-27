@@ -786,6 +786,13 @@ func TestDefaultTableLongPromptPrices(t *testing.T) {
 			t.Errorf("Lookup(%q) = %+v (found %v), want %q with a price for long prompts", model, got, ok, match)
 		}
 	}
+
+	// Names that begin like one of those and that the provider gives no such price.
+	for _, model := range []string{"gpt-5.6-cyber", "gpt-5.5-cyber-preview", "gpt-5.4-mini", "gpt-5.4-nano"} {
+		if got, ok := Default.Lookup(model); !ok || got.LongPrompt != nil {
+			t.Errorf("Lookup(%q) = %+v (found %v), want a row with one price", model, got, ok)
+		}
+	}
 }
 
 // What a call costs around each provider's limit. All of its tokens pay the second

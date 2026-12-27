@@ -1,11 +1,13 @@
 package mapping_test
 
 import (
+	"maps"
 	"math"
 	"os"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -681,5 +683,63 @@ func TestAPointWithoutATimeIsRejected(t *testing.T) {
 	rows, rejected := mapping.MetricRows(workspaceID, md, mapping.NewSeriesCache(100))
 	if len(rows) != 0 || !strings.Contains(rejected.Message(), "1970-01-01T00:00:00Z") {
 		t.Errorf("%d rows and %q, want none, and the time it reads as", len(rows), rejected.Message())
+	}
+}
+
+func recordException(span ptrace.Span, attributes map[string]any) {
+	event := span.Events().AppendEmpty()
+	event.SetName("exception")
+	_ = event.Attributes().FromRaw(attributes)
+}
+
+func TestTheRecordedErrorOfASpanIsKept(t *testing.T) {
+	const stack = "Traceback (most recent call last):\n  File \"/app/pay.py\", line 12, in pay\n    total = price * n\nTypeError: no price"
+	td, span := newSpan(t)
+	span.Status().SetCode(ptrace.StatusCodeError)
+	span.Attributes().PutStr("exception.type", "app.PaymentError")
+	recordException(span, map[string]any{"exception.type": "TimeoutError", "exception.message": "tried again"})
+	recordException(span, map[string]any{"exception.type": "TypeError", "exception.message": "no price", "exception.stacktrace": stack, "exception.escaped": true})
+	span.Events().AppendEmpty().SetName("retry")
+
+	row := onlyRow(t, td)
+	want := map[string]string{"exception.type": "app.PaymentError", "exception.message": "no price", "exception.stacktrace": stack}
+	if !maps.Equal(row.Attributes, want) {
+		t.Errorf("attributes = %v, want the last recorded error, and the type that the app itself wrote", row.Attributes)
+	}
+	if got, want := row.StatusMessage, "app.PaymentError: no price"; got != want {
+		t.Errorf("status message = %q, want %q", got, want)
+	}
+}
+
+func TestTheStatusMessageComesFromTheErrorOnlyWhereThereIsNone(t *testing.T) {
+	for _, tt := range []struct {
+		name, said, kind, message, want string
+		status                          ptrace.StatusCode
+	}{
+		{"its own message stays", "card declined", "TypeError", "no price", "card declined", ptrace.StatusCodeError},
+		{"the type is not said twice", "", "TypeError", "TypeError: no price", "TypeError: no price", ptrace.StatusCodeError},
+		{"a type alone", "", "KeyError", "", "KeyError", ptrace.StatusCodeError},
+		{"a message alone", "", "", "no price", "no price", ptrace.StatusCodeError},
+		{"an error that was caught is no failure", "", "TypeError", "no price", "", ptrace.StatusCodeUnset},
+		{"no error at all", "", "", "", "", ptrace.StatusCodeError},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			td, span := newSpan(t)
+			span.Status().SetCode(tt.status)
+			span.Status().SetMessage(tt.said)
+			recordException(span, map[string]any{"exception.type": tt.kind, "exception.message": tt.message})
+			if got := onlyRow(t, td).StatusMessage; got != tt.want {
+				t.Errorf("status message = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestALongStackTraceKeepsBothEnds(t *testing.T) {
+	td, span := newSpan(t)
+	recordException(span, map[string]any{"exception.stacktrace": "first line\n" + strings.Repeat("é", 40_000) + "\nlast line"})
+	got := onlyRow(t, td).Attributes["exception.stacktrace"]
+	if n := utf8.RuneCountInString(got); n > 16_050 || !strings.HasPrefix(got, "first line\n") || !strings.HasSuffix(got, "\nlast line") || !utf8.ValidString(got) {
+		t.Errorf("%d characters, from %.12q to %q", n, got, got[len(got)-12:])
 	}
 }

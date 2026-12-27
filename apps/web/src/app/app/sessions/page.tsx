@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { NothingYetPage } from "@/components/onboarding/NothingYet";
+import { NothingYet } from "@/components/onboarding/NothingYet";
 import { SessionsMock } from "@/components/sessions/SessionsMock";
 import { Reading, SessionsFrame, SessionsList } from "@/components/sessions/SessionsView";
 import { parseSessionsUrl, sessionsHref, type SessionsFilter } from "@/lib/sessions-types";
@@ -30,7 +30,6 @@ export default async function SessionsPage({ searchParams }: Props) {
 
   const signedIn = await getSessionContext();
   if (!signedIn) redirect("/login");
-  if (await nothingHasArrived(signedIn.workspaceId, queryRows)) return <NothingYetPage title="Sessions" />;
 
   const filter = parseSessionsUrl(await searchParams);
   return (
@@ -47,5 +46,12 @@ async function Rows({ workspaceId, filter }: { workspaceId: string; filter: Sess
     console.error("[sessions] the list could not be read", error);
     return "failed" as const;
   });
+  // Asked only of an empty list, as on the other pages: what arrived is on the page before
+  // the key it came with says so.
+  const { session, user, errors } = filter;
+  const everything = session === "" && user === "" && !errors;
+  if (everything && result !== null && result !== "failed" && result.total === 0 && (await nothingHasArrived(workspaceId, queryRows))) {
+    return <NothingYet />;
+  }
   return <SessionsList result={result} filter={filter} nowMs={referenceNowMs()} />;
 }

@@ -23,6 +23,12 @@ test("the demo's branch comes before any read, and a live page is for who is sig
   }
 });
 
+test("a list with sessions in it never says that nothing has arrived", () => {
+  const [asked, read] = ["await nothingHasArrived(", "querySessions(forWorkspace("].map((part) => LIST.indexOf(part));
+  assert.ok(read > 0 && read < asked, "whether anything arrived is asked before the list is read");
+  assert.match(LIST, /result\.total === 0 && \(await nothingHasArrived\(/);
+});
+
 test("no part of a page waits for a slower one, or fails with it", () => {
   assert.match(LIST, /<Suspense key=\{sessionsHref\(filter\)\} fallback=\{<Reading \/>\}>\s*<Rows /);
   assert.match(LIST, /await unlessLate\(querySessions\([^;]*\)\)\.catch\(/);

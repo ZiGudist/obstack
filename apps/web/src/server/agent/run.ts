@@ -1,6 +1,6 @@
 import "server-only";
 import { checkLinks, panelLinks, type AgentEvent, type AgentPanel, type AgentProposal, type AgentProposalInput, type AgentStep } from "@/lib/agent-types";
-import { AgentModelError, type AgentModel, type ModelBlock, type ModelMessage, type ModelReply } from "./model";
+import { AgentModelError, type AgentModel, type ModelBlock, type ModelMessage, type ModelReply, type ModelUse } from "./model";
 import { AGENT_SYSTEM } from "./prompt";
 import { AGENT_TOOLS, describeStep, runTool, type AgentContext, type ToolOutcome } from "./tools";
 
@@ -30,6 +30,8 @@ export interface TurnRecord {
   panels: AgentPanel[];
   /** The messages this turn added. Empty unless it was answered. */
   transcript: ModelMessage[];
+  /** All its rounds together, also when the last one failed. Absent when no model answered. */
+  used?: ModelUse;
 }
 
 /**
@@ -59,6 +61,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
         yield { type: "delta", text: next.value };
       }
       added.push({ role: "assistant", content: reply.content });
+      record.used = together(record.used, reply.used);
 
       if (reply.stopReason !== "tool_use") {
         const answered = reply.stopReason === "end_turn" && written.trim() !== "";
@@ -118,6 +121,18 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
   }
   for (const step of record.steps) if (step.state === "running") step.state = "refused";
   return record;
+}
+
+/** The model is the one that answered last: a round that was declined can have gone to another. */
+function together(before: ModelUse | undefined, now: ModelUse | undefined): ModelUse | undefined {
+  if (!before || !now) return now ?? before;
+  return {
+    model: now.model,
+    input: before.input + now.input,
+    cacheWrite: before.cacheWrite + now.cacheWrite,
+    cacheRead: before.cacheRead + now.cacheRead,
+    output: before.output + now.output,
+  };
 }
 
 function endedEarly(reason: string | null): string {

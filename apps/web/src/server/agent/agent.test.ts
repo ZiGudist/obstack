@@ -11,7 +11,7 @@ import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
-import type { AgentModel, ModelBlock, ModelRequest } from "./model";
+import type { AgentModel, ModelReply, ModelRequest } from "./model";
 import { agentMode, getAgentModel, workspacesWithAgent } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
 import { alertQuestion } from "./prompt";
@@ -52,7 +52,7 @@ const ctx = {
 } as unknown as AgentContext;
 
 /** A model that answers from a list, and remembers what it was asked. */
-function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): AgentModel & { asked: ModelRequest[] } {
+function scripted(...replies: ModelReply[]): AgentModel & { asked: ModelRequest[] } {
   const asked: ModelRequest[] = [];
   return {
     mode: "fake", asked, available: () => true,
@@ -462,7 +462,7 @@ test("a scripted answer says no AI model wrote it", async () => {
 });
 
 /** Answers like the Messages API and keeps the request. */
-function stubApi(status = 200) {
+function stubApi(status = 200, usage: Record<string, unknown> = {}) {
   const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const events = [
     { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
@@ -472,7 +472,7 @@ function stubApi(status = 200) {
     { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu", name: "get_trace", input: {} } },
     { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: `{"id":"${TRACE_ID}"}` } },
     { type: "content_block_stop", index: 1 },
-    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5, ...usage } },
     { type: "message_stop" },
   ];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -511,6 +511,26 @@ test("Anthropic gets Opus 5.6 with caching and the refusal retry, and its reply 
   assert.deepEqual(body.output_config, { effort: "medium" });
   assert.ok((body.tools as { eager_input_streaming?: boolean }[]).every((tool) => tool.eager_input_streaming === true));
   for (const banned of ["thinking", "temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
+});
+
+test("what an answer used is what the provider counted, over every attempt, and a strange count is none", async () => {
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "test-value";
+  stubApi(200, { input_tokens: 40, cache_creation_input_tokens: 300, cache_read_input_tokens: 2000 });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 40, cacheWrite: 300, cacheRead: 2000, output: 5 });
+  const attempt = { input_tokens: 10, cache_creation_input_tokens: 1, cache_read_input_tokens: 2, output_tokens: 3 };
+  stubApi(200, { input_tokens: 10, iterations: [{ type: "message", ...attempt }, { type: "fallback_message", ...attempt, output_tokens: 7 }] });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 20, cacheWrite: 2, cacheRead: 4, output: 10 });
+  stubApi(200, { input_tokens: "many", cache_read_input_tokens: -1, output_tokens: 1.5 });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
+});
+
+test("a turn adds up its rounds, and keeps them when the last one fails", async () => {
+  const used = (model: string, n: number) => ({ used: { model, input: n, cacheWrite: 10 * n, cacheRead: 100 * n, output: 1000 * n } });
+  const both = used("m2", 3);
+  assert.deepEqual((await run(scripted({ ...use("query_traces", {}), ...used("m1", 1) }, { ...say("done"), ...used("m2", 2) }))).record.used, both.used);
+  assert.deepEqual((await run(scripted({ ...use("query_traces", {}), ...used("m1", 1) }, { ...say("half", "max_tokens"), ...used("m2", 2) }))).record.used, both.used);
+  assert.equal((await run(scripted(say("done")))).record.used, undefined);
 });
 
 test("a self-hosted endpoint gets its own model and none of Anthropic's extras", async () => {

@@ -84,8 +84,12 @@ export async function beginTurn(
 }
 
 export async function finishTurn(workspaceId: string, turnId: string, record: TurnRecord, query: QueryRows): Promise<void> {
+  const { used } = record;
+  // An endpoint of somebody's own can report anything, and an answer is not lost over a number.
+  const tokens = (count: number | undefined) => (count === undefined ? null : Math.min(count, 2 ** 31 - 1));
   await query(
-    `UPDATE agent_turns SET outcome = $3, answer = $4, steps = $5, panels = $6, transcript = $7, finished_at = now()
+    `UPDATE agent_turns SET outcome = $3, answer = $4, steps = $5, panels = $6, transcript = $7, finished_at = now(),
+            model = $8, input_tokens = $9, cache_write_tokens = $10, cache_read_tokens = $11, output_tokens = $12
       WHERE id = $1 AND workspace_id = $2`,
     [
       turnId,
@@ -95,6 +99,11 @@ export async function finishTurn(workspaceId: string, turnId: string, record: Tu
       JSON.stringify(record.steps),
       JSON.stringify(record.panels),
       JSON.stringify(record.transcript),
+      used?.model.replaceAll("\0", "").toWellFormed().slice(0, 200) ?? null,
+      tokens(used?.input),
+      tokens(used?.cacheWrite),
+      tokens(used?.cacheRead),
+      tokens(used?.output),
     ],
   );
 }

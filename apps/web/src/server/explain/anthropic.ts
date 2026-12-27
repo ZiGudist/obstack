@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { AgentModelError, type AgentModel, type ModelBlock } from "@/server/agent/model";
+import { AgentModelError, type AgentModel, type ModelBlock, type ModelUse } from "@/server/agent/model";
 import type { ExplainRefusal } from "./contract";
 import { ExplainFormatError, type ExplainProvider } from "./types";
 
@@ -177,12 +177,33 @@ export function createAnthropicAgent(): AgentModel {
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield event.delta.text;
         }
         const message = await stream.finalMessage();
-        return { stopReason: message.stop_reason, content: message.content as unknown as ModelBlock[] };
+        return { stopReason: message.stop_reason, content: message.content as unknown as ModelBlock[], used: countsOf(message) };
       } catch (error) {
         if (signal.aborted) throw error;
         throw new AgentModelError(describeFailure(error));
       }
     },
+  };
+}
+
+/** The four counts of one attempt. An endpoint of somebody's own may leave some out, or write anything. */
+interface Counts {
+  input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+/** When a safety check declined and another model answered, `usage` has the answer alone and `iterations` every attempt. */
+function countsOf({ model, usage }: { model?: string; usage?: Counts & { iterations?: Counts[] | null } }): ModelUse {
+  const attempts = usage?.iterations?.length ? usage.iterations : [usage ?? {}];
+  const sum = (field: keyof Counts) => attempts.reduce((total, { [field]: count }) => total + (typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0), 0);
+  return {
+    model: String(model ?? ""),
+    input: sum("input_tokens"),
+    cacheWrite: sum("cache_creation_input_tokens"),
+    cacheRead: sum("cache_read_input_tokens"),
+    output: sum("output_tokens"),
   };
 }
 

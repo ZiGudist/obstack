@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "Guides for LangChain, LlamaIndex, the OpenAI Agents SDK and CrewAI",
+};
+
+Four new guides show how to trace a Python AI framework with OpenTelemetry: LangChain and LangGraph, LlamaIndex, the OpenAI Agents SDK, and CrewAI. Each has the whole setup, the trace that one run gives, what it costs in events, how to keep prompts and answers out, and the limits. We ran the code in them against obstack, with a test server in place of OpenAI. Two spans no longer count as model calls, because no model runs in them: the step in which a LlamaIndex agent puts its request together, and CrewAI's question to OpenAI how many tokens a tool's result has. Tokens and cost were right before and stay the same.

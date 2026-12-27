@@ -57,7 +57,7 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 
 	attrs := span.Attributes()
 	layer := classify(attrs)
-	if layer == LayerLLM && isGatewayAttempt(res.service, span.Name(), attrs) {
+	if layer == LayerLLM && (isGatewayAttempt(res.service, span.Name(), attrs) || runsNoModel(scope, span.Name())) {
 		layer = LayerOther
 	}
 

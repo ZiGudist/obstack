@@ -1,0 +1,215 @@
+export const frontmatter = {
+  title: "CrewAI",
+  searchTitle: "CrewAI tracing with OpenTelemetry",
+  description: "Trace CrewAI crews with OpenTelemetry: the two libraries you need in Python, what one run looks like, tokens and cost, and the limits.",
+};
+
+# CrewAI
+
+A CrewAI crew can send an OpenTelemetry trace of every run, with its agents, its tool
+calls and its model calls. You need two small OpenInference libraries: one for the crew,
+and one for the model calls.
+
+Checked with Python 3.13, CrewAI 1.15.55,
+`openinference-instrumentation-crewai` 1.1.34 and
+`openinference-instrumentation-openai` 0.1.81, against a test server that answers like
+OpenAI's API. This CrewAI version does not run on Python 3.14.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `crewai`:
+
+   ```text
+   openinference-instrumentation-crewai
+   openinference-instrumentation-openai
+   opentelemetry-sdk
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-crew"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from openinference.instrumentation.crewai import CrewAIInstrumentor
+   from openinference.instrumentation.openai import OpenAIInstrumentor
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+
+   CrewAIInstrumentor().instrument()
+   OpenAIInstrumentor().instrument()
+   ```
+
+4. Import it at the top of the file that starts your app:
+
+   ```python
+   import tracing
+
+   from crewai import Agent, Crew, Task
+   from crewai.tools import tool
+
+
+   @tool("order_status")
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   support = Agent(
+       role="Support agent",
+       goal="Answer questions about orders",
+       backstory="You work for a small shop.",
+       llm="openai/gpt-5.4-mini",
+       tools=[order_status],
+   )
+   answer = Task(
+       description="Where is my order {order_id}?",
+       expected_output="One sentence",
+       agent=support,
+   )
+   crew = Crew(name="support_crew", agents=[support], tasks=[answer])
+   print(crew.kickoff(inputs={"order_id": "A-1001"}))
+   ```
+
+**Do not leave out `OpenAIInstrumentor`.** The CrewAI library alone sends no model calls,
+so there are no tokens and no cost.
+
+**Give the crew a `name`.** Without one, each run is called `Crew_` and a random id, so
+every run has another name in obstack.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+support_crew.kickoff               agent
+└─ Support agent._execute_core     agent
+   ├─ ChatCompletion               llm
+   ├─ order_status.run             tool
+   ├─ InputTokenCountResponse      other
+   └─ ChatCompletion               llm
+```
+
+Each `ChatCompletion` is one model call, with the model, tokens, cost, prompt and answer.
+The first one asks for the tool, and the second one writes the answer. After a tool,
+CrewAI asks OpenAI how many tokens the result has. That is `InputTokenCountResponse`. It
+runs no model, so obstack does not count it as a call. In a crew with more agents, each
+one has its own line under the crew.
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it. Checked with FastAPI.
+- **A tool that fails** is an error with its message. CrewAI gives the error to the model
+  and goes on, so the run itself is not an error.
+- **A model call that fails** makes the agent and the crew errors too. CrewAI starts the
+  agent's task three times, so you see three model calls with an error and no tokens.
+  Inside each one the OpenAI client also tries three times, and the trace does not show
+  that.
+- **Streamed answers** have their tokens too.
+
+## Prompts and answers
+
+They are sent by default, and so is what goes into your tools and comes out. To keep most
+of it out of obstack, replace the last two lines of `tracing.py`:
+
+```python
+from openinference.instrumentation import TraceConfig
+
+config = TraceConfig(
+    hide_inputs=True,
+    hide_outputs=True,
+    hide_llm_invocation_parameters=True,
+)
+CrewAIInstrumentor().instrument(config=config)
+OpenAIInstrumentor().instrument(config=config)
+```
+
+obstack then shows `__REDACTED__` in their place. **Some text still arrives,** on the
+span of the crew: the `inputs` you give to `kickoff`, the goal and backstory of each
+agent, and the description of each task. The library has no setting for these. The text
+of an error arrives too.
+
+## CrewAI's own telemetry
+
+CrewAI also sends usage data to its own server, `telemetry.crewai.com`. That has nothing
+to do with obstack. To turn it off and keep your traces:
+
+```sh
+export CREWAI_DISABLE_TELEMETRY=true
+```
+
+Do not use `OTEL_SDK_DISABLED` for this. It turns off your traces to obstack too.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 6 events. An answer without a tool is 3, and each further round with a
+tool adds 3.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them when you have turned CrewAI's telemetry off. With it on, CrewAI ends the program
+in order, and they are sent. To be sure, send them yourself at the end of a job:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Use one source
+
+A gateway that sends its own traces, such as [LiteLLM](/docs/gateways/litellm) or
+[OpenRouter](/docs/gateways/openrouter), sends each model call a second time, and tokens
+and cost are doubled. Keep one of them.
+
+The CrewAI library has a second way to work, `use_event_listener=True`, which sends the
+model calls itself. With `OpenAIInstrumentor` next to it, each call arrived twice.
+
+## Limits
+
+- **Only OpenAI models were tried.** `OpenAIInstrumentor` sees calls made with OpenAI's
+  Python client. A crew that calls another provider needs the library for that
+  provider's client, which has not been tested.
+- **A failed model call names no model.** Its attributes hold the whole request, with
+  the model in it, unless you hide the prompts.
+- CrewAI Flows have not been tested.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [LangChain and LangGraph](/docs/frameworks/langchain),
+  [LlamaIndex](/docs/frameworks/llamaindex) and the
+  [OpenAI Agents SDK](/docs/frameworks/openai-agents)

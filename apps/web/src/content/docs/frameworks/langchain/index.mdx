@@ -1,0 +1,174 @@
+export const frontmatter = {
+  title: "LangChain and LangGraph",
+  searchTitle: "LangChain and LangGraph tracing with OpenTelemetry",
+  description: "Trace LangChain agents and LangGraph graphs with OpenTelemetry: the setup in Python, what one run looks like, tokens and cost, and the limits.",
+};
+
+# LangChain and LangGraph
+
+A LangChain agent can send an OpenTelemetry trace of every run, with its steps, its
+tool calls and its model calls. A small library, OpenInference, makes the spans. A
+LangChain agent is a LangGraph graph, so one setup covers both.
+
+Checked with Python 3.13, LangChain 1.7.1, LangGraph 1.3.6 and
+`openinference-instrumentation-langchain` 0.1.94, against a test server that answers
+like OpenAI's API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `langchain` and `langchain-openai`:
+
+   ```text
+   openinference-instrumentation-langchain
+   opentelemetry-sdk
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from openinference.instrumentation.langchain import LangChainInstrumentor
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+
+   LangChainInstrumentor().instrument()
+   ```
+
+4. Import it at the top of the file that starts your app:
+
+   ```python
+   import tracing
+
+   from langchain.agents import create_agent
+
+
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   agent = create_agent(
+       "openai:gpt-5.4-mini", tools=[order_status], name="support_agent"
+   )
+   answer = agent.invoke({"messages": [("user", "Where is my order A-1001?")]})
+   print(answer["messages"][-1].content)
+   ```
+
+A graph that you build yourself with `StateGraph` needs nothing more.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+support_agent           agent
+├─ model                agent
+│  └─ ChatOpenAI        llm
+├─ tools                agent
+│  └─ order_status      tool
+└─ model                agent
+   └─ ChatOpenAI        llm
+```
+
+Each `ChatOpenAI` is one model call, with the model, tokens, cost, prompt and answer.
+The first one asks for the tool, and the second one writes the answer. Without
+`name`, the first line is called `LangGraph`.
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it. Checked with FastAPI.
+- **A tool that fails** is an error, with its message and the Python traceback.
+  LangChain stops the run there, so the lines above it are errors too.
+- **A model call that fails** is one model call with an error and no tokens. The
+  OpenAI client tries three times before it gives up, and the trace does not show
+  each try.
+- **Streamed answers** have their tokens too.
+
+## Prompts and answers
+
+They are sent by default, and so is what goes into your tools and comes out. To keep all
+of it out of obstack, replace the last line of `tracing.py`:
+
+```python
+from openinference.instrumentation import TraceConfig
+
+LangChainInstrumentor().instrument(
+    config=TraceConfig(hide_inputs=True, hide_outputs=True)
+)
+```
+
+obstack then shows `__REDACTED__` in their place. The names and descriptions of your
+tools still arrive. The text of an error does too: a tool that raises
+`no order B-2002` sends that line.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 7 events. An answer without a tool is 3, and each further round with a
+tool adds 4.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them. At the end of a job, send them yourself:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Use one source
+
+Turn on one instrumentation for your model calls. With OpenInference's OpenAI
+instrumentation next to this one, each call arrived twice, and tokens and cost were
+doubled. The same goes for a gateway that sends its own traces, such as
+[LiteLLM](/docs/gateways/litellm) or [OpenRouter](/docs/gateways/openrouter).
+
+## Limits
+
+- **A stream through another address has no tokens.** When you give `ChatOpenAI` a
+  `base_url`, for a gateway or a model of your own, LangChain does not ask for the
+  token counts of a stream. Add `stream_usage=True` to `ChatOpenAI`.
+- Only OpenAI models were tried, through Chat Completions and the Responses API.
+- LangChain for JavaScript has not been tested.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [LlamaIndex](/docs/frameworks/llamaindex), the
+  [OpenAI Agents SDK](/docs/frameworks/openai-agents) and
+  [CrewAI](/docs/frameworks/crewai)

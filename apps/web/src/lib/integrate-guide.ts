@@ -323,8 +323,9 @@ Use the OpenTelemetry SDK of the language with its OTLP **HTTP** exporter and th
 settings. Look up in its documentation: the instrumentation for the web framework, one
 for the model library, whether it records message text, and how it flushes. obstack
 reads the GenAI semantic conventions, OpenInference, OpenLLMetry and the AI SDK's own
-names. The attributes it needs are at ${site}/docs/sdks/bring-your-own-otel. Model
-gateways such as OpenRouter and LiteLLM have guides of their own, listed at ${site}/docs.
+names. The attributes it needs are at ${site}/docs/sdks/bring-your-own-otel. LangChain,
+LlamaIndex, the OpenAI Agents SDK and CrewAI in Python have guides of their own, as have
+model gateways such as OpenRouter and LiteLLM. They are listed at ${site}/docs.
 
 ## Step 4: Hand over the key
 

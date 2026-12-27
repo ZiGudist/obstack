@@ -48,7 +48,7 @@ const tour = [
     label: "Connections",
     // D325 class 4, the same sentence the connections wall carries: 14 of
     // the 26 connectors are available and the catalog says so on its face.
-    blurb: "Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account.",
+    blurb: "Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex, n8n and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account.",
     src: {
       dark: "/shots/connections.png",
       light: "/shots/connections-light.png",

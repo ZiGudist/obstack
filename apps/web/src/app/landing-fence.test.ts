@@ -952,9 +952,9 @@ test("(d) the breadth sentence names exactly the connectors that are available",
   const available = rows.filter((r) => r.status === "available");
   const comingSoon = rows.filter((r) => r.status === "coming-soon");
 
-  // The catalog, as `connectors.test.ts` also pins it: fourteen of twenty-six.
-  assert.equal(rows.length, 26, "the connector catalog changed size");
-  assert.equal(available.length, 14, "the number of available connectors changed — the breadth sentence must follow");
+  // The catalog, as `connectors.test.ts` also pins it: fifteen of twenty-seven.
+  assert.equal(rows.length, 27, "the connector catalog changed size");
+  assert.equal(available.length, 15, "the number of available connectors changed — the breadth sentence must follow");
   assert.equal(comingSoon.length, 12);
 
   // The sentence, wherever it is written. It is one string used twice — the

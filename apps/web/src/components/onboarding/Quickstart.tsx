@@ -8,6 +8,7 @@ import { DemoSignUp } from "@/components/demo/DemoSignUp";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { AgentPrompt } from "./AgentPrompt";
+import { n8nTab } from "./n8n-tab";
 import { snippetsFor, type ResolvedEndpoints } from "./snippets";
 import type { OnboardingStatus } from "@/server/onboarding";
 
@@ -107,7 +108,8 @@ export function Quickstart(props: QuickstartProps) {
     };
   }, [isLive, linked]);
 
-  const tabs = snippetsFor(token ?? API_KEY_PLACEHOLDER, endpoints);
+  const [python, typescript, ...others] = snippetsFor(token ?? API_KEY_PLACEHOLDER, endpoints);
+  const tabs = [python, typescript, n8nTab(token ?? API_KEY_PLACEHOLDER, endpoints), ...others];
   const active = tabs.find((t) => t.id === tab)!;
 
   const issue = (formData: FormData) =>
@@ -231,7 +233,21 @@ export function Quickstart(props: QuickstartProps) {
         )}
       </div>
 
-      {/* What the two SDKs cover: `Quickstart.test.ts` holds the versions to the packages. */}
+      {tab === "n8n" ? (
+        <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
+          For an n8n that you host yourself. It sends the runs of published workflows, but not those that you
+          start in the editor. <span className="text-mid">Send test trace</span>, in the same settings, shows
+          whether the address and the key are right.{" "}
+          <Link
+            href="/app/docs/guides/n8n"
+            className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
+          >
+            Read the n8n guide
+          </Link>
+          , also for the alert when an agent&apos;s tool fails.
+        </p>
+      ) : (
+      /* What the two SDKs cover: `Quickstart.test.ts` holds the versions to the packages. */
       <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
         The{" "}
         <Link
@@ -258,6 +274,7 @@ export function Quickstart(props: QuickstartProps) {
         </Link>
         .
       </p>
+      )}
 
       <p className="mt-3 text-[12.5px] text-faint">
         Shipping on Docker or Kubernetes? Add the{" "}

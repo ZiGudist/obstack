@@ -373,7 +373,7 @@ export default function Landing() {
             <h2 className="pressure">If it speaks OTel, it plugs in today.</h2>
             <p className="ground-lead">
               {
-                "Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account."
+                "Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex, n8n and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account."
               }
             </p>
             <ul className="connector-list">

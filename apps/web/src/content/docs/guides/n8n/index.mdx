@@ -84,9 +84,6 @@ write runs into its time limit. If the agent hears of it, it may tell the custom
 all went well: that is up to the model. In n8n the run is a success either way, and in the worst
 case the customer finds out at the checkout.
 
-[The demo has a run like that](https://obstack.dev/app/traces/5e1f7c3a90d2b864), with no account
-needed: a refund was never saved, the customer got the email, and n8n calls the run a success.
-
 Whether you can see it depends on one setting of the node, **On Error**. This is what we got
 when we locked the table and ran it each way, with the AI Agent node in its versions 2.2 and
 3.1 and a stand-in for the model:

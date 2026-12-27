@@ -38,6 +38,13 @@ const MOST_SPANS = 200;
 const VALUE_LENGTH = 3_000;
 /** More of a text than is kept, so that a secret at its end is known as one before it is cut. */
 const MARGIN = 3_000;
+const STACK = "exception.stacktrace";
+/** As much of a stack trace as ingest keeps. All of it is cleaned, so that its end can be shown. */
+const STACK_LENGTH = 17_000;
+/** The place that failed is at the top of a stack trace, or at the bottom, as in Python. */
+const bothEnds = (text: string, max: number): string =>
+  text.length <= max ? text : `${clip(text, max / 2)} ${text.slice(-max / 2)}`.toWellFormed();
+
 /**
  * The characters of one run that are cleaned: many times what is shown of it, and a third of a
  * second of work. Anybody who can send a span decides how much there is.
@@ -350,8 +357,14 @@ function readable(trace: Trace, said: Said, clean: Clean, isSure: boolean, mostL
     const attrs: Span["attrs"] = {};
     for (const [name, value] of Object.entries(attributesWithoutModelText(span))) {
       if (typeof value === "string" && !isSure && !isOneWord(value)) continue;
-      if (!isAffordable(name.length + String(value).length, VALUE_LENGTH)) unread += 1;
-      else attrs[clean(name, 200)] = typeof value === "string" ? clip(maskField(name, visible(withoutSaid(value.slice(0, VALUE_LENGTH + MARGIN), said))), VALUE_LENGTH) : value;
+      const isStack = name === STACK && String(value).length <= STACK_LENGTH;
+      const read = isStack ? STACK_LENGTH : VALUE_LENGTH + MARGIN;
+      if (!isAffordable(name.length + String(value).length, read - MARGIN)) unread += 1;
+      else if (typeof value !== "string") attrs[clean(name, 200)] = value;
+      else {
+        const text = maskField(name, visible(withoutSaid(value.slice(0, read), said)));
+        attrs[clean(name, 200)] = isStack ? bothEnds(text, VALUE_LENGTH) : clip(text, VALUE_LENGTH);
+      }
     }
     // First, because a long line loses its end.
     const note = unread > 0 && { "left out": `${unread.toLocaleString("en-US")} more attributes, because this run holds too much text` };

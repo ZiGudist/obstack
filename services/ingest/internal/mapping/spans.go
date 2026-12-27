@@ -1,6 +1,7 @@
 package mapping
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -110,6 +111,8 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		ResourceAttributes: res.attributes,
 	}
 
+	addException(&row, span)
+
 	if layer == LayerLLM {
 		usd, known := callCost(res.service, scope, attrs, call, prices)
 		row.CostUSD = usd
@@ -120,6 +123,45 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 	}
 
 	return row, nil
+}
+
+// addException keeps the error that an SDK recorded on a span. It arrives as an event of
+// the span and not in its attributes, and nothing else of a span's events is kept. Of
+// several, the last one counts: the earlier ones were caught and tried again.
+func addException(row *SpanRow, span ptrace.Span) {
+	for i := span.Events().Len() - 1; i >= 0; i-- {
+		event := span.Events().At(i)
+		if event.Name() != exceptionEvent {
+			continue
+		}
+		for _, key := range []string{attrExceptionType, attrExceptionMessage, attrExceptionStacktrace} {
+			// What the app itself wrote on the span is the better source.
+			if value := attrStr(event.Attributes(), key); value != "" && row.Attributes[key] == "" {
+				row.Attributes[key] = clipMiddle(value, maxException)
+			}
+		}
+		break
+	}
+	// Many libraries mark a span as failed and leave the reason to the event. Without a
+	// message, every such error of a route would be the same issue.
+	if row.StatusCode == "error" && row.StatusMessage == "" {
+		kind, message := row.Attributes[attrExceptionType], row.Attributes[attrExceptionMessage]
+		if kind != "" && message != "" && !strings.HasPrefix(message, kind) {
+			message = kind + ": " + message
+		}
+		row.StatusMessage = clipMiddle(cmp.Or(message, kind), maxStatusFromException)
+	}
+}
+
+// clipMiddle keeps both ends of a text that is too long. In a stack trace the place that
+// failed is at the top or at the bottom, depending on the language.
+func clipMiddle(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	half := max / 2
+	return string(r[:half]) + "\n… (shortened)\n" + string(r[len(r)-half:])
 }
 
 // classify implements the layer rules of the package doc. Order is the

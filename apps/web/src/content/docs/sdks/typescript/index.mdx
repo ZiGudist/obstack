@@ -268,8 +268,8 @@ A broken telemetry endpoint never breaks the application.
   `controller` work as before, and nothing is held back.
 - `traceAgent` / `traceTool` call your function directly if a span cannot be
   started, and hand back its value even if the span cannot be ended.
-- Your exceptions propagate exactly as thrown. They are recorded on the span and
-  set its status to ERROR as they go past.
+- Your exceptions propagate exactly as thrown. They are recorded on the span, with
+  their stack trace, and set its status to ERROR as they go past.
 - If your own `package.json` asks for `@opentelemetry/api` 1.10 or newer, npm
   installs two copies of it, and model calls and HTTP requests go missing from
   the trace. Ask for `~1.9.1` instead.

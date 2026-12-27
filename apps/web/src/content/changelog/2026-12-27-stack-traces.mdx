@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "Stack traces on failed steps",
+};
+
+When your app records an error with OpenTelemetry, as most SDKs and both of ours do, obstack now keeps its type, message and [stack trace](/docs/sdks/bring-your-own-otel#errors). You find them on the failed step of a trace, you can search traces by `exception.type`, and Horus and Explain read them too. A failed step that came without a message is now named by its error on the Issues page.

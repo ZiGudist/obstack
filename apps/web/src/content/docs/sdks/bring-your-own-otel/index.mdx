@@ -262,6 +262,15 @@ instrumentation writes `http.route` from the matched route in both modes, and
 `http.route` on its own classifies the span. Set it anyway, so the attribute on
 the wire is the one the semantic conventions settled on.
 
+## Errors
+
+When an SDK records an error on a span (`recordException`, `record_exception`), obstack
+keeps its type, message and stack trace. They are on the span as `exception.type`,
+`exception.message` and `exception.stacktrace`, so you can search traces by the
+type of an error. Of several errors on one span the last one is kept, and of a stack
+trace longer than 16,000 characters the beginning and the end. A failed span without
+a status message of its own gets one from its error. Other span events are not kept.
+
 ## The LLM span
 
 | Attribute | Value |

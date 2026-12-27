@@ -123,6 +123,11 @@ spec:
             {{- end }}
             - name: OBSTACK_EXPLAIN_MODE
               value: {{ .Values.web.explainMode | quote }}
+            {{- with .Values.web.aiWorkspaces }}
+            # 0.13.0: these workspaces have the model whatever the mode says.
+            - name: OBSTACK_AI_WORKSPACES
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- with .Values.web.explainBaseUrl }}
             # 0.8.0 (the air-gap posture): the Anthropic-compatible endpoint
             # Explain calls in `anthropic` mode — an internal gateway keeps

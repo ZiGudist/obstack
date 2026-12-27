@@ -90,6 +90,21 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.13.0
+
+**An AI model for some workspaces only.** `web.aiWorkspaces` is a list of workspace ids.
+They get Explain, incident analysis and the agent with a model, also when
+`web.explainMode` is `fake`, and every other workspace stays as it is. All of them use the
+key in the web Secret's `explain-api-key`, and `web.explainBaseUrl` where it is set.
+
+```yaml
+web:
+  aiWorkspaces: [ws_first, ws_second]
+```
+
+The list is empty by default, and nothing changes then. Setting it rolls the web pod once.
+Take the web image of the same release: older ones do not know `OBSTACK_AI_WORKSPACES`.
+
 ## Upgrading to 0.12.0
 
 **A container that is killed for its memory now shows on the timeline of its trace**,

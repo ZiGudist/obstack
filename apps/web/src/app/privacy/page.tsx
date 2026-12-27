@@ -165,8 +165,8 @@ export default function PrivacyPage() {
             <strong>Before a yes,</strong> nothing goes to an AI. The evidence is made of data you sent us: error messages, the
             steps of failed runs, log lines, and recent changes with the names of the people who made them. It stays in our
             database, with two exceptions. If an owner chose a channel, messages there name the problem, the service and the
-            environment. If an owner connected Linear, a ticket there names them too, with how often the problem was seen and
-            since when.
+            environment, and can say how often it was seen. If an owner connected Linear, a ticket there names them too, with
+            how often the problem was seen and since when. Messages about a ticket also have its number and link.
           </li>
           <li>
             <strong>After a yes,</strong> the evidence and the code of the one repository that the owner chose go to Anthropic,
@@ -207,8 +207,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Linear:</strong> when an owner connects it, Horus makes a ticket there for each new request, also before a
-            yes. The ticket has the name of the problem, how often and since when it was seen, the service, the environment and
-            a link to the request. When a pull request is opened, its link goes there too. We read the list of your teams and
+            yes. A problem that comes back is added to its ticket while that one is open. The ticket has the name of the
+            problem, how often and since when it was seen, the service, the environment and a link to the request. When a pull request is opened, its link goes there too. We read the list of your teams and
             the status of these tickets. The access that Linear gives us would let us read more than that, but we don&apos;t. We
             keep the names of your Linear workspace and team, that access, and the number, link and status of each ticket. When
             an owner disconnects Linear, we delete the access. The numbers and links of the tickets stay with the requests.

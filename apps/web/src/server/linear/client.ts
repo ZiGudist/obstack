@@ -199,12 +199,14 @@ export function createLinear(hosts: Hosts = LINEAR): Linear {
     async revoke({ accessToken, refreshToken }) {
       const end = async (token: string, hint: string) => {
         const answer = await form("ending the access", "/oauth/revoke", { token, token_type_hint: hint });
-        // 400 and 401 are its answers for a key that is over already.
+        // 400 is its answer for a key that is over already, and 401 for one that it does not know.
         if (!ok(answer) && answer.status !== 400 && answer.status !== 401) throw new NoAnswer(BUSY);
+        return answer.status !== 401;
       };
-      // The one that lasts comes first. Whether the short one goes with it is not written anywhere.
-      await end(refreshToken, "refresh_token");
-      await end(accessToken, "access_token");
+      // The one that lasts comes first, and the short one goes with it: Linear does not know that one after this.
+      const ended = [await end(refreshToken, "refresh_token"), await end(accessToken, "access_token")];
+      // When it knows neither, there can be a newer pair that nobody here has.
+      if (!ended.includes(true)) throw new NoAnswer(BUSY);
     },
 
     async workspace(accessToken) {

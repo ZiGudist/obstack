@@ -230,16 +230,17 @@ test("every question to Linear reads something, makes an issue or links it, and 
 });
 
 test("ending the access ends both keys, and one that is over already is fine", async () => {
-  for (const status of [200, 400, 401]) {
+  for (const [first, second] of [[200, 200], [200, 401], [400, 400], [400, 401], [401, 200]]) {
     asked = [];
-    reply = () => [status];
+    reply = () => [asked.length === 1 ? first : second];
     await at.revoke({ accessToken: ACCESS, refreshToken: REFRESH });
     assert.deepEqual(asked.map(({ path, fields }) => [path, fields]), [
       ["/oauth/revoke", { token: REFRESH, token_type_hint: "refresh_token" }],
       ["/oauth/revoke", { token: ACCESS, token_type_hint: "access_token" }],
     ]);
   }
-  for (const outage of ["drop", [500]] as Reply[]) {
+  // Two keys that Linear does not know say nothing about whether the access is over.
+  for (const outage of ["drop", [500], [401]] as Reply[]) {
     reply = () => outage;
     assert.ok((await failure(at.revoke({ accessToken: ACCESS, refreshToken: REFRESH }))) instanceof NoAnswer);
   }

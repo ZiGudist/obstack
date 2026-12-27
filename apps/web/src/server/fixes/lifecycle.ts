@@ -11,7 +11,7 @@ import { fixerState, isScripted, realDeps, type Deps } from "./providers";
 import { refuseSecrets, resultOf } from "./pull-request";
 import { refusedChange } from "./refused";
 import { seal, unseal } from "./seal";
-import { tellSlack } from "./slack";
+import { tellSlack, tellSlackSoon } from "./slack";
 import { setAnswered } from "./slack-store";
 import * as store from "./store";
 import type { RequestRow } from "./store";
@@ -260,11 +260,6 @@ export interface InSlack {
   slackUserId: string;
 }
 
-/** Slack shows a change at once where somebody waits for what goes on after an answer. The next turn does it otherwise. */
-const tell = (workspaceId: string, deps: Deps) => {
-  if (deps.goOn) deps.goOn(tellSlack(workspaceId, deps));
-};
-
 export async function decline(session: SessionContext, id: string, deps: Deps = realDeps(), from: InSlack | null = null): Promise<void> {
   await requireOwner(session, queryRows);
   const { workspaceId, userId } = session;
@@ -277,7 +272,7 @@ export async function decline(session: SessionContext, id: string, deps: Deps = 
     const text = `Said no${from ? " in Slack" : ""}. Horus will not ask about this again for 7 days.`;
     await store.endRequest({ workspaceId, id, status: "declined", steps: [{ by: { person: userId }, kind: "declined", text }] }, query);
   });
-  tell(workspaceId, deps);
+  tellSlackSoon(workspaceId, deps);
 }
 
 /**
@@ -327,12 +322,12 @@ export async function approve(
     await store.addSteps(workspaceId, id, [{ by: { person: userId }, kind: "approved", text: `Said yes${from ? " in Slack" : ""}, in ${repository.name}.` }], query);
     return store.lockRequest(workspaceId, id, query);
   });
-  tell(workspaceId, deps);
+  tellSlackSoon(workspaceId, deps);
   try {
     if (claimed) await start(claimed, connection.installationId, deps);
   } catch (error) {
     // It is over already, and the message above may still say that Horus works on it.
-    tell(workspaceId, deps);
+    tellSlackSoon(workspaceId, deps);
     throw error;
   }
 }
@@ -562,7 +557,7 @@ export async function stop(session: SessionContext, id: string, deps: Deps = rea
     if (held.openedPrBy) throw new FixRefusal("The pull request is being opened. Look again in a few minutes.");
     await setStopped(held, "Somebody stopped it.", { by: { person: userId }, text: held.status === "working" ? "Stopped Horus." : "Put the change aside." }, query);
   });
-  tell(workspaceId, deps);
+  tellSlackSoon(workspaceId, deps);
   // An agent can take half a minute to come to rest. The person need not wait for that: what is not done by then, the scheduler finishes.
   await within(5_000, cleanUp(workspaceId, id, deps), deps.goOn).catch((error) => log("what a run left could not be read", error));
 }
@@ -640,7 +635,7 @@ export async function openPullRequest(session: SessionContext, id: string, deps:
   }
   try {
     await openFor(row, userId, deps);
-    tell(workspaceId, deps);
+    tellSlackSoon(workspaceId, deps);
   } catch (error) {
     const refused = error instanceof FixRefusal;
     // A clear no opened nothing. After an earlier click that got no answer, there may be one from then.

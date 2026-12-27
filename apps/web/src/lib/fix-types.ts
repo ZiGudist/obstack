@@ -1,5 +1,6 @@
 import type { EnvironmentKind, NamedKind } from "./environments";
 import type { LinearConnection } from "./linear-types";
+import type { SlackPanel } from "./slack-types";
 
 /**
  * Horus, as the pages see it: it sees a problem, asks to work on it, and prepares a change
@@ -218,6 +219,8 @@ export interface FixesPage {
   connections: GitConnection[];
   /** Null where this server is not set up for Linear, and then the page doesn't name it. */
   linear: { connection: LinearConnection | null } | null;
+  /** Null where this workspace can't have Horus in Slack, and then the page doesn't name it. */
+  slack: SlackPanel | null;
   fixer: FixerState;
   allowance: FixAllowance;
   isOwner: boolean;

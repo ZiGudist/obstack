@@ -1,5 +1,5 @@
 import "server-only";
-import type { SlackPanel } from "@/lib/slack-types";
+import type { SlackConnection, SlackPanel } from "@/lib/slack-types";
 import { lockWorkspace, type QueryRows, type TxQuery } from "@/server/postgres";
 import type { Installed } from "./types";
 
@@ -18,21 +18,34 @@ export const isTeamTaken = (error: unknown): boolean => {
 /** Owners only: somebody who was one and is not any more is linked, and can do nothing with it. */
 const IS_OWNER = `EXISTS (SELECT 1 FROM "member" m JOIN workspaces w ON w.org_id = m."organizationId" WHERE w.id = a.workspace_id AND m."userId" = a.user_id AND m.role = 'owner')`;
 
-/** What the page shows. The key is not among it, and neither is anybody's name or Slack id. */
+interface ShownRow {
+  team_name: string;
+  channel_name: string;
+  problem: string;
+  refused: string;
+  connected_at: Date;
+}
+const SHOWN = "c.team_name, c.channel_name, c.problem, c.refused, c.connected_at";
+/** The key is not among it, and neither is anybody's name or Slack id. */
+const shown = (row: ShownRow): SlackConnection => ({
+  team: row.team_name, channel: row.channel_name, problem: row.problem || row.refused || null, isBroken: row.problem !== "", connectedAt: row.connected_at.toISOString(),
+});
+
+export async function readConnection(workspaceId: string, query: QueryRows): Promise<SlackConnection | null> {
+  const [row] = await query<ShownRow>(`SELECT ${SHOWN} FROM slack_connections c WHERE c.workspace_id = $1`, [workspaceId]);
+  return row ? shown(row) : null;
+}
+
+/** The connection, and what there is to say about accounts to the person who looks. */
 export async function readPanel(workspaceId: string, userId: string, query: QueryRows): Promise<SlackPanel> {
-  const [row] = await query<{ team_name: string; channel_name: string; problem: string; refused: string; connected_at: Date; is_linked: boolean; linked_owners: number }>(
-    `SELECT c.team_name, c.channel_name, c.problem, c.refused, c.connected_at,
+  const [row] = await query<ShownRow & { is_linked: boolean; linked_owners: number }>(
+    `SELECT ${SHOWN},
             EXISTS (SELECT 1 FROM slack_accounts a WHERE a.workspace_id = c.workspace_id AND a.user_id = $2) AS is_linked,
             (SELECT count(*) FROM slack_accounts a WHERE a.workspace_id = c.workspace_id AND ${IS_OWNER})::int AS linked_owners
        FROM slack_connections c WHERE c.workspace_id = $1`,
     [workspaceId, userId],
   );
-  if (!row) return { connection: null, isLinked: false, linkedOwners: 0 };
-  return {
-    connection: { team: row.team_name, channel: row.channel_name, problem: row.problem || row.refused || null, isBroken: row.problem !== "", connectedAt: row.connected_at.toISOString() },
-    isLinked: row.is_linked,
-    linkedOwners: row.linked_owners,
-  };
+  return row ? { connection: shown(row), isLinked: row.is_linked, linkedOwners: row.linked_owners } : { connection: null, isLinked: false, linkedOwners: 0 };
 }
 
 /** A connection as the code that asks Slack something needs it. */
@@ -161,10 +174,4 @@ export async function link(args: { workspaceId: string; teamId: string; userId: 
 /** False when it was not linked. */
 export async function unlink(workspaceId: string, userId: string, query: QueryRows): Promise<boolean> {
   return (await query(`DELETE FROM slack_accounts WHERE workspace_id = $1 AND user_id = $2 RETURNING user_id`, [workspaceId, userId])).length > 0;
-}
-
-/** The person that a Slack account belongs to in this workspace, or null. */
-export async function personOf(workspaceId: string, slackUserId: string, query: QueryRows): Promise<string | null> {
-  const [row] = await query<{ user_id: string }>(`SELECT user_id FROM slack_accounts WHERE workspace_id = $1 AND slack_user_id = $2`, [workspaceId, slackUserId]);
-  return row?.user_id ?? null;
 }

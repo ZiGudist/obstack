@@ -54,11 +54,13 @@ test("off after it was on: only the scheduler's call looks for what is left", as
   assert.deepEqual(await response.json(), { ran: false, stopped: 0, cleaned: 0, failed: 3 });
 });
 
-test("off: there is no way back from GitHub or Linear, and no action does anything", async () => {
+test("off: there is no way back from GitHub, Linear or Slack, and no action does anything", async () => {
   const { GET } = await import("./connected/route");
   assert.equal((await GET(new Request("https://obstack.example.test/api/fixes/connected?state=x&code=y"))).status, 404);
   const linear = await import("@/app/api/linear/connected/route");
   assert.equal((await linear.GET(new Request("https://obstack.example.test/api/linear/connected?state=x&code=y"))).status, 404);
+  const slack = await import("@/app/api/slack/connected/route");
+  assert.equal((await slack.GET(new Request("https://obstack.example.test/api/slack/connected?state=x&code=y"))).status, 404);
   const actions = await import("@/components/fixes/actions");
   const id = "fix_0123456789abcdef";
   const all = {
@@ -74,6 +76,11 @@ test("off: there is no way back from GitHub or Linear, and no action does anythi
     chooseLinearTeam: () => actions.chooseLinearTeam("t"),
     setLinearMessages: () => actions.setLinearMessages(true),
     disconnectLinear: () => actions.disconnectLinear(),
+    connectSlack: () => actions.connectSlack(),
+    linkSlack: () => actions.linkSlack(),
+    unlinkSlack: () => actions.unlinkSlack(),
+    trySlackAgain: () => actions.trySlackAgain(),
+    disconnectSlack: () => actions.disconnectSlack(),
     listRepositories: () => actions.listRepositories(),
     requestFix: () => actions.requestFix("abc"),
     approveFix: () => actions.approveFix(id, { connectionId: "ghc_1", repositoryId: "1" }),

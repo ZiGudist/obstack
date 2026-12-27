@@ -495,6 +495,7 @@ export const demoFixes: FixesPage = {
   linear: {
     connection: { workspace: "Loopwork", team: { id: "team-engineering", key: "ENG", name: "Engineering" }, problem: null, isBroken: false, tellChannel: true, connectedAt: at("13:31") },
   },
+  slack: null,
 };
 
 export const demoRepositories: Repository[] = ["agent-worker", "gateway", "tools", "web"].map((name, i) => ({

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import Module, { createRequire } from "node:module";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import type { FixesPage, FixPage } from "@/lib/fix-types";
 import type { SessionContext } from "@/server/session";
 
@@ -24,6 +24,7 @@ let session: SessionContext | null = null;
 let cookie = "";
 /** What the host was asked to wait for after an answer. */
 const afterwards: (() => Promise<unknown>)[] = [];
+beforeEach(() => void (afterwards.length = 0));
 const seenNames: { fail: boolean } = { fail: false };
 type Load = (request: string, ...rest: unknown[]) => unknown;
 const loader = Module as unknown as { _load: Load };
@@ -61,6 +62,9 @@ const connected = requireHere("@/app/api/fixes/connected/route") as typeof impor
 const { default: FixesPageRoute } = requireHere("@/app/app/horus/page") as { default: (props: object) => Promise<{ props: Record<"notice" | "choice", unknown> & { notice: string | null } }> };
 const linearBack = requireHere("@/app/api/linear/connected/route") as typeof import("@/app/api/linear/connected/route");
 const { fakeLinear } = requireHere("@/server/linear/fake") as typeof import("@/server/linear/fake");
+const slackBack = requireHere("@/app/api/slack/connected/route") as typeof import("@/app/api/slack/connected/route");
+const { fakeSlack } = requireHere("@/server/slack/fake") as typeof import("@/server/slack/fake");
+const { readTools } = requireHere("@/server/tools") as typeof import("@/server/tools");
 const ticks = requireHere("@/app/api/fixes/tick/route") as typeof import("@/app/api/fixes/tick/route");
 const { sealChoice } = requireHere("@/server/fixes/seal") as typeof import("@/server/fixes/seal");
 const store = requireHere("@/server/fixes/store") as typeof import("@/server/fixes/store");
@@ -176,12 +180,13 @@ test("an owner's actions are refused to a member, and all of them to somebody wh
       actions.setWatching(true), actions.setChannel(null), actions.nameEnvironment("live", "production"), actions.connectGitHub(), actions.disconnectGitHub("git_1"),
       actions.installOnGitHub(), actions.chooseGitHub("x", "1001"),
       actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.setLinearMessages(false), actions.disconnectLinear(),
+      actions.connectSlack(), actions.linkSlack(), actions.trySlackAgain(), actions.disconnectSlack(),
       actions.listRepositories(), actions.approveFix(id, { connectionId: "git_1", repositoryId: "101" }), actions.declineFix(id), actions.openPullRequest(id),
     ];
     session = a.member;
     for (const work of owners()) assert.match(await problemOf(work), /Only an owner/);
     session = null;
-    for (const work of [...owners(), actions.stopFix(id), actions.requestFix("abc")]) assert.match(await problemOf(work), /signed out/);
+    for (const work of [...owners(), actions.unlinkSlack(), actions.stopFix(id), actions.requestFix("abc")]) assert.match(await problemOf(work), /signed out/);
     assert.equal(await actions.loadFix(id), null);
     assert.deepEqual((await store.readSettings(a.workspaceId, queryRows)).watching, false);
     assert.equal((await as(a.member, () => actions.loadFix(id)))?.isOwner, false);
@@ -283,6 +288,105 @@ test("a server without the two settings has no Linear on its page and in no acti
   }),
 );
 
+/** From a button to Slack's page and back, as an owner's browser does it. */
+const viaSlack = async (asked: ReturnType<typeof actions.connectSlack>): Promise<string> => {
+  const left = await asked;
+  assert.ok(left.ok, JSON.stringify(left));
+  const location = (await slackBack.GET(new Request(new URL(left.url, "https://app.example.test")))).headers.get("location")!;
+  return /^\/app\/horus\?slack=(\w+)#slack$/.exec(location)?.[1] ?? location;
+};
+let teams = 0;
+/** A team of its own for each test, because one belongs to one workspace. */
+const atSlack = () => {
+  const team = { id: `T${Date.now().toString(36).toUpperCase()}A${(teams += 1)}`, name: "demo" };
+  Object.assign(fakeSlack.installs, { team, channel: { id: `C${team.id}`, name: "#horus" }, slackUserId: "U0OWNER" });
+  fakeSlack.signsIn = { teamId: team.id, slackUserId: "U0NEXT" };
+  return `C${team.id}`;
+};
+const afterAll = async () => {
+  for (const task of afterwards.splice(0)) await task();
+};
+
+test("an owner connects Slack, links and unlinks an account and disconnects, and the page gets no key", { skip }, () =>
+  withPlaces(async (a, b) => {
+    const channelId = atSlack();
+    session = a.owner;
+    const none = { connection: null, isLinked: false, linkedOwners: 0 };
+    assert.deepEqual((await loadFixesPage(a.owner)).slack, none);
+    for (const work of [actions.linkSlack(), actions.disconnectSlack(), actions.trySlackAgain()]) assert.match(await problemOf(work), /not connected/);
+    assert.match(await problemOf(actions.unlinkSlack()), /not linked/);
+    assert.equal(await viaSlack(actions.connectSlack()), "connected");
+    assert.equal(fakeSlack.messagesIn(channelId).length, 1);
+
+    const page = await loadFixesPage(a.owner);
+    assert.deepEqual({ ...page.slack!.connection, connectedAt: "" }, { team: "demo", channel: "#horus", problem: null, isBroken: false, connectedAt: "" });
+    assert.deepEqual([page.slack!.isLinked, page.slack!.linkedOwners], [true, 1]);
+    const theirs = await loadFixesPage(a.member);
+    assert.deepEqual([theirs.slack!.isLinked, theirs.slack!.linkedOwners], [false, 1]);
+    assert.doesNotMatch(JSON.stringify([page.slack, theirs.slack]), new RegExp(`fake_bot|v1\\.|U0OWNER|${channelId}|Ann`));
+    assert.deepEqual((await loadFixesPage(b.owner)).slack, none, "another workspace has none");
+    assert.equal(await viaSlack(as(b.owner, () => actions.connectSlack())), "team_taken");
+
+    session = a.owner;
+    assert.deepEqual(await actions.unlinkSlack(), { ok: true });
+    assert.equal((await loadFixesPage(a.owner)).slack!.linkedOwners, 0);
+    assert.equal(await viaSlack(actions.linkSlack()), "linked");
+    assert.equal((await loadFixesPage(a.owner)).slack!.isLinked, true);
+
+    fakeSlack.closed.add(channelId);
+    assert.match(await problemOf(actions.trySlackAgain()), /can't write in this channel/);
+    const slackTool = async () => (await readTools(a.workspaceId)).find(({ name }) => name === "Slack")!;
+    assert.deepEqual([(await slackTool()).state, (await slackTool()).href], ["attention", "/app/horus#slack"]);
+    fakeSlack.closed.clear();
+    assert.deepEqual(await actions.trySlackAgain(), { ok: true });
+    assert.deepEqual([(await slackTool()).state, (await slackTool()).detail], ["connected", "#horus"]);
+
+    assert.deepEqual(await actions.disconnectSlack(), { ok: true, confirmed: true });
+    assert.deepEqual((await loadFixesPage(a.owner)).slack, none);
+    assert.deepEqual([(await slackTool()).state, (await slackTool()).href], ["none", "/app/alerts"]);
+  }),
+);
+
+test("what somebody does in obstack shows in Slack without waiting for the scheduler", { skip }, () =>
+  withPlaces(async (a) => {
+    const channelId = atSlack();
+    session = a.owner;
+    assert.equal(await viaSlack(actions.connectSlack()), "connected");
+    const id = await openOne(a);
+    session = a.owner;
+    afterwards.length = 0;
+    await actions.loadFix(id);
+    await afterAll();
+    const [, message] = fakeSlack.messagesIn(channelId);
+    assert.match(JSON.stringify(message.blocks), /horus_yes/);
+    assert.deepEqual(await actions.declineFix(id), { ok: true });
+    await afterAll();
+    assert.deepEqual(fakeSlack.linesUnder(message.ts), ["An owner said no. Horus does not ask about this problem for 7 days."]);
+    assert.doesNotMatch(JSON.stringify(fakeSlack.messagesIn(channelId)[1].blocks), /horus_yes|horus_no/);
+    // An open page asks every few seconds, and Slack hears nothing of that.
+    const before = fakeSlack.calls.length;
+    await actions.loadFix(id);
+    await afterAll();
+    assert.equal(fakeSlack.calls.length, before);
+  }),
+);
+
+test("a workspace that is not on the list has no Slack on its page, in Connections or in any action", { skip }, () =>
+  withPlaces(async (a) => {
+    atSlack();
+    session = a.owner;
+    assert.equal(await viaSlack(actions.connectSlack()), "connected");
+    process.env.OBSTACK_SLACK_WORKSPACES = "ws_somebody_else";
+    try {
+      assert.equal((await loadFixesPage(a.owner)).slack, null, "not even what was connected before");
+      assert.equal((await readTools(a.workspaceId)).find(({ name }) => name === "Slack")!.state, "none");
+      for (const work of [actions.connectSlack(), actions.linkSlack(), actions.unlinkSlack(), actions.trySlackAgain(), actions.disconnectSlack()]) assert.match(await problemOf(work), /can't be connected to Slack here/);
+    } finally {
+      delete process.env.OBSTACK_SLACK_WORKSPACES;
+    }
+  }),
+);
+
 test("the list has no repository that whoever connected cannot write to", { skip }, () =>
   withPlaces(async (a) => {
     await store.addConnection({ workspaceId: a.workspaceId, installationId: "1001", account: "demo", hostUserId: "7", connectedBy: a.owner.userId }, queryRows);
@@ -311,6 +415,8 @@ test("what goes on after an answer is waited for: on the page, after a stop and 
       fakeFixAgent.before = (method) => (method === held ? free : undefined);
     };
     const rowOf = async (id: string) => (await store.readRequest(a.workspaceId, id, queryRows))!;
+    // Where there is no Slack, nobody is asked to wait for it.
+    process.env.OBSTACK_SLACK_WORKSPACES = "";
     try {
       session = a.owner;
       await store.addConnection({ workspaceId: a.workspaceId, installationId: "1001", account: "demo", hostUserId: "7", connectedBy: a.owner.userId }, queryRows);
@@ -358,6 +464,7 @@ test("what goes on after an answer is waited for: on the page, after a stop and 
       fakeFixAgent.before = usual;
       globalThis.setTimeout = later;
       afterwards.length = 0;
+      delete process.env.OBSTACK_SLACK_WORKSPACES;
     }
   }),
 );

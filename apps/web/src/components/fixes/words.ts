@@ -208,3 +208,21 @@ export function endingOf({ status, verdict, outcome, decidedBy, result }: Pick<F
       return { title: "It did not work out", text: `${outcome || "Horus could not finish."} ${AGAIN}` };
   }
 }
+
+/** The same about Slack, from `/api/slack/connected` and from the button that disconnects it. */
+const FROM_SLACK: Record<string, string> = {
+  connected: "Slack is connected, and Horus has said hello in the channel.",
+  unsaid: "Slack is connected, but the first message did not get into the channel.",
+  linked: "Your Slack account is linked. You can answer Horus in Slack now.",
+  not_owner: "Only an owner of this workspace can connect Slack or link an account.",
+  expired: "That took too long, or it began in another workspace. Start again here.",
+  declined: "Nothing has changed, because the answer on Slack's page was no.",
+  failed: "Slack did not confirm that, so nothing has changed. Try again.",
+  team_taken: "This Slack workspace is connected in obstack already, to a workspace other than this one. One Slack workspace goes with one workspace in obstack.",
+  account_taken: "This Slack account is linked to somebody else in this workspace. Sign in to Slack with your own, or ask them to unlink it.",
+  other_team: "That account is in another Slack workspace than the one Horus writes in. Link the one you have there.",
+  disconnected: "Slack is disconnected, here and in Slack.",
+  unconfirmed: "Slack is disconnected here, but Slack did not confirm it. Remove Horus in Slack too: in its settings, where it lists its apps.",
+};
+
+export const fromSlack = (answer: unknown): string | null => (typeof answer === "string" && Object.hasOwn(FROM_SLACK, answer) ? FROM_SLACK[answer] : null);

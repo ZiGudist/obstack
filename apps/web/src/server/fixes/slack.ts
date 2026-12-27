@@ -120,6 +120,14 @@ export async function tellSlack(workspaceId: string, deps: Around, inTime: () =>
 }
 
 /**
+ * The same after the answer to a person, so that nobody waits for Slack, and after `first` where
+ * that is still going on. Where nobody waits for what goes on after an answer, the next turn does it.
+ */
+export function tellSlackSoon(workspaceId: string, deps: Pick<Deps, "goOn"> & Around, first?: Promise<unknown>): void {
+  if (deps.goOn && usesSlack(workspaceId, deps.slack)) deps.goOn(Promise.allSettled([first]).then(() => tellSlack(workspaceId, deps)));
+}
+
+/**
  * The first message in the channel. False when it is not there: Horus can't write in the channel,
  * which the connection then says, or nobody can say.
  */

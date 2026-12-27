@@ -4,7 +4,7 @@ import { endPool, withPlaces, type Place } from "@/server/fixes/testing";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { connect, CONNECT_MS, disconnect, end, isState, linkAccount, linkUrl, nonceFor, openAccess, signState, withKey } from "./connect";
 import { createFakeSlack, type FakeSlack } from "./fake";
-import { claimConnections, personOf, readConnected, readPanel, removeConnection, setRefused, setWaiting, unlink } from "./store";
+import { claimConnections, readConnected, readPanel, removeConnection, setRefused, setWaiting, unlink } from "./store";
 import { CANNOT_WRITE, NoAnswer, NotAccepted, NOT_ACCEPTED, SaidNo, TeamTaken } from "./types";
 
 // Runs against a migrated Postgres when OBSTACK_TEST_POSTGRES_DSN names one, and
@@ -40,6 +40,9 @@ const join = async (place: Place, who = place.owner) => {
   keys.add(access.accessToken);
   return access;
 };
+/** The person that a Slack account belongs to in this workspace, or null. */
+const personOf = async (workspaceId: string, slackUserId: string): Promise<string | null> =>
+  (await queryRows<{ user_id: string }>(`SELECT user_id FROM slack_accounts WHERE workspace_id = $1 AND slack_user_id = $2`, [workspaceId, slackUserId]))[0]?.user_id ?? null;
 const shown = async (place: Place, who = place.owner) => (await readPanel(place.workspaceId, who.userId, queryRows));
 const asked = (method: string) => slack.calls.filter((call) => call.method === method).length;
 const signIn = async (place: Place, who: Place["owner"], slackUserId: string, teamId = slack.installs.team.id) => {
@@ -76,8 +79,8 @@ test("a connection keeps its key sealed, links whoever made it, and shows names 
     assert.deepEqual({ ...connection, connectedAt: "" }, { team: "demo", channel: "#horus", problem: null, isBroken: false, connectedAt: "" });
     assert.deepEqual(links, { isLinked: true, linkedOwners: 1 });
     assert.deepEqual(await shown(b), { connection: null, isLinked: false, linkedOwners: 0 });
-    assert.equal(await personOf(a.workspaceId, "U0OWNER", queryRows), a.owner.userId);
-    assert.equal(await personOf(b.workspaceId, "U0OWNER", queryRows), null);
+    assert.equal(await personOf(a.workspaceId, "U0OWNER"), a.owner.userId);
+    assert.equal(await personOf(b.workspaceId, "U0OWNER"), null);
     const [stored] = await queryRows(`SELECT * FROM slack_connections WHERE workspace_id = $1`, [a.workspaceId]);
     for (const key of slack.live) assert.ok(!JSON.stringify(stored).includes(key));
     assert.ok(slack.live.has((await openAccess(await readConnected(a.workspaceId, queryRows)))!.accessToken));
@@ -157,8 +160,8 @@ test("another team starts over, and the key of the one before is ended", { skip 
     slack.installs = { ...slack.installs, team: team("next"), slackUserId: "U0NEXT" };
     await join(a);
     assert.deepEqual(slack.calls.filter(({ method }) => method === "revoke").map(({ args }) => args), [[accessToken]]);
-    assert.equal(await personOf(a.workspaceId, "U0OWNER", queryRows), null, "an account of the other team is nobody here");
-    assert.equal(await personOf(a.workspaceId, "U0NEXT", queryRows), a.owner.userId);
+    assert.equal(await personOf(a.workspaceId, "U0OWNER"), null, "an account of the other team is nobody here");
+    assert.equal(await personOf(a.workspaceId, "U0NEXT"), a.owner.userId);
   }),
 );
 
@@ -192,14 +195,14 @@ test("one account is one person, and one person has one account", { skip }, () =
   withPlaces(async (a) => {
     await join(a);
     assert.equal(await signIn(a, a.member, "U0OWNER"), "taken");
-    assert.equal(await personOf(a.workspaceId, "U0OWNER", queryRows), a.owner.userId);
+    assert.equal(await personOf(a.workspaceId, "U0OWNER"), a.owner.userId);
     assert.equal(await signIn(a, a.member, "U0BOB"), "linked");
     assert.equal(await signIn(a, a.member, "U0BOBTOO"), "linked", "the last one counts");
-    assert.equal(await personOf(a.workspaceId, "U0BOB", queryRows), null);
+    assert.equal(await personOf(a.workspaceId, "U0BOB"), null);
     assert.deepEqual([(await shown(a)).linkedOwners, (await shown(a, a.member)).isLinked], [1, true], "a member is linked, and counts as no owner");
     assert.equal(await unlink(a.workspaceId, a.member.userId, queryRows), true);
     assert.equal(await unlink(a.workspaceId, a.member.userId, queryRows), false);
-    assert.equal(await personOf(a.workspaceId, "U0BOBTOO", queryRows), null);
+    assert.equal(await personOf(a.workspaceId, "U0BOBTOO"), null);
     // Whoever has left can't unlink their account any more, so it is free.
     await queryRows(`DELETE FROM "member" WHERE "userId" = $1`, [a.owner.userId]);
     assert.equal(await signIn(a, a.member, "U0OWNER"), "linked");
@@ -212,7 +215,7 @@ test("connecting takes nobody's account away", { skip }, () =>
     await join(a);
     await queryRows(`UPDATE "member" SET role = 'owner' WHERE "userId" = $1`, [a.member.userId]);
     await join(a, a.member);
-    assert.equal(await personOf(a.workspaceId, "U0OWNER", queryRows), a.owner.userId);
+    assert.equal(await personOf(a.workspaceId, "U0OWNER"), a.owner.userId);
     assert.equal((await shown(a, a.member)).isLinked, false);
   }),
 );

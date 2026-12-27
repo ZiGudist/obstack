@@ -8,6 +8,7 @@ import type { AccountChoice, FixesPage, GitConnection, SeenEnvironment } from "@
 import { chooseGitHub, connectGitHub, disconnectGitHub, installOnGitHub, nameEnvironment, setChannel, setWatching } from "./actions";
 import { Linear } from "./Linear";
 import { CopyButton, FIELD, LINK, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
+import { Slack } from "./Slack";
 import { LOOKS_EVERY_MINUTES } from "./words";
 
 const NAMING = "OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production";
@@ -71,8 +72,23 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
 }
 
 /** An owner changes these. Everyone else reads them. */
-export function FixSettings({ page, demo, notice, choice, linearNotice }: { page: FixesPage; demo: boolean; notice: string | null; choice: Choice | null; linearNotice: string | null }) {
+export function FixSettings({
+  page,
+  demo,
+  notice,
+  choice,
+  linearNotice,
+  slackNotice,
+}: {
+  page: FixesPage;
+  demo: boolean;
+  notice: string | null;
+  choice: Choice | null;
+  linearNotice: string | null;
+  slackNotice: string | null;
+}) {
   const { isOwner, environments, unnamedServices, allowance } = page;
+  const channel = page.channels.find(({ id }) => id === page.settings.channelId) ?? null;
   return (
     <aside aria-label="Settings" className="min-w-0 space-y-4">
       {!isOwner && <p className="text-[13px] leading-relaxed text-mid">You can read these settings. An owner of this workspace can change them.</p>}
@@ -84,8 +100,9 @@ export function FixSettings({ page, demo, notice, choice, linearNotice }: { page
       <Channel page={page} demo={demo} />
       <GitHub page={page} demo={demo} notice={notice} choice={choice} />
       {page.linear && (
-        <Linear connection={page.linear.connection} channel={page.channels.find(({ id }) => id === page.settings.channelId) ?? null} isOwner={isOwner} demo={demo} notice={linearNotice} />
+        <Linear connection={page.linear.connection} channel={channel} isOwner={isOwner} demo={demo} notice={linearNotice} />
       )}
+      {page.slack && <Slack panel={page.slack} channel={channel} fixer={page.fixer} isOwner={isOwner} demo={demo} notice={slackNotice} />}
 
       {environments.length > 0 && (
         <Panel title="Environments">
@@ -124,20 +141,21 @@ export function FixSettings({ page, demo, notice, choice, linearNotice }: { page
   );
 }
 
-function Channel({ page: { settings, channels, isOwner, linear }, demo }: { page: FixesPage; demo: boolean }) {
+function Channel({ page: { settings, channels, isOwner, linear, slack }, demo }: { page: FixesPage; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   const id = useId();
   const chosen = channels.find((channel) => channel.id === settings.channelId);
   const hearsOfTickets = linear?.connection?.team && linear.connection.tellChannel;
+  const none = slack?.connection ? "no channel" : "no channel, only this page";
   return (
     <Panel title="Urgent requests">
       <label htmlFor={isOwner ? id : undefined} className="block text-[13px] leading-relaxed text-mid">
         Horus also announces a new problem in production in this channel.{" "}
-        {hearsOfTickets ? "A channel in Slack also gets a message when a ticket in Linear is made, done or cancelled." : "All others wait on this page."}
+        {hearsOfTickets ? "A channel in Slack also gets a message when a ticket in Linear is made, done or cancelled." : !slack?.connection && "All others wait on this page."}
       </label>
       {isOwner ? (
         <select id={id} className={`${FIELD} mt-2.5`} disabled={pending} value={chosen?.id ?? ""} onChange={({ target }) => run(() => setChannel(target.value || null))}>
-          <option value="">no channel, only this page</option>
+          <option value="">{none}</option>
           {channels.map((channel) => (
             <option key={channel.id} value={channel.id}>
               {channel.name}
@@ -146,7 +164,7 @@ function Channel({ page: { settings, channels, isOwner, linear }, demo }: { page
         </select>
       ) : (
         <p className="mt-2 text-[13px] text-ink">
-          {chosen?.name ?? "No channel, only this page"}
+          {chosen?.name ?? `N${none.slice(1)}`}
         </p>
       )}
       {channels.length === 0 && isOwner && (

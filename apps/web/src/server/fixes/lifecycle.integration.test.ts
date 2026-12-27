@@ -488,8 +488,12 @@ test("two runs for one request: the one that is not written down is stopped", { 
   assert.equal(world.agent.running.size, 0);
   assert.equal(world.agent.forgotten.size, 1, "no row names it, so nothing would ever delete it later");
   assert.equal((await rowOf(id)).run_ref, "the other one");
+  // The run goes on until all three have looked: one that comes late would find it over and finish the request.
+  const { progress } = world.agent;
+  world.agent.progress = async (_, cursor) => ({ state: "running", steps: [], cursor: cursor ?? "0", costUsd: 0 });
 }));
 
+  world.agent.progress = progress;
 test("a run that started and could not be written down is ended, and still paid for", { skip }, staged(async ({ a, world, id, choice }) => {
   const name = `refuse_run_${id.replace(/\W/g, "_")}`;
   await queryRows(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = '${id}' AND NEW.run_ref IS NOT NULL THEN RAISE EXCEPTION 'connection lost'; END IF; RETURN NEW; END $$`);

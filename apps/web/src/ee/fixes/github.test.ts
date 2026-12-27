@@ -694,6 +694,15 @@ test("a change becomes one commit on a new branch and a draft", async () => {
   ]);
 });
 
+test("a branch name that is free is no failure in the log, and a branch that should be there is one", async () => {
+  const reading = () => logged.filter((line) => line.includes("reading a branch: status 404")).length;
+  const before = reading();
+  await host.openPullRequest("501", draft());
+  assert.equal(reading(), before);
+  await sentence(() => host.head("501", "9001", "nope"));
+  assert.equal(reading(), before + 1);
+});
+
 test("an attempt that broke off anywhere is finished, and nothing is there twice", async () => {
   for (const step of ["git/blobs", "git/trees", "git/commits", "git/refs", "pulls"]) {
     for (const lost of ["before", "after"] as const) {

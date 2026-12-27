@@ -858,7 +858,7 @@ test("every page is registered, and every registered page is written", () => {
   // `docs.test.ts` owns the manifest↔tree mirror. This is the other half: a
   // page that is still the placeholder T1 left behind is registered, walked,
   // built and served, and says nothing.
-  assert.equal(corpus.length, 72, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +16 under /docs/connectors; +13 under /docs/guides; +7 under /docs/compare; +/docs/horus; +8 under /docs/frameworks; +/docs/single-sign-on
+  assert.equal(corpus.length, 73, "the corpus changed size — update this count deliberately"); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +16 under /docs/connectors; +14 under /docs/guides; +7 under /docs/compare; +/docs/horus; +8 under /docs/frameworks; +/docs/single-sign-on
   for (const p of corpus) {
     assert.equal(
       p.source.includes("This page is written in T2"),

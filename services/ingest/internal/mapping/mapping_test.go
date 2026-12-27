@@ -743,3 +743,21 @@ func TestALongStackTraceKeepsBothEnds(t *testing.T) {
 		t.Errorf("%d characters, from %.12q to %q", n, got, got[len(got)-12:])
 	}
 }
+
+func TestN8nSpansCarryTheNamesPeopleGaveThem(t *testing.T) {
+	for _, c := range []struct{ name, key, value, want string }{
+		{"workflow.execute", "n8n.workflow.name", "Shop assistant", "Shop assistant"},
+		{"node.execute", "n8n.node.name", " Add to cart ", "Add to cart"},
+		{"node.execute", "n8n.node.name", "  ", "node.execute"},
+		{"workflow.execute", "workflow.name", "nightly", "workflow.execute"},
+		{"node.execute", "n8n.workflow.name", "Shop assistant", "node.execute"},
+		{"Assistant.generate", "n8n.workflow.name", "Shop assistant", "Assistant.generate"},
+	} {
+		td, span := newSpan(t)
+		span.SetName(c.name)
+		span.Attributes().PutStr(c.key, c.value)
+		if got := onlyRow(t, td); got.Name != c.want || got.Attributes[c.key] != c.value {
+			t.Errorf("%s with %s=%q: name %q, attribute %q; want name %q and the attribute unchanged", c.name, c.key, c.value, got.Name, got.Attributes[c.key], c.want)
+		}
+	}
+}

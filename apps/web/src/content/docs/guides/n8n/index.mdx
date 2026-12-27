@@ -1,0 +1,130 @@
+export const frontmatter = {
+  title: "Monitor n8n workflows",
+  searchTitle: "Monitor n8n workflows and AI agents with OpenTelemetry",
+  description: "Send every n8n run as one trace: each node, the AI Agent's model calls with tokens and cost, and the errors that a successful run hides.",
+};
+
+# How to monitor n8n workflows and AI agents
+
+n8n can send a trace of every run by itself. Three settings point it at obstack, and each
+run becomes one trace: the workflow, every node with its time and its error, and for an
+AI Agent the tools it called and its model calls with tokens and cost. You install nothing
+in n8n.
+
+**Status.** Tested with n8n 2.50.20 in Docker, with the webhook, Postgres, HTTP Request and
+AI Agent nodes. The model was a stand-in that answers like OpenAI. Queue mode was not
+tried. n8n itself calls this feature a
+[preview](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry),
+so it may change.
+
+## What you need
+
+- An n8n that you host yourself, version 2.19 or newer. The models and tokens of the AI
+  Agent node come with 2.46.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows both.
+
+## 1. Turn it on in n8n
+
+With Docker Compose, add three variables to n8n:
+
+```yaml
+services:
+  n8n:
+    environment:
+      N8N_OTEL_ENABLED: "true"
+      N8N_OTEL_EXPORTER_OTLP_ENDPOINT: "<the HTTP address of your ingest>"
+      N8N_OTEL_EXPORTER_OTLP_HEADERS: "authorization=Bearer ${OBSTACK_API_KEY}"
+```
+
+Then start n8n again. Three things to know:
+
+- **The address has no path.** n8n adds `/v1/traces` to it.
+- **n8n ignores `OTEL_EXPORTER_OTLP_ENDPOINT`** and `OTEL_SERVICE_NAME`. Use its own names, as
+  above. If you have more than one n8n, give each a name with `N8N_OTEL_EXPORTER_SERVICE_NAME`.
+- **Runs you start in the editor are not sent**, only those of a published workflow. To send
+  both, set `N8N_OTEL_TRACES_PRODUCTION_ONLY` to `false`.
+
+In queue mode, n8n wants the variables on the main instance and on every worker and webhook
+processor. From 2.27 on you can also enter all of this in n8n, under
+[Instance settings → OpenTelemetry](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/set-up-tracing).
+
+## 2. Read a run
+
+Run a workflow and open **Traces**. n8n calls every run `workflow.execute` and every step
+`node.execute`. obstack shows the names you gave your workflows and nodes instead.
+
+- **An AI Agent** shows its tools and each model call, with the model, the tokens and the cost.
+  [Costs](/docs/guides/llm-cost-per-request) adds them up.
+- **A failed node** is red and has the message of its error. **Issues** groups the same
+  error over many runs.
+- **To find one run of n8n**, filter Traces by the attribute `n8n.execution.id`. By
+  `n8n.workflow.name` you get all runs of a workflow.
+
+## The error that a successful run hides
+
+A shop's agent has a tool that adds an item to the cart. The database is busy, the write
+runs into its time limit, and the agent still answers: "Done! I added 2 posters to your
+cart." In n8n the run is a success. The customer finds out at the checkout.
+
+Whether you can see it depends on one setting of the node, **On Error**. This is what we got
+when we locked the table and ran it each way:
+
+| On Error | The step | The whole run |
+|---|---|---|
+| **Stop Workflow**, on a node of the workflow | error, with its message | error |
+| **Stop Workflow**, on a tool of an AI Agent | error, with its message | success: the agent gets the error and goes on |
+| **Continue** | **success** | success |
+| **Continue (using error output)** | **success** | what the error path makes of it |
+
+With **Continue**, n8n reports the failed step as a success, to every tool that listens. Only
+its time looks odd: 3 seconds instead of 20 milliseconds. So:
+
+1. **Leave Stop Workflow on every node that writes something.** On an agent's tool it does
+   not end the run. In **Traces**, set the status to errors, and you also find the runs in
+   which only a tool failed.
+2. **If the workflow has to go on**, use **Continue (using error output)** and end that path
+   with a **Stop and Error** node that says what was lost. That makes the run an error.
+
+## 3. Get an alert
+
+In **Alerts**, choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the
+service, 5 minutes, and above 0. It fires when any step failed, also a tool of an agent that
+answered as if all was well.
+
+## Follow a call into your own service
+
+The HTTP Request node sends a `traceparent` header. If the service it calls uses
+OpenTelemetry and sends to the same obstack, its work appears under that node, in the same
+trace: [set it up](/docs/quickstart).
+
+n8n sends that header to every address it calls, also to other companies. To stop it, set
+`N8N_OTEL_TRACES_INJECT_OUTBOUND` to `false`.
+
+## What n8n sends, and what it does not
+
+- **Names, times and counts:** the workflow, the nodes and their types, how many items went in
+  and out, the model and its tokens.
+- **Errors with their stack trace.** The text of an error can contain data.
+- **No prompts, answers or items** from workflows and the AI Agent node. n8n's newer Agents
+  feature is different: it sends prompts, answers and what its tools got and returned, unless
+  you set `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS` to `false`.
+- **No logs.** For those, read [n8n's container](/docs/guides/docker-logs).
+
+A run is one [event](/docs/billing-and-plans#what-counts-as-an-event) for the workflow and one
+for each node that ran. If that is too much, `N8N_OTEL_TRACES_SAMPLE_RATE` set to `0.1` sends one
+run in ten, and `N8N_OTEL_TRACES_INCLUDE_NODE_SPANS` set to `false` leaves the nodes out.
+
+## If nothing arrives
+
+- **Is the workflow published?** See step 1.
+- **Is the key right?** With a wrong one, n8n's workflows run as always, and its log says
+  `OpenTelemetry diagnostics error`. Set `N8N_LOG_LEVEL` to `debug` for more.
+- **Can n8n reach the address?** Inside a container, `localhost` is the container itself.
+- n8n has [a page of its own](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/troubleshoot-tracing)
+  for this.
+
+## Next
+
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- [Track LLM cost per request](/docs/guides/llm-cost-per-request)
+- [Read the logs of your containers](/docs/guides/docker-logs)

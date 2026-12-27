@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LogRecord, Span, Trace } from "@/lib/types";
 import { NOW } from "@/mock/generate";
-import { podOptions, streamLogs } from "@/mock/logstream";
+import { olderStreamLogs, podOptions, streamLogs } from "@/mock/logstream";
 import { allTraces } from "@/mock/traces";
 import { dataForSession, mockLogMatches, mockMatches, mockSearchLogs, mockSearchTraces } from "./data";
 import { EMPTY_LOGS_FILTERS, SEVERITY_ORDER, olderLogsHref, type LogsFilters } from "@/lib/logs-filter";
@@ -370,7 +370,7 @@ test("mock logs service and pod options describe the window, never the current n
 test("the demo offers its two servers, and each has the lines that say so when they are opened", async () => {
   const data = await dataForSession();
   const all = mockSearchLogs(streamLogs, {});
-  assert.deepEqual(all.servers, { hosts: ["help-1", "staging-1"], services: all.services, pods: all.pods });
+  assert.deepEqual(all.servers, { hosts: ["help-1", "staging-1"], namespaces: all.namespaces, services: all.services, pods: all.pods });
   for (const host of ["help-1", "staging-1"]) {
     const { logs, servers } = mockSearchLogs(streamLogs, { host });
     assert.ok(logs.length > 0, `${host} has no line`);
@@ -415,6 +415,26 @@ test("the demo reads on to its last line, by the request that the page makes", a
   assert.equal((await older(EMPTY_LOGS_FILTERS, "no-such-line")).status, 400);
 });
 
+test("the demo has traces and lines for every range, and only the two lists look further back than a day", async () => {
+  const data = await dataForSession();
+  const DAY = 24 * 3_600_000;
+  const totals = await Promise.all([1, 7, 30].map(async (days) => (await data.searchTraces({ rangeMs: days * DAY })).total));
+  assert.equal(totals[0], allTraces.length);
+  assert.ok(totals[0] < totals[1] && totals[1] < totals[2], String(totals));
+  assert.ok(totals[2] > TRACE_PAGE_SIZE, "the oldest are on a page of their own");
+
+  const { traces } = await data.searchTraces({ rangeMs: 30 * DAY, page: 2 });
+  assert.ok(traces.some((t) => Date.parse(t.startedAt) < NOW - 25 * DAY));
+  for (const { id } of traces) assert.equal((await data.getTrace(id))?.id, id);
+
+  const window = (fromDays: number, toDays: number) => ({ span: { fromMs: NOW - fromDays * DAY, toMs: NOW - toDays * DAY } });
+  for (const [from, to] of [[7, 2], [30, 25]]) {
+    const { logs } = await data.searchLogs(window(from, to));
+    assert.ok(logs.length > 10, `${logs.length} lines between ${from} and ${to} days ago`);
+    assert.deepEqual(logs.map((l) => l.ts), logs.map((l) => l.ts).toSorted((a, b) => b - a));
+  }
+});
+
 // S2.2 L1 standing guard: the D42 carrier exclusion is a LIVE-only rule because
 // the mock stream has no bodyless rows to exclude. That premise is asserted, not
 // assumed — a mock that grows carrier rows turns this red instead of quietly
@@ -441,8 +461,9 @@ test("mock default /app/logs window is today's list: the first cap rows of the s
 
 test("every line of the demo opens, and says the same as its row", async () => {
   const data = await dataForSession();
-  assert.equal(new Set(streamLogs.map((l) => l.id)).size, streamLogs.length, "two demo lines share an id");
-  for (const line of streamLogs) {
+  const all = [...streamLogs, ...olderStreamLogs];
+  assert.equal(new Set(all.map((l) => l.id)).size, all.length, "two demo lines share an id");
+  for (const line of all) {
     const found = await data.getLogLine(line.id);
     assert.equal(found?.total, 1, line.id);
     const [detail] = found.lines;
@@ -453,7 +474,7 @@ test("every line of the demo opens, and says the same as its row", async () => {
     assert.equal(Number(BigInt(detail.atNs) / BigInt(1_000_000)), line.ts, `${line.id} opens at another time`);
     assert.equal(detail.resourceAttributes["service.name"], line.service);
     if (line.traceId) {
-      const trace = allTraces.find((t) => t.id === line.traceId);
+      const trace = await data.getTrace(line.traceId);
       assert.ok(trace?.spans.some((s) => s.id === detail.spanId), `${line.id} names a span its trace does not have`);
     }
   }

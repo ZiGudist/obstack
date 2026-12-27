@@ -316,7 +316,7 @@ test("every sample objective is one the product can measure, with the numbers it
     );
     // The card's "inspect" link, with the filter `SlosLive` builds. One of these
     // led to an empty list, from the objective that was over its budget.
-    const filters = parseTracesUrl({});
+    const filters = parseTracesUrl({ range: slo.window });
     filters.service = slo.indicator.service ?? "";
     if (slo.indicator.kind === "availability") filters.status = "error";
     else filters.minMs = slo.indicator.thresholdMs;
@@ -351,7 +351,7 @@ test("the demo's cost by user adds up to the page above it, and each value opens
       assert.equal(values.length, Math.min(totalValues, COSTS_GROUP_CAP));
       assert.equal(totalValues > 0, ["user.id", "session.id", "customer.id"].includes(attribute), attribute);
       for (const { value, carriedBy } of values) {
-        const query = new URL(tracesWithAttribute(carriedBy, value)!, "https://x.test").searchParams;
+        const query = new URL(tracesWithAttribute(carriedBy, value, range)!, "https://x.test").searchParams;
         const found = mockSearchTraces(allTraces, toTraceFilter(parseTracesUrl(Object.fromEntries(query))));
         assert.ok(found.total > 0, `${carriedBy} = ${value} opens an empty list`);
       }

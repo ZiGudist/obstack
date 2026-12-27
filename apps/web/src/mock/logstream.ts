@@ -1,7 +1,7 @@
-import { NOW } from "./generate";
+import { beforeToday, NOW } from "./generate";
 import { between, mulberry32, pick } from "./rand";
-import { allTraces } from "./traces";
-import type { Severity, Span } from "@/lib/types";
+import { allTraces, getTrace, olderTraces } from "./traces";
+import type { Severity, Span, Trace } from "@/lib/types";
 import type { LogLineDetail } from "@/server/queries/logs";
 
 /** A flattened, absolute-time log entry for the Logs explorer. */
@@ -108,33 +108,32 @@ const OUTSIDE: { severity: Severity; body: string; service: string; attributes: 
   },
 ];
 
-function buildStream(): StreamLog[] {
-  const out: StreamLog[] = [];
-  // correlated logs from every trace, stamped with absolute time
-  for (const t of allTraces) {
-    const start = Date.parse(t.startedAt);
-    for (const l of t.logs) {
-      out.push({
-        id: l.id,
-        ts: start + l.atMs,
-        severity: l.severity,
-        body: l.body,
-        service: serviceOf(l.pod),
-        namespace: l.namespace,
-        pod: l.pod,
-        container: l.container,
-        host: "",
-        traceId: l.traceId,
-      });
-    }
-  }
-  // ambient cluster noise, spread over the same 6h window
-  const rng = mulberry32(777);
-  for (let i = 0; i < 90; i++) {
+/** The logs of every trace, stamped with absolute time. */
+function correlated(traces: Trace[]): StreamLog[] {
+  return traces.flatMap((t) =>
+    t.logs.map((l) => ({
+      id: l.id,
+      ts: Date.parse(t.startedAt) + l.atMs,
+      severity: l.severity,
+      body: l.body,
+      service: serviceOf(l.pod),
+      namespace: l.namespace,
+      pod: l.pod,
+      container: l.container,
+      host: "",
+      traceId: l.traceId,
+    })),
+  );
+}
+
+/** Ambient cluster noise. `name` is how its ids start. */
+function ambient(name: string, count: number, seed: number, age: (rng: () => number) => number): StreamLog[] {
+  const rng = mulberry32(seed);
+  return Array.from({ length: count }, (_, i) => {
     const a = pick(rng, AMBIENT);
-    out.push({
-      id: `amb-${i}`,
-      ts: NOW - Math.round(between(rng, 0, 6 * 3600_000)),
+    return {
+      id: `${name}-${i}`,
+      ts: NOW - Math.round(age(rng)),
       severity: a.severity,
       body: a.body,
       service: serviceOf(a.pod),
@@ -142,8 +141,14 @@ function buildStream(): StreamLog[] {
       pod: a.pod,
       container: a.container ?? "app",
       host: "",
-    });
-  }
+    };
+  });
+}
+
+const newestFirst = (lines: StreamLog[]) => lines.sort((a, b) => b.ts - a.ts);
+
+function buildStream(): StreamLog[] {
+  const out = [...correlated(allTraces), ...ambient("amb", 90, 777, (rng) => between(rng, 0, 6 * 3600_000))];
   // its own numbers, so the lines above stay the ones other demo pages speak of
   const outside = mulberry32(778);
   for (let i = 0; i < 30; i++) {
@@ -160,10 +165,13 @@ function buildStream(): StreamLog[] {
       host: OUTSIDE[line].resource["host.name"],
     });
   }
-  return out.sort((a, b) => b.ts - a.ts);
+  return newestFirst(out);
 }
 
 export const streamLogs: StreamLog[] = buildStream();
+
+/** What the list finds when it looks back further than a day, as with `olderTraces`. */
+export const olderStreamLogs: StreamLog[] = newestFirst([...correlated(olderTraces), ...ambient("old", 210, 779, beforeToday)]);
 
 export const podOptions: string[] = [
   ...new Set(streamLogs.map((l) => l.pod).filter(Boolean)),
@@ -174,7 +182,7 @@ const text = (attrs: Record<string, string | number>) =>
 
 /** The span that had started last in the line's pod when it was written. */
 function spanOf(line: StreamLog): Span | undefined {
-  const trace = allTraces.find((t) => t.id === line.traceId);
+  const trace = line.traceId ? getTrace(line.traceId) : undefined;
   if (!trace) return undefined;
   const atMs = line.ts - Date.parse(trace.startedAt);
   return trace.spans
@@ -184,7 +192,7 @@ function spanOf(line: StreamLog): Span | undefined {
 
 /** One line of the stream, whole. It is made when it is opened, so the list stays as small as a real one. */
 export function streamLogDetail(id: string): LogLineDetail | undefined {
-  const line = streamLogs.find((l) => l.id === id);
+  const line = streamLogs.find((l) => l.id === id) ?? olderStreamLogs.find((l) => l.id === id);
   if (!line) return undefined;
   const { ts, severity, body, service, namespace, pod, container, traceId } = line;
   const span = spanOf(line);

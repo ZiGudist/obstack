@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { TRACE_PAGE_SIZE, dataForSession, referenceNowMs } from "@/server/data";
+import { longestSearched, searchedRangeMs, workspaceLookBacks } from "@/server/look-back";
 import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
+import { unlessLate } from "@/server/telemetry-store";
 import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { TracesSearch } from "@/components/traces/TracesSearch";
+import { keptLookBack } from "@/lib/look-back";
 import { onlyTraceRange, parseTracesUrl, toTraceFilter } from "@/lib/traces-filter";
 
 export const metadata: Metadata = { title: "Traces — obstack" };
@@ -31,13 +34,18 @@ export default async function TracesPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const filters = parseTracesUrl(await searchParams);
+  const inAddress = parseTracesUrl(await searchParams);
   const data = await dataForSession();
-  const { traces, total } = await data.searchTraces(toTraceFilter(filters));
+  const ranges = await workspaceLookBacks(data.workspaceId);
+  const filters = { ...inAddress, range: keptLookBack(inAddress.range, ranges) };
+  const query = toTraceFilter(filters);
+  // A long range can hold more than one search can read in its time.
+  const found = await unlessLate(data.searchTraces({ ...query, rangeMs: searchedRangeMs(query.rangeMs, filters.q) }));
+  const { traces, total } = found ?? { traces: [], total: 0 };
 
   // The demo has no workspace, and is never empty. A search that finds nothing keeps its
   // box, whatever has arrived.
-  if (data.workspaceId !== null && total === 0 && onlyTraceRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
+  if (data.workspaceId !== null && found?.total === 0 && onlyTraceRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
     return <NothingYetPage title="Traces" />;
   }
 
@@ -48,6 +56,10 @@ export default async function TracesPage({
       nowMs={referenceNowMs()}
       pageCount={Math.max(1, Math.ceil(total / TRACE_PAGE_SIZE))}
       filters={filters}
+      ranges={ranges}
+      longest={longestSearched(ranges, filters.q)}
+      asked={inAddress.range}
+      stopped={!found}
     />
   );
 }

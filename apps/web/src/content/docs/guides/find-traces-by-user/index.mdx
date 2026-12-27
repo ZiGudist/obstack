@@ -8,8 +8,8 @@ export const frontmatter = {
 
 Put the user's id on a span of the run, under the name `user.id`, and the id of the
 conversation under `session.id`. Both names are OpenTelemetry's own. Then filter
-**Traces** by that name and value, and you have the runs of that user, up to 24 hours
-back.
+**Traces** by that name and value, and you have the runs of that user, as far back as
+[your plan keeps data](/docs/retention).
 
 You need a server that already sends traces. If yours does not, start with the
 [quickstart](/docs/quickstart#send-your-first-trace).
@@ -144,8 +144,8 @@ def answer_question(job):
 - **From the Users page**, click an id. From **Costs**, click a user or a customer, or the
   number of traces of a session.
 - **From your own app.** The filter is part of the page's address,
-  `/app/traces?filter.user.id=42&range=24h`, so a page of yours can link to the runs of
-  a user.
+  `/app/traces?filter.user.id=42&range=7d`, so a page of yours can link to the runs of
+  a user. The range can be `1h`, `6h`, `24h`, `7d` or `30d`.
 - **From your coding agent**, [over MCP](/docs/mcp): `query_traces` takes
   `attributes: { "user.id": "42" }`, and looks up to 30 days back.
 

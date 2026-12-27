@@ -40,7 +40,7 @@ const span = (attrs: Span["attrs"]): Span => ({
 
 test("no attribute's value is cut off, and a long one can be opened", () => {
   const long = `SELECT ${"column, ".repeat(50)}\nFROM t`;
-  const seen = elements(SpanDetail({ span: span({ "db.query.text": long, "http.route": "/chat", "db.rows": 12 }) }));
+  const seen = elements(SpanDetail({ span: span({ "db.query.text": long, "http.route": "/chat", "db.rows": 12 }), range: "24h" }));
 
   const values = seen.filter((e) => e.type === LongText).map((e) => e.props.text);
   assert.deepEqual(values, [long, "/chat", "12"]);
@@ -54,14 +54,14 @@ test("no attribute's value is cut off, and a long one can be opened", () => {
 test("each attribute of a span leads to the traces that carry the same value, unless no address can hold it", () => {
   const attrs = { "user.id": "42", "db.rows": 12, "input.value": "x".repeat(600), empty: "", lines: "a\nb" };
   const links = (node: ReactNode) => elements(node).flatMap((e) => (typeof e.props.href === "string" ? [[e.props["aria-label"], e.props.href, e.props.prefetch]] : []));
-  assert.deepEqual(links(SpanDetail({ span: span(attrs) })), [
-    ["Find traces with user.id = 42", "/app/traces?filter.user.id=42&range=24h", false],
-    ["Find traces with db.rows = 12", "/app/traces?filter.db.rows=12&range=24h", false],
+  assert.deepEqual(links(SpanDetail({ span: span(attrs), range: "7d" })), [
+    ["Find traces with user.id = 42", "/app/traces?filter.user.id=42&range=7d", false],
+    ["Find traces with db.rows = 12", "/app/traces?filter.db.rows=12&range=7d", false],
   ]);
 
   const words = (node: ReactNode) => elements(node).map((e) => e.props.children).flat().includes("find traces with this");
-  assert.equal(words(SpanDetail({ span: span(attrs) })), true);
-  assert.equal(words(SpanDetail({ span: span({ lines: "a\nb" }) })), false, "a sign with nothing to press");
+  assert.equal(words(SpanDetail({ span: span(attrs), range: "7d" })), true);
+  assert.equal(words(SpanDetail({ span: span({ lines: "a\nb" }), range: "7d" })), false, "a sign with nothing to press");
   // A log line's attributes are drawn by the same component, and the traces list does not search them.
   assert.deepEqual(links(Attributes({ label: "attributes", values: attrs })), []);
 });

@@ -46,6 +46,9 @@ export const usage = {
   resetsOn: "Sep 1, 2026",
 };
 
+/** How many days back the demo has data. More than its plan keeps, so that every range has something to show. */
+export const SAMPLE_DAYS = 30;
+
 /**
  * The demo's ingest health, and the one rule its rows obey (S4.4 R3 must-fix 2).
  *

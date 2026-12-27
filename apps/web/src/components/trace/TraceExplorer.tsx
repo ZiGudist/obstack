@@ -3,9 +3,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Link2, Sparkles, Check, GitCompareArrows } from "lucide-react";
-import { fmtMs, timeAgo } from "@/lib/format";
+import { fmtMs, when } from "@/lib/format";
 import { traceCost, traceTokens } from "@/lib/llm-labels";
 import { layerColor } from "@/lib/layers";
+import { lookBackSince } from "@/lib/look-back";
 import { NEARBY_LOG_CAP, NEARBY_LOG_WINDOW_S } from "@/lib/nearby-logs";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Explanation, Trace } from "@/lib/types";
@@ -193,7 +194,7 @@ export function TraceExplorer({
           label="pods"
           value={String(new Set(trace.spans.map((s) => s.pod).filter(Boolean)).size)}
         />
-        <Stat label="started" value={timeAgo(trace.startedAt, nowMs)} />
+        <Stat label="started" value={when(trace.startedAt, nowMs)} />
         {session && (
           <Stat
             label="session"
@@ -287,7 +288,7 @@ export function TraceExplorer({
                 span detail
               </h2>
             </div>
-            <SpanDetail span={selected} />
+            <SpanDetail span={selected} range={lookBackSince(Date.parse(trace.startedAt), nowMs)} />
           </section>
         </div>
       </div>

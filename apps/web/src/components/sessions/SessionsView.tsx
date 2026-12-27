@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Form from "next/form";
 import Link from "next/link";
 import { missing } from "@/components/costs/CostsLive";
-import { asMinute, timeAgo } from "@/lib/format";
+import { when } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
 import {
   CONVERSATION_ID,
@@ -44,10 +44,6 @@ export function Ranges<Range extends keyof typeof RANGE_WORDS>({
     </nav>
   );
 }
-
-/** A moment of the last day as an age, and an older one as a date. */
-export const when = (iso: string, nowMs: number): string =>
-  nowMs - Date.parse(iso) < 24 * 3_600_000 ? timeAgo(iso, nowMs) : asMinute(new Date(iso));
 
 /** The list's page around its rows, which come later (`children`): the filters do not wait for them. */
 export function SessionsFrame({ filter, children }: { filter: SessionsFilter; children: ReactNode }) {
@@ -169,7 +165,7 @@ const NUMBERS = "grid w-full grid-cols-[3.5rem_3.5rem_1fr_3.5rem] gap-x-3 sm:w-a
 
 function Row({ row, filter, nowMs }: { row: SessionRow; filter: SessionsFilter; nowMs: number }) {
   // An id that no address can hold still has its traces.
-  const href = sessionHref(row.id) ?? tracesWithAttribute(row.carriedBy, row.id);
+  const href = sessionHref(row.id) ?? tracesWithAttribute(row.carriedBy, row.id, filter.range);
   const name = "block truncate font-mono text-[13px] text-ink";
   return (
     <li className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3.5 py-2.5 hover:bg-raised">

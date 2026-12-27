@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ComponentProps } from "react";
-import { attributeNamesHref, type NamesRange } from "@/lib/attribute-names";
+import { attributeNamesHref } from "@/lib/attribute-names";
+import type { LookBack } from "@/lib/look-back";
 import { useRead } from "@/lib/use-read";
 
 /** The list of a field that takes an attribute's name: `list={ATTRIBUTE_NAMES}` on the input, one `AttributeNames` on the page. */
@@ -12,7 +13,7 @@ export const ATTRIBUTE_NAMES = "attribute-names";
  * when such a field gets the focus: a page never waits for them, and where they do not
  * come the field takes any name, as it does with them.
  */
-export function useAttributeNames(range: NamesRange): { names: string[]; ask: () => void } {
+export function useAttributeNames(range: LookBack): { names: string[]; ask: () => void } {
   const [asked, setAsked] = useState(false);
   const { data } = useRead<string[]>(asked ? attributeNamesHref(range) : null);
   return { names: data ?? [], ask: () => setAsked(true) };
@@ -29,7 +30,7 @@ export function AttributeNames({ names }: { names: readonly string[] }) {
 }
 
 /** One such field with its list, for a page without a script of its own around it. */
-export function AttributeNameInput({ range, ...input }: { range: NamesRange } & Omit<ComponentProps<"input">, "list" | "onFocus">) {
+export function AttributeNameInput({ range, ...input }: { range: LookBack } & Omit<ComponentProps<"input">, "list" | "onFocus">) {
   const { names, ask } = useAttributeNames(range);
   return (
     <>

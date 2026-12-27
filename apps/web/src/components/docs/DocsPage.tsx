@@ -40,9 +40,12 @@ import { loadDoc, loadDocsNav } from "@/lib/docs/load";
 export async function DocsPage({
   slug,
   basePath,
+  end,
 }: {
   slug: readonly string[];
   basePath: string;
+  /** Below the text, on the mount that has something to say there. */
+  end?: React.ReactNode;
 }) {
   // `loadDoc` first: an off-manifest slug 404s before the nav is built.
   const { frontmatter, Body } = await loadDoc(slug);
@@ -88,6 +91,7 @@ export async function DocsPage({
         <Prose>
           <Body components={{ a: DocLink }} />
         </Prose>
+        {end}
       </article>
     </div>
   );

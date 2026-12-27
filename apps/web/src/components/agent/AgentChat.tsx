@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, Square } from "lucide-react";
+import { DemoSignUp } from "@/components/demo/DemoSignUp";
 import { Mark } from "@/components/shell/Mark";
 import { MAX_QUESTION, type AgentMode, type AgentStep, type AgentTurn } from "@/lib/agent-types";
 import { layerColor } from "@/lib/layers";
@@ -55,6 +56,12 @@ export function Turns({ chat, mode, compact = false }: { chat: AgentConversation
         </article>
       ))}
       <div ref={end} className="h-px" />
+      {/* After `end`, which finds the last answer by looking one place up. */}
+      {mode === "demo" && last && !running && (
+        <DemoSignUp label="Start free" className="-mt-6">
+          This is a sample company. Your own workspace joins your requests, agent runs, logs and servers in the same way.
+        </DemoSignUp>
+      )}
     </div>
   );
 }

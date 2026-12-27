@@ -13,6 +13,7 @@ export const PLACE_OF: readonly (readonly [string, Place])[] = [
   // The whole of `/pricing` and of `/contact` between the two above.
   ["#pricing", "pricing"],
   ["#contact", "contact"],
+  ["[data-next-step]", "guide end"],
 ];
 
 export const SECTIONS: readonly (readonly [string, Section])[] = [

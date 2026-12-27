@@ -45,6 +45,8 @@ export interface TraceFilter {
   minCostUsd?: number;
   /** cost-range upper bound; absent or negative = unbounded */
   maxCostUsd?: number;
+  /** span attributes and their exact values: each on any span of the trace, all of them. An empty value is not taken. */
+  attributes?: Record<string, string>;
   /** time window back from the reference clock (D50); default `DEFAULT_TRACE_RANGE_MS` */
   rangeMs?: number;
   /** 1-based page of `TRACE_PAGE_SIZE` rows (D44); default 1 */
@@ -169,6 +171,47 @@ function freeTextClauses(termCount: number): string {
   return sql;
 }
 
+/** What a search has, as counts: the SQL has one set of placeholders for each. */
+interface SearchShape {
+  terms: number;
+  attributes: number;
+}
+
+/**
+ * The attribute filters (../search-contract.md): one trace-id semi-join for all of
+ * them, so five cost one read of the window's spans and not five. The first WHERE
+ * keeps the spans that carry any of the values; the HAVING, the traces whose spans
+ * carry all of them. Only `attributes` is read. A prompt or an answer that ingest
+ * moved to its own column is not in it.
+ *
+ * The names are bound too: an attribute is called whatever a customer's code called it.
+ */
+function attributeClause(spans: string, carries: string[], any: (carried: string) => string): string {
+  if (carries.length === 0) return "";
+  return `
+   AND trace_id IN (
+        SELECT trace_id FROM ${spans}
+          AND (${carries.join("\n               OR ")})
+        GROUP BY trace_id
+        HAVING ${carries.map(any).join("\n           AND ")})`;
+}
+
+const forEachAttribute = (count: number, sql: (key: string, value: string) => string): string[] =>
+  Array.from({ length: count }, (_, i) => sql(`{ak${i}:String}`, `{av${i}:String}`));
+
+/**
+ * Bounded by the window, as on Postgres below: a span starts no earlier than its
+ * trace, so it changes no result, and the days before it are not read.
+ */
+const attributeClauseCh = (count: number): string =>
+  attributeClause(
+    `obstack.spans
+        WHERE workspace_id = {workspace_id:String}
+          AND start_time >= fromUnixTimestamp64Milli({since_ms:Int64})`,
+    forEachAttribute(count, (key, value) => `(mapContains(attributes, ${key}) AND attributes[${key}] = ${value})`),
+    (carried) => `countIf(${carried}) > 0`,
+  );
+
 /**
  * The grouped, filtered read the page and the count SHARE (D44: the total is
  * computed over the same WHERE/HAVING as the page — one skeleton, assembled
@@ -179,12 +222,13 @@ function freeTextClauses(termCount: number): string {
  * Every structured filter lives in HAVING because each one (min_start,
  * duration, cost, status, services, models) is an aggregate of the trace's
  * partial rows — a WHERE would judge each partial row alone and drop traces
- * whose aggregates only pass once merged.
+ * whose aggregates only pass once merged. The attributes are not one of them: they
+ * name whole traces by id, which is what the rows are grouped by.
  */
-const filteredSummariesSql = (termCount: number): string => `
+const filteredSummariesSql = ({ terms, attributes }: SearchShape): string => `
 SELECT ${SUMMARY_COLUMNS}
 FROM obstack.trace_summaries
-WHERE workspace_id = {workspace_id:String}
+WHERE workspace_id = {workspace_id:String}${attributeClauseCh(attributes)}
 GROUP BY workspace_id, trace_id
 HAVING min(min_start) >= fromUnixTimestamp64Milli({since_ms:Int64})
    AND toUInt64(duration_ns) >= {min_ns:UInt64}
@@ -194,20 +238,20 @@ HAVING min(min_start) >= fromUnixTimestamp64Milli({since_ms:Int64})
         OR ({status:String} = 'error' AND toUInt64(error_count) > 0)
         OR ({status:String} = 'ok' AND toUInt64(error_count) = 0))
    AND ({service:String} = '' OR has(services, {service:String}))
-   AND ({model:String} = '' OR has(models, {model:String}))${freeTextClauses(termCount)}`;
+   AND ({model:String} = '' OR has(models, {model:String}))${freeTextClauses(terms)}`;
 
 /**
  * D44 page order: `ORDER BY min(min_start) DESC, trace_id` — the tie-break is
  * mandatory; offset paging over a tie-unstable sort returns overlapping pages
  * after a merge.
  */
-const searchPageSql = (termCount: number): string => `${filteredSummariesSql(termCount)}
+const searchPageSql = (shape: SearchShape): string => `${filteredSummariesSql(shape)}
 ORDER BY min(min_start) DESC, trace_id
 LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
 
-const searchCountSql = (termCount: number): string => `
+const searchCountSql = (shape: SearchShape): string => `
 SELECT count() AS total
-FROM (${filteredSummariesSql(termCount)})`;
+FROM (${filteredSummariesSql(shape)})`;
 
 /**
  * The same three statements on Postgres. ILIKE over a `pg_c_utf8` column folds
@@ -241,7 +285,16 @@ function freeTextClausesPg(termCount: number): string {
   return sql;
 }
 
-const filteredSummariesFromPg = (termCount: number): string => `
+const attributeClausePg = (count: number): string =>
+  attributeClause(
+    `telemetry.spans
+        WHERE workspace_id = {workspace_id:String}
+          AND start_time >= {since_ms:Int64} * 1000000`,
+    forEachAttribute(count, (key, value) => `attributes ->> ${key} = ${value}`),
+    (carried) => `bool_or(${carried})`,
+  );
+
+const filteredSummariesFromPg = ({ terms, attributes }: SearchShape): string => `
 FROM telemetry.trace_summaries
 WHERE workspace_id = {workspace_id:String}
    AND min_start >= {since_ms:Int64} * 1000000
@@ -252,21 +305,24 @@ WHERE workspace_id = {workspace_id:String}
         OR ({status:String} = 'error' AND error_count > 0)
         OR ({status:String} = 'ok' AND error_count = 0))
    AND ({service:String} = '' OR {service:String} = ANY (services))
-   AND ({model:String} = '' OR {model:String} = ANY (models))${freeTextClausesPg(termCount)}`;
+   AND ({model:String} = '' OR {model:String} = ANY (models))${attributeClausePg(attributes)}${freeTextClausesPg(terms)}`;
 
 /**
  * With text, finding the traces is the slow part: every prompt and log line of the
- * window is read for it. The page then counts them too, so that it is done once. On
- * one CPU the page and a count of its own took twice as long.
+ * window is read for it, and with attributes every span. The page then counts them
+ * too, so that it is done once. On one CPU the page and a count of its own took
+ * twice as long.
  */
-const searchPageSqlPg = (termCount: number): string => `
-SELECT ${SUMMARY_COLUMNS_PG}${termCount > 0 ? `,
-    count(*) OVER ()            AS total` : ""}${filteredSummariesFromPg(termCount)}
+const readsRows = ({ terms, attributes }: SearchShape): boolean => terms > 0 || attributes > 0;
+
+const searchPageSqlPg = (shape: SearchShape): string => `
+SELECT ${SUMMARY_COLUMNS_PG}${readsRows(shape) ? `,
+    count(*) OVER ()            AS total` : ""}${filteredSummariesFromPg(shape)}
 ORDER BY min_start DESC, trace_id
 LIMIT {limit:UInt32} OFFSET {offset:UInt32}`;
 
-const searchCountSqlPg = (termCount: number): string => `
-SELECT count(*) AS total${filteredSummariesFromPg(termCount)}`;
+const searchCountSqlPg = (shape: SearchShape): string => `
+SELECT count(*) AS total${filteredSummariesFromPg(shape)}`;
 
 /** Spans of one trace, offsets resolved against the summary's `min_start` (D12). */
 const SPANS_SQL = `
@@ -684,12 +740,17 @@ export async function queryTraceSearch(
   terms.forEach((term, i) => {
     params[`q${i}`] = term;
   });
-  const n = terms.length;
+  const attributes = Object.entries(filter.attributes ?? {});
+  attributes.forEach(([key, value], i) => {
+    params[`ak${i}`] = key;
+    params[`av${i}`] = value;
+  });
+  const shape = { terms: terms.length, attributes: attributes.length };
   const readPage = () =>
-    ch.queryRows<TraceSummaryRow & { total?: string }>(forStore(searchPageSql(n), searchPageSqlPg(n)), params);
-  const readTotal = () => ch.queryRows<{ total?: string }>(forStore(searchCountSql(n), searchCountSqlPg(n)), params);
+    ch.queryRows<TraceSummaryRow & { total?: string }>(forStore(searchPageSql(shape), searchPageSqlPg(shape)), params);
+  const readTotal = () => ch.queryRows<{ total?: string }>(forStore(searchCountSql(shape), searchCountSqlPg(shape)), params);
   let rows, counts;
-  if (n > 0 && postgresTelemetry()) {
+  if (readsRows(shape) && postgresTelemetry()) {
     rows = await readPage();
     // The total is on every row, and a page past the last one has none.
     counts = rows.length === 0 && page > 1 ? await readTotal() : rows;

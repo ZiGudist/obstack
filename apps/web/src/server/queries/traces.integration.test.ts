@@ -4,7 +4,7 @@ import test from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
 import { NEARBY_LOG_CAP } from "@/lib/nearby-logs";
 // type-only: erased at runtime, so it cannot run ahead of the env setup below
-import type { Span } from "@/lib/types";
+import type { Span, Trace } from "@/lib/types";
 import { postgresTelemetry } from "@/server/telemetry-store";
 import { seed } from "@/server/testing/telemetry";
 
@@ -1345,6 +1345,160 @@ test("a search term is text: %, _ and \\ stand for themselves", async (t) => {
   assert.deepEqual(await found("A_B"), ["100% of a_b"]);
   assert.deepEqual(await found("c:\\TEMP"), ["C:\\temp"]);
   assert.deepEqual(await found("\\"), ["C:\\temp"]);
+});
+
+/** What a customer's code could call an attribute. Each is looked up by its own name and found by no other. */
+const HOSTILE_NAMES = [
+  "it's \"quoted\"",
+  "'; DROP TABLE spans; --",
+  "a.b.c",
+  "100%",
+  "100_",
+  "back\\slash",
+  "{av0:String}",
+  "$1",
+  "tab\tand\nline",
+  "größe 🙂",
+  "__proto__",
+  "constructor",
+  "k".repeat(200),
+];
+
+test("the attribute filters: the same answer from the store and from the sample data", async (t) => {
+  const skipReason = await seed.skipReason();
+  if (skipReason) return t.skip(skipReason);
+
+  const { queryTraceSearch, TRACE_PAGE_SIZE } = await import("./traces");
+  const { mockSearchTraces } = await import("@/server/data");
+  const { NOW } = await import("@/mock/generate");
+  const suffix = randomBytes(6).toString("hex");
+  const ws = `ws_itattr_${suffix}`;
+  const HOUR_MS = 3_600_000;
+  type Attrs = Record<string, string | number>;
+
+  // A trace as the attributes of its spans. A number is one in the sample data and its text
+  // in the store, which is how ingest writes it.
+  const traces: Record<string, { spans: Attrs[]; ageMs?: number; ws?: string }> = {
+    both: { spans: [{ "user.id": 42, "session.id": "s_1" }, { step: "plan" }] },
+    apart: { spans: [{ "user.id": "42" }, { "session.id": "s_2", ratio: 0.41, "feature.on": "true" }] },
+    longer: { spans: [{ "user.id": "421", note: "user.id=42" }] },
+    upper: { spans: [{ "user.name": "Ana " }] },
+    empty: { spans: [{ "user.name": "" }] },
+    none: { spans: [{}, {}] },
+    old: { spans: [{ "user.id": "42" }], ageMs: 7 * HOUR_MS },
+    theirs: { spans: [{ "user.id": "42", "session.id": "s_1" }], ws: `${ws}_b` },
+    ...Object.fromEntries(HOSTILE_NAMES.map((name, i) => [`hostile${i}`, { spans: [Object.fromEntries([[name, `value of ${name}`]])] }])),
+    ...Object.fromEntries(Array.from({ length: TRACE_PAGE_SIZE + 5 }, (_, i) => [`page${String(i).padStart(3, "0")}`, { spans: [{ team: "blue" }] }])),
+  };
+  const id = (name: string) => `it_attr_${suffix}_${name}`;
+  const nowMs = Date.now();
+  const row = (name: string, i: number, attrs: Attrs, workspace_id: string, ageMs = 0) => ({
+    ...spanRow({
+      trace_id: id(name),
+      span_id: `s${i}`,
+      parent_span_id: i === 0 ? "" : "s0",
+      start_time: chTimestamp(BigInt(nowMs - ageMs) * NS_PER_MS),
+      duration_ns: "1000",
+      k8s_namespace: "",
+      k8s_pod: "",
+      // Its name in the content columns: no attribute filter reads those.
+      prompt: name === "none" ? "user.id 42" : "",
+    }),
+    attributes: Object.fromEntries(Object.entries(attrs).map(([key, value]) => [key, String(value)])),
+    workspace_id,
+  });
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      ...Object.entries(traces).flatMap(([name, trace]) => trace.spans.map((attrs, i) => row(name, i, attrs, trace.ws ?? ws, trace.ageMs))),
+      // Another workspace has a trace of the same id as ours, and only theirs carries the user.
+      row("none", 0, { "user.id": "42" }, `${ws}_b`),
+    ],
+  });
+  const sample: Trace[] = Object.entries(traces)
+    .filter(([, trace]) => trace.ws === undefined)
+    .map(([name, trace]) => ({
+      id: id(name),
+      rootName: "POST /chat",
+      method: "POST",
+      service: "demo-agent-it",
+      startedAt: new Date(NOW - (trace.ageMs ?? 0)).toISOString(),
+      durationMs: 1,
+      status: "ok",
+      spanCount: trace.spans.length,
+      totalTokens: 0,
+      costUsd: 0,
+      services: ["demo-agent-it"],
+      models: [],
+      spans: trace.spans.map((attrs, i) => ({ id: `s${i}`, traceId: id(name), parentId: i === 0 ? null : "s0", name: "POST /chat", layer: "api", service: "demo-agent-it", startMs: 0, durationMs: 1, status: "ok", attrs })),
+      logs: [],
+    }));
+
+  let searches = 0;
+  const scoped = forWorkspace(ws);
+  const counted: typeof scoped = {
+    queryRows: (sql, ...rest) => {
+      if (sql.includes("{ak0:String}")) searches++;
+      return scoped.queryRows(sql, ...rest);
+    },
+  };
+  const ask = async (filter: Parameters<typeof queryTraceSearch>[1]) => {
+    const live = await queryTraceSearch(counted, filter);
+    const mock = mockSearchTraces(sample, filter);
+    const seen = (found: typeof live) => ({ ids: found.traces.map((tr) => tr.id.slice(id("").length)), total: found.total });
+    assert.deepEqual(seen(live), seen(mock), `the store and the sample data differ on ${JSON.stringify(filter)}`);
+    return seen(live);
+  };
+
+  await t.test("a value is matched whole, as its text, on any span, and several have to match all", async () => {
+    const cases: [Record<string, string>, string[]][] = [
+      [{ "user.id": "42" }, ["apart", "both"]],
+      [{ "user.id": "42", "session.id": "s_2" }, ["apart"]], // on two spans of one trace
+      [{ "user.id": "42", "session.id": "s_2", ratio: "0.41", "feature.on": "true" }, ["apart"]],
+      [{ "user.id": "421", "session.id": "s_2" }, []], // never on the spans of two traces
+      [{ "user.id": "4" }, []],
+      [{ "user.id": "4%" }, []],
+      [{ "user.name": "Ana " }, ["upper"]],
+      [{ "user.name": "Ana" }, []],
+      [{ "user.name": "ana " }, []],
+      [{ "User.Id": "42" }, []],
+      [{ "not.there": "42" }, []],
+    ];
+    for (const [attributes, expected] of cases) {
+      assert.deepEqual(await ask({ attributes }), { ids: expected, total: expected.length }, JSON.stringify(attributes));
+    }
+    assert.deepEqual((await ask({ attributes: { "user.id": "42" }, rangeMs: 8 * HOUR_MS })).ids, ["apart", "both", "old"], "control: the old trace is there");
+    assert.deepEqual((await ask({ attributes: { "user.id": "42" }, status: "error" })).ids, [], "with the other filters");
+  });
+
+  await t.test("a name is only a name, whatever is in it", async () => {
+    for (const [i, name] of HOSTILE_NAMES.entries()) {
+      assert.deepEqual((await ask({ attributes: Object.fromEntries([[name, `value of ${name}`]]) })).ids, [`hostile${i}`], JSON.stringify(name));
+      assert.deepEqual((await ask({ attributes: { [`${name}x`]: `value of ${name}`, "user.id": "42" } })).ids, []);
+    }
+    assert.equal((await ask({})).total, sample.length - 1, "and everything is still there");
+  });
+
+  await t.test("the content columns are not attributes", async () => {
+    for (const name of ["prompt", "completion", "name", "gen_ai.prompt"]) assert.equal((await ask({ attributes: { [name]: "user.id 42" } })).total, 0);
+    assert.deepEqual((await queryTraceSearch(scoped, { q: "user.id 42" })).traces.map((tr) => tr.id), [id("none")], "control: the text finds it");
+  });
+
+  await t.test("the pages, the total past the last one, and how often the spans are read", async () => {
+    searches = 0;
+    const team = { attributes: { team: "blue" } };
+    const pages = [await ask(team), await ask({ ...team, page: 2 }), await ask({ ...team, page: 3 })];
+    assert.deepEqual(pages.map((page) => [page.ids.length, page.total]), [[TRACE_PAGE_SIZE, TRACE_PAGE_SIZE + 5], [5, TRACE_PAGE_SIZE + 5], [0, TRACE_PAGE_SIZE + 5]]);
+    // As with a text: on Postgres the page counts, and only a page past the last one has to ask.
+    assert.equal(searches, postgresTelemetry() ? 1 + 1 + 2 : 3 * 2);
+  });
+
+  await t.test("another workspace's spans are not read", async () => {
+    const other = await queryTraceSearch(forWorkspace(`${ws}_b`), { attributes: { "user.id": "42" } });
+    assert.deepEqual([other.traces.map((tr) => tr.id), other.total], [[id("none"), id("theirs")], 2]);
+    assert.deepEqual((await ask({ attributes: { "user.id": "42" } })).ids, ["apart", "both"]);
+  });
 });
 
 test("a trace whose caller sent nothing is named by its topmost span", async (t) => {

@@ -35,7 +35,8 @@ obstack prices a model call when it arrives, from the model and its tokens, and
 keeps the result on the span. Then:
 
 - a **trace** shows the cost of that one request;
-- **Traces** can be filtered to the requests above a cost you choose;
+- **Traces** can be filtered to the requests above a cost you choose, and to those of
+  [one user or session](/docs/guides/find-traces-by-user) if your app sends its id;
 - **Costs** adds it up by model and by service, over a day, a week or 30 days.
 
 If the call went through a gateway that reports its own charge, obstack uses that

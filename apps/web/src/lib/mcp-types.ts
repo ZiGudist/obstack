@@ -107,7 +107,7 @@ export const MCP_TOOLS: readonly McpToolSpec[] = [
     name: "query_traces",
     kind: "read",
     description:
-      "Search this workspace's traces by status, service, model, latency, cost, free text and window — one page of 200 plus the exact filtered total. The window goes back from now, at most 30 days. With free text it goes back at most 7 days where obstack keeps telemetry in Postgres: when that is less than you asked for, notes says from when to when was searched. Tokens and cost add up what was reported: callsWithoutTokens and callsWithoutCost count the calls they miss",
+      "Search this workspace's traces by status, service, model, latency, cost, free text, span attributes and window — one page of 200 plus the exact filtered total. attributes finds what the app sent on its spans, such as a user or a session: the exact value, and a number as its text. The window goes back from now, at most 30 days. With free text it goes back at most 7 days where obstack keeps telemetry in Postgres: when that is less than you asked for, notes says from when to when was searched. Tokens and cost add up what was reported: callsWithoutTokens and callsWithoutCost count the calls they miss",
     example: 'query_traces({ status: "error", service: "checkout", rangeMs: 3600000 })',
   },
   {

@@ -194,6 +194,22 @@ test("each structured filter narrows with a control row that would pass without 
   ]);
 });
 
+test("an attribute filter reads any span, matches a value whole and as its text, and needs all of several", () => {
+  const set = [
+    makeTrace({ id: "a-both", spans: [makeSpan({ id: "s1", attrs: { "user.id": 42 } }), makeSpan({ id: "s2", attrs: { "session.id": "s_1" } })] }),
+    makeTrace({ id: "a-user", spans: [makeSpan({ id: "s1", attrs: { "user.id": "42" } })] }),
+    makeTrace({ id: "a-longer", spans: [makeSpan({ id: "s1", attrs: { "user.id": "421" } })] }),
+    makeTrace({ id: "a-none", spans: [makeSpan({ id: "s1" })] }),
+  ];
+  const found = (attributes: Record<string, string>) => idsOf(mockSearchTraces(set, { attributes }).traces);
+  assert.deepEqual(found({}).length, set.length, "control: all of them without the filter");
+  assert.deepEqual(found({ "user.id": "42" }), ["a-both", "a-user"]);
+  assert.deepEqual(found({ "user.id": "42", "session.id": "s_1" }), ["a-both"]);
+  assert.deepEqual(found({ "user.id": "4" }), []);
+  // Every object has a `constructor`, and no span carries one.
+  assert.deepEqual(found({ constructor: String(Object) }), []);
+});
+
 test("D50 time bound: 6h default against the mock clock NOW; widening rangeMs readmits the old trace", () => {
   const withDefault = mockSearchTraces(filterSet, {});
   assert.ok(!idsOf(withDefault.traces).includes("f-old"), "a 7h-old trace leaked past the 6h default");

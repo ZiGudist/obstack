@@ -9,11 +9,12 @@ import { useRead } from "@/lib/use-read";
 /**
  * One filter of a chart in a form: an attribute that the metric has, and one of the
  * values that it had in the last day, or a typed one. The rule form in
- * `components/alerts/AlertsEditor.tsx` has the same row, with words for a rule.
+ * `components/alerts/AlertsEditor.tsx` has the same row, with words for a rule, and
+ * `components/traces/AttributeFilters.tsx` has one where both halves are typed.
  */
-const FIELD =
+export const FIELD =
   "w-full min-w-0 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none disabled:opacity-40";
-const NOTE = "text-[11.5px] leading-relaxed text-mid";
+export const NOTE = "text-[11.5px] leading-relaxed text-mid";
 const TYPED = "typed";
 
 export function FilterRow({
@@ -66,15 +67,21 @@ export function FilterRow({
         label={`value of ${filter.key || "the attribute"}`}
         onChange={(value) => onChange({ ...filter, value })}
       />
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label="Remove this filter"
-        className="mt-1 rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink"
-      >
-        <X className="h-3 w-3" />
-      </button>
+      <RemoveFilter onClick={onRemove} />
     </div>
+  );
+}
+
+export function RemoveFilter({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Remove this filter"
+      className="mt-1 rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink"
+    >
+      <X className="h-3 w-3" />
+    </button>
   );
 }
 

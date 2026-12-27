@@ -24,8 +24,8 @@ const LINKED_FILTERS = [
 ] as const;
 const linked = (attr: string) => LINKED_FILTERS.find((f) => f.attr === attr);
 
-/** Any other attribute has a parameter of its own: `filter.route=/cart`. */
-const FILTER_PARAM = "filter.";
+/** Any other attribute has a parameter of its own: `filter.route=/cart`. The traces list has the same ones. */
+export const FILTER_PARAM = "filter.";
 
 /** What a filter is called on the page: "server", or the attribute itself. */
 export const filterName = (attr: string): string => linked(attr)?.thing ?? attr;

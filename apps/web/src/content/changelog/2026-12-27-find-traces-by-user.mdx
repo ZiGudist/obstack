@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "Find traces by user, by session or by anything else your app sends",
+};
+
+Traces can now be filtered by an attribute of their spans and its exact value, such as `user.id` = `42`. You can ask for up to five at once, together with the other filters, and save them as a view. In an open trace, the magnifier beside each attribute of a span opens the traces with the same value. Your coding agent can ask for the same over MCP, and so can obstack's own agent. A new guide shows [how to send the user and the session](/docs/guides/find-traces-by-user) from Node.js and Python, and why your own number is better there than an e-mail address.

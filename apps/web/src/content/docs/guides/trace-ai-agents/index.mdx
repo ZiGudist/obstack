@@ -73,6 +73,10 @@ with tracer.start_as_current_span("answer_question") as step:
 Model calls made inside the step become its children by themselves, because the
 step is the current span.
 
+This is also the place to say who the run was for. With `user.id` and `session.id` on
+one of its spans, you can [find the runs of one user](/docs/guides/find-traces-by-user)
+later.
+
 ## 3. Keep one trace across services and queues
 
 A tool that calls another service must send the `traceparent` header, and the

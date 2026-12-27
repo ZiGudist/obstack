@@ -10,9 +10,10 @@ import type { Span } from "@/lib/types";
 // The panel's functions are called and their elements read; nothing is rendered
 // (there is no DOM harness here). A component with state is left as an element,
 // which is what shows the text it was given.
-const { SpanDetail, LongText } = createRequire(fileURLToPath(import.meta.url))(
-  "./SpanDetail.tsx",
-) as typeof import("./SpanDetail");
+const require = createRequire(fileURLToPath(import.meta.url));
+// The one thing `next/link` and the icons need that React lacks here (`app/legal.test.ts`).
+require("react").createContext ??= () => ({});
+const { Attributes, SpanDetail, LongText } = require("./SpanDetail.tsx") as typeof import("./SpanDetail");
 
 const elements = (node: ReactNode): ReactElement<Record<string, unknown>>[] => {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -48,4 +49,19 @@ test("no attribute's value is cut off, and a long one can be opened", () => {
     assert.ok(box, "a value has no element of its own");
     assert.ok(!String(box.props.className).split(" ").includes("truncate"), "a value ends in … with no way to read the rest");
   }
+});
+
+test("each attribute of a span leads to the traces that carry the same value, unless no address can hold it", () => {
+  const attrs = { "user.id": "42", "db.rows": 12, "input.value": "x".repeat(600), empty: "", lines: "a\nb" };
+  const links = (node: ReactNode) => elements(node).flatMap((e) => (typeof e.props.href === "string" ? [[e.props["aria-label"], e.props.href, e.props.prefetch]] : []));
+  assert.deepEqual(links(SpanDetail({ span: span(attrs) })), [
+    ["Find traces with user.id = 42", "/app/traces?filter.user.id=42&range=24h", false],
+    ["Find traces with db.rows = 12", "/app/traces?filter.db.rows=12&range=24h", false],
+  ]);
+
+  const words = (node: ReactNode) => elements(node).map((e) => e.props.children).flat().includes("find traces with this");
+  assert.equal(words(SpanDetail({ span: span(attrs) })), true);
+  assert.equal(words(SpanDetail({ span: span({ lines: "a\nb" }) })), false, "a sign with nothing to press");
+  // A log line's attributes are drawn by the same component, and the traces list does not search them.
+  assert.deepEqual(links(Attributes({ label: "attributes", values: attrs })), []);
 });

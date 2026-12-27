@@ -30,7 +30,8 @@ time of day. In one trace they are already matched.
 ## The steps in obstack
 
 1. **Find the run.** Open **Traces** and set the status to errors. You can also
-   filter by service, model, duration and cost.
+   filter by service, model, duration and cost, and by
+   [the user who reported it](/docs/guides/find-traces-by-user).
 2. **Read the waterfall.** Each row is a span, coloured by layer. Look for the
    first error, and for a row that is much longer than you expect.
 3. **Open the model call.** It shows the model, the tokens, the finish reason and,

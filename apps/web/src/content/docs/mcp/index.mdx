@@ -76,6 +76,10 @@ Postgres, because a longer one takes too long there. When that is less than the 
 asked for, the answer says from when to when the text was searched. Without free text,
 and with telemetry in ClickHouse, the whole range is searched.
 
+The same search takes `attributes`, to find the runs of one user or one session:
+`{ "user.id": "42" }`. What to send for that is in
+[find traces by user](/docs/guides/find-traces-by-user).
+
 <McpToolsTable />
 
 Each key may make 120 calls per minute; the 121st is a `429` with a

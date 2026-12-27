@@ -3,10 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { layerColor } from "@/lib/layers";
 import { NOW } from "@/mock/generate";
-import type { Trace } from "@/lib/types";
+import type { Span, Trace } from "@/lib/types";
 import type { QueryResultRow } from "pg";
 import {
   EMPTY_TRACES_FILTERS,
@@ -63,6 +64,19 @@ function makeTrace(overrides: Partial<Trace> & { id: string }): Trace {
     ...overrides,
   };
 }
+
+const makeSpan = (attrs: Span["attrs"]): Span => ({
+  id: "s1",
+  traceId: "t1",
+  parentId: null,
+  name: "POST /chat",
+  layer: "api",
+  service: "demo-agent",
+  startMs: 0,
+  durationMs: 1,
+  status: "ok",
+  attrs,
+});
 
 /** More traces than one page, newest first once ordered, all inside the 6h default. */
 const manyTraces: Trace[] = Array.from({ length: TRACE_PAGE_SIZE + 20 }, (_, i) =>
@@ -175,6 +189,14 @@ const controls: {
     drop: { costUsd: 0.5 },
   },
   {
+    name: "attribute",
+    params: { "filter.user.id": "42", "filter.session.id": "s_1" },
+    asked: { attributes: { "user.id": "42", "session.id": "s_1" } },
+    // The number 42 is found by its text, and the two may be on two spans.
+    keep: { spans: [makeSpan({ "user.id": 42 }), makeSpan({ "session.id": "s_1" })] },
+    drop: { spans: [makeSpan({ "user.id": "421", "session.id": "s_1" })] },
+  },
+  {
     name: "time range",
     params: { range: "1h" },
     asked: { rangeMs: 3_600_000 },
@@ -255,6 +277,7 @@ test("a view saved from the bar comes back whole, applies whole, and never carri
     ...EMPTY_TRACES_FILTERS,
     q: "pool",
     status: "error",
+    attributes: [{ key: "user.id", value: "42" }],
     range: "24h",
     page: 3,
   };
@@ -268,18 +291,18 @@ test("a view saved from the bar comes back whole, applies whole, and never carri
   assert.equal(PAGE_PARAM in view.filters, false, "a view is a question, not a page (D47/D53)");
   // Exactly the filters, so a page key under any OTHER name — a hand-rolled
   // literal the store's strip cannot see — goes red here too (D53).
-  assert.deepEqual(Object.keys(view.filters).sort(), ["q", "range", "status"]);
+  assert.deepEqual(Object.keys(view.filters).sort(), ["filter.user.id", "q", "range", "status"]);
 
   // Applying REPLACES the bar's filter state: the service it does not carry
   // ends up unset, and it opens at the first page.
   const applied = parseTracesUrl(view.filters);
-  assert.deepEqual(applied, { ...EMPTY_TRACES_FILTERS, q: "pool", status: "error", range: "24h" });
+  assert.deepEqual(applied, { ...onPageThree, page: 1 });
   assert.equal(applied.service, "");
   assert.equal(applied.page, 1);
 
   // One state, not two: the applied view is a URL, and that URL is what the
   // facade is asked for.
-  assert.equal(tracesHref(tracesSearchString(applied)), "/app/traces?q=pool&status=error&range=24h");
+  assert.equal(tracesHref(tracesSearchString(applied)), "/app/traces?q=pool&status=error&filter.user.id=42&range=24h");
   assert.equal(toTraceFilter(applied).q, "pool");
   assert.equal(toTraceFilter(applied).rangeMs, 24 * 3_600_000);
 
@@ -347,7 +370,7 @@ test("every command-palette link into the traces list is a real filter on it (D6
     );
 
     const moved = (Object.keys(filters) as (keyof TracesFilters)[]).filter(
-      (key) => filters[key] !== EMPTY_TRACES_FILTERS[key],
+      (key) => !isDeepStrictEqual(filters[key], EMPTY_TRACES_FILTERS[key]),
     );
     assert.notDeepEqual(moved, [], `${label}: the link asks for the unfiltered list`);
 

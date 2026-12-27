@@ -1,0 +1,183 @@
+export const frontmatter = {
+  title: "Find traces by user",
+  searchTitle: "Find an AI agent's traces by user or session ID",
+  description: "Send user.id and session.id with OpenTelemetry in Node.js or Python, and find every run of one user or one session.",
+};
+
+# How to find the traces of one user or one session
+
+Put the user's id on a span of the run, under the name `user.id`, and the id of the
+conversation under `session.id`. Both names are OpenTelemetry's own. Then filter
+**Traces** by that name and value, and you have the runs of that user, up to 24 hours
+back.
+
+You need a server that already sends traces. If yours does not, start with the
+[quickstart](/docs/quickstart#send-your-first-trace).
+
+## 1. Send the id with the request
+
+Set both on the span of the request, as soon as your app knows who is calling. The
+code is the same with plain OpenTelemetry and with obstack's SDKs, because both start
+a span for the request.
+
+Node.js, here with Express:
+
+```ts
+import { trace } from "@opentelemetry/api";
+
+app.post("/chat", async (req, res) => {
+  trace.getActiveSpan()?.setAttributes({
+    "user.id": req.user.id,
+    "session.id": req.session.id,
+  });
+  res.json({ answer: await answer(req.body.question) });
+});
+```
+
+Python, here with FastAPI:
+
+```python
+from opentelemetry import trace
+
+
+@app.post("/chat")
+async def chat(question: Question, user: User = Depends(current_user)):
+    trace.get_current_span().set_attributes({
+        "user.id": str(user.id),
+        "session.id": question.session_id,
+    })
+    return {"answer": await answer(question.text)}
+```
+
+obstack's TypeScript SDK brings `@opentelemetry/api` with it. If your own
+`package.json` asks for it too, ask for `~1.9.1`. With 1.10 or newer the code above
+finds no span: nothing is set, and there is no error.
+
+## 2. Or on the agent's step
+
+A job from a queue has no request. Set the two on the span of the agent's step instead.
+
+With obstack's SDK for [TypeScript](/docs/sdks/typescript):
+
+```ts
+import { trace } from "@opentelemetry/api";
+import { traceAgent } from "obstack";
+
+export async function run(job: Job) {
+  return traceAgent("answer_question", async () => {
+    trace.getActiveSpan()?.setAttributes({
+      "user.id": job.userId,
+      "session.id": job.sessionId,
+    });
+    return answer(job.question);
+  });
+}
+```
+
+With obstack's SDK for [Python](/docs/sdks/python):
+
+```python
+import obstack
+from opentelemetry import trace
+
+
+@obstack.trace_agent
+def answer_question(job):
+    trace.get_current_span().set_attributes({
+        "user.id": str(job.user_id),
+        "session.id": job.session_id,
+    })
+    return answer(job.question)
+```
+
+With plain OpenTelemetry in Node.js:
+
+```ts
+import { trace } from "@opentelemetry/api";
+
+const tracer = trace.getTracer("my-agent");
+
+export async function run(job: Job) {
+  return tracer.startActiveSpan("answer_question", async (span) => {
+    span.setAttributes({
+      "gen_ai.operation.name": "invoke_agent",
+      "user.id": job.userId,
+      "session.id": job.sessionId,
+    });
+    try {
+      return await answer(job.question);
+    } finally {
+      span.end();
+    }
+  });
+}
+```
+
+With plain OpenTelemetry in Python:
+
+```python
+from opentelemetry import trace
+
+tracer = trace.get_tracer("my-agent")
+
+
+def answer_question(job):
+    with tracer.start_as_current_span("answer_question") as step:
+        step.set_attributes({
+            "gen_ai.operation.name": "invoke_agent",
+            "user.id": str(job.user_id),
+            "session.id": job.session_id,
+        })
+        return answer(job.question)
+```
+
+## 3. Find the runs
+
+- **On the Traces page**, press **add attribute filter**, and type `user.id` and the
+  value, such as `42`. Add another one for `session.id`, or combine it with the other
+  filters: the failed runs of one user, or the ones above a cost.
+- **From a run you have open**, click a span. The magnifier beside each attribute opens
+  the traces with the same value.
+- **From your own app.** The filter is part of the page's address,
+  `/app/traces?filter.user.id=42&range=24h`, so a page of yours can link to the runs of
+  a user.
+- **From your coding agent**, [over MCP](/docs/mcp): `query_traces` takes
+  `attributes: { "user.id": "42" }`, and looks up to 30 days back.
+
+Every attribute works the same way, not only these two: `customer.id`, an order number,
+or whatever your app sends.
+
+## How it matches
+
+- **The whole value, exactly.** `42` does not find `421`, and `Anna` does not find
+  `anna`.
+- **Numbers and booleans as text.** `42` finds the number 42, and `true` finds the
+  boolean.
+- **On any span of the trace.** The attribute is on the span where you set it and on no
+  other. One span is enough to find the trace. The log lines of the run do not carry it.
+- **All of them.** You can ask for up to five attributes. A trace has to carry each one,
+  and they may be on different spans.
+
+The **Users** page is stricter. It counts the requests and failures of each user, and
+reads the id from the first span of a request only. The code in step 1 sets it there.
+
+## A user id is personal data
+
+It leads to a person, even when it is only a number.
+
+- **Send your app's own number**, not an e-mail address or a name. It finds the same
+  runs, and tells nothing to somebody who cannot look it up in your database.
+- **Everyone in the workspace can read it** on the span. It is kept as long as the
+  trace, and your plan [says how long](/docs/retention).
+- **It is in the address of the page** while you filter by it, so also in your
+  browser's history and in every link you share.
+
+## What it does not do
+
+The filter finds traces. There is no sum of cost or tokens for each user, and no page
+for one user or one session. Logs and metrics are not searched by these attributes.
+
+## Next
+
+- [Track LLM cost per request](/docs/guides/llm-cost-per-request)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)

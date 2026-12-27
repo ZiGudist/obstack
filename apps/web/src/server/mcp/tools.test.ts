@@ -113,7 +113,29 @@ test("query_traces: nothing else changes the window, and nothing else is said", 
 test("query_traces has no argument for a range that ends before now, so none lies wholly before the 7 days", () => {
   // Whoever adds one has to say what a text search answers for a range that is all older.
   const args = Object.keys(TOOL_DEFINITIONS.query_traces.inputSchema.shape);
-  assert.deepEqual(args, ["q", "status", "service", "model", "minMs", "minCostUsd", "maxCostUsd", "rangeMs", "page"]);
+  assert.deepEqual(args, ["q", "status", "service", "model", "minMs", "minCostUsd", "maxCostUsd", "attributes", "rangeMs", "page"]);
+});
+
+test("query_traces: attributes are looked for in the whole range, and the assistant's list opens with them", async () => {
+  const DAY = 24 * 3_600_000;
+  const args = { attributes: { "user.id": "42", "session.id": "s_1" }, status: "error", rangeMs: 30 * DAY };
+  for (const store of ["postgres", "clickhouse"] as const) {
+    const { asked, answer, agent, step } = await askTraces(store, args);
+    assert.deepEqual(asked, args);
+    assert.deepEqual(answer, { traces: [], total: 0 });
+    assert.equal(step, "failed runs with user.id = 42 and session.id = s_1 in the last 720 hours");
+    assert.equal(agent.panel?.kind === "table" && agent.panel.href, "/app/traces?status=error&filter.session.id=s_1&filter.user.id=42&range=24h");
+  }
+});
+
+test("query_traces: an attribute is a name and a text, not empty and not too long, five at most", () => {
+  const takes = (attributes: unknown) => TOOL_DEFINITIONS.query_traces.inputSchema.safeParse({ attributes }).success;
+  assert.equal(takes({ "user.id": "42", "it's \"odd\" 100%": "'; --" }), true);
+  assert.equal(takes({ a: "1", b: "1", c: "1", d: "1", e: "1" }), true);
+  assert.equal(takes({ a: "1", b: "1", c: "1", d: "1", e: "1", f: "1" }), false);
+  for (const refused of [{ "user.id": "" }, { "": "42" }, { ["k".repeat(201)]: "42" }, { k: "v".repeat(501) }, { "user.id": 42 }, "user.id=42"]) {
+    assert.equal(takes(refused), false, JSON.stringify(refused).slice(0, 40));
+  }
 });
 
 test("get_metric_series says that a chart was too much for one read, and what makes it less", async () => {

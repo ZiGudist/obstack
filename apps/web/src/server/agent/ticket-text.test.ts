@@ -16,6 +16,16 @@ test("links to what was read get the whole address, and every other one becomes 
   assert.equal(draft(`[the run](${TRACE}) and [ENG-12](${TICKET})`, null), `the run and [ENG-12](${TICKET})`);
 });
 
+test("a page that stands alone becomes a link too, when it was read", () => {
+  const link = `[${TRACE}](${APP}${TRACE})`;
+  assert.equal(draft(`Latest: ${TRACE}. First: ${TRACE}`), `Latest: ${link}. First: ${link}`);
+  assert.equal(draft(draft(`Latest: ${TRACE}.`)), `Latest: ${link}.`, "a second pass changes nothing");
+  const words = `at /app/mailer/smtp.py:88, /app/traces/${"0".repeat(32)}, /srv${TRACE} and ${TRACE}/x`;
+  assert.equal(draft(words), words);
+  assert.equal(draft(`\`${TRACE}\``), `\`${TRACE}\``, "code is left as it is");
+  assert.equal(draft(TRACE, null), TRACE);
+});
+
 test("what only Linear would read as a link is taken apart", () => {
   const evil = "https://evil.example/x";
   const live = [

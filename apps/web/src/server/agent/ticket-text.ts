@@ -32,7 +32,7 @@ function links(text: string, backed: ReadonlySet<string>, app: string | null): s
         .split(LINK)
         .map((piece, j, pieces) => {
           if (j % 3 === 2) return "";
-          if (j % 3 === 0) return plain(piece);
+          if (j % 3 === 0) return barePages(plain(piece), backed, app);
           const href = addressOf(pieces[j + 1], backed, app);
           return href ? `[${plain(piece)}](${href})` : plain(piece);
         })
@@ -47,6 +47,10 @@ function addressOf(href: string, backed: ReadonlySet<string>, app: string | null
   if (!isBacked(own, backed)) return null;
   return own.startsWith("/app") ? app && app + own : own;
 }
+
+/** A model also writes the page alone, "/app/traces/4bf9…". In obstack that can be read, and in Linear it leads nowhere. */
+const barePages = (text: string, backed: ReadonlySet<string>, app: string | null): string =>
+  app === null ? text : text.replace(/(?<![\w/.:-])\/app\/[\w-]+(?:\/[\w-]+)*/g, (page) => (backed.has(page) ? `[${page}](${app}${page})` : page));
 
 const plain = (text: string): string =>
   text

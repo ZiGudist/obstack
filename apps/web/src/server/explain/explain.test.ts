@@ -199,17 +199,21 @@ test("OBSTACK_AI_WORKSPACES gives the model to the workspaces in it and to nobod
     return ids.map(explainMode);
   };
   try {
-    for (const mode of [undefined, "", "fake"]) {
+    for (const mode of [undefined, "", "fake", "anthropic", "antropic"]) {
       if (mode !== undefined) process.env.OBSTACK_EXPLAIN_MODE = mode;
       assert.deepEqual(modes(" ws_2 ,,\tws_10\n", ["ws_2", "ws_10"]), ["anthropic", "anthropic"], "spaces around an id do not count");
       assert.deepEqual(modes("ws_10,ws_2", ["ws_1", "ws_100", "WS_2", "", null]), Array(5).fill("fake"), "a part of an id names nobody");
       // Every way to write the list wrong leaves the model off.
-      for (const wrong of [undefined, "", " , ", "*", "all", "1", "true", "ws_1;ws_2", "ws_1 ws_2", '"ws_1"', "null"]) {
+      for (const wrong of [" , ", "*", "all", "1", "true", "ws_1;ws_2", "ws_1 ws_2", '"ws_1"', "null"]) {
         assert.deepEqual(modes(wrong, ["ws_1", "ws_2", "", null]), Array(4).fill("fake"), `OBSTACK_AI_WORKSPACES=${wrong}`);
       }
     }
-    process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
-    assert.deepEqual(modes("ws_2", ["ws_1", "ws_2", null]), Array(3).fill("anthropic"), "a list takes the model from nobody");
+    for (const none of [undefined, "", " \n"]) {
+      process.env.OBSTACK_EXPLAIN_MODE = "fake";
+      assert.deepEqual(modes(none, ["ws_1", null]), ["fake", "fake"]);
+      process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
+      assert.deepEqual(modes(none, ["ws_1", null]), ["anthropic", "anthropic"], "without a list the mode is for everybody");
+    }
 
     process.env.OBSTACK_EXPLAIN_MODE = "fake";
     process.env.OBSTACK_AI_WORKSPACES = "ws_2";

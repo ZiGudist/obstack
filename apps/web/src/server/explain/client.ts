@@ -11,10 +11,12 @@ export const listedWorkspaces = (): string[] =>
   (process.env.OBSTACK_AI_WORKSPACES ?? "").split(",").map((id) => id.trim()).filter(Boolean);
 
 /**
- * Which provider a workspace talks to. One in `OBSTACK_AI_WORKSPACES` has the
- * connected model whatever the mode says, so that a server can have a model for
- * some of its workspaces. Everybody else has what `OBSTACK_EXPLAIN_MODE` says,
- * and so does null, which is nobody's workspace. The mode DEFAULTS TO `fake`
+ * Which provider a workspace talks to. Where `OBSTACK_AI_WORKSPACES` is set, it
+ * alone decides: the workspaces in it have the connected model and nobody else
+ * does, whatever the mode says. A list beside a forgotten `anthropic` would
+ * otherwise read as "these alone" and connect everybody. Without a list,
+ * `OBSTACK_EXPLAIN_MODE` says it for all of them. Null is nobody's workspace, and
+ * is in no list. The mode DEFAULTS TO `fake`
  * (D168), and the consequences are the reason it is that way round:
  *
  *  - CI sets nothing, so CI runs the fake, so no Anthropic key has ever entered
@@ -25,7 +27,9 @@ export const listedWorkspaces = (): string[] =>
  *    restatement of their trace as though a model had read it.
  */
 export function explainMode(workspaceId: string | null): ExplainMode {
-  if (workspaceId !== null && listedWorkspaces().includes(workspaceId)) return "anthropic";
+  if (process.env.OBSTACK_AI_WORKSPACES?.trim()) {
+    return workspaceId !== null && listedWorkspaces().includes(workspaceId) ? "anthropic" : "fake";
+  }
   const raw = process.env.OBSTACK_EXPLAIN_MODE?.trim() || "fake";
   if (raw !== "fake" && raw !== "anthropic") {
     throw new Error(`OBSTACK_EXPLAIN_MODE must be "fake" or "anthropic", got "${raw}"`);

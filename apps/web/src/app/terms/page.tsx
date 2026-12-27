@@ -54,8 +54,8 @@ export default function TermsPage() {
         </p>
         {/* As `/docs/explain` and `/docs/agent` say. It goes when the hosted version has a model. */}
         <p>
-          <em>Explain</em> and the agent have no AI model connected for customers in the hosted app. <em>Explain</em>
-          restates what your trace recorded, and the agent doesn&apos;t answer questions yet.
+          <em>Explain</em> and the agent have no AI model connected for customers in the hosted app.{" "}
+          <em>Explain</em> restates what your trace recorded, and the agent doesn&apos;t answer questions yet.
         </p>
         <p>
           <em>Horus</em> can prepare a change to your code, with an AI agent that Anthropic runs. An owner of your workspace

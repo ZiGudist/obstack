@@ -194,8 +194,8 @@ web:
   # render (templates/web/deployment.yaml) with the web image's own sentence,
   # so a typo fails `helm template` instead of a pod.
   explainMode: fake
-  # 0.13.0: the ids of workspaces that have the model whatever the mode above
-  # says, so that a server can have one for some of its workspaces. The key and
+  # 0.13.0: the ids of the only workspaces that have the model. Where it is set,
+  # the mode above no longer matters. The key and
   # the endpoint below are the same for all of them. The General tab of Settings
   # shows a workspace's id.
   aiWorkspaces: []

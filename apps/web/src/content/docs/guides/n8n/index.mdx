@@ -62,13 +62,14 @@ Run a workflow and open **Traces**. n8n calls every run `workflow.execute` and e
 
 ## The error that a successful run hides
 
-A shop's agent has a tool that adds an item to the cart. The database is busy, the write
-runs into its time limit, and the agent still answers: "Done! I added 2 posters to your
-cart." In n8n the run is a success. The customer finds out at the checkout.
+Say a shop's agent has a tool that adds an item to the cart. The database is busy, and the
+write runs into its time limit. If the agent hears of it, it may tell the customer, or say that
+all went well: that is up to the model. In n8n the run is a success either way, and in the worst
+case the customer finds out at the checkout.
 
 Whether you can see it depends on one setting of the node, **On Error**. This is what we got
 when we locked the table and ran it each way, with the AI Agent node in its versions 2.2 and
-3.1:
+3.1 and a stand-in for the model:
 
 | On Error | The step | The whole run |
 |---|---|---|
@@ -98,8 +99,8 @@ An alert in obstack does not depend on how the run ended. In **Alerts**:
 2. Choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the service, `5m`, `>`
    and `0`.
 
-obstack checks about once a minute. The alert fires when any step failed, also a tool of an
-agent that answered as if all was well.
+obstack checks about once a minute. The alert fires when n8n reports any step as failed, also a
+tool of an agent whose run is a success.
 
 ## Follow a call into your own service
 

@@ -124,7 +124,7 @@ spec:
             - name: OBSTACK_EXPLAIN_MODE
               value: {{ .Values.web.explainMode | quote }}
             {{- with .Values.web.aiWorkspaces }}
-            # 0.13.0: these workspaces have the model whatever the mode says.
+            # 0.13.0: these workspaces alone have the model, whatever the mode says.
             - name: OBSTACK_AI_WORKSPACES
               value: {{ join "," . | quote }}
             {{- end }}

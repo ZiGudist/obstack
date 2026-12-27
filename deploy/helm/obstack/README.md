@@ -93,8 +93,8 @@ not a gap to silently fill:**
 ## Upgrading to 0.13.0
 
 **An AI model for some workspaces only.** `web.aiWorkspaces` is a list of workspace ids.
-They get Explain, incident analysis and the agent with a model, also when
-`web.explainMode` is `fake`, and every other workspace stays as it is. All of them use the
+They get Explain, incident analysis and the agent with a model, and every other workspace
+gets none, whatever `web.explainMode` says. All of them use the
 key in the web Secret's `explain-api-key`, and `web.explainBaseUrl` where it is set.
 
 ```yaml

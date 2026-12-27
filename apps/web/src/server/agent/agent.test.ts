@@ -444,9 +444,11 @@ test("one workspace has an agent, and every other one stays without", () => {
   delete process.env.OBSTACK_AGENT_SCRIPTED;
 
   Object.assign(process.env, { OBSTACK_EXPLAIN_MODE: "anthropic", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  assert.deepEqual(modes(), ["none", "ready", "ready"], "the list decides, also beside a mode that is for everybody");
+  assert.deepEqual(workspacesWithAgent(), ["ws_10", "ws_2"]);
+  delete process.env.OBSTACK_AI_WORKSPACES;
   assert.deepEqual(modes(), ["ready", "ready", "ready"]);
   assert.equal(workspacesWithAgent(), null);
-  delete process.env.OBSTACK_AI_WORKSPACES;
   delete process.env.OBSTACK_EXPLAIN_MODE;
   assert.deepEqual(modes(), ["none", "none", "none"], "a key alone connects nobody");
   assert.deepEqual(workspacesWithAgent(), []);

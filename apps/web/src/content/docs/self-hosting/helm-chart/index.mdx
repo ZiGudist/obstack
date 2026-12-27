@@ -302,9 +302,9 @@ looks into alerts by itself, on the same key; each workspace can switch
 the alerts part off on the agent's page. In `fake` mode there is no agent, and
 its page says so.
 
-To connect the model for some workspaces only, leave the mode at `fake` and put their ids in
-`web.aiWorkspaces`, a list. The key is the same one, and every other workspace stays in
-`fake` mode. This needs chart 0.13.0.
+To connect the model for some workspaces only, put their ids in `web.aiWorkspaces`, a list.
+The key is the same one, and every other workspace is in `fake` mode, whatever
+`web.explainMode` says. This needs chart 0.13.0.
 
 ### 8. A developer's coding agent over MCP
 

@@ -95,7 +95,13 @@ export interface InboxItem {
   at: string;
   isNew: boolean;
   thread: { id: string; outcome: AgentOutcome | null; finding: string } | null;
+  /** The request it is about, when Horus announced one: an address in this app. */
+  request: string | null;
 }
+
+/** Where one of them leads: to its request, to what the agent found, or to all alerts. */
+export const hrefOf = ({ request, thread }: Pick<InboxItem, "request" | "thread">): string =>
+  request ?? (thread ? `/app/agent?thread=${encodeURIComponent(thread.id)}` : "/app/alerts");
 
 /**
  * Whether the agent looks into alerts by itself: "paused" is half of the

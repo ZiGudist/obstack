@@ -279,13 +279,15 @@ export function findingOf(answer: string): string {
   return clip(line.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`/g, "").replace(/^- /, ""), FINDING);
 }
 
+const HORUS_REQUEST = /^\/app\/horus\/fix_[0-9a-f]{16}$/;
+
 export async function readInbox(workspaceId: string, userId: string, query: QueryRows): Promise<Omit<AgentInbox, "watch">> {
   await tidy(query);
   const rows = await query<{
     id: string; title: string; detail: string; severity: AlertSeverity; created_at: Date;
-    thread_id: string | null; outcome: AgentOutcome | null; answer: string | null; is_new: boolean;
+    link: string | null; thread_id: string | null; outcome: AgentOutcome | null; answer: string | null; is_new: boolean;
   }>(
-    `SELECT e.id, e.title, e.detail, e.severity, e.created_at, t.id AS thread_id, n.outcome, n.answer,
+    `SELECT e.id, e.title, e.detail, e.severity, e.created_at, e.link, t.id AS thread_id, n.outcome, n.answer,
             greatest(e.created_at, n.finished_at) > coalesce(s.seen_at, '-infinity') AS is_new
        FROM alert_events e
        LEFT JOIN agent_threads t ON t.alert_event_id = e.id AND t.expires_at > now()
@@ -304,6 +306,8 @@ export async function readInbox(workspaceId: string, userId: string, query: Quer
       at: iso(row.created_at),
       isNew: row.is_new,
       thread: row.thread_id ? { id: row.thread_id, outcome: row.outcome, finding: findingOf(row.answer ?? "") } : null,
+      // A rule on log lines has a link too, and its alert still leads to the alerts.
+      request: row.link && HORUS_REQUEST.test(row.link) ? row.link : null,
     }),
   );
   return { items, unseen: items.filter((item) => item.isNew).length };

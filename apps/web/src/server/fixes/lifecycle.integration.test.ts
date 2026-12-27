@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { hrefOf } from "@/lib/agent-types";
 import type { FixRequest } from "@/lib/fix-types";
 import { getPool, queryRows, withTransaction } from "@/server/postgres";
 import { decide } from "./decide";
@@ -132,6 +133,22 @@ const told = (place: Place) =>
   queryRows<{ title: string; detail: string }>(`SELECT title, detail FROM alert_events WHERE workspace_id = $1 ORDER BY created_at, id`, [place.workspaceId]);
 
 test("an urgent problem beside a quiet request makes it urgent, and is announced once", { skip }, () =>
+test("the bell leads from what Horus announced to its request, and from another alert to the alerts", { skip }, () =>
+  withPlaces(async (a) => {
+    const world = makeWorld();
+    await withChannel(a);
+    world.found.set(a.workspaceId, [problem()]);
+    await lifecycle.watchWorkspace(a.workspaceId, world);
+    const [{ id }] = await store.listRequests(a.workspaceId, queryRows);
+    const leads = async () => (await readInbox(a.workspaceId, a.member.userId, queryRows)).items.map(hrefOf);
+    assert.deepEqual(await leads(), [`/app/horus/${id}`]);
+    for (const link of ["/app/logs?q=x", "https://example.test/app/horus/fix_0123456789abcdef", "/app/horus/fix_0123456789abcdef/../../x"]) {
+      await queryRows(`UPDATE alert_events SET link = $2 WHERE workspace_id = $1`, [a.workspaceId, link]);
+      assert.deepEqual(await leads(), ["/app/alerts"], link);
+    }
+  }),
+);
+
   withPlaces(async (a) => {
     const world = makeWorld();
     await withChannel(a);

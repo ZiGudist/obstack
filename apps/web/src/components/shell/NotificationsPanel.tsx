@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bell, BellRing, Info, Users, Workflow, X } from "lucide-react";
 import { markSeen } from "@/components/agent/actions";
 import { NEWS_EVENT } from "@/components/home/Lead";
-import type { AgentInbox, InboxItem, WatchState } from "@/lib/agent-types";
+import { hrefOf, type AgentInbox, type InboxItem, type WatchState } from "@/lib/agent-types";
 import { timeAgo } from "@/lib/format";
 import { notifications } from "@/mock/inbox";
 import { Mark } from "./Mark";
@@ -20,7 +20,6 @@ const POLL_MS = 60_000;
 const SOON_MS = 12_000;
 
 const settled = (item: InboxItem) => Boolean(item.thread?.outcome && item.thread.outcome !== "running");
-const hrefOf = (item: InboxItem) => (item.thread ? `/app/agent?thread=${encodeURIComponent(item.thread.id)}` : "/app/alerts");
 
 /**
  * Asking for the list is also what sends the agent after a new alert, so the

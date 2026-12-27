@@ -14,7 +14,8 @@ import { cutText } from "./log-line";
  * The attributes that name a session. `session.id` goes first on a span that has both:
  * it is the one a person sets on purpose, and the one that says "session" everywhere
  * else in OpenTelemetry. `gen_ai.conversation.id` is what an AI library writes on its
- * own spans, for the same thing. Claude Code sends both, with the same value.
+ * own spans, for the same thing. Claude Code does, and no other library whose spans we
+ * have captured names a session by itself (`mapping/testdata/conventions`).
  */
 export const SESSION_ID = "session.id";
 export const CONVERSATION_ID = "gen_ai.conversation.id";

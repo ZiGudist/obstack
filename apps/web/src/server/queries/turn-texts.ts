@@ -79,7 +79,7 @@ FROM (
     )
     WHERE words.3 != ''
 )
-ORDER BY ${PICK}, at, span_id, whole
+ORDER BY ${PICK}, at, span_id, text
 LIMIT 1 BY ${PICK}`;
 
 /**

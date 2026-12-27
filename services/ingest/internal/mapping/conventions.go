@@ -81,6 +81,9 @@ func statedLayer(attrs pcommon.Map) string {
 	if strings.HasPrefix(op, "invoke_") {
 		return LayerAgent
 	}
+	if kind := attrText(attrs, attrMastraSpanType); kind != "" {
+		return mastraLayer(kind)
+	}
 	if layer, ok := openInferenceLayers[attrText(attrs, attrOpenInferenceKind)]; ok {
 		return layer
 	}
@@ -122,6 +125,20 @@ func attrText(attrs pcommon.Map, key string) string {
 		return v.Str()
 	}
 	return ""
+}
+
+// mastraLayer reads Mastra's own kind of span. It is asked after the operation, which
+// already names Mastra's agents, tools and model calls: what is left are the steps
+// around them. Mastra writes the kind into gen_ai.operation.name too, so without this
+// a processor or a workflow step would count as a model call.
+func mastraLayer(kind string) string {
+	switch {
+	case kind == "model_generation", strings.HasPrefix(kind, "workflow_"):
+		return LayerAgent
+	case strings.HasSuffix(kind, "tool_call"):
+		return LayerTool
+	}
+	return LayerOther
 }
 
 // isRunContext reports a gen_ai.* attribute that describes the run a span is in

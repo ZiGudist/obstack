@@ -1,0 +1,250 @@
+export const frontmatter = {
+  title: "Mastra",
+  searchTitle: "Mastra tracing with OpenTelemetry",
+  description: "Trace Mastra agents and workflows with OpenTelemetry: the setup in TypeScript, what one run looks like, tokens and cost, and the limits.",
+};
+
+# Mastra
+
+Mastra records its own agents and workflows. Its OpenTelemetry exporter sends them to
+obstack as traces, with each step, tool call and model call.
+
+Checked with Node.js 26, `@mastra/core` 1.91.0, `@mastra/observability` 1.25.3 and
+`@mastra/otel-exporter` 1.7.1, against a test server that answers like OpenAI's API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both.
+
+1. Add these packages to your project, beside `@mastra/core` and `zod`:
+
+   ```text
+   @mastra/observability
+   @mastra/otel-exporter
+   @opentelemetry/exporter-trace-otlp-proto@0.223.3
+   ```
+
+   Keep the version of the last one. Mastra's exporter does not accept 0.300 and later,
+   and npm refuses them.
+
+2. Set your key:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   ```
+
+3. Add `observability` to your `Mastra`, in `src/mastra/index.ts`:
+
+   ```ts
+   import { Mastra } from "@mastra/core";
+   import { Agent } from "@mastra/core/agent";
+   import { SpanType } from "@mastra/core/observability";
+   import { createTool } from "@mastra/core/tools";
+   import { Observability } from "@mastra/observability";
+   import { OtelExporter } from "@mastra/otel-exporter";
+   import { z } from "zod";
+
+   const orderStatus = createTool({
+     id: "order_status",
+     description: "Look up where an order is.",
+     inputSchema: z.object({ order_id: z.string() }),
+     execute: async ({ order_id }) => "Order " + order_id + " has left the warehouse.",
+   });
+
+   const supportAgent = new Agent({
+     id: "support-agent",
+     name: "Support agent",
+     instructions: "Use the tool before you answer.",
+     model: "openai/gpt-5.4-mini",
+     tools: { order_status: orderStatus },
+   });
+
+   const exporter = new OtelExporter({
+     provider: {
+       custom: {
+         endpoint: "<your ingest address>/v1/traces",
+         protocol: "http/protobuf",
+         headers: { Authorization: "Bearer " + process.env.OBSTACK_API_KEY },
+       },
+     },
+     signals: { logs: false },
+   });
+
+   export const mastra = new Mastra({
+     agents: { supportAgent },
+     observability: new Observability({
+       configs: {
+         obstack: {
+           serviceName: "support-agent",
+           exporters: [exporter],
+           excludeSpanTypes: [
+             SpanType.GENERIC,
+             SpanType.MODEL_CHUNK,
+             SpanType.MODEL_GENERATION,
+             SpanType.PROCESSOR_RUN,
+           ],
+         },
+       },
+     }),
+   });
+   ```
+
+   `serviceName` is the name your app has in obstack. `excludeSpanTypes` leaves out four
+   kinds of small steps inside Mastra. They hold nothing that the other spans do not
+   show, and they are more than half of a run's events.
+
+4. Start your app as before, with `mastra dev` or with what `mastra build` makes. In a
+   program of your own, `run.ts`, it looks like this:
+
+   ```ts
+   import { mastra } from "./src/mastra/index.ts";
+
+   const agent = mastra.getAgent("supportAgent");
+   const answer = await agent.generate("Where is my order A-1001?");
+   console.log(answer.text);
+
+   await mastra.observability.flush();
+   ```
+
+**Give every agent to `new Mastra`.** An agent that is not in its `agents` works, but it
+sends no trace, and nothing tells you.
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+invoke_agent Support agent       agent
+├─ agent_step Support agent      agent
+│  ├─ chat gpt-5.4-mini          llm
+│  └─ execute_tool order_status  tool
+└─ agent_step Support agent      agent
+   └─ chat gpt-5.4-mini          llm
+```
+
+Each `chat` is one model call, with the model, tokens, cost, prompt and answer. The
+first one asks for the tool, and the second one writes the answer.
+
+- **A workflow** is one trace too, with a line for each step. Get the agent from the
+  `mastra` that a step receives, and its run sits under that step. An agent that you
+  imported yourself starts a trace of its own.
+- **A tool that fails** is an error with its message. Mastra gives the error to the
+  model and goes on, so the run itself is not an error.
+- **A model call that fails** makes its step and the run errors too. Mastra tries three
+  times, and you see each one, with an error and no tokens.
+- **Streamed answers** have their tokens too.
+
+## Under a web request
+
+The exporter starts a new trace for each run. The request that started the run is not in
+it, also not with Mastra's own server.
+
+If your app already has OpenTelemetry for its requests, use Mastra's bridge in place of
+the exporter. The package is `@mastra/otel-bridge`, and Mastra calls it experimental:
+
+```ts
+import { OtelBridge } from "@mastra/otel-bridge";
+
+obstack: {
+  serviceName: "support-agent",
+  bridge: new OtelBridge(),
+  excludeSpanTypes: [
+    SpanType.GENERIC,
+    SpanType.MODEL_CHUNK,
+    SpanType.MODEL_GENERATION,
+    SpanType.PROCESSOR_RUN,
+  ],
+},
+```
+
+The run then sits under the request, and leaves with your own OpenTelemetry. Checked with
+`@mastra/otel-bridge` 1.6.7 and a request span that we made ourselves. Do not use the two
+together: each span arrived twice, and tokens and cost were doubled.
+
+## Prompts and answers
+
+They are sent by default. So are your instructions, and what goes into your tools and
+comes out. To keep prompts, answers and tool data out of obstack, add this to each agent:
+
+```ts
+defaultOptions: {
+  tracingOptions: { hideInput: true, hideOutput: true },
+},
+```
+
+**The agent's instructions still arrive.** To leave those out too, add this next to
+`exporters`:
+
+```ts
+spanOutputProcessors: [
+  {
+    name: "no-instructions",
+    process(span) {
+      if (span?.attributes && "instructions" in span.attributes) {
+        delete span.attributes.instructions;
+      }
+      return span;
+    },
+    async shutdown() {},
+  },
+],
+```
+
+The names and descriptions of your tools still arrive. The text of an error does not: it
+becomes `[REDACTED]`.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 6 events. An answer without a tool is 3, and each further round with a
+tool adds 3. Without `excludeSpanTypes` the same run was 15.
+
+`signals: { logs: false }` keeps Mastra's warnings and errors out. Each one would be an
+event too. To send them, remove that line.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Node.js program that ends does not send the
+rest, also when it ends by itself. That is why `run.ts` ends with this line:
+
+```ts
+await mastra.observability.flush();
+```
+
+Mastra's own server does this when it is stopped with `SIGTERM`, as Docker stops a
+container.
+
+**A wrong key shows nothing.** If no trace arrives, add `logLevel: "debug"` to
+`OtelExporter`. It then prints `Export FAILED` with the reason.
+
+## Use one source
+
+Turn on one source for your model calls. A gateway that sends its own traces, such as
+[OpenRouter](/docs/gateways/openrouter) or the
+[Vercel AI Gateway](/docs/gateways/vercel-ai-gateway), counts each call a second time.
+
+obstack's own [TypeScript SDK](/docs/sdks/typescript) does not see Mastra's model calls,
+so it does not replace this setup.
+
+## Limits
+
+- **Later prompts do not show what a tool answered.** In the prompt of the second model
+  call you read `[tool-result: order_status]`. The answer itself is on the span of the
+  tool.
+- **A run that you stop has no tokens** for the model call that was cut off, so its cost
+  is missing.
+- Only OpenAI models were tried, through Mastra's own model names. Memory, retrieval, MCP
+  tools, and Mastra inside a Next.js app were not tried.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for the [Vercel AI SDK](/docs/frameworks/vercel-ai-sdk)

@@ -1,0 +1,286 @@
+export const frontmatter = {
+  title: "Vercel AI SDK",
+  searchTitle: "Vercel AI SDK tracing with OpenTelemetry",
+  description: "Trace the Vercel AI SDK with OpenTelemetry in Node.js and Next.js: the setup, what one run looks like, tokens and cost, and the limits.",
+};
+
+# Vercel AI SDK
+
+The AI SDK can send an OpenTelemetry trace of every run, with its steps, its tool calls
+and its model calls. Since version 7, a package of its own makes the spans:
+`@ai-sdk/otel`.
+
+obstack's [TypeScript SDK](/docs/sdks/typescript) records the AI SDK too. It is the
+better choice for some apps: see [This or obstack's SDK](#this-or-obstacks-sdk).
+
+Checked with Node.js 26, `ai` 7.1.21, `@ai-sdk/otel` 1.0.212 and Next.js 16.5.3, against
+a test server that answers like OpenAI's API. Versions 5 and 6 have the tracing built
+in, and you turn it on for each call. That setup is in
+[Bring your own OpenTelemetry](/docs/sdks/bring-your-own-otel#vercel-ai-sdk).
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both. For Next.js, do step 2 and then go to [In Next.js](#in-nextjs).
+
+1. Add these packages to your project, beside `ai`, `@ai-sdk/openai` and `zod`:
+
+   ```text
+   @ai-sdk/otel
+   @opentelemetry/sdk-node
+   @opentelemetry/exporter-trace-otlp-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `telemetry.mjs`:
+
+   ```js
+   import { OpenTelemetry } from "@ai-sdk/otel";
+   import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+   import { NodeSDK } from "@opentelemetry/sdk-node";
+   import { registerTelemetry } from "ai";
+
+   export const sdk = new NodeSDK({
+     metricReaders: [],
+     traceExporter: new OTLPTraceExporter({
+       url: "<your ingest address>/v1/traces",
+       headers: { Authorization: "Bearer " + process.env.OBSTACK_API_KEY },
+     }),
+   });
+   sdk.start();
+
+   registerTelemetry(new OpenTelemetry({ agentSpanName: "functionId" }));
+   ```
+
+4. Import it in the file that starts your app:
+
+   ```js
+   import { sdk } from "./telemetry.mjs";
+   import { openai } from "@ai-sdk/openai";
+   import { ToolLoopAgent, tool } from "ai";
+   import { z } from "zod";
+
+   const order_status = tool({
+     description: "Look up where an order is.",
+     inputSchema: z.object({ order_id: z.string() }),
+     execute: async ({ order_id }) => "Order " + order_id + " has left the warehouse.",
+   });
+
+   const agent = new ToolLoopAgent({
+     model: openai("gpt-5.4-mini"),
+     tools: { order_status },
+     telemetry: { functionId: "support_agent" },
+   });
+
+   const answer = await agent.generate({ prompt: "Where is my order A-1001?" });
+   console.log(answer.text);
+
+   await sdk.shutdown();
+   ```
+
+`generateText` and `streamText` need nothing more. Give them the same `telemetry` option
+to name them.
+
+The order of your imports does not matter here. Many OpenTelemetry libraries for Node.js
+have to load before the code they trace, because they patch it. The AI SDK calls what
+you registered, so it only has to be there before the first run.
+
+`metricReaders: []` turns off metrics. Without it, the OpenTelemetry SDK also sends
+metrics to an address on your own machine.
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `new OTLPTraceExporter()`
+without arguments. It reads them.
+
+## In Next.js
+
+Next.js runs a file `instrumentation.ts` when your server starts. Use Vercel's
+OpenTelemetry package there. Add these two to your project, beside `ai` and
+`@ai-sdk/openai`:
+
+```text
+@ai-sdk/otel
+@vercel/otel
+```
+
+Do not install `@opentelemetry/sdk-node` too. The two want different versions of
+OpenTelemetry, and npm refuses the second one.
+
+Then make `instrumentation.ts` in the root of your project, or in `src` if you have that
+folder:
+
+```ts
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel";
+import { registerTelemetry } from "ai";
+
+export function register() {
+  registerOTel({
+    traceExporter: new OTLPHttpProtoTraceExporter({
+      url: "<your ingest address>/v1/traces",
+      headers: { Authorization: "Bearer " + process.env.OBSTACK_API_KEY },
+    }),
+  });
+  registerTelemetry(new OpenTelemetry({ agentSpanName: "functionId" }));
+}
+```
+
+Your routes stay as they are. This one was used for the check:
+
+```ts
+import { openai } from "@ai-sdk/openai";
+import { convertToModelMessages, isStepCount, streamText, tool, type UIMessage } from "ai";
+import { z } from "zod";
+
+const order_status = tool({
+  description: "Look up where an order is.",
+  inputSchema: z.object({ order_id: z.string() }),
+  execute: async ({ order_id }) => "Order " + order_id + " has left the warehouse.",
+});
+
+export async function POST(req: Request) {
+  const { messages }: { messages: UIMessage[] } = await req.json();
+  const result = streamText({
+    model: openai("gpt-5.4-mini"),
+    messages: await convertToModelMessages(messages),
+    tools: { order_status },
+    stopWhen: isStepCount(5),
+    abortSignal: req.signal,
+    telemetry: { functionId: "support_chat" },
+  });
+  return result.toUIMessageStreamResponse();
+}
+```
+
+Keep `abortSignal`. When someone closes the page in the middle of an answer, it ends the
+run, and the trace is complete. Without it, the parts above the model call never arrive.
+
+This works with `next start` and with `next dev`.
+
+## What you see
+
+One run is one trace. The program in [Set it up](#set-it-up) gives this one:
+
+```
+invoke_agent support_agent       agent
+├─ step 1                        agent
+│  ├─ chat gpt-5.4-mini          llm
+│  └─ execute_tool order_status  tool
+└─ step 2                        agent
+   └─ chat gpt-5.4-mini          llm
+```
+
+Each `chat` is one model call, with the model, tokens, cost, prompt and answer. The
+first one asks for the tool, and the second one writes the answer.
+
+- **In Next.js,** the run sits under its request, `POST /api/chat`. Next.js adds spans
+  of its own around it, such as `executing api route` and one for each `fetch`.
+- **A tool that fails** is an error with its message. The AI SDK gives the error to the
+  model and goes on, so the run itself is not an error.
+- **A model call that fails** makes its step and the run errors too. The AI SDK tries
+  three times before it gives up. With `generateText` and `generate` you see one model
+  call with an error. In a stream you see all three. In Next.js the request itself is not
+  an error, because its answer had already started.
+- **Streamed answers** have their tokens too.
+
+## Prompts and answers
+
+They are sent by default. So are your instructions, and what goes into your tools and
+comes out. To keep them out of obstack, turn them off on the agent:
+
+```js
+const agent = new ToolLoopAgent({
+  model: openai("gpt-5.4-mini"),
+  tools: { order_status },
+  telemetry: {
+    functionId: "support_agent",
+    recordInputs: false,
+    recordOutputs: false,
+  },
+});
+```
+
+`generateText` and `streamText` take the same two, on every call. A call without them
+still sends its text: we found no switch for the whole app.
+
+The names of your tools and the model still arrive. The text of an error does not. A
+failing tool is then an error without a message, and a failing model call says
+`AI SDK operation failed`.
+
+## This or obstack's SDK
+
+obstack's [TypeScript SDK](/docs/sdks/typescript) is the other way to trace the AI SDK.
+This is what we saw with `ai` 7 and the same program:
+
+| | This guide | obstack's TypeScript SDK |
+|---|---|---|
+| Model calls | yes | yes |
+| Steps and tools of an agent | yes | only what you wrap in `traceAgent` and `traceTool` |
+| Embeddings | yes | no |
+| Each try of a failing model call | in streams | yes |
+| Calls you make with `openai` or `@anthropic-ai/sdk` | no | yes |
+| Requests to your own server | from Next.js, or an instrumentation you add | yes, for `node:http` |
+| Events for the run above | 6 | 2, or 4 with the agent and the tool wrapped |
+
+- **Take obstack's SDK** when you also call `openai` or `@anthropic-ai/sdk` yourself,
+  when you are on AI SDK 5 or 6, or when you want fewer events.
+- **Take this guide** when you want to see every step and tool of an agent and wrap
+  nothing.
+- **Never use both.** Each model call then arrives twice, and tokens and cost are doubled.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 6 events. An answer without a tool is 3, and each further round with a
+tool adds 3.
+
+In Next.js, the same run was 14 events for each request, because of Next.js's own spans.
+The first request after a start has one more, and the start itself sends about six.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Node.js program that ends does not send the
+rest, also when it ends by itself. That is why the program above ends with this line:
+
+```js
+await sdk.shutdown();
+```
+
+A Next.js server that is stopped right after a request loses the spans of that request
+too.
+
+**A wrong key shows only at the end.** The line above then throws
+`OTLPExporterError: Unauthorized`. A server that goes on running says nothing. Set
+`OTEL_LOG_LEVEL=error` to see the reason. In Next.js set it to `debug`, and look for
+`@vercel/otel/otlp: onSuccess 401`: that is a refused key, whatever the word says.
+
+## Use one source
+
+Turn on one source for your model calls. A gateway that sends its own traces, such as the
+[Vercel AI Gateway](/docs/gateways/vercel-ai-gateway) or
+[OpenRouter](/docs/gateways/openrouter), counts each call a second time.
+
+## Limits
+
+- **An embedding shows as two model calls.** Its tokens count once.
+- **A stream that is cut off has no tokens** for that model call, so its cost is missing.
+- Only OpenAI models were tried, through the Responses API and Chat Completions.
+- Next.js was tried on our own machine, not on Vercel, and not in the Edge runtime.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [Mastra](/docs/frameworks/mastra)

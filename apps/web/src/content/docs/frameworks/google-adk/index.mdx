@@ -1,0 +1,198 @@
+export const frontmatter = {
+  title: "Google ADK",
+  searchTitle: "Google ADK tracing with OpenTelemetry",
+  description: "Trace Google's Agent Development Kit with OpenTelemetry: the setup in Python, what one run looks like, Gemini tokens and cost, and the limits.",
+};
+
+# Google ADK
+
+Google's Agent Development Kit has OpenTelemetry built in. Every run becomes a trace with
+its agents, tool calls and model calls. You need no other library for the spans.
+
+Checked with Python 3.13, `google-adk` 2.17.1 and the model `gemini-3.8-flash`, against a
+test server that answers like the Gemini API.
+
+## Set it up
+
+You need an obstack API key and the HTTP address of your ingest. The in-app
+quickstart shows both. If you start your agents with ADK's own server, go to
+[With ADK's own server](#with-adks-own-server).
+
+1. Add this package to your project, beside `google-adk`:
+
+   ```text
+   opentelemetry-exporter-otlp-proto-http
+   ```
+
+2. Set your key, and the name your app has in obstack:
+
+   ```sh
+   export OBSTACK_API_KEY="<your obstack API key>"
+   export OTEL_SERVICE_NAME="support-agent"
+   ```
+
+3. Make a file `tracing.py`:
+
+   ```python
+   import os
+
+   from opentelemetry import trace
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+   exporter = OTLPSpanExporter(
+       endpoint="<your ingest address>/v1/traces",
+       headers={"Authorization": f"Bearer {os.environ['OBSTACK_API_KEY']}"},
+   )
+   provider = TracerProvider()
+   provider.add_span_processor(BatchSpanProcessor(exporter))
+   trace.set_tracer_provider(provider)
+   ```
+
+4. Import it at the top of the file that starts your app:
+
+   ```python
+   import tracing
+
+   import asyncio
+
+   from google.adk.agents import Agent
+   from google.adk.runners import InMemoryRunner
+   from google.genai import types
+
+
+   def order_status(order_id: str) -> str:
+       """Look up where an order is."""
+       return f"Order {order_id} has left the warehouse."
+
+
+   agent = Agent(name="support_agent", model="gemini-3.8-flash", tools=[order_status])
+
+
+   async def main():
+       runner = InMemoryRunner(agent=agent, app_name="support")
+       session = await runner.session_service.create_session(
+           app_name="support", user_id="user-1"
+       )
+       question = types.UserContent("Where is my order A-1001?")
+       async for event in runner.run_async(
+           user_id="user-1", session_id=session.id, new_message=question
+       ):
+           if event.is_final_response() and event.content:
+               print(event.content.parts[0].text)
+
+
+   asyncio.run(main())
+   ```
+
+If you have already set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace), write `OTLPSpanExporter()`
+without arguments. It reads them.
+
+## With ADK's own server
+
+`adk web` and `adk api_server` set up OpenTelemetry themselves. Add the package from
+step 1, and set the three variables from the
+[quickstart](/docs/quickstart#send-your-first-trace) before you start the server. You need
+no `tracing.py`.
+
+The run then sits under its request, `POST /run`, with two more spans from FastAPI. The
+server also sends two other things:
+
+- a log record for each model call, which is an event too
+- metrics, such as how long the model calls took. They are not events. In our test one agent
+  with one tool made 19 [active series](/docs/billing-and-plans#metrics-are-limited-by-series-not-by-events).
+
+## What you see
+
+One run is one trace. The program above gives this one:
+
+```
+invoke_workflow support_agent            agent
+└─ invoke_agent support_agent            agent
+   ├─ generate_content gemini-3.8-flash  llm
+   ├─ execute_tool order_status          tool
+   └─ generate_content gemini-3.8-flash  llm
+```
+
+Each `generate_content` is one model call, with the model, tokens and cost. The first one
+asks for the tool, and the second one writes the answer. Prompts and answers are not
+there until you [turn them on](#prompts-and-answers).
+
+- **In a web app,** instrument your web framework too. The run then sits under the
+  request that started it.
+- **A tool that raises an error** is an error with its message. ADK stops the run there,
+  so the lines above it are errors too.
+- **A tool that returns `{"error": …}`** is an error as well, called `TOOL_ERROR`. ADK
+  gives it to the model and the run goes on.
+- **A model call that fails** is one model call with an error and no tokens. The agent
+  above it is an error too.
+- **Streamed answers** have their tokens too.
+- **Thinking tokens** count as output, and obstack prices them that way.
+
+## Prompts and answers
+
+ADK does **not** send them by default. To see them in obstack, set this before you start
+your app:
+
+```sh
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY
+```
+
+Each model call then has its prompt and its answer. Your instructions, and what goes into
+your tools and comes out, arrive too.
+
+Without it, the names and descriptions of your tools arrive, and so does the text of an
+error: a tool that raises `no order B-2002` sends that line.
+
+## How cost is read
+
+obstack estimates the cost of each model call from its tokens and its own price list.
+A model that is not in the list stays unpriced. See
+[Track LLM cost per request](/docs/guides/llm-cost-per-request).
+
+## What it costs in events
+
+Each span is [one event](/docs/billing-and-plans#what-counts-as-an-event) on your plan.
+The run above is 5 events. An answer without a tool is 3, and each further round with a
+tool adds 2.
+
+With ADK's own server, one request with the same run was 10 events: 8 spans and 2 log
+records. Making a new session is 3 more.
+
+## Before your program ends
+
+Spans leave in batches, every few seconds. A Python program that ends by itself sends
+the rest first. One that is stopped by a signal, as Docker stops a container, loses
+them, and so does ADK's own server. At the end of a job, send them yourself:
+
+```python
+tracing.provider.force_flush()
+```
+
+A wrong key shows in your program's own output: `Failed to export spans batch code: 401`.
+
+## Other models
+
+ADK reaches other providers through LiteLLM. The trace is the same, with the name of that
+model. Checked with `LiteLlm(model="openai/gpt-5.4-mini")` and `litellm` 1.115.1.
+
+Do not turn on LiteLLM's own OpenTelemetry callback as well. It added one more span for
+each model call. Tokens and cost were not doubled.
+
+## Limits
+
+- **A stream that you leave early has no tokens** for that model call, so its cost is
+  missing.
+- Only the Gemini API was tried, not Vertex AI. Live audio, and a team of several agents,
+  were not tried.
+- ADK for other languages has not been tested.
+
+## Next
+
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [Find out why an agent run failed](/docs/guides/failed-agent-run)
+- The same for [Pydantic AI](/docs/frameworks/pydantic-ai), the
+  [OpenAI Agents SDK](/docs/frameworks/openai-agents) and
+  [LangChain](/docs/frameworks/langchain)

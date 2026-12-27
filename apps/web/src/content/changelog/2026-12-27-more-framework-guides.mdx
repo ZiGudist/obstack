@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "Guides for the Vercel AI SDK, Mastra, Pydantic AI and Google ADK",
+};
+
+Four more guides show how to trace an AI framework with OpenTelemetry: the Vercel AI SDK, also in Next.js, and Mastra in TypeScript, and Pydantic AI and Google ADK in Python. Each has the whole setup, the trace that one run gives, what it costs in events, how to keep prompts and answers out, and the limits. We ran the code in them against obstack, with a test server in place of OpenAI and Gemini. The guide for the Vercel AI SDK also says when obstack's own TypeScript SDK is the better choice. obstack now reads the names that Mastra gives its steps: a step of a workflow is an agent step, and Mastra's small inner steps no longer count as model calls. Tokens and cost were right before and stay the same.

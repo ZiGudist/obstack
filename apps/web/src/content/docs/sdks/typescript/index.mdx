@@ -159,7 +159,9 @@ integration for `ai` 7 and it emits its own llm span for the same model call;
 registered alongside the TypeScript SDK it gives you **two llm spans per call**, which
 doubles the llm layer of every trace and the cost column with it. Pick one.
 The TypeScript SDK has no way to detect the other and stand down, so this is a
-documented bound, not a guard.
+documented bound, not a guard. `@ai-sdk/otel` also records each step and tool of an
+agent: the [Vercel AI SDK guide](/docs/frameworks/vercel-ai-sdk#this-or-obstacks-sdk)
+says when to take which.
 
 ## The OpenAI Responses API
 

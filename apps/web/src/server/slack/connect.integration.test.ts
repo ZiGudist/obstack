@@ -163,7 +163,7 @@ test("another team starts over, and the key of the one before is ended", { skip 
 );
 
 test("disconnecting is done here first, with every link, and says whether Slack confirmed it", { skip }, () =>
-  withPlaces(async (a, b) => {
+  withPlaces(async (a) => {
     await join(a);
     slack.before = async (method) => {
       if (method !== "revoke") return;

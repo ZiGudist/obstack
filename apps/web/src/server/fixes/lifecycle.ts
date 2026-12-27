@@ -5,7 +5,6 @@ import type { SessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
 import { isStillOwner, requireOwner } from "./access";
 import { checkPatch, PatchRefusal } from "./patch";
-import type { FixContext } from "./problems";
 import { fixerState, isScripted, realDeps, type Deps } from "./providers";
 import { refuseSecrets, resultOf } from "./pull-request";
 import { refusedChange } from "./refused";
@@ -14,6 +13,7 @@ import * as store from "./store";
 import type { RequestRow } from "./store";
 import { claimConnections, ticketsToMake, workspacesToTell } from "./ticket-store";
 import { lookAfterTickets, makeTicket, tellTickets } from "./tickets";
+import { titleToSend, titleWithout } from "./title";
 import { FixRefusal, UnclearStart, type Problem, type RunOutput } from "./types";
 
 /**
@@ -196,19 +196,6 @@ export async function watchWorkspace(workspaceId: string, deps: Deps = realDeps(
     }
   }
   return { opened, joined: grown.size };
-}
-
-/** What is left to call a problem by when its own title may not be sent. A rule and a target were named by a person. */
-const titleWithout = (problem: Problem) => (problem.source === "error" ? `An error in ${problem.service || "a service"}` : problem.title);
-
-/** What a problem is called where nothing of a model call may be. When that cannot be found out, the alarm is worth more than its words. */
-async function titleToSend(ctx: FixContext, problem: Problem, deps: Deps): Promise<string> {
-  try {
-    return (await deps.problems.gather(ctx, problem, [])).title;
-  } catch (error) {
-    log("the title of an urgent problem could not be checked", error);
-    return titleWithout(problem);
-  }
 }
 
 /** A waiting request that has got another problem shows that one's evidence too. */

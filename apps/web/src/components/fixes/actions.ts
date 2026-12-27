@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { NAMED_KINDS, type NamedKind } from "@/lib/environments";
 import type { ActionResult, FixPage, Repository } from "@/lib/fix-types";
+import type { LinearTeam } from "@/lib/linear-types";
 import { dataMode } from "@/server/data";
 import { requireOwner } from "@/server/fixes/access";
 import { LEFT, LEFT_OPTIONS, leftNow } from "@/server/fixes/connect";
@@ -12,8 +13,12 @@ import { isFixId, loadFixPage } from "@/server/fixes/page-data";
 import { providers, requestDeps } from "@/server/fixes/providers";
 import { openChoice, signState } from "@/server/fixes/seal";
 import * as store from "@/server/fixes/store";
+import { forgetRefusals, letGo } from "@/server/fixes/ticket-store";
 import { FixRefusal } from "@/server/fixes/types";
-import { queryRows } from "@/server/postgres";
+import * as linear from "@/server/linear/connect";
+import { setTeam, setTellChannel } from "@/server/linear/store";
+import { LinearProblem } from "@/server/linear/types";
+import { queryRows, withTransaction } from "@/server/postgres";
 import { fixesOn } from "@/server/fixes/switch";
 import { getSessionContext, type SessionContext } from "@/server/session";
 
@@ -34,7 +39,7 @@ async function acting<T extends object>(
     if (!session) return { ok: false, problem: "You are signed out. Sign in again first." };
     return { ok: true, ...(await what(session)) } as { ok: true } & T;
   } catch (error) {
-    if (error instanceof FixRefusal) return { ok: false, problem: error.message };
+    if (error instanceof FixRefusal || error instanceof LinearProblem) return { ok: false, problem: error.message };
     console.error("[fixes] an action failed:", error);
     return { ok: false, problem: "obstack could not do that. Try again in a moment." };
   }
@@ -120,6 +125,65 @@ export async function disconnectGitHub(connectionId: string): Promise<ActionResu
   });
 }
 
+function theLinear() {
+  const at = linear.theLinear();
+  if (!at.available()) throw new FixRefusal("This server is not set up for Linear.");
+  return at;
+}
+
+/** To Linear's page where an admin allows it. `/api/linear/connected` goes on from there. */
+export async function connectLinear(): Promise<{ ok: true; url: string } | Refused> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    return { url: theLinear().authorizeUrl(linear.signState(session)) };
+  });
+}
+
+/** The teams as Linear lists them now, and the connection they were read with. */
+async function readTeams(session: SessionContext) {
+  await requireOwner(session, queryRows);
+  const at = theLinear();
+  const access = await linear.openConnection(session.workspaceId, at);
+  if (!access) throw new FixRefusal("Linear is not connected. Connect it first.");
+  return { access, teams: await linear.withKey(access, (key) => at.teams(key)) };
+}
+
+export async function listLinearTeams(): Promise<{ ok: true; teams: LinearTeam[] } | Refused> {
+  return acting(async (session) => ({ teams: (await readTeams(session)).teams }));
+}
+
+export async function chooseLinearTeam(teamId: string): Promise<ActionResult> {
+  return acting(async (session) => {
+    const { access, teams } = await readTeams(session);
+    const team = teams.find(({ id }) => id === teamId);
+    const isSet = team && (await withTransaction(async (query) => {
+      if (!(await setTeam(session.workspaceId, access.linearId, team, query))) return false;
+      await forgetRefusals(session.workspaceId, query);
+      return true;
+    }));
+    if (!isSet) throw new FixRefusal("obstack can't see this team in Linear. Choose another one.");
+  });
+}
+
+/** Whether the channel for urgent requests gets messages about tickets too. */
+export async function setLinearMessages(on: boolean): Promise<ActionResult> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    theLinear();
+    if (!(await setTellChannel(session.workspaceId, on === true, queryRows))) throw new FixRefusal("Linear is not connected.");
+  });
+}
+
+/** `confirmed` is whether Linear says that the access is over there too. */
+export async function disconnectLinear(): Promise<{ ok: true; confirmed: boolean } | Refused> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    const ended = await linear.disconnect(session.workspaceId, theLinear(), (query) => letGo(session.workspaceId, null, query));
+    if (!ended) throw new FixRefusal("Linear is not connected.");
+    return ended;
+  });
+}
+
 /** Read from the code host each time, because only its answer of now counts. For owners, who are the only ones to choose. */
 export async function listRepositories(): Promise<{ ok: true; repositories: Repository[] } | Refused> {
   return acting(async (session) => {
@@ -140,7 +204,7 @@ export async function listRepositories(): Promise<{ ok: true; repositories: Repo
 export async function requestFix(fingerprint: string): Promise<{ ok: true; id: string } | Refused> {
   return acting(async (session) => {
     if (!isId(fingerprint)) throw new FixRefusal("This error does not exist.");
-    return { id: await lifecycle.requestFix(session, fingerprint) };
+    return { id: await lifecycle.requestFix(session, fingerprint, requestDeps()) };
   });
 }
 

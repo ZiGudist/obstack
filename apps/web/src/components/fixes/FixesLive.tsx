@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { FixesPage, FixRequestSummary } from "@/lib/fix-types";
-import { EnvironmentBadge, StateWords, UrgentBadge } from "./parts";
+import { EnvironmentBadge, StateWords, Ticket, UrgentBadge } from "./parts";
 import { FixSettings, Watching, type Choice } from "./FixSettings";
 import { agoInWords, fixerInWords, groupRequests, howOften, isUrgent, LOOKS_EVERY_MINUTES } from "./words";
 
 /**
  * Everything Horus asked to fix, and how the asking is set up. The demo renders this same
  * page over sample rows. `nowMs` is the page's one clock, so every age
- * on it agrees. `notice` is the answer that a person brings back from GitHub, and `choice` the
- * accounts they can choose from.
+ * on it agrees. `notice` is the answer that a person brings back from GitHub, `linearNotice` the
+ * one from Linear, and `choice` the accounts they can choose from.
  */
 export function FixesLive({
   page,
@@ -16,12 +16,14 @@ export function FixesLive({
   demo = false,
   notice = null,
   choice = null,
+  linearNotice = null,
 }: {
   page: FixesPage;
   nowMs: number;
   demo?: boolean;
   notice?: string | null;
   choice?: Choice | null;
+  linearNotice?: string | null;
 }) {
   const { requests, settings, fixer, allowance } = page;
   const { waiting, going, finished } = groupRequests(requests);
@@ -70,7 +72,7 @@ export function FixesLive({
             </>
           )}
         </div>
-        <FixSettings page={page} demo={demo} notice={notice} choice={choice} />
+        <FixSettings page={page} demo={demo} notice={notice} choice={choice} linearNotice={linearNotice} />
       </div>
     </div>
   );
@@ -99,7 +101,7 @@ function Group({ title, requests, nowMs, none }: { title: string; requests: FixR
 
 /** The link lies over the whole row, so that its name is the title and not every word in it. */
 function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) {
-  const { id, title, service, environment, environmentKind, lastSeenAt } = request;
+  const { id, title, service, environment, environmentKind, lastSeenAt, ticket } = request;
   const urgent = isUrgent(request);
   return (
     <article
@@ -122,6 +124,12 @@ function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) 
       <p className="mt-1 text-[12.5px] leading-relaxed text-faint">
         {howOften(request)}, last seen {agoInWords(lastSeenAt, nowMs)}
       </p>
+      {ticket && (
+        // Above the link that lies over the row.
+        <p className="relative z-10 mt-1 w-fit max-w-full text-[12.5px] leading-relaxed wrap-anywhere text-mid">
+          <Ticket ticket={ticket} />
+        </p>
+      )}
     </article>
   );
 }

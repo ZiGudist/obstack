@@ -192,6 +192,8 @@ const knowledgeTimeouts = request(
     baseBranch: "main",
     suggestedRepository: "loopwork/tools",
     costUsd: 0.46,
+    // Without an address: a made-up one would lead to somebody else's Linear.
+    ticket: { identifier: "ENG-118", url: null, status: "In Progress" },
     evidence: {
       facts: [
         { label: "Runs affected", value: "9 of 1,204 in the last 24 hours" },
@@ -222,6 +224,7 @@ const knowledgeTimeouts = request(
     },
     steps: record(
       ["13:34", "person", "opened", "Asked for a fix.", "", MEMBER],
+      ["13:34", "obstack", "note", "Made ticket ENG-118 in Linear."],
       ["13:36", "person", "approved", "Said yes, in loopwork/tools."],
       ["13:36", "obstack", "started", "Started Horus on loopwork/tools, from main at 9c41d07. It can read that repository and nothing else."],
       ["13:37", "agent", "read", "Read tools/search_kb.py and tools/http.py"],
@@ -470,8 +473,8 @@ const requests: FixRequest[] = [outOfMemory, badTicketIds, knowledgeTimeouts, ra
 
 const summary = (full: FixRequest): FixRequestSummary => {
   const { id, status, urgency, title, service, environment, environmentKind, occurrences } = full;
-  const { firstSeenAt, lastSeenAt, createdAt, updatedAt, repository, prUrl, verdict } = full;
-  return { id, status, urgency, title, service, environment, environmentKind, occurrences, firstSeenAt, lastSeenAt, createdAt, updatedAt, repository, prUrl, verdict };
+  const { firstSeenAt, lastSeenAt, createdAt, updatedAt, repository, prUrl, verdict, ticket } = full;
+  return { id, status, urgency, title, service, environment, environmentKind, occurrences, firstSeenAt, lastSeenAt, createdAt, updatedAt, repository, prUrl, verdict, ticket };
 };
 
 const shared = { fixer: "ready", allowance: { monthly: null, used: 4 }, isOwner: true } as const;
@@ -486,8 +489,12 @@ export const demoFixes: FixesPage = {
     { name: "prod-replay", kind: "development", chosen: true, services: ["agent-worker"] },
   ],
   unnamedServices: ["notifier"],
-  channels: alertChannels.map(({ id, name }) => ({ id, name })),
+  channels: alertChannels.map(({ id, name, kind }) => ({ id, name, isSlack: kind === "slack_webhook" })),
   connections: [{ id: "git-loopwork", account: "loopwork", connectedAt: at("2026-07-28T10:04") }],
+  // Connected a few minutes ago, so only the request that was opened since has a ticket.
+  linear: {
+    connection: { workspace: "Loopwork", team: { id: "team-engineering", key: "ENG", name: "Engineering" }, problem: null, isBroken: false, tellChannel: true, connectedAt: at("13:31") },
+  },
 };
 
 export const demoRepositories: Repository[] = ["agent-worker", "gateway", "tools", "web"].map((name, i) => ({

@@ -148,6 +148,9 @@ services:
       OBSTACK_FIX_API_KEY: ${OBSTACK_FIX_API_KEY:-}
       OBSTACK_FIX_AGENT_ID: ${OBSTACK_FIX_AGENT_ID:-}
       OBSTACK_FIX_ENVIRONMENT_ID: ${OBSTACK_FIX_ENVIRONMENT_ID:-}
+      # Tickets in Linear for the requests of Horus. Your own application there, see /docs/horus.
+      OBSTACK_LINEAR_CLIENT_ID: ${OBSTACK_LINEAR_CLIENT_ID:-}
+      OBSTACK_LINEAR_CLIENT_SECRET: ${OBSTACK_LINEAR_CLIENT_SECRET:-}
     ports:
       - ${OBSTACK_BIND:-127.0.0.1}:${OBSTACK_WEB_PORT:-3000}:3000
     healthcheck:

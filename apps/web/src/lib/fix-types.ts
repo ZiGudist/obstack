@@ -1,4 +1,5 @@
 import type { EnvironmentKind, NamedKind } from "./environments";
+import type { LinearConnection } from "./linear-types";
 
 /**
  * Horus, as the pages see it: it sees a problem, asks to work on it, and prepares a change
@@ -96,6 +97,16 @@ export interface RefusedChange extends FixResult {
   refused: string;
 }
 
+/** A request's ticket in Linear. */
+export interface FixTicket {
+  /** "ENG-12". */
+  identifier: string;
+  /** Its page in Linear. */
+  url: string | null;
+  /** Where it stands there, or null when obstack does not know that at this moment. */
+  status: string | null;
+}
+
 export interface FixRequestSummary {
   id: string;
   status: FixStatus;
@@ -112,6 +123,8 @@ export interface FixRequestSummary {
   repository: string | null;
   prUrl: string | null;
   verdict: FixVerdict | null;
+  /** Only where this server is set up for Linear and the request has one. */
+  ticket?: FixTicket;
 }
 
 export interface FixRequest extends FixRequestSummary {
@@ -201,8 +214,10 @@ export interface FixesPage {
   environments: SeenEnvironment[];
   /** Services that name no environment. */
   unnamedServices: string[];
-  channels: { id: string; name: string }[];
+  channels: { id: string; name: string; isSlack: boolean }[];
   connections: GitConnection[];
+  /** Null where this server is not set up for Linear, and then the page doesn't name it. */
+  linear: { connection: LinearConnection | null } | null;
   fixer: FixerState;
   allowance: FixAllowance;
   isOwner: boolean;

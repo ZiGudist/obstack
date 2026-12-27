@@ -4,6 +4,8 @@ import type { FixAllowance, FixerState } from "@/lib/fix-types";
 import { codeHost, fixAgent } from "@/ee/fixes";
 import { forWorkspace } from "@/server/clickhouse";
 import { dataForWorkspace, referenceNowMs } from "@/server/data";
+import { theLinear } from "@/server/linear/connect";
+import type { Linear } from "@/server/linear/types";
 import { queryRows, type QueryRows } from "@/server/postgres";
 import { decide } from "./decide";
 import { gatherEvidence } from "./evidence";
@@ -20,6 +22,8 @@ export interface Providers {
 
 /** What a fix is made with, handed in so that a test can bring its own. */
 export interface Deps extends Providers {
+  /** Where the tickets go. Also there on a server that is not set up for it, and then not `available`. */
+  linear: Linear;
   problems: {
     context(workspaceId: string): FixContext;
     read: typeof readProblems;
@@ -48,6 +52,7 @@ export function fixContext(workspaceId: string): FixContext {
 export function realDeps(): Deps {
   return {
     ...providers(),
+    linear: theLinear(),
     problems: { context: fixContext, read: readProblems, find: findProblem, decide, gather: gatherEvidence, stillHappening },
   };
 }

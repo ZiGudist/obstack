@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { environmentKind, NAMED_KINDS, type NamedKind } from "@/lib/environments";
 import type { AccountChoice, FixesPage, GitConnection, SeenEnvironment } from "@/lib/fix-types";
 import { chooseGitHub, connectGitHub, disconnectGitHub, installOnGitHub, nameEnvironment, setChannel, setWatching } from "./actions";
+import { Linear } from "./Linear";
 import { CopyButton, FIELD, LINK, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 import { LOOKS_EVERY_MINUTES } from "./words";
 
@@ -70,7 +71,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
 }
 
 /** An owner changes these. Everyone else reads them. */
-export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; demo: boolean; notice: string | null; choice: Choice | null }) {
+export function FixSettings({ page, demo, notice, choice, linearNotice }: { page: FixesPage; demo: boolean; notice: string | null; choice: Choice | null; linearNotice: string | null }) {
   const { isOwner, environments, unnamedServices, allowance } = page;
   return (
     <aside aria-label="Settings" className="min-w-0 space-y-4">
@@ -82,6 +83,9 @@ export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; d
       )}
       <Channel page={page} demo={demo} />
       <GitHub page={page} demo={demo} notice={notice} choice={choice} />
+      {page.linear && (
+        <Linear connection={page.linear.connection} channel={page.channels.find(({ id }) => id === page.settings.channelId) ?? null} isOwner={isOwner} demo={demo} notice={linearNotice} />
+      )}
 
       {environments.length > 0 && (
         <Panel title="Environments">
@@ -120,14 +124,16 @@ export function FixSettings({ page, demo, notice, choice }: { page: FixesPage; d
   );
 }
 
-function Channel({ page: { settings, channels, isOwner }, demo }: { page: FixesPage; demo: boolean }) {
+function Channel({ page: { settings, channels, isOwner, linear }, demo }: { page: FixesPage; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   const id = useId();
   const chosen = channels.find((channel) => channel.id === settings.channelId);
+  const hearsOfTickets = linear?.connection?.team && linear.connection.tellChannel;
   return (
     <Panel title="Urgent requests">
       <label htmlFor={isOwner ? id : undefined} className="block text-[13px] leading-relaxed text-mid">
-        Horus also announces a new problem in production in this channel. All others wait on this page.
+        Horus also announces a new problem in production in this channel.{" "}
+        {hearsOfTickets ? "A channel in Slack also gets a message when a ticket in Linear is made, done or cancelled." : "All others wait on this page."}
       </label>
       {isOwner ? (
         <select id={id} className={`${FIELD} mt-2.5`} disabled={pending} value={chosen?.id ?? ""} onChange={({ target }) => run(() => setChannel(target.value || null))}>

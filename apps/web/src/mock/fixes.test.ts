@@ -35,6 +35,17 @@ test("the runs, people, channels and repositories it names are the demo's own", 
   assert.ok(alertChannels.some(({ id }) => id === demoFixes.settings.channelId));
 });
 
+test("one request has a ticket, the panel reads as connected, and nothing there leads to somebody's Linear", () => {
+  const { linear, requests, channels, settings } = demoFixes;
+  const [withTicket, ...others] = requests.filter(({ ticket }) => ticket);
+  assert.deepEqual([withTicket.ticket, others], [{ identifier: "ENG-118", url: null, status: "In Progress" }, []]);
+  assert.deepEqual(demoFix(withTicket.id)!.request.ticket, withTicket.ticket);
+  assert.ok(linear?.connection?.team && !linear.connection.problem);
+  const since = linear.connection.connectedAt;
+  assert.deepEqual(requests.filter(({ createdAt }) => createdAt > since), [withTicket], "every request since then has one");
+  assert.equal(channels.find(({ id }) => id === settings.channelId)?.isSlack, true);
+});
+
 test("each story runs forward, and none of it is in the future", () => {
   for (const request of all) {
     const times = request.steps.map(({ at }) => at);

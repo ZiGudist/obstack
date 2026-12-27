@@ -1,3 +1,5 @@
+import { clip, fence, inCode, MAX_TITLE, oneLine, signsIn } from "./linear-text";
+
 /** What the new issue in Linear says about one error on Issues. */
 export interface LinearIssue {
   /** As Issues shows it: with ids, numbers and quoted text already taken out. */
@@ -15,26 +17,8 @@ export interface LinearIssue {
   sample?: boolean;
 }
 
-/** In bytes of UTF-8. Each can take three characters in an address, and Issues has up to 50 of these. */
-const MAX_TITLE = 200;
+/** In bytes, as `MAX_TITLE`. Each can take three characters in an address, and Issues has up to 50 of these. */
 const MAX_MESSAGE = 1200;
-
-/** At most `max` bytes, never cut inside a character. */
-function clip(text: string, max: number): string {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= max) return text;
-  return `${new TextDecoder().decode(bytes.subarray(0, max - 3), { stream: true })}…`;
-}
-
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-/** One backtick more than the longest run in the text, so that the text can't end its own code. */
-const fence = (text: string, least: number) =>
-  "`".repeat(Math.max(least, 1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length))));
-
-function inCode(text: string): string {
-  const mark = fence(text, 1);
-  return mark.length > 1 ? `${mark} ${text} ${mark}` : `${mark}${text}${mark}`;
-}
 
 /**
  * The address that opens a new issue in Linear with everything filled in. Linear documents it at
@@ -49,7 +33,7 @@ export function linearIssueHref(issue: LinearIssue): string {
     issue.sample ? "This is sample data from the obstack demo." : "",
     `This error happened ${issue.count === 1 ? "once" : `${issue.count} times`} in the last ${issue.window}.`,
     `${mark}\n${message}\n${mark}`,
-    /<(num|str)>/.test(message) ? "obstack puts `<num>` for ids and numbers and `<str>` for quoted text, to count the same error together." : "",
+    signsIn(message),
     [
       ...(service ? [`- Service: ${inCode(clip(service, MAX_TITLE))}`] : []),
       `- Layer: ${issue.layer}`,

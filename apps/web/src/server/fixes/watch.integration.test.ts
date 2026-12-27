@@ -57,7 +57,7 @@ test("errors in the store become one request, a change, and a verdict", async (t
     const connectionId = await readyToFix(a);
 
     const turn = () => lifecycle.tick(world, 20_000, [workspaceId, b.workspaceId]);
-    assert.deepEqual(await turn(), { moved: 0, cleaned: 0, expired: 0, watched: 1, failed: 0 }, "the other workspace did not ask to be watched");
+    assert.deepEqual(await turn(), { moved: 0, cleaned: 0, expired: 0, watched: 1, followed: 0, tickets: 0, told: 0, failed: 0 }, "the other workspace did not ask to be watched");
     const [request, ...others] = await store.listRequests(workspaceId, queryRows);
     assert.deepEqual(others, []);
     assert.deepEqual([request.status, request.urgency, request.service, request.environmentKind, request.occurrences], ["waiting", "now", "shop", "production", 12]);

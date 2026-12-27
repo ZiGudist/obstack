@@ -1,6 +1,8 @@
 import "server-only";
 import type { FixesPage, FixPage } from "@/lib/fix-types";
 import { listNotificationChannels } from "@/server/alerts";
+import { theLinear } from "@/server/linear/connect";
+import { readConnection } from "@/server/linear/store";
 import { queryRows } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { isOwner } from "./access";
@@ -8,12 +10,14 @@ import { seenEnvironments } from "./environments";
 import { shownPatch } from "./patch";
 import { fixContext, fixerState } from "./providers";
 import * as store from "./store";
+import { withTickets } from "./tickets";
 
 /** Everything the two pages draw, for a session in live mode. */
 export async function loadFixesPage(session: SessionContext): Promise<FixesPage> {
   const { workspaceId } = session;
-  const [requests, settings, seen, channels, connections, state, owner] = await Promise.all([
-    store.listRequests(workspaceId, queryRows),
+  const linearNow = theLinear();
+  const [requests, settings, seen, channels, connections, linear, state, owner] = await Promise.all([
+    store.listRequests(workspaceId, queryRows).then((requests) => withTickets(workspaceId, requests, linearNow)),
     store.readSettings(workspaceId, queryRows),
     // It reads a day of spans, and the list of requests is worth showing without it.
     seenEnvironments(fixContext(workspaceId)).catch((error) => {
@@ -22,6 +26,7 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
     }),
     listNotificationChannels(workspaceId, queryRows),
     store.listConnections(workspaceId, queryRows),
+    linearNow.available() ? readConnection(workspaceId, queryRows).then((connection) => ({ connection })) : null,
     fixerState(workspaceId),
     isOwner(session, queryRows),
   ]);
@@ -29,8 +34,9 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
     requests,
     settings,
     ...seen,
-    channels: channels.map(({ id, name }) => ({ id, name })),
+    channels: channels.map(({ id, name, kind }) => ({ id, name, isSlack: kind === "slack_webhook" })),
     connections: connections.map(({ id, account, connectedAt }) => ({ id, account, connectedAt })),
+    linear,
     ...state,
     isOwner: owner,
   };
@@ -40,8 +46,8 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
 export async function loadFixPage(session: SessionContext, id: string): Promise<FixPage | null> {
   const { workspaceId } = session;
   if (!isFixId(id)) return null;
-  const [request, state, owner] = await Promise.all([
-    store.loadRequest(workspaceId, id, queryRows),
+  const [[request], state, owner] = await Promise.all([
+    store.loadRequest(workspaceId, id, queryRows).then((request) => withTickets(workspaceId, request ? [request] : [], theLinear())),
     fixerState(workspaceId),
     isOwner(session, queryRows),
   ]);

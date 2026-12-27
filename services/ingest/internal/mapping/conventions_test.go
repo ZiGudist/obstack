@@ -153,6 +153,30 @@ var conventionCases = []struct {
 		},
 	},
 	{
+		// A workflow whose first step runs an agent. Only "chat" is a model call. A
+		// later prompt names the tools it used; their results are on the tools' spans.
+		file: "mastra", requests: 2,
+		calls: []wantCall{
+			{"chat gpt-4o-mini", "openai", mini, miniFull, 100, 20, "tool-calls", question, `"name":"get_weather"`},
+			{"chat gpt-4o-mini", "openai", mini, miniFull, 150, 30, "stop", "[tool-result: get_weather]", answer},
+		},
+		layers: map[string]string{
+			"invoke_workflow weather":                mapping.LayerAgent,
+			"workflow_step ask":                      mapping.LayerAgent,
+			"parallel 2 branches":                    mapping.LayerAgent,
+			"workflow_step upper":                    mapping.LayerAgent,
+			"workflow_step lower":                    mapping.LayerAgent,
+			"invoke_agent weather_agent":             mapping.LayerAgent,
+			"model_generation gpt-4o-mini":           mapping.LayerAgent,
+			"agent_step weather_agent":               mapping.LayerAgent,
+			"execute_tool get_weather":               mapping.LayerTool,
+			"generic weather_agent":                  mapping.LayerOther,
+			"model_chunk weather_agent":              mapping.LayerOther,
+			"processor_run Provider History Compat":  mapping.LayerOther,
+			"processor_run Unsupported File Handler": mapping.LayerOther,
+		},
+	},
+	{
 		file: "openllmetry", requests: 4,
 		calls: []wantCall{
 			{"openai.embeddings", "openai", embedder, embedder, 8, 0, "", question, ""},
@@ -355,6 +379,7 @@ func TestConventionTracesAreNotCountedTwice(t *testing.T) {
 		"vercel-ai-7": {358, 70}, "vercel-ai-6": {358, 70},
 		"openinference-openai": {208, 40}, "openinference-langchain": {250, 50}, "openinference-openai-agents": {250, 50},
 		"openinference-llamaindex": {100, 20}, // and 16 for embeddings, which it does not report
+		"mastra":                   {250, 50},
 		"openllmetry":              {358, 70}, "openllmetry-langchain": {250, 50},
 		"openllmetry-anthropic":    {200, 40}, // served 100/20: the known double, see the capture
 		"openllmetry-0.49-indexed": {358, 70}, "openllmetry-0.49-indexed-langchain": {250, 50}, "openllmetry-0.49-indexed-anthropic": {100, 20},

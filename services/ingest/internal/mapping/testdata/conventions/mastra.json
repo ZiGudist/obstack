@@ -1,0 +1,382 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": {"stringValue": "weather-agent"} },
+     { "key": "telemetry.sdk.name", "value": {"stringValue": "@mastra/otel-exporter"} },
+     { "key": "telemetry.sdk.version", "value": {"stringValue": "1.7.1"} },
+     { "key": "telemetry.sdk.language", "value": {"stringValue": "nodejs"} }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": { "name": "@mastra/otel-exporter", "version": "1.7.1" },
+     "spans": [
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "9bcd69f8002f61a1",
+       "parentSpanId": "ad6fd2caac84f23c",
+       "name": "generic weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346793000000",
+       "endTimeUnixNano": "1798333346797000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "generic"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "generic"} },
+        { "key": "mastra.generic.output", "value": {"stringValue": "{\"toolCount\":1}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "2d100d035c664900",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "processor_run Provider History Compat",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346815000000",
+       "endTimeUnixNano": "1798333346816000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.processor_run.input", "value": {"stringValue": "{\"prompt\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"…"} },
+        { "key": "mastra.processor_run.output", "value": {"stringValue": "{\"shortCircuited\":false}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "a92a1c70885fde34",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "processor_run Unsupported File Handler",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346816000000",
+       "endTimeUnixNano": "1798333346816000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.processor_run.input", "value": {"stringValue": "{\"prompt\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"…"} },
+        { "key": "mastra.processor_run.output", "value": {"stringValue": "{\"shortCircuited\":false}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "b737bbac57abf2a4",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "model_chunk weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346853000000",
+       "endTimeUnixNano": "1798333346853000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "model_chunk"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_chunk"} },
+        { "key": "mastra.model_chunk.output", "value": {"stringValue": "{\"toolName\":\"get_weather\",\"toolCallId\":\"call_3\",\"toolInput\":{\"city\":\"Cairo\"}}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "c97249ab469df751",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "execute_tool get_weather",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346857000000",
+       "endTimeUnixNano": "1798333346858000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "tool_call"} },
+        { "key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"city\":\"Cairo\"}"} },
+        { "key": "gen_ai.tool.call.result", "value": {"stringValue": "21 degrees, sunny"} },
+        { "key": "gen_ai.tool.name", "value": {"stringValue": "get_weather"} },
+        { "key": "gen_ai.tool.call.id", "value": {"stringValue": "call_3"} },
+        { "key": "gen_ai.tool.description", "value": {"stringValue": "Weather for a city."} },
+        { "key": "gen_ai.tool.type", "value": {"stringValue": "tool"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "e8dad59a215b7f43",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "model_chunk weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346859000000",
+       "endTimeUnixNano": "1798333346859000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "model_chunk"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_chunk"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "7a9411a90d93b848",
+       "parentSpanId": "3d4ea72392de4e41",
+       "name": "chat gpt-4o-mini",
+       "kind": 3,
+       "startTimeUnixNano": "1798333346816000000",
+       "endTimeUnixNano": "1798333346853000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "chat"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_inference"} },
+        { "key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"system\",\"parts\":[{\"type\":\"text\",\"content\":\"Be brief.\"}]},{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Weather in Cairo?\"}]}]"} },
+        { "key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_3\",\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Cairo\\\"}\"}],\"finish_reason\":\"tool_call\"}]"} },
+        { "key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"} },
+        { "key": "gen_ai.provider.name", "value": {"stringValue": "openai"} },
+        { "key": "gen_ai.usage.input_tokens", "value": {"intValue": 100} },
+        { "key": "gen_ai.usage.output_tokens", "value": {"intValue": 20} },
+        { "key": "gen_ai.usage.reasoning.output_tokens", "value": {"intValue": 0} },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": 0} },
+        { "key": "gen_ai.agent.id", "value": {"stringValue": "weather-agent"} },
+        { "key": "gen_ai.agent.name", "value": {"stringValue": "weather_agent"} },
+        { "key": "mastra.model_inference.parameters", "value": {"stringValue": "{\"maxRetries\":0}"} },
+        { "key": "gen_ai.response.finish_reasons", "value": {"arrayValue": {"values": [{"stringValue": "tool-calls"}]}} },
+        { "key": "gen_ai.response.model", "value": {"stringValue": "gpt-4o-mini-2024-07-18"} },
+        { "key": "gen_ai.response.id", "value": {"stringValue": "resp_1"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "3d4ea72392de4e41",
+       "parentSpanId": "44a7a776b51f0440",
+       "name": "agent_step weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346808000000",
+       "endTimeUnixNano": "1798333346861000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "agent_step"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_step"} },
+        { "key": "mastra.model_step.input", "value": {"stringValue": "[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"Weather in Cairo?\"}]"} },
+        { "key": "mastra.model_step.output", "value": {"stringValue": "{\"text\":\"\",\"toolCalls\":[{\"toolCallId\":\"call_3\",\"toolName\":\"get_weather\",\"args\":{\"city\":\"Cairo\"},\"providerMetadata\":{\"openai\":{\"itemId\":\"fc_2\"}}}]}"} },
+        { "key": "mastra.model_step.step_index", "value": {"intValue": 0} },
+        { "key": "mastra.model_step.is_continued", "value": {"boolValue": true} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "7aff0ecf10c78f06",
+       "parentSpanId": "23e19b2eb5b00e2f",
+       "name": "processor_run Provider History Compat",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346864000000",
+       "endTimeUnixNano": "1798333346864000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.processor_run.input", "value": {"stringValue": "{\"prompt\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"…"} },
+        { "key": "mastra.processor_run.output", "value": {"stringValue": "{\"shortCircuited\":false}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "db02a291a514127a",
+       "parentSpanId": "23e19b2eb5b00e2f",
+       "name": "processor_run Unsupported File Handler",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346864000000",
+       "endTimeUnixNano": "1798333346864000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "processor_run"} },
+        { "key": "mastra.processor_run.input", "value": {"stringValue": "{\"prompt\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"…"} },
+        { "key": "mastra.processor_run.output", "value": {"stringValue": "{\"shortCircuited\":false}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "0803d00381c67628",
+       "parentSpanId": "23e19b2eb5b00e2f",
+       "name": "model_chunk weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346871000000",
+       "endTimeUnixNano": "1798333346871000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "model_chunk"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_chunk"} },
+        { "key": "mastra.model_chunk.output", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\"}"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "72ba40f47bb399f7",
+       "parentSpanId": "23e19b2eb5b00e2f",
+       "name": "chat gpt-4o-mini",
+       "kind": 3,
+       "startTimeUnixNano": "1798333346864000000",
+       "endTimeUnixNano": "1798333346871000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "chat"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_inference"} },
+        { "key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"system\",\"parts\":[{\"type\":\"text\",\"content\":\"Be brief.\"}]},{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Weather in Cairo?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"[tool: get_weather]\"}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"text\",\"content\":\"[tool-result: get_weather]\"}]}]"} },
+        { "key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"It is 21 degrees and sunny in Cairo.\"}],\"finish_reason\":\"stop\"}]"} },
+        { "key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"} },
+        { "key": "gen_ai.provider.name", "value": {"stringValue": "openai"} },
+        { "key": "gen_ai.usage.input_tokens", "value": {"intValue": 150} },
+        { "key": "gen_ai.usage.output_tokens", "value": {"intValue": 30} },
+        { "key": "gen_ai.usage.reasoning.output_tokens", "value": {"intValue": 0} },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": {"intValue": 0} },
+        { "key": "gen_ai.agent.id", "value": {"stringValue": "weather-agent"} },
+        { "key": "gen_ai.agent.name", "value": {"stringValue": "weather_agent"} },
+        { "key": "mastra.model_inference.parameters", "value": {"stringValue": "{\"maxRetries\":0}"} },
+        { "key": "gen_ai.response.finish_reasons", "value": {"arrayValue": {"values": [{"stringValue": "stop"}]}} },
+        { "key": "gen_ai.response.model", "value": {"stringValue": "gpt-4o-mini-2024-07-18"} },
+        { "key": "gen_ai.response.id", "value": {"stringValue": "resp_5"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "23e19b2eb5b00e2f",
+       "parentSpanId": "44a7a776b51f0440",
+       "name": "agent_step weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346863000000",
+       "endTimeUnixNano": "1798333346873000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "agent_step"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_step"} },
+        { "key": "mastra.model_step.input", "value": {"stringValue": "[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"con…"} },
+        { "key": "mastra.model_step.output", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\",\"toolCalls\":[]}"} },
+        { "key": "mastra.model_step.step_index", "value": {"intValue": 1} },
+        { "key": "mastra.model_step.is_continued", "value": {"boolValue": false} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "44a7a776b51f0440",
+       "parentSpanId": "ad6fd2caac84f23c",
+       "name": "model_generation gpt-4o-mini",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346800000000",
+       "endTimeUnixNano": "1798333346873000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "model_generation"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "model_generation"} },
+        { "key": "mastra.model_generation.input", "value": {"stringValue": "{\"messages\":[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\"…"} },
+        { "key": "mastra.model_generation.output", "value": {"stringValue": "{\"files\":[],\"reasoning\":[],\"sources\":[],\"text\":\"It is 21 deg…"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "ad6fd2caac84f23c",
+       "parentSpanId": "dbe90a1115cebcaa",
+       "name": "invoke_agent weather_agent",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346791000000",
+       "endTimeUnixNano": "1798333346913000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "agent_run"} },
+        { "key": "mastra.agent_run.input", "value": {"stringValue": "Weather in Cairo?"} },
+        { "key": "mastra.agent_run.output", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\",\"files\":[]}"} },
+        { "key": "gen_ai.agent.id", "value": {"stringValue": "weather-agent"} },
+        { "key": "gen_ai.agent.name", "value": {"stringValue": "weather_agent"} },
+        { "key": "gen_ai.provider.name", "value": {"stringValue": "openai"} },
+        { "key": "gen_ai.tool.definitions", "value": {"stringValue": "[{\"type\":\"function\",\"name\":\"get_weather\"}]"} },
+        { "key": "gen_ai.system_instructions", "value": {"stringValue": "[{\"type\":\"text\",\"content\":\"Be brief.\"}]"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "dbe90a1115cebcaa",
+       "parentSpanId": "86e0042be33d5295",
+       "name": "workflow_step ask",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346788000000",
+       "endTimeUnixNano": "1798333346914000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.workflow_step.input", "value": {"stringValue": "{\"text\":\"Weather in Cairo?\"}"} },
+        { "key": "mastra.workflow_step.output", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\"}"} },
+        { "key": "mastra.workflow_step.step_id", "value": {"stringValue": "ask"} },
+        { "key": "mastra.workflow_step.status", "value": {"stringValue": "success"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "78cd1a77b66c3f3d",
+       "parentSpanId": "0e446a99d9c022b5",
+       "name": "workflow_step upper",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346914000000",
+       "endTimeUnixNano": "1798333346914000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.workflow_step.input", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\"}"} },
+        { "key": "mastra.workflow_step.output", "value": {"stringValue": "{\"text\":\"IT IS 21 DEGREES AND SUNNY IN CAIRO.\"}"} },
+        { "key": "mastra.workflow_step.step_id", "value": {"stringValue": "upper"} },
+        { "key": "mastra.workflow_step.status", "value": {"stringValue": "success"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "50061d3cfbd500ac",
+       "parentSpanId": "0e446a99d9c022b5",
+       "name": "workflow_step lower",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346914000000",
+       "endTimeUnixNano": "1798333346914000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "workflow_step"} },
+        { "key": "mastra.workflow_step.input", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\"}"} },
+        { "key": "mastra.workflow_step.output", "value": {"stringValue": "{\"text\":\"it is 21 degrees and sunny in cairo.\"}"} },
+        { "key": "mastra.workflow_step.step_id", "value": {"stringValue": "lower"} },
+        { "key": "mastra.workflow_step.status", "value": {"stringValue": "success"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "0e446a99d9c022b5",
+       "parentSpanId": "86e0042be33d5295",
+       "name": "parallel 2 branches",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346914000000",
+       "endTimeUnixNano": "1798333346914000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "workflow_parallel"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "workflow_parallel"} },
+        { "key": "mastra.workflow_parallel.input", "value": {"stringValue": "{\"text\":\"It is 21 degrees and sunny in Cairo.\"}"} },
+        { "key": "mastra.workflow_parallel.output", "value": {"stringValue": "{\"upper\":{\"text\":\"IT IS 21 DEGREES AND SUNNY IN CAIRO.\"},\"lower\":{\"text\":\"it is 21 degrees and sunny in cairo.\"}}"} },
+        { "key": "mastra.workflow_parallel.branch_count", "value": {"intValue": 2} },
+        { "key": "mastra.workflow_parallel.parallel_steps", "value": {"stringValue": "[\"upper\",\"lower\"]"} }
+       ],
+       "status": { "code": 1 }
+      },
+      {
+       "traceId": "804050ed96b5a4f458f52b417e2eb1a6",
+       "spanId": "86e0042be33d5295",
+       "name": "invoke_workflow weather",
+       "kind": 1,
+       "startTimeUnixNano": "1798333346786000000",
+       "endTimeUnixNano": "1798333346915000000",
+       "attributes": [
+        { "key": "gen_ai.operation.name", "value": {"stringValue": "invoke_workflow"} },
+        { "key": "mastra.span.type", "value": {"stringValue": "workflow_run"} },
+        { "key": "mastra.workflow_run.input", "value": {"stringValue": "{\"text\":\"Weather in Cairo?\"}"} },
+        { "key": "mastra.workflow_run.output", "value": {"stringValue": "{\"upper\":{\"text\":\"IT IS 21 DEGREES AND SUNNY IN CAIRO.\"},\"lower\":{\"text\":\"it is 21 degrees and sunny in cairo.\"}}"} },
+        { "key": "gen_ai.workflow.name", "value": {"stringValue": "weather"} },
+        { "key": "mastra.workflow_run.status", "value": {"stringValue": "success"} }
+       ],
+       "status": { "code": 1 }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

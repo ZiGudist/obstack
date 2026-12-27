@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { applyPatch, checkPatch, parsePatch, PatchRefusal, shownPatch } from "./patch";
+import { applyPatch, checkPatch, parsePatch, PatchRefusal, refusedPatch, shownPatch } from "./patch";
 
 // run with: npx tsx --conditions react-server --test src/server/fixes/patch.test.ts
 //
@@ -363,6 +363,34 @@ test("other secrets in the lines that were there before are hidden, each with it
   assert.ok(shown.includes("-password=[hidden: password]\n // ask [hidden: email]\n-one\n+two\n"), shown);
   assert.ok(shown.includes("@@ token=[hidden: token]\n"), shown);
   assert.equal(shownPatch("not a patch at all"), "not a patch at all");
+});
+
+test("the code of a refused change is kept without what could be a secret in it", () => {
+  const ci = newFile(".github/workflows/ci.yml", "+on: push\n+# ask ann@corp.io\n", 2);
+  assert.deepEqual(refusedPatch(ci), { patch: ci.replace("ann@corp.io", "[hidden: email]"), files: [{ path: ".github/workflows/ci.yml", change: "added", added: 2, removed: 0 }] });
+
+  // In two parts, so that nothing which scans this repository takes it for a real one.
+  const token = `${"AKIA"}${"Q3EGRZ7XWV2NTMKP"}`;
+  const body = Array.from({ length: 6 }, (_, i) => `${i}aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9fG1hJ3kL5mN7pQ9rS1tU3`);
+  const block = [`-----BEGIN ${"PRIVATE"} KEY-----`, ...body, `-----END ${"PRIVATE"} KEY-----`];
+  for (const secret of [[`const key = "${token}";`], block]) {
+    const { patch, files } = refusedPatch(ci + newFile("src/key.ts", secret.map((line) => `+${line}\n`).join(""), secret.length));
+    assert.deepEqual([patch, files.map((file) => file.path)], ["", [".github/workflows/ci.yml", "src/key.ts"]], "no code at all, and the names");
+  }
+  // Without its first and last line nothing says for sure that it is a key.
+  const part = refusedPatch(ci + newFile("src/key.pem", body.map((line) => `+${line}\n`).join(""), body.length));
+  assert.equal(part.files.length, 2);
+  assert.ok(!body.some((line) => part.patch.includes(line)));
+  const old = refusedPatch(diffOf({ "a.ts": `const key = "${token}";\n` }, { "a.ts": "const key = 1;\n" }).patch);
+  assert.match(old.patch, /^-const key = "\[hidden: /m);
+});
+
+test("of a refused change with a secret in a name, or that nobody can read, no code is kept", () => {
+  const token = `${"AKIA"}${"Q3EGRZ7XWV2NTMKP"}`;
+  const large = newFile("a.ts", "+x\n".repeat(20_001), 20_001);
+  for (const patch of [newFile(`${token}.txt`), "not a diff", "", large, `${newFile("a.ts")}\0`]) assert.deepEqual(refusedPatch(patch), { patch: "", files: [] });
+  const many = Array.from({ length: 31 }, (_, i) => newFile(`f${i}.ts`)).join("");
+  assert.equal(refusedPatch(many).files.length, 31, "too many files for a fix, and few enough to read");
 });
 
 test("a hostile change is refused or read in a moment", { timeout: 60_000 }, async () => {

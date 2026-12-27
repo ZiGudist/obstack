@@ -285,8 +285,10 @@ const Result = z.object({
   unsure: z.array(words(1_000)).transform((all) => all.filter(Boolean).slice(0, 20)),
 });
 
-/** Something is wrong with what was handed in, and it will not get better by asking again. */
-class BadResult extends FixRefusal {}
+/** Something is wrong with what was handed in, and it will not get better by asking again. `said` is what could be read of it. */
+class BadResult extends FixRefusal {
+  said?: RunOutput;
+}
 
 const UNREADABLE = "Horus handed in a result that obstack cannot read.";
 
@@ -326,10 +328,16 @@ async function readOutput(client: Client, runRef: string): Promise<RunOutput | n
   const patchFile = find(PATCH_NAME);
   // The report is written last, but the list may show it first.
   if (!patchFile) return null;
-  const patch = await download(client, patchFile, MAX_PATCH_BYTES, "The change is too large for obstack to check.");
-  if (!patch.trim()) throw new BadResult("Horus says that it changed something, and handed in no change.");
-  if (!said.title || !said.cause) throw new BadResult(UNREADABLE);
-  return { ...said, patch };
+  try {
+    const patch = await download(client, patchFile, MAX_PATCH_BYTES, "The change is too large for obstack to check.");
+    if (!patch.trim()) throw new BadResult("Horus says that it changed something, and handed in no change.");
+    if (!said.title || !said.cause) throw new BadResult(UNREADABLE);
+    return { ...said, patch };
+  } catch (error) {
+    // The change cannot be used, and what Horus found can still be read.
+    if (error instanceof BadResult && said.cause) error.said = { ...said, patch: "" };
+    throw error;
+  }
 }
 
 async function listFiles(client: Client, runRef: string): Promise<Anthropic.Beta.FileMetadata[]> {
@@ -523,16 +531,17 @@ export function createFixAgent(at: Place = ANTHROPIC): FixAgent {
       if (open || !all) return { state: "running", ...progress };
 
       let problem: string | null = null;
+      let said: RunOutput | undefined;
       try {
         const output = await readOutput(client, runRef);
         if (output) return { state: "finished", ...progress, output };
       } catch (error) {
         if (!(error instanceof BadResult)) throw error;
-        problem = error.message;
+        ({ message: problem, said } = error);
       }
       const ended = Date.parse(idle?.processed_at ?? session.updated_at);
       if (problem === null && Date.now() - ended < at.filesMs) return { state: "running", ...progress };
-      return { state: "failed", ...progress, problem: problem ?? (await whyNot(client, session, idle)) };
+      return { state: "failed", ...progress, problem: problem ?? (await whyNot(client, session, idle)), ...(said && { output: said }) };
     },
 
     async stop(runRef) {

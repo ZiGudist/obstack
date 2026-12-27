@@ -269,10 +269,11 @@ const texts = (steps: RunStep[]) => steps.map(({ kind, text }) => `${kind}: ${te
 const progress = async (session: string, cursor: string | null = null): Promise<RunProgress> => agent.progress(session, cursor);
 
 /** How a run ended, as the person reads it. */
-async function problem(session: string): Promise<string | undefined> {
+async function problem(session: string, found?: string): Promise<string | undefined> {
   const { state, problem: said, output } = await progress(session);
   assert.equal(state, "failed");
-  assert.equal(output, undefined);
+  // What it found, when only its change is no good.
+  assert.deepEqual([output?.cause, output?.patch], found === undefined ? [undefined, undefined] : [found, ""]);
   if (said) refused.push(said);
   return said;
 }
@@ -651,22 +652,22 @@ test("files that are on their way are waited for, but not for ever", async () =>
 });
 
 test("a result that is not what was asked for is refused", async () => {
-  const cases: [unknown, string | Buffer, RegExp][] = [
+  const cases: [unknown, string | Buffer, RegExp, string?][] = [
     ["not json", PATCH, /cannot read/],
     [{ ...RESULT, changed: "yes" }, PATCH, /cannot read/],
     [{ ...RESULT, tests: [{ command: "npm test" }] }, PATCH, /cannot read/],
-    [{ ...RESULT, title: " \n " }, PATCH, /cannot read/],
+    [{ ...RESULT, title: " \n " }, PATCH, /cannot read/, RESULT.cause],
     [[RESULT], PATCH, /cannot read/],
     [{ ...RESULT, summary: "x".repeat(70_000) }, PATCH, /report from Horus is too long/],
-    [RESULT, "x".repeat(4 * 1024 * 1024 + 1), /change is too large/],
-    [RESULT, Buffer.from([0x64, 0xff, 0xfe]), /not plain text/],
-    [RESULT, "\n", /handed in no change/],
+    [RESULT, "x".repeat(4 * 1024 * 1024 + 1), /change is too large/, RESULT.cause],
+    [RESULT, Buffer.from([0x64, 0xff, 0xfe]), /not plain text/, RESULT.cause],
+    [RESULT, "\n", /handed in no change/, RESULT.cause],
   ];
-  for (const [result, patch, expected] of cases) {
+  for (const [result, patch, expected, found] of cases) {
     const run = provider.run();
     provider.handIn(run, result, patch);
     provider.rest(run, { type: "end_turn" });
-    assert.match((await problem(run))!, expected);
+    assert.match((await problem(run, found))!, expected);
   }
 });
 

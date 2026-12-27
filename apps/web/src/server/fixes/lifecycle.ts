@@ -1,5 +1,5 @@
 import "server-only";
-import type { FixStatus, FixUrgency, Repository } from "@/lib/fix-types";
+import type { FixStatus, FixUrgency, RefusedChange, Repository } from "@/lib/fix-types";
 import { queryRows, withTransaction, type TxQuery } from "@/server/postgres";
 import type { SessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
@@ -8,6 +8,7 @@ import { checkPatch, PatchRefusal } from "./patch";
 import type { FixContext } from "./problems";
 import { fixerState, isScripted, realDeps, type Deps } from "./providers";
 import { refuseSecrets, resultOf } from "./pull-request";
+import { refusedChange } from "./refused";
 import { seal, unseal } from "./seal";
 import * as store from "./store";
 import type { RequestRow } from "./store";
@@ -319,7 +320,7 @@ async function start(row: RequestRow, installationId: string, deps: Deps): Promi
     if (!stored) return;
   } catch (error) {
     const outcome = sentenceOf(error, "obstack could not get a key for the repository.");
-    await fail(row, outcome, deps, true);
+    await fail(row, outcome, deps, { neverStarted: true });
     throw new FixRefusal(outcome);
   }
   await startAgent(row, key, deps);
@@ -344,7 +345,7 @@ async function startAgent(row: RequestRow, key: string, deps: Deps): Promise<voi
   } catch (error) {
     if (error instanceof UnclearStart) return await leaveUnclear(row, key, error, deps);
     const outcome = sentenceOf(error, NOT_STARTED);
-    await fail(row, outcome, deps, true);
+    await fail(row, outcome, deps, { neverStarted: true });
     throw new FixRefusal(outcome);
   }
   await writeDownRun(row, runRef, deps);
@@ -402,12 +403,12 @@ async function writeDownRun(row: RequestRow, runRef: string, deps: Deps): Promis
 // -------------------------------------------------------------- the running agent
 
 /** Ends the work with a sentence, unless somebody else ended it first. The month gets its fix back only for an agent that never started. */
-async function fail(row: RequestRow, outcome: string, deps: Deps, neverStarted = false): Promise<void> {
+async function fail(row: RequestRow, outcome: string, deps: Deps, { neverStarted = false, refused }: { neverStarted?: boolean; refused?: RefusedChange } = {}): Promise<void> {
   const { workspaceId, id } = row;
   await withTransaction(async (query) => {
     if (!isMine(await store.lockRequest(workspaceId, id, query), row)) return;
     if (neverStarted) await store.giveBack(workspaceId, id, query);
-    await store.endRequest({ workspaceId, id, status: "failed", outcome, steps: [{ by: "obstack", kind: "failed", text: outcome }] }, query);
+    await store.endRequest({ workspaceId, id, status: "failed", outcome, refused, steps: [{ by: "obstack", kind: "failed", text: outcome }] }, query);
   });
   await cleanUp(workspaceId, id, deps);
 }
@@ -417,7 +418,7 @@ export async function advance(workspaceId: string, id: string, deps: Deps = real
   const row = await store.claim(workspaceId, id, "working", LEASE_SECONDS, queryRows, START_SECONDS);
   if (!row) return;
   // `disconnect` stops these itself. This is for when it was cut off before it had done that.
-  if (!row.connectionId) return fail(row, DISCONNECTED, deps, !row.runRef && !row.runSecret);
+  if (!row.connectionId) return fail(row, DISCONNECTED, deps, { neverStarted: !row.runRef && !row.runSecret });
   try {
     if (!row.runRef) return await takeUpStart(row, deps);
 
@@ -431,7 +432,10 @@ export async function advance(workspaceId: string, id: string, deps: Deps = real
     });
     if (!mine) return;
 
-    if (progress.state === "failed") return await fail(row, progress.problem || "Horus stopped before it was done.", deps);
+    if (progress.state === "failed") {
+      const outcome = progress.problem || "Horus stopped before it was done.";
+      return await fail(row, outcome, deps, { refused: progress.output && refusedChange(progress.output, outcome) });
+    }
     if (progress.state === "finished") {
       if (!progress.output) throw new Error("Horus finished and said nothing");
       return await finish(row, progress.output, deps);
@@ -455,7 +459,7 @@ async function takeUpStart(row: RequestRow, deps: Deps): Promise<void> {
   if (started !== null) return writeDownRun(row, started, deps);
   const key = row.runSecret && unseal(row.runSecret, row.id);
   // One that is late has a key that is about to end, and evidence that may be gone.
-  if (!key || !row.evidence || row.overdue >= 0) return fail(row, INTERRUPTED, deps, true);
+  if (!key || !row.evidence || row.overdue >= 0) return fail(row, INTERRUPTED, deps, { neverStarted: true });
   // It says itself what went wrong, to the request.
   await startAgent(row, key, deps).catch((error) => log(`request ${row.id} could not be started again`, error));
 }
@@ -472,7 +476,7 @@ async function finish(row: RequestRow, output: RunOutput, deps: Deps): Promise<v
     const { summary } = await checkPatch(output.patch, (paths) => deps.host.readFiles(installationId, row.repositoryId!, row.baseSha!, paths));
     result = resultOf({ requestId: id, repository: row.repository!, service: row.service, output }, summary);
   } catch (error) {
-    if (error instanceof PatchRefusal) return fail(row, `obstack checked the change and refused it. ${error.message}`, deps);
+    if (error instanceof PatchRefusal) return fail(row, `obstack checked the change and refused it. ${error.message}`, deps, { refused: refusedChange(output, error.message) });
     throw error;
   }
   const added = result.files.reduce((sum, file) => sum + file.added, 0);

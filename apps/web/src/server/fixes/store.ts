@@ -13,6 +13,7 @@ import type {
   FixUrgency,
   FixVerdict,
   GitConnection,
+  RefusedChange,
   Repository,
   StepKind,
 } from "@/lib/fix-types";
@@ -567,6 +568,8 @@ export async function endRequest(
     status: Exclude<FixStatus, "waiting" | "working" | "ready" | "opened">;
     outcome?: string;
     mergedAt?: Date;
+    /** The change that obstack refused, to be read for as long as the evidence. */
+    refused?: RefusedChange;
     /** Its agent is being asked for at this moment. The claim stays, and says until when a run can still come of it. */
     isStarting?: boolean;
     steps: NewStep[];
@@ -574,8 +577,10 @@ export async function endRequest(
   query: TxQuery,
 ): Promise<void> {
   await query(
-    `UPDATE fix_requests SET status = $3, outcome = $4, merged_at = $5, ended_at = now(), updated_at = now(), lease_until = CASE WHEN $6::boolean THEN lease_until END WHERE id = $1 AND workspace_id = $2`,
-    [args.id, args.workspaceId, args.status, kept(args.outcome ?? "", 1_000), args.mergedAt ?? null, args.isStarting ?? false],
+    `UPDATE fix_requests SET status = $3, outcome = $4, merged_at = $5, ended_at = now(), updated_at = now(), lease_until = CASE WHEN $6::boolean THEN lease_until END,
+            result = coalesce($7::json, result)
+      WHERE id = $1 AND workspace_id = $2`,
+    [args.id, args.workspaceId, args.status, kept(args.outcome ?? "", 1_000), args.mergedAt ?? null, args.isStarting ?? false, args.refused ? JSON.stringify(args.refused) : null],
   );
   await query(`UPDATE fix_problems SET live = false WHERE request_id = $1 AND workspace_id = $2 AND live`, [args.id, args.workspaceId]);
   await addSteps(args.workspaceId, args.id, args.steps, query);
@@ -764,12 +769,12 @@ export async function loadRequest(workspaceId: string, id: string, query: QueryR
     SummaryRow & {
       opened_by_name: string | null; decided_by_name: string | null; decided_at: Date | null; evidence: FixEvidence | null;
       suggested_repository: string | null; repository_public: boolean | null; base_branch: string | null; cost_usd: number;
-      result: FixResult | null; outcome: string; branch: string | null; pr_number: number | null; verdict_at: Date | null;
+      result: FixResult | RefusedChange | null; outcome: string; branch: string | null; pr_number: number | null; verdict_at: Date | null;
     }
   >(
     `SELECT ${SUMMARY}, ${NAME("r.opened_by")} AS opened_by_name, ${NAME("r.decided_by")} AS decided_by_name, r.decided_at,
             CASE WHEN r.evidence_expires_at > now() THEN r.evidence END AS evidence, r.suggested_repository, r.repository_public, r.base_branch,
-            r.cost_usd, r.result, r.outcome, r.branch, r.pr_number, r.verdict_at
+            r.cost_usd, CASE WHEN r.status <> 'failed' OR r.evidence_expires_at > now() THEN r.result END AS result, r.outcome, r.branch, r.pr_number, r.verdict_at
        FROM fix_requests r JOIN fix_problems p ON p.request_id = r.id AND p.main
       WHERE r.workspace_id = $1 AND r.id = $2`,
     [workspaceId, id],
@@ -788,6 +793,7 @@ export async function loadRequest(workspaceId: string, id: string, query: QueryR
       [id, workspaceId],
     ),
   ]);
+  const refused = row.result && "refused" in row.result ? row.result : null;
   return {
     ...toSummary(row),
     openedBy: row.opened_by_name,
@@ -809,7 +815,8 @@ export async function loadRequest(workspaceId: string, id: string, query: QueryR
     repositoryPublic: row.repository_public,
     baseBranch: row.base_branch,
     costUsd: row.cost_usd,
-    result: row.result,
+    result: refused ? null : row.result,
+    refused,
     outcome: row.outcome,
     branch: row.pr_url ? row.branch : null,
     prNumber: row.pr_number,
@@ -901,6 +908,8 @@ export async function whyExpired(workspaceId: string, id: string, query: TxQuery
  * an agent can still be at work when it comes.
  */
 export async function emptyOldEvidence(query: QueryRows): Promise<void> {
+  // Only a refused change is the result of a request that failed. One that was ready, or was opened, stays.
+  await query(`UPDATE fix_requests SET result = NULL WHERE status = 'failed' AND result IS NOT NULL AND evidence_expires_at <= now()`);
   await query(`UPDATE fix_requests SET evidence = NULL WHERE evidence IS NOT NULL AND evidence_expires_at <= now()`);
   await query(`UPDATE fix_steps s SET detail = '' FROM fix_requests r WHERE r.id = s.request_id AND s.detail <> '' AND r.evidence_expires_at <= now()`);
 }

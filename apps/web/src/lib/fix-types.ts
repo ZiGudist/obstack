@@ -87,6 +87,15 @@ export interface FixResult {
   files: FixFile[];
 }
 
+/**
+ * What stays readable of a change that obstack refused. Nobody can open it, so it is not word for
+ * word: what could be a secret is hidden, and `body` is what Horus said it changed.
+ */
+export interface RefusedChange extends FixResult {
+  /** Why, in one sentence. */
+  refused: string;
+}
+
 export interface FixRequestSummary {
   id: string;
   status: FixStatus;
@@ -118,6 +127,8 @@ export interface FixRequest extends FixRequestSummary {
   baseBranch: string | null;
   costUsd: number;
   result: FixResult | null;
+  /** Kept for as long as the evidence is. */
+  refused: RefusedChange | null;
   outcome: string;
   branch: string | null;
   prNumber: number | null;

@@ -56,8 +56,9 @@ function drawn(node: unknown, out: (Element | string)[] = []): (Element | string
   return out;
 }
 const words = (parts: (Element | string)[]) => parts.filter((part) => typeof part === "string").join("").replace(/\s+/g, " ");
-const show = (connection: LinearConnection | null, { isOwner = true, notice = null as string | null } = {}) => {
-  const all = drawn(Linear({ connection, isOwner, demo: false, notice }));
+type Channel = Parameters<typeof Linear>[0]["channel"];
+const show = (connection: LinearConnection | null, { isOwner = true, notice = null as string | null, channel = null as Channel } = {}) => {
+  const all = drawn(Linear({ connection, channel, isOwner, demo: false, notice }));
   const elements = all.filter((part) => typeof part === "object");
   const buttons = new Map(elements.filter(({ type }) => type === "button").map(({ props }) => [words(drawn(props.children)), props.onClick as () => unknown] as const));
   const select = elements.find(({ type }) => type === "select")?.props;
@@ -124,6 +125,24 @@ test("the answer to disconnecting says whether it is over in Linear too", async 
     await show(CONNECTED).press("Disconnect");
     assert.deepEqual(calls, [["disconnectLinear"], ["to", `/app/horus?linear=${word}#linear`]]);
   }
+});
+
+test("messages are for the Slack channel that is chosen, and an owner turns them off and on", async () => {
+  const channel = { id: "c1", name: "#incidents", isSlack: true };
+  assert.match(show(CONNECTED).text, /For that, choose a Slack channel under “Urgent requests”/);
+  const pager = show(CONNECTED, { channel: { ...channel, isSlack: false } });
+  assert.match(pager.text, /is not in Slack, so it gets none/);
+  assert.deepEqual(pager.buttons, ["Disconnect", "Choose another team"]);
+  for (const [tellChannel, said, label] of [[true, "#incidents gets a message when a ticket is made, done or cancelled.", "Turn off messages"], [false, "#incidents gets no messages about tickets.", "Turn on messages"]] as const) {
+    calls = [];
+    const { text, buttons, press } = show({ ...CONNECTED, tellChannel }, { channel });
+    assert.ok(text.includes(said));
+    assert.deepEqual(buttons, ["Disconnect", "Choose another team", label]);
+    await press(label);
+    assert.deepEqual(calls, [["setLinearMessages", !tellChannel], ["drawn again"]]);
+    assert.deepEqual([show({ ...CONNECTED, tellChannel }, { channel, isOwner: false }).buttons, show({ ...CONNECTED, tellChannel }, { channel, isOwner: false }).text.includes(said)], [[], true]);
+  }
+  for (const connection of [null, { ...CONNECTED, team: null }, { ...CONNECTED, isBroken: true }]) assert.doesNotMatch(show(connection, { channel }).text, /#incidents|Slack/, "there are no tickets to tell about");
 });
 
 test("everybody can read it, and only an owner has a button", () => {

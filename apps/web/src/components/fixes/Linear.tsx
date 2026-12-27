@@ -2,14 +2,17 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { FixesPage } from "@/lib/fix-types";
 import type { LinearConnection, LinearTeam } from "@/lib/linear-types";
-import { chooseLinearTeam, connectLinear, disconnectLinear, listLinearTeams } from "./actions";
+import { chooseLinearTeam, connectLinear, disconnectLinear, listLinearTeams, setLinearMessages } from "./actions";
 import { FIELD, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 
 const TEXT = "text-[13px] leading-relaxed text-mid";
 
-/** Whether requests get a ticket in Linear, and where. Only drawn where this server is set up for it. */
-export function Linear({ connection, isOwner, demo, notice }: { connection: LinearConnection | null; isOwner: boolean; demo: boolean; notice: string | null }) {
+type Channel = FixesPage["channels"][number];
+
+/** Whether requests get a ticket in Linear, and where. Only drawn where this server is set up for it. `channel` is the one for urgent requests. */
+export function Linear({ connection, channel, isOwner, demo, notice }: { connection: LinearConnection | null; channel: Channel | null; isOwner: boolean; demo: boolean; notice: string | null }) {
   const { run, pending, problem } = useFixAction(demo);
   const router = useRouter();
   const connect = () => run(connectLinear, ({ url }) => window.location.assign(url));
@@ -52,7 +55,12 @@ export function Linear({ connection, isOwner, demo, notice }: { connection: Line
                   Connect Linear again
                 </button>
               )
-            : <Team team={connection.team} isOwner={isOwner} demo={demo} />}
+            : (
+                <>
+                  <Team team={connection.team} isOwner={isOwner} demo={demo} />
+                  {connection.team && <Messages on={connection.tellChannel} channel={channel} isOwner={isOwner} demo={demo} />}
+                </>
+              )}
         </>
       ) : (
         <>
@@ -114,6 +122,33 @@ function Team({ team, isOwner, demo }: { team: LinearTeam | null; isOwner: boole
             ))}
           </select>
         </>
+      )}
+      <Problem text={problem} />
+    </div>
+  );
+}
+
+/** Whether Slack hears about tickets. There is no other channel to choose: it is the one for urgent requests, when that is in Slack. */
+function Messages({ on, channel, isOwner, demo }: { on: boolean; channel: Channel | null; isOwner: boolean; demo: boolean }) {
+  const { run, pending, problem } = useFixAction(demo);
+  if (!channel?.isSlack) {
+    return (
+      <p className={`${TEXT} mt-3`}>
+        {channel
+          ? "Slack can get a message when a ticket is made, done or cancelled. The channel under “Urgent requests” is not in Slack, so it gets none."
+          : "Slack can get a message when a ticket is made, done or cancelled. For that, choose a Slack channel under “Urgent requests”."}
+      </p>
+    );
+  }
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className={TEXT}>
+        {on ? `${channel.name} gets a message when a ticket is made, done or cancelled.` : `${channel.name} gets no messages about tickets.`}
+      </p>
+      {isOwner && (
+        <button type="button" disabled={pending} onClick={() => run(() => setLinearMessages(!on))} className={`${SECONDARY} mt-2`}>
+          {on ? "Turn off messages" : "Turn on messages"}
+        </button>
       )}
       <Problem text={problem} />
     </div>

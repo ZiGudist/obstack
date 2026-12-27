@@ -486,7 +486,7 @@ export const demoFixes: FixesPage = {
     { name: "prod-replay", kind: "development", chosen: true, services: ["agent-worker"] },
   ],
   unnamedServices: ["notifier"],
-  channels: alertChannels.map(({ id, name }) => ({ id, name })),
+  channels: alertChannels.map(({ id, name, kind }) => ({ id, name, isSlack: kind === "slack_webhook" })),
   connections: [{ id: "git-loopwork", account: "loopwork", connectedAt: at("2026-07-28T10:04") }],
   linear: null,
 };

@@ -175,7 +175,7 @@ test("an owner's actions are refused to a member, and all of them to somebody wh
     const owners = () => [
       actions.setWatching(true), actions.setChannel(null), actions.nameEnvironment("live", "production"), actions.connectGitHub(), actions.disconnectGitHub("git_1"),
       actions.installOnGitHub(), actions.chooseGitHub("x", "1001"),
-      actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.disconnectLinear(),
+      actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.setLinearMessages(false), actions.disconnectLinear(),
       actions.listRepositories(), actions.approveFix(id, { connectionId: "git_1", repositoryId: "101" }), actions.declineFix(id), actions.openPullRequest(id),
     ];
     session = a.member;
@@ -204,7 +204,7 @@ test("another workspace's owner reads and changes nothing", { skip }, () =>
     assert.deepEqual([page.requests, page.channels, page.connections], [[], [], []]);
     session = a.owner;
     assert.deepEqual(await actions.setChannel(a.workspaceId), { ok: true });
-    assert.deepEqual((await loadFixesPage(a.owner)).channels, [{ id: a.workspaceId, name: "x" }]);
+    assert.deepEqual((await loadFixesPage(a.owner)).channels, [{ id: a.workspaceId, name: "x", isSlack: false }]);
   }),
 );
 
@@ -228,11 +228,16 @@ test("an owner connects Linear, chooses a team and disconnects it again, and the
 
     const page = await loadFixesPage(a.member);
     assert.deepEqual({ ...page.linear!.connection, connectedAt: "" }, { workspace: "demo", team: fakeLinear.teamsNow[1], problem: null, isBroken: false, tellChannel: true, connectedAt: "" });
+    for (const [on, now] of [[false, false], [true, true], ["yes" as never, false]] as const) {
+      assert.deepEqual(await actions.setLinearMessages(on), { ok: true });
+      assert.equal((await loadFixesPage(a.owner)).linear!.connection!.tellChannel, now);
+    }
     // The one thing here that names the connection at Linear is the team, which somebody has to choose.
     assert.doesNotMatch(JSON.stringify(page), new RegExp(`fake_access|fake_refresh|v1\\.|${fakeLinear.workspaceNow.id}`));
     assert.deepEqual((await loadFixesPage(b.owner)).linear, { connection: null }, "another workspace has none");
     session = b.owner;
     assert.match(await problemOf(actions.disconnectLinear()), /not connected/);
+    assert.match(await problemOf(actions.setLinearMessages(true)), /not connected/);
 
     session = a.owner;
     fakeLinear.live.clear();
@@ -271,7 +276,7 @@ test("a server without the two settings has no Linear on its page and in no acti
     delete process.env.OBSTACK_FIXES_SCRIPTED;
     try {
       assert.equal((await loadFixesPage(a.owner)).linear, null, "not even what was connected before");
-      for (const work of [actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.disconnectLinear()]) assert.match(await problemOf(work), /not set up for Linear/);
+      for (const work of [actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.setLinearMessages(false), actions.disconnectLinear()]) assert.match(await problemOf(work), /not set up for Linear/);
     } finally {
       process.env.OBSTACK_FIXES_SCRIPTED = "1";
     }

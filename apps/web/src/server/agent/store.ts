@@ -279,7 +279,8 @@ export function findingOf(answer: string): string {
   return clip(line.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`/g, "").replace(/^- /, ""), FINDING);
 }
 
-const HORUS_REQUEST = /^\/app\/horus\/fix_[0-9a-f]{16}$/;
+/** One request of Horus's, or the list when a message was about several. */
+const HORUS_REQUEST = /^\/app\/horus(?:\/fix_[0-9a-f]{16})?$/;
 
 export async function readInbox(workspaceId: string, userId: string, query: QueryRows): Promise<Omit<AgentInbox, "watch">> {
   await tidy(query);

@@ -84,7 +84,7 @@ export async function claimTicket(workspaceId: string, requestId: string, issueI
  */
 export async function setMade({ workspaceId, requestId, issueId }: Wanted, issue: Issue, query: TxQuery): Promise<boolean> {
   const rows = await query(
-    `UPDATE fix_tickets t SET identifier = $4, url = $5, state_name = $6, state_type = $7, asked_at = now(), tries = 0, try_at = NULL, problem = '',
+    `UPDATE fix_tickets t SET identifier = $4, url = $5, state_name = $6, state_type = $7, asked_at = now(), tries = 0, try_at = NULL, problem = '', say_made = true,
             followed = EXISTS (SELECT 1 FROM linear_connections c WHERE c.workspace_id = t.workspace_id AND c.linear_id = t.linear_id)
       WHERE t.request_id = $2 AND t.workspace_id = $1 AND t.issue_id = $3 AND t.identifier IS NULL RETURNING t.request_id`,
     [workspaceId, requestId, issueId, issue.identifier, issue.url, issue.state.name, issue.state.type],
@@ -210,7 +210,7 @@ export async function setSeen(workspaceId: string, linearId: string, seen: reado
   const news = await query<{ request_id: string; issue_id: string; identifier: string }>(
     // The time of a transaction stands still, so a ticket that has it as its end got it here.
     `UPDATE fix_tickets t SET identifier = s.identifier, url = s.url, state_name = s.state_name, state_type = s.state_type, asked_at = now(),
-            closed_at = CASE WHEN s.closed THEN coalesce(t.closed_at, now()) ELSE t.closed_at END
+            closed_at = CASE WHEN s.closed THEN coalesce(t.closed_at, now()) ELSE t.closed_at END, say_closed = t.say_closed OR (s.closed AND t.closed_at IS NULL)
        FROM unnest($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::boolean[]) AS s (issue_id, identifier, url, state_name, state_type, closed)
       WHERE t.workspace_id = $1 AND t.linear_id = $2 AND t.followed AND t.identifier IS NOT NULL AND t.issue_id = s.issue_id
       RETURNING t.request_id, t.issue_id, CASE WHEN t.closed_at = now() THEN t.identifier END AS identifier`,
@@ -243,9 +243,66 @@ export async function stopFollowing(workspaceId: string, closed: readonly string
   );
 }
 
-/** The end of a connection: its tickets stay as links. `but` is the workspace in Linear that is connected now. */
+/** The end of a connection: its tickets stay as links, and what was still to be told is not. `but` is the workspace in Linear that is connected now. */
 export async function letGo(workspaceId: string, but: string | null, query: TxQuery): Promise<void> {
-  await query(`UPDATE fix_tickets SET followed = false WHERE workspace_id = $1 AND followed AND linear_id IS DISTINCT FROM $2`, [workspaceId, but]);
+  await query(
+    `UPDATE fix_tickets SET followed = false, say_made = false, say_closed = false
+      WHERE workspace_id = $1 AND (followed OR say_made OR say_closed) AND linear_id IS DISTINCT FROM $2`,
+    [workspaceId, but],
+  );
+}
+
+// ---------------------------------------------------------------- telling
+
+/** A ticket that a channel should hear about, and whether it was made, is over, or both. */
+export interface News {
+  requestId: string;
+  issueId: string;
+  identifier: string;
+  url: string | null;
+  stateType: string;
+  isMade: boolean;
+  isClosed: boolean;
+  title: string;
+  service: string;
+  environment: string;
+  createdAt: Date;
+}
+
+export async function workspacesToTell(limit: number, among: Among, query: QueryRows): Promise<string[]> {
+  const rows = await query<{ workspace_id: string }>(
+    `SELECT DISTINCT workspace_id FROM fix_tickets WHERE (say_made OR say_closed) AND ($2::text[] IS NULL OR workspace_id = ANY($2)) LIMIT $1`,
+    [limit, among],
+  );
+  return rows.map((row) => row.workspace_id);
+}
+
+/** Takes everything that is still to be told about a workspace's tickets, the oldest request first. Nobody else gets it then. */
+export async function takeNews(workspaceId: string, query: TxQuery): Promise<News[]> {
+  const news = await query<News>(
+    `WITH news AS MATERIALIZED (
+       SELECT request_id, say_made, say_closed FROM fix_tickets WHERE workspace_id = $1 AND (say_made OR say_closed) FOR UPDATE SKIP LOCKED)
+     UPDATE fix_tickets t SET say_made = false, say_closed = false FROM news n, fix_requests r
+      WHERE t.request_id = n.request_id AND r.id = n.request_id
+     RETURNING t.request_id AS "requestId", t.issue_id AS "issueId", t.identifier, t.url, t.state_type AS "stateType", n.say_made AS "isMade", n.say_closed AS "isClosed",
+               r.title, r.service, r.environment, r.created_at AS "createdAt"`,
+    [workspaceId],
+  );
+  return news.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/**
+ * The channel that hears about tickets, or null. It is the one for urgent requests, and only when
+ * that is in Slack: behind a plain webhook can be somebody's pager.
+ */
+export async function channelToTell(workspaceId: string, query: QueryRows): Promise<string | null> {
+  const [channel] = await query<{ id: string }>(
+    `SELECT c.id FROM fix_settings s JOIN linear_connections l ON l.workspace_id = s.workspace_id AND l.tell_channel
+       JOIN notification_channels c ON c.id = s.channel_id AND c.workspace_id = s.workspace_id AND c.kind = 'slack_webhook' AND c.enabled
+      WHERE s.workspace_id = $1`,
+    [workspaceId],
+  );
+  return channel?.id ?? null;
 }
 
 // --------------------------------------------------------------- the pages

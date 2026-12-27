@@ -28,6 +28,7 @@ type Load = (request: string, ...rest: unknown[]) => unknown;
 const loader = Module as unknown as { _load: Load };
 const load = loader._load;
 loader._load = function (request, ...rest) {
+  if (request === "react") return { ...(load.call(this, request, ...rest) as object), useId: () => "id" };
   if (request === "next/link") return { __esModule: true, default: "a" };
   if (request === "next/navigation") return { useRouter: () => ({ replace: (href: string) => calls.push(["to", href]) }) };
   if (request === "./actions") return new Proxy({}, { get: (_, name) => action(String(name)) });
@@ -44,14 +45,15 @@ loader._load = function (request, ...rest) {
 const { FixSettings } = createRequire(__filename)("./FixSettings") as typeof import("./FixSettings");
 (globalThis as { window?: unknown }).window = { location: { assign: (url: string) => calls.push(["away to", url]) } };
 
-/** Every element and text that comes out, in order. Of the settings, only the GitHub panel is drawn. */
+/** Every element and text that comes out, in order. Of the settings, only the GitHub panel is drawn, and the others where a test asks for them. */
+let left = ["Channel", "Linear"];
 function drawn(node: unknown, out: (Element | string)[] = []): (Element | string)[] {
   if (typeof node === "string" || typeof node === "number") out.push(String(node));
   else if (Array.isArray(node)) for (const child of node) drawn(child, out);
   else if (node && typeof node === "object") {
     const element = node as Element;
     if (typeof element.type === "function") {
-      if (element.type.name !== "Channel") drawn((element.type as (props: object) => unknown)(element.props), out);
+      if (!left.includes(element.type.name)) drawn((element.type as (props: object) => unknown)(element.props), out);
     } else {
       out.push(element);
       drawn(element.props.children, out);
@@ -82,6 +84,7 @@ const demo = { installationId: "1001", account: "demo", problem: null, isConnect
 const other = { installationId: "1002", account: "other", problem: "You cannot write to all of it.", isConnected: false };
 
 beforeEach(() => {
+  left = ["Channel", "Linear"];
   calls = [];
   answer = { ok: true };
 });
@@ -125,4 +128,14 @@ test("nobody but an owner sees the accounts, and nobody does without a GitHub Ap
     assert.doesNotMatch(text, /demo|Another account/);
     assert.equal(buttons.size, 0);
   }
+});
+
+test("what the channel hears is said as it is, with tickets and without", () => {
+  left = ["Linear"];
+  const linear = { workspace: "demo", team: { id: "t2", key: "ENG", name: "Engineering" }, problem: null, isBroken: false, tellChannel: true, connectedAt: "2026-08-09T12:00:00.000Z" };
+  const only = /in this channel\. All others wait on this page\./;
+  for (const page of [{ linear: null }, { linear: { connection: null } }, { linear: { connection: { ...linear, team: null } } }, { linear: { connection: { ...linear, tellChannel: false } } }]) assert.match(show(page, null).text, only);
+  const { text } = show({ linear: { connection: linear } }, null);
+  assert.match(text, /in this channel\. A channel in Slack also gets a message when a ticket in Linear is made, done or cancelled\./);
+  assert.doesNotMatch(text, /wait on this page/);
 });

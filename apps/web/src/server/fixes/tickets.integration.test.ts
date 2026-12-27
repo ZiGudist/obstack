@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { FixRequestSummary } from "@/lib/fix-types";
+import { claimAlert, workspacesWithAlerts } from "@/server/agent/store";
 import { connect, disconnect } from "@/server/linear/connect";
-import { readConnection, setTeam } from "@/server/linear/store";
+import { readConnection, setTeam, setTellChannel } from "@/server/linear/store";
 import { NoAnswer, SaidNo } from "@/server/linear/types";
-import { queryRows } from "@/server/postgres";
+import { queryRows, withTransaction } from "@/server/postgres";
 import * as lifecycle from "./lifecycle";
 import * as requests from "./store";
 import { endPool, makeWorld, problem, withPlaces, type Place, type World } from "./testing";
 import { forgetRefusals, letGo } from "./ticket-store";
-import { makeTicket, REFUSED, withTickets } from "./tickets";
+import { makeTicket, REFUSED, tellTickets, withTickets } from "./tickets";
 
 // Runs against a migrated Postgres when OBSTACK_TEST_POSTGRES_DSN names one, and
 // skips when it is unset, like every other store's integration test
@@ -85,7 +86,7 @@ test("a request that Horus opens gets one ticket in the team, in the same turn, 
   await requests.setWatching(a.workspaceId, true, queryRows);
   world.found.set(a.workspaceId, [problem({ key: "error:abc", title: "TypeError: x is null" })]);
   const report = await turn(stage);
-  assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 0, watched: 1, followed: 1, tickets: 1, failed: 0 });
+  assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 0, watched: 1, followed: 1, tickets: 1, told: 1, failed: 0 });
   const [{ id }] = await list(a);
   const [made] = linear.made.values();
   assert.deepEqual([made.teamId, made.title], [linear.teamsNow[1].id, "TypeError: x is null"]);
@@ -427,7 +428,7 @@ test("after disconnecting the tickets stay as links, and Linear hears nothing ab
   const waiting = await open(a, world);
   await disconnect(a.workspaceId, linear, (query) => letGo(a.workspaceId, null, query));
   linear.calls.length = 0;
-  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, failed: 0 });
+  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 });
   await makeTicket(a.workspaceId, waiting, linear);
   assert.deepEqual(linear.calls, []);
   await queryRows(`UPDATE fix_tickets SET asked_at = now() - interval '1 day' WHERE request_id = $1`, [id]);
@@ -446,6 +447,116 @@ test("somebody disconnects while Linear makes the ticket: it is a link, and not 
   await makeTicket(a.workspaceId, id, world.linear);
   assert.deepEqual([(await shown(a, id, world))?.identifier, (await row(id)).followed], ["ENG-1", false]);
 }));
+
+// ---------------------------------------------------------------- telling
+
+const channel = async ({ workspaceId }: Place, kind = "slack_webhook") => {
+  await queryRows(`INSERT INTO notification_channels (id, workspace_id, name, kind, target) VALUES ($1, $1, 'x', $2, 'https://example.test/x')`, [workspaceId, kind]);
+  assert.ok(await requests.setChannel(workspaceId, workspaceId, queryRows));
+};
+/** What went to the channel about tickets. An urgent problem has a message of its own, which is `critical`. */
+const told = ({ workspaceId }: Place) =>
+  queryRows<{ title: string; detail: string; link: string }>(
+    `SELECT title, detail, link FROM alert_events WHERE workspace_id = $1 AND severity = 'info' AND channel_id = $1 AND rule_id IS NULL AND slo_id IS NULL AND delivery = 'pending' ORDER BY created_at, id`,
+    [workspaceId],
+  );
+
+test("the Slack channel hears once that a ticket was made and once that it is done", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  await channel(a);
+  const id = await open(a, world, { service: "shop", title: "TypeError: x is null" });
+  assert.equal((await turn(stage)).told, 1);
+  const detail = "In shop, production. https://linear.app/demo/issue/ENG-1";
+  const made = { title: "Ticket ENG-1: TypeError: x is null", detail, link: `/app/horus/${id}` };
+  assert.deepEqual(await told(a), [made]);
+  assert.equal((await turn(stage)).told, 0);
+
+  const [issue] = world.linear.made.values();
+  issue.state = { name: "In Progress", type: "started" };
+  assert.equal((await turn(stage)).told, 0, "only an end is news");
+  const done = { title: "ENG-1 is done in Linear: TypeError: x is null", detail, link: `/app/horus/${id}` };
+  for (const state of [{ name: "Done", type: "completed" }, { name: "Todo", type: "unstarted" }, { name: "Done", type: "completed" }]) {
+    issue.state = state;
+    await turn(stage);
+    await turn(stage);
+    assert.deepEqual(await told(a), [made, done]);
+  }
+  // It is news and no alarm: the agent that looks into alerts, which costs a run, leaves it alone.
+  assert.deepEqual((await workspacesWithAlerts(1_000, queryRows)).filter((workspaceId) => workspaceId === a.workspaceId), []);
+  assert.equal(await withTransaction((query) => claimAlert(a.workspaceId, 30, query)), null);
+}));
+
+test("what one turn finds for a workspace is one message", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  await channel(a);
+  for (const title of ["One", "Two", "Three"]) await open(a, world, { title });
+  assert.equal((await turn(stage)).told, 1);
+  const lines = (await list(a)).length;
+  const [message, ...others] = await told(a);
+  assert.deepEqual([message.title, message.link, message.detail.split("\n").length, others], ["3 new tickets in Linear", "/app/horus", lines, []]);
+  for (const issue of world.linear.made.values()) issue.state = { name: "Done", type: "completed" };
+  await turn(stage);
+  assert.deepEqual((await told(a)).map(({ title }) => title), ["3 new tickets in Linear", "3 tickets are closed in Linear"]);
+}));
+
+test("a request that a person opens is told right after its ticket is made", { skip }, staged(async ({ a, world }) => {
+  await channel(a);
+  world.found.set(a.workspaceId, [problem({ key: "error:abc" })]);
+  const later: Promise<unknown>[] = [];
+  await lifecycle.requestFix(a.member, "abc", { ...world, goOn: (work) => void later.push(work) });
+  await Promise.all(later);
+  assert.equal((await told(a)).length, 1);
+}));
+
+test("no channel, one that is not Slack, one that is off, and messages turned off: nothing is told, then or later", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  const nothing = async (why: string) => {
+    await open(a, world);
+    await turn(stage);
+    [...world.linear.made.values()].at(-1)!.state = { name: "Done", type: "completed" };
+    await turn(stage);
+    assert.deepEqual(await told(a), [], why);
+  };
+  await nothing("no channel");
+  await channel(a, "webhook");
+  await nothing("somebody's pager can be behind it");
+  await queryRows(`UPDATE notification_channels SET kind = 'slack_webhook', enabled = false WHERE id = $1`, [a.workspaceId]);
+  await nothing("the channel is off");
+  await queryRows(`UPDATE notification_channels SET enabled = true WHERE id = $1`, [a.workspaceId]);
+  assert.ok(await setTellChannel(a.workspaceId, false, queryRows));
+  await nothing("an owner turned messages off");
+  assert.ok(await setTellChannel(a.workspaceId, true, queryRows));
+  await turn(stage);
+  assert.deepEqual(await told(a), [], "what was not told then is no news now");
+  await open(a, world);
+  await turn(stage);
+  assert.equal((await told(a)).length, 1);
+}));
+
+test("two processes tell it once, and one that ends before telling leaves it to the next turn", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  await channel(a);
+  const id = await open(a, world);
+  await makeTicket(a.workspaceId, id, world.linear);
+  assert.deepEqual([(await told(a)).length, (await row(id)).say_made], [0, true]);
+  await Promise.all([tellTickets(a.workspaceId), tellTickets(a.workspaceId), tellTickets(a.workspaceId)]);
+  assert.equal((await told(a)).length, 1);
+  const other = await open(a, world);
+  await makeTicket(a.workspaceId, other, world.linear);
+  assert.equal((await turn(stage)).told, 1);
+  assert.equal((await told(a)).length, 2);
+}));
+
+test("after disconnecting, what was still to be told is not", { skip }, staged(async (stage) => {
+  const { a, world } = stage;
+  await channel(a);
+  await makeTicket(a.workspaceId, await open(a, world), world.linear);
+  await disconnect(a.workspaceId, world.linear, (query) => letGo(a.workspaceId, null, query));
+  assert.equal((await turn(stage)).told, 0);
+  assert.deepEqual(await told(a), []);
+}));
+
+// ------------------------------------------------------------ who sees what
 
 test("two workspaces never see each other's tickets", { skip }, staged(async (stage) => {
   const { a, b, world } = stage;
@@ -470,7 +581,7 @@ test("a server that is not set up for Linear asks nothing, shows nothing and loo
   const next = await open(a, world);
   world.linear.available = () => false;
   world.linear.calls.length = 0;
-  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, failed: 0 });
+  assert.deepEqual(await turn(stage), { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 });
   await makeTicket(a.workspaceId, next, world.linear);
   assert.deepEqual([world.linear.calls, await shown(a, id, world), await shown(a, next, world)], [[], undefined, undefined]);
 }));

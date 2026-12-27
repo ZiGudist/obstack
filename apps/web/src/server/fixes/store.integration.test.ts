@@ -437,7 +437,7 @@ test("another workspace's ids answer as if they did not exist", { skip }, () =>
     assert.equal(await store.setChannel(a.workspaceId, channelId, queryRows), true);
     assert.equal(await store.setChannel(a.workspaceId, null, queryRows), true);
     assert.equal(await withTransaction((query) => store.removeConnection(b.workspaceId, connectionId, query)), null);
-    await withTransaction((query) => store.announce({ workspaceId: b.workspaceId, requestId: id, channelId, title: "t", detail: "d" }, query));
+    await withTransaction((query) => store.announce({ workspaceId: b.workspaceId, requestId: id, channelId, severity: "info", title: "t", detail: "d" }, query));
     assert.deepEqual(await queryRows(`SELECT id FROM alert_events WHERE workspace_id = ANY($1)`, [[a.workspaceId, b.workspaceId]]), []);
 
     await end(b, id, "declined");

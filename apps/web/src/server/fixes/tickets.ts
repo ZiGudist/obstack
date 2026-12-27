@@ -1,12 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { FixRequestSummary, FixTicket } from "@/lib/fix-types";
-import { clip, inCode, MAX_TITLE, oneLine, signsIn } from "@/lib/linear-text";
+import { clip, inCode, linearHref, MAX_TITLE, oneLine, signsIn } from "@/lib/linear-text";
 import { openConnection, withKey, type Access } from "@/server/linear/connect";
 import { MOST_ISSUES, SaidNo, type IssueLink, type Linear } from "@/server/linear/types";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { requestUrl } from "./pull-request";
-import { addSteps } from "./store";
+import { addSteps, announce } from "./store";
 import { kept } from "./text";
 import * as store from "./ticket-store";
 
@@ -38,7 +38,7 @@ export function statusOf({ missing, stateName, stateType, isFresh }: Pick<store.
   return isFresh || closedAs(stateType) ? stateName || null : null;
 }
 
-const line = (text: string) => clip(oneLine(kept(text, MAX_TITLE)), MAX_TITLE);
+const line = (text: string, max = MAX_TITLE) => clip(oneLine(kept(text, MAX_TITLE)), max);
 const minute = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**
@@ -70,9 +70,59 @@ type Link = Omit<IssueLink, "issueId" | "url"> & { column: store.LinkColumn; url
 /** The links that a ticket still needs, the request first. */
 export function linksFor(of: Pick<store.Unlinked, "attached" | "pullRequestAttached" | "service" | "environment" | "repository" | "prNumber" | "prUrl">, url: string | null): Link[] {
   const links: Link[] = [];
-  if (!of.attached) links.push({ column: "attached", title: "Horus request", subtitle: [of.service, of.environment].map(line).filter(Boolean).join(", "), url });
+  if (!of.attached) links.push({ column: "attached", title: "Horus request", subtitle: [of.service, of.environment].map((name) => line(name)).filter(Boolean).join(", "), url });
   if (!of.pullRequestAttached && of.prUrl) links.push({ column: "pull_request_attached", title: `Pull request${of.prNumber === null ? "" : ` #${of.prNumber}`}`, subtitle: line(of.repository ?? ""), url: of.prUrl });
   return links;
+}
+
+/** What the queue keeps of a message's detail, less a little for its own cutting. */
+const MOST_DETAIL = 480;
+
+interface Message {
+  /** The one request it is about, or null when it is about several. */
+  requestId: string | null;
+  title: string;
+  detail: string;
+}
+
+/** Several of one kind as one message: a line for each while there is room, and the page has them all. */
+function together(title: string, lines: string[]): Message {
+  const told: string[] = [];
+  let left = MOST_DETAIL - "and 1000 more".length;
+  for (const one of lines) {
+    left -= one.length + 1;
+    if (left < 0) break;
+    told.push(one);
+  }
+  const more = lines.length - told.length;
+  return { requestId: null, title, detail: [...told, ...(more > 0 ? [`and ${more} more`] : [])].join("\n") };
+}
+
+/** The address is worth more than the place, and half of one leads nowhere. */
+function about({ requestId, service, environment, url }: store.News, title: string): Message {
+  const where = [service, environment].map((name) => line(name, 60)).filter(Boolean).join(", ");
+  const address = linearHref(url);
+  const said = [where && `In ${where}.`, address].filter(Boolean).join(" ");
+  return { requestId, title, detail: said.length <= MOST_DETAIL ? said : address && address.length <= MOST_DETAIL ? address : "" };
+}
+
+/**
+ * What a channel in Slack hears about tickets: one message about the new ones and one about the
+ * ones that are over, or none. What a problem is called is a stranger's text there too, so it is
+ * masked and stays on its own line. Ingest escapes the signs that make a link or call a whole
+ * channel (`notify/payload.go`).
+ */
+export function ticketNews(news: readonly store.News[]): Message[] {
+  const made = news.filter(({ isMade }) => isMade);
+  // Two requests can share a ticket, and it is over only once. The newer one is what people look at.
+  const over = [...new Map(news.filter(({ isClosed, stateType }) => isClosed && closedAs(stateType)).map((one) => [one.issueId, one])).values()];
+  const ended = ({ identifier, stateType }: store.News) => `${identifier} is ${closedAs(stateType)}`;
+  const messages: Message[] = [];
+  if (made.length === 1) messages.push(about(made[0], `Ticket ${made[0].identifier}: ${line(made[0].title)}`));
+  if (made.length > 1) messages.push(together(`${made.length} new tickets in Linear`, made.map((one) => `${one.identifier}: ${line(one.title, 100)}`)));
+  if (over.length === 1) messages.push(about(over[0], `${ended(over[0])} in Linear: ${line(over[0].title)}`));
+  if (over.length > 1) messages.push(together(`${over.length} tickets are closed in Linear`, over.map((one) => `${ended(one)}: ${line(one.title, 100)}`)));
+  return messages;
 }
 
 // ------------------------------------------------------------------- making
@@ -162,6 +212,22 @@ export async function lookAfterTickets(workspaceId: string, linear: Linear): Pro
   await follow(access, linear);
   for (let n = 0; n < MOST_LINKED && (await addLinks(access, linear, null)); n += 1);
   await store.stopFollowing(workspaceId, Object.keys(CLOSED), queryRows);
+}
+
+// ---------------------------------------------------------------- telling
+
+/**
+ * Tells the channel for urgent requests what is new about a workspace's tickets, once. What nobody
+ * is to hear about is taken as well, so that a channel chosen tomorrow does not get today's.
+ */
+export async function tellTickets(workspaceId: string): Promise<void> {
+  await withTransaction(async (query) => {
+    const news = await store.takeNews(workspaceId, query);
+    const channelId = news.length > 0 && (await store.channelToTell(workspaceId, query));
+    if (!channelId) return;
+    // Neither rule nor SLO, and `info`: it reads as news in obstack, and the agent that looks into alerts leaves it alone.
+    for (const message of ticketNews(news)) await announce({ workspaceId, channelId, severity: "info", ...message }, query);
+  });
 }
 
 // ---------------------------------------------------------------- the pages

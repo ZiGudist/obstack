@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closedAs, linksFor, statusOf, ticketText, waitAfterNo } from "./tickets";
+import { kept } from "./text";
+import type { News } from "./ticket-store";
+import { closedAs, linksFor, statusOf, ticketNews, ticketText, waitAfterNo } from "./tickets";
 
 // run with: npx tsx --conditions react-server --test src/server/fixes/tickets.test.ts
 //
@@ -79,4 +81,55 @@ test("a status is shown while it is news, an end stays, and one that is gone say
   assert.equal(statusOf({ ...now, stateName: "Shipped", stateType: "completed", isFresh: false }), "Shipped");
   assert.equal(statusOf({ ...now, stateName: "" }), null);
   assert.equal(statusOf({ ...now, missing: true }), "not found in Linear");
+});
+
+const NEWS: News = {
+  requestId: "fix_0123456789abcdef", issueId: "i1", identifier: "ENG-12", url: "https://linear.app/demo/issue/ENG-12/typeerror-cannot-read-properties-of-undefined-reading-cents",
+  stateType: "unstarted", isMade: true, isClosed: false, title: ABOUT.title, service: "shop", environment: "production", createdAt: new Date("2026-12-27T09:15:00Z"),
+};
+const over = (more: Partial<News> = {}): News => ({ ...NEWS, isMade: false, isClosed: true, stateType: "completed", ...more });
+
+test("Slack hears that a ticket was made, and how it ended, each with the ways to both", () => {
+  const detail = `In shop, production. ${NEWS.url}`;
+  assert.deepEqual(ticketNews([NEWS]), [{ requestId: NEWS.requestId, title: `Ticket ENG-12: ${ABOUT.title}`, detail }]);
+  assert.deepEqual(ticketNews([over()]), [{ requestId: NEWS.requestId, title: `ENG-12 is done in Linear: ${ABOUT.title}`, detail }]);
+  assert.match(ticketNews([over({ stateType: "canceled" })])[0].title, /^ENG-12 is cancelled in Linear: /);
+  assert.match(ticketNews([over({ stateType: "duplicate" })])[0].title, /^ENG-12 is closed as a duplicate in Linear: /);
+  assert.deepEqual(ticketNews([over({ stateType: "started" })]), [], "somebody opened it again in the meantime");
+  assert.deepEqual(ticketNews([over({ isMade: true })]).map(({ title }) => title.slice(0, 14)), ["Ticket ENG-12:", "ENG-12 is done"]);
+  assert.deepEqual(ticketNews([]), []);
+});
+
+test("several of one kind are one message, with as many lines as fit", () => {
+  const many = (count: number, more: (n: number) => Partial<News> = () => ({})) => Array.from({ length: count }, (_, n) => ({ ...NEWS, issueId: `i${n}`, identifier: `ENG-${n + 1}`, title: `Problem ${n + 1}`, ...more(n) }));
+  assert.deepEqual(ticketNews(many(2)), [{ requestId: null, title: "2 new tickets in Linear", detail: "ENG-1: Problem 1\nENG-2: Problem 2" }]);
+  assert.deepEqual(ticketNews(many(2, (n) => over({ stateType: n ? "canceled" : "completed", issueId: `i${n}`, identifier: `ENG-${n + 1}`, title: "x" }))), [
+    { requestId: null, title: "2 tickets are closed in Linear", detail: "ENG-1 is done: x\nENG-2 is cancelled: x" },
+  ]);
+  const [{ title, detail }] = ticketNews(many(200, () => ({ title: "long ".repeat(100) })));
+  assert.equal(title, "200 new tickets in Linear");
+  assert.ok(detail.length < 500);
+  const lines = detail.split("\n");
+  assert.equal(lines.at(-1), `and ${200 - (lines.length - 1)} more`);
+  assert.equal(ticketNews([over(), over({ requestId: "fix_1123456789abcdef" })]).length, 1);
+  assert.equal(ticketNews([over(), over({ requestId: "fix_1123456789abcdef" })])[0].requestId, "fix_1123456789abcdef", "two requests with one ticket: it is over once");
+});
+
+test("a problem's title is a stranger's text in Slack too: one line, no secret, and no address that is not Linear's", () => {
+  const title = "a\n*b* key AKIAIOSFODNN7EXAMPLE ann@example.com";
+  for (const news of [[{ ...NEWS, title }], [over({ title })], [{ ...NEWS, title }, { ...NEWS, title, issueId: "i2" }]]) {
+    const [message] = ticketNews(news);
+    assert.doesNotMatch(message.title + message.detail, /AKIAIOSFODNN7EXAMPLE|ann@example\.com/);
+    assert.equal(message.title.includes("\n"), false);
+    assert.equal(message.detail.split("\n").length, news.length);
+  }
+  assert.equal(ticketNews([{ ...NEWS, url: "https://evil.example.test/ENG-12", service: "", environment: "" }])[0].detail, "");
+  const long = `https://linear.app/demo/issue/ENG-12/${"x-".repeat(200)}`;
+  assert.equal(ticketNews([{ ...NEWS, url: long, service: "s".repeat(100) }])[0].detail, long, "a whole address, or none");
+});
+
+test("masking leaves an address of Linear's readable", () => {
+  for (const url of [NEWS.url!, "https://linear.app/a-long-workspace-name-2026/issue/PLATFORM-10482/fix-0123456789abcdef-token-refresh-failed-401-in-billing-worker", "https://linear.app/demo/issue/ENG-1"]) {
+    assert.equal(kept(`In shop, production. ${url}`, 500), `In shop, production. ${url}`);
+  }
 });

@@ -95,7 +95,7 @@ export interface InboxItem {
   at: string;
   isNew: boolean;
   thread: { id: string; outcome: AgentOutcome | null; finding: string } | null;
-  /** The request it is about, when Horus announced one: an address in this app. */
+  /** The request it is about, or all of them, when Horus announced it: an address in this app. */
   request: string | null;
 }
 

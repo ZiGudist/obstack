@@ -243,7 +243,9 @@ export function LeadProvider({ mode, suggestions, fixes, children }: { mode: Age
 
   const heardNews = useEffectEvent((item: InboxItem) => {
     if (outcome === "running") return;
-    say([item.title, item.thread?.finding || item.detail].filter(Boolean).map((part) => part.replace(/[^.!?]$/, "$&.")).join(" "));
+    // Nobody can listen to an address.
+    const detail = item.detail.replace(/https?:\/\/\S+/g, "").trim();
+    say([item.title, item.thread?.finding || detail].filter(Boolean).map((part) => part.replace(/[^.!?]$/, "$&.")).join(" "));
   });
   useEffect(() => {
     const onNews = (event: Event) => heardNews((event as CustomEvent<InboxItem>).detail);

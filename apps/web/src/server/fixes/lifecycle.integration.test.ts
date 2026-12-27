@@ -142,7 +142,9 @@ test("the bell leads from what Horus announced to its request, and from another 
     const [{ id }] = await store.listRequests(a.workspaceId, queryRows);
     const leads = async () => (await readInbox(a.workspaceId, a.member.userId, queryRows)).items.map(hrefOf);
     assert.deepEqual(await leads(), [`/app/horus/${id}`]);
-    for (const link of ["/app/logs?q=x", "https://example.test/app/horus/fix_0123456789abcdef", "/app/horus/fix_0123456789abcdef/../../x"]) {
+    await queryRows(`UPDATE alert_events SET link = '/app/horus' WHERE workspace_id = $1`, [a.workspaceId]);
+    assert.deepEqual(await leads(), ["/app/horus"], "one message about several requests");
+    for (const link of ["/app/logs?q=x", "/app/horus/", "/app/horus?x=1", "https://example.test/app/horus/fix_0123456789abcdef", "/app/horus/fix_0123456789abcdef/../../x"]) {
       await queryRows(`UPDATE alert_events SET link = $2 WHERE workspace_id = $1`, [a.workspaceId, link]);
       assert.deepEqual(await leads(), ["/app/alerts"], link);
     }
@@ -1281,7 +1283,7 @@ test("nobody answered: it expires when the problem stopped by itself, or when it
     await change(ids.get("old")!, "evidence_expires_at = now() - interval '1 minute'");
     world.found.set(a.workspaceId, []);
     const report = await lifecycle.tick(world, 5_000, [a.workspaceId]);
-    assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 2, watched: 1, followed: 0, tickets: 0, failed: 0 });
+    assert.deepEqual(report, { moved: 0, cleaned: 0, expired: 2, watched: 1, followed: 0, tickets: 0, told: 0, failed: 0 });
     assert.match((await load(a, ids.get("gone")!)).outcome, /stopped by itself/);
     assert.match((await load(a, ids.get("old")!)).outcome, /older than this workspace keeps/);
     assert.equal((await rowOf(ids.get("old")!)).evidence, null);

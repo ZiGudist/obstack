@@ -133,3 +133,9 @@ export async function setTeam(workspaceId: string, linearId: string, team: Linea
   );
   return rows.length > 0;
 }
+
+/** Whether the channel for urgent requests hears about tickets. False when there is no connection. */
+export async function setTellChannel(workspaceId: string, on: boolean, query: QueryRows): Promise<boolean> {
+  const rows = await query(`UPDATE linear_connections SET tell_channel = $2 WHERE workspace_id = $1 RETURNING workspace_id`, [workspaceId, on]);
+  return rows.length > 0;
+}

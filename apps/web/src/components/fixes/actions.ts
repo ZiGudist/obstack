@@ -16,7 +16,7 @@ import * as store from "@/server/fixes/store";
 import { forgetRefusals, letGo } from "@/server/fixes/ticket-store";
 import { FixRefusal } from "@/server/fixes/types";
 import * as linear from "@/server/linear/connect";
-import { setTeam } from "@/server/linear/store";
+import { setTeam, setTellChannel } from "@/server/linear/store";
 import { LinearProblem } from "@/server/linear/types";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { fixesOn } from "@/server/fixes/switch";
@@ -162,6 +162,15 @@ export async function chooseLinearTeam(teamId: string): Promise<ActionResult> {
       return true;
     }));
     if (!isSet) throw new FixRefusal("obstack can't see this team in Linear. Choose another one.");
+  });
+}
+
+/** Whether the channel for urgent requests gets messages about tickets too. */
+export async function setLinearMessages(on: boolean): Promise<ActionResult> {
+  return acting(async (session) => {
+    await requireOwner(session, queryRows);
+    theLinear();
+    if (!(await setTellChannel(session.workspaceId, on === true, queryRows))) throw new FixRefusal("Linear is not connected.");
   });
 }
 

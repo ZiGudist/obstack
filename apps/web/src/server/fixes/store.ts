@@ -463,15 +463,18 @@ export async function storeEvidence(
   );
 }
 
-/** Puts a message in the queue that ingest delivers. It belongs to no rule, and goes only to a channel of this workspace. */
+/**
+ * Puts a message in the queue that ingest delivers. It belongs to no rule, and goes only to a channel
+ * of this workspace. Without a request it leads to all of them.
+ */
 export async function announce(
-  args: { workspaceId: string; requestId: string; channelId: string; title: string; detail: string },
+  args: { workspaceId: string; requestId: string | null; channelId: string; severity: "critical" | "info"; title: string; detail: string },
   query: TxQuery,
 ): Promise<void> {
   await query(
     `INSERT INTO alert_events (id, workspace_id, rule_id, slo_id, channel_id, severity, title, detail, link, delivery)
-     SELECT $1, $2, NULL, NULL, c.id, 'critical', $4, $5, $6, 'pending' FROM notification_channels c WHERE c.id = $3 AND c.workspace_id = $2`,
-    [newId("evt"), args.workspaceId, args.channelId, kept(args.title, 200), kept(args.detail, 500), `/app/horus/${args.requestId}`],
+     SELECT $1, $2, NULL, NULL, c.id, $7, $4, $5, $6, 'pending' FROM notification_channels c WHERE c.id = $3 AND c.workspace_id = $2`,
+    [newId("evt"), args.workspaceId, args.channelId, kept(args.title, 200), kept(args.detail, 500), args.requestId === null ? "/app/horus" : `/app/horus/${args.requestId}`, args.severity],
   );
 }
 

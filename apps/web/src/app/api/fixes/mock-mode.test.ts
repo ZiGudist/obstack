@@ -30,7 +30,7 @@ test("in the demo there is no way back from GitHub or Linear, and no action does
   const linear = await import("@/app/api/linear/connected/route");
   assert.equal((await linear.GET(new Request("https://obstack.example.test/api/linear/connected?state=x&code=y"))).status, 404);
   const actions = await import("@/components/fixes/actions");
-  for (const work of [actions.setWatching(true), actions.connectGitHub(), actions.installOnGitHub(), actions.chooseGitHub("x", "1001"), actions.requestFix("abc"), actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.disconnectLinear(), actions.stopFix("fix_0123456789abcdef")]) {
+  for (const work of [actions.setWatching(true), actions.connectGitHub(), actions.installOnGitHub(), actions.chooseGitHub("x", "1001"), actions.requestFix("abc"), actions.connectLinear(), actions.listLinearTeams(), actions.chooseLinearTeam("t"), actions.setLinearMessages(true), actions.disconnectLinear(), actions.stopFix("fix_0123456789abcdef")]) {
     assert.deepEqual(await work, { ok: false, problem: "This is the demo, so nothing happens here." });
   }
   assert.equal(await actions.loadFix("fix_0123456789abcdef"), null);

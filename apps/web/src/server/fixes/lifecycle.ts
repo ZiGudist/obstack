@@ -12,8 +12,8 @@ import { refusedChange } from "./refused";
 import { seal, unseal } from "./seal";
 import * as store from "./store";
 import type { RequestRow } from "./store";
-import { claimConnections, ticketsToMake } from "./ticket-store";
-import { lookAfterTickets, makeTicket } from "./tickets";
+import { claimConnections, ticketsToMake, workspacesToTell } from "./ticket-store";
+import { lookAfterTickets, makeTicket, tellTickets } from "./tickets";
 import { FixRefusal, UnclearStart, type Problem, type RunOutput } from "./types";
 
 /**
@@ -130,7 +130,7 @@ async function raise(workspaceId: string, requestId: string, problems: readonly 
   const news = await store.markTold(workspaceId, requestId, problems, query);
   if (!news || !channelId) return;
   const first = news.first === problems[0] ? news.first : { ...news.first, title: titleWithout(news.first) };
-  await store.announce({ workspaceId, requestId, channelId, ...announcement(first, { ...news, isKnown: !news.wasQuiet, canFix }) }, query);
+  await store.announce({ workspaceId, requestId, channelId, severity: "critical", ...announcement(first, { ...news, isKnown: !news.wasQuiet, canFix }) }, query);
 }
 
 /** Opens one, with its message in the same transaction, so that neither is there without the other. */
@@ -140,7 +140,7 @@ async function openOnce(args: store.NewRequest, channelId: string | null, canFix
       const made = await store.openRequest(args, query);
       if (made?.opened && channelId) {
         const message = announcement(args.main, { status: "waiting", others: made.beside, isKnown: false, canFix });
-        await store.announce({ workspaceId: args.workspaceId, requestId: made.id, channelId, ...message }, query);
+        await store.announce({ workspaceId: args.workspaceId, requestId: made.id, channelId, severity: "critical", ...message }, query);
       }
       if (made && !made.opened && args.openedBy === null && args.urgency === "now") await raise(args.workspaceId, made.id, [args.main], channelId, canFix, query);
       return made;
@@ -240,7 +240,7 @@ export async function requestFix(session: SessionContext, fingerprint: string, d
   );
   if (!made) throw new Error("a person's request was turned away as if obstack had made it");
   // Whoever asked waits for the request and not for Linear. Without somebody who waits for it, the next turn makes the ticket.
-  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear));
+  if (made.opened) deps.goOn?.(makeTicket(workspaceId, made.id, deps.linear).then(() => tellTickets(workspaceId)));
   // It went into a request that is open there already, and whoever says yes to that one reads about this one too.
   if (!made.opened) await deps.problems.read(ctx).then((found) => readAgain(workspaceId, made.id, found, retentionDays, deps)).catch((error) => log("the evidence of a request could not be read again", error));
   return made.id;
@@ -797,7 +797,7 @@ function turnWith<Part extends string>(report: Report<Part>, budgetMs: number, g
 }
 
 /** `failed` counts the things that threw. The log has them. */
-export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "followed" | "tickets">;
+export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "followed" | "tickets" | "told">;
 
 /**
  * One turn of everything that nobody has to click. What has started comes first, then looking
@@ -805,7 +805,7 @@ export type TickReport = Report<"moved" | "cleaned" | "expired" | "watched" | "f
  * what is going a little later is left to the claim that it holds.
  */
 export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: store.Among = null): Promise<TickReport> {
-  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, failed: 0 };
+  const report: TickReport = { moved: 0, cleaned: 0, expired: 0, watched: 0, followed: 0, tickets: 0, told: 0, failed: 0 };
   const { linear } = deps;
   const { inTime, each, listed, finish } = turnWith(report, budgetMs, deps.goOn);
   const turn = async () => {
@@ -840,6 +840,8 @@ export async function tick(deps: Deps = realDeps(), budgetMs = 200_000, among: s
     await Promise.all([watch(), follow()]);
     // What was found just now has its ticket in the same turn. A little time is kept for this, or a server with much to look at would never get here.
     if (linear.available()) await each(await listed(ticketsToMake(200, among, queryRows)), 1.1, "tickets", ({ workspaceId, id }) => makeTicket(workspaceId, id, linear));
+    // Last, so that all that this turn made or saw for one workspace is one message.
+    if (linear.available()) await each(await listed(workspacesToTell(200, among, queryRows)), 1.12, "told", tellTickets);
   };
   await finish(turn());
   return report;

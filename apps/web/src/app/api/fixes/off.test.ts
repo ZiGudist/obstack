@@ -72,6 +72,7 @@ test("off: there is no way back from GitHub or Linear, and no action does anythi
     connectLinear: () => actions.connectLinear(),
     listLinearTeams: () => actions.listLinearTeams(),
     chooseLinearTeam: () => actions.chooseLinearTeam("t"),
+    setLinearMessages: () => actions.setLinearMessages(true),
     disconnectLinear: () => actions.disconnectLinear(),
     listRepositories: () => actions.listRepositories(),
     requestFix: () => actions.requestFix("abc"),

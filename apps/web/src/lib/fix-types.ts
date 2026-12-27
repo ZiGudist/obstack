@@ -214,7 +214,7 @@ export interface FixesPage {
   environments: SeenEnvironment[];
   /** Services that name no environment. */
   unnamedServices: string[];
-  channels: { id: string; name: string }[];
+  channels: { id: string; name: string; isSlack: boolean }[];
   connections: GitConnection[];
   /** Null where this server is not set up for Linear, and then the page doesn't name it. */
   linear: { connection: LinearConnection | null } | null;

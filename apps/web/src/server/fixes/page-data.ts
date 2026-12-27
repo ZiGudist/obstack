@@ -34,7 +34,7 @@ export async function loadFixesPage(session: SessionContext): Promise<FixesPage>
     requests,
     settings,
     ...seen,
-    channels: channels.map(({ id, name }) => ({ id, name })),
+    channels: channels.map(({ id, name, kind }) => ({ id, name, isSlack: kind === "slack_webhook" })),
     connections: connections.map(({ id, account, connectedAt }) => ({ id, account, connectedAt })),
     linear,
     ...state,

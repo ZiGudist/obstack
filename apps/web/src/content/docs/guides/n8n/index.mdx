@@ -77,24 +77,29 @@ when we locked the table and ran it each way, with the AI Agent node in its vers
 | **Continue** | **success** | success |
 | **Continue (using error output)** | **success** | what the error path makes of it |
 
-**n8n's own error workflow does not start when an agent's tool fails**, because the run is a
-success. It starts only when the run itself ends as an error. Older versions of n8n can treat a
-failed tool differently, so try it once with yours.
+**n8n's own error workflow did not start when the agent's tool failed**, because the run was a
+success. It starts only when the run itself ends as an error. We tried this with a Postgres tool.
+Another tool or an older n8n can behave differently, so try it once with yours.
 
 With **Continue**, n8n reports the failed step as a success, to every tool that listens. Only
 its time looks odd: 3 seconds instead of 20 milliseconds. So:
 
 1. **Leave Stop Workflow on every node that writes something.** On an agent's tool it does
-   not end the run. In **Traces**, set the status to errors, and you also find the runs in
+   not end the run. In **Traces**, set the status to `error`, and you also find the runs in
    which only a tool failed.
 2. **If the workflow has to go on**, use **Continue (using error output)** and end that path
    with a **Stop and Error** node that says what was lost. That makes the run an error.
 
 ## 3. Get an alert
 
-An alert here does not depend on how the run ended. In **Alerts**, choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the
-service, 5 minutes, and above 0. It fires when any step failed, also a tool of an agent that
-answered as if all was well.
+An alert in obstack does not depend on how the run ended. In **Alerts**:
+
+1. Choose **add channel** and enter a Slack webhook, or any other address that takes a webhook.
+2. Choose **New rule**, then `trace` and `error_rate_pct`. Enter `n8n` as the service, `5m`, `>`
+   and `0`.
+
+obstack checks about once a minute. The alert fires when any step failed, also a tool of an
+agent that answered as if all was well.
 
 ## Follow a call into your own service
 

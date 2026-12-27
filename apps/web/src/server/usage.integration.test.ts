@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import * as React from "react";
 import { Client, type QueryResultRow } from "pg";
 import { HOSTED_PLANS } from "@/lib/plans";
+import { getExplainQuota } from "./explain/quota";
 import { getPool, queryRows, type QueryRows } from "./postgres";
 import { getUsage, listPlans, nextPlan } from "./usage";
 
@@ -256,6 +257,41 @@ test("the next plan is the cheapest one that takes more of what is running out",
   assert.equal(await next("pro", "seriesLimit"), "Scale");
   assert.equal(await next("scale", "eventQuota"), null);
   assert.equal(await next("scale", "seriesLimit"), null);
+});
+
+test("the limits a company agreed on are its own: nobody else sees them, and no plan is an upgrade from them", { skip }, async () => {
+  await withWorkspacePair(async (a, b) => {
+    await queryRows(
+      `INSERT INTO plans (id, name, workspace_id, event_quota, series_limit, retention_days, explain_quota, price_usd_month)
+       VALUES ('agreed_' || $1, 'Company', $1, 20000000, 120000, 90, 5000, 499)`,
+      [a],
+    );
+    await queryRows(`INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ($1, 'agreed_' || $1)`, [a]);
+
+    const { planId, planName, agreed, eventQuota, seriesLimit, retentionDays } = await getUsage(a, queryRows);
+    assert.deepEqual(
+      { planName, agreed, eventQuota, seriesLimit, retentionDays },
+      { planName: "Company", agreed: true, eventQuota: 20_000_000, seriesLimit: 120_000, retentionDays: 90 },
+    );
+    assert.equal(await nextPlan(planId, "eventQuota", queryRows), null);
+    assert.equal(await nextPlan(planId, "seriesLimit", queryRows), null);
+    assert.equal((await getExplainQuota(a, queryRows)).quota, 5000);
+
+    assert.deepEqual((await listPlans(queryRows)).map(({ id }) => id), ["free", "pro", "scale"]);
+    assert.equal((await getUsage(b, queryRows)).agreed, false);
+
+    // One each, and it goes with its workspace: a row left behind would keep the workspace from being deleted.
+    await assert.rejects(
+      queryRows(
+        `INSERT INTO plans (id, name, workspace_id, event_quota, retention_days, explain_quota, price_usd_month)
+         VALUES ('second_' || $1, 'Company', $1, 1, 1, 1, 1)`,
+        [a],
+      ),
+      /unique/,
+    );
+    await queryRows(`DELETE FROM workspaces WHERE id = $1`, [a]);
+    assert.deepEqual(await queryRows(`SELECT id FROM plans WHERE id = $1`, [planId]), []);
+  });
 });
 
 test("a workspace with no plan row and no events is on free, at zero", { skip }, async () => {

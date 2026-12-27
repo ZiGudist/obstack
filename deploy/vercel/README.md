@@ -195,7 +195,8 @@ differs that is one request to Polar per hundred subscriptions, and no line in t
 It finds a change between Pro and Scale too. It takes a paid plan away only when Polar
 says that the very subscription has ended. So a wrong
 or expired token changes nobody's plan, and neither does an outage. A plan that you gave by
-hand, without a subscription, is left alone.
+hand, without a subscription, is left alone. `should be cancelled` in the log means that a
+company with limits of its own still pays for the plan it had before.
 
 A refund does not end a subscription. To take the plan away with it, cancel the subscription
 in Polar as well, immediately and not at the end of the period.
@@ -359,6 +360,36 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   To go back, make both products `draft` first. If somebody pays yearly already, keep an
   app that knows the two settings: for an older one that is an unknown product, and the
   workspace keeps the plan it has at that moment until the subscription ends.
+- **A company with limits of its own.** Agree the numbers in writing first. Scale's, 5,000,000
+  events and 50,000 series a month, are the most that has been tried: test more before you
+  promise it. Then run `company-plan.sql`, which stands beside this file, with the workspace's
+  id from its settings:
+
+  ```bash
+  docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+    'psql "$OBSTACK_POSTGRES_DSN" -v workspace=ws_... -v events=20000000 -v series=50000 \
+      -v days=90 -v explain=5000 -v price=499 -v fixes=20' < deploy/vercel/company-plan.sql
+  ```
+
+  It prints what the workspace has now. `days` is how long the data is kept (with ClickHouse
+  never more than 90), and `fixes` is how many Horus may prepare in a month. Run it again
+  with other numbers to change them. Ingest follows within half a minute.
+
+  - Give the limits first, and only then cancel the subscription that the company had, in
+    Polar and immediately. The other way round it is on Free in between, and the next
+    clean-up deletes all but a week of its data.
+  - No other workspace sees these limits, and the settings offer this one no other plan.
+    Polar doesn't charge for them: send the invoice yourself.
+  - A web app from before `0030_agreed_plans.sql` would show the row to everybody. To go
+    back to one, take the row away first.
+  - To end it, put the workspace on `free` or on the plan it pays for, and delete the row.
+    The next clean-up deletes what that plan doesn't keep:
+
+    ```sql
+    UPDATE workspace_plans SET plan_id = 'free' WHERE workspace_id = 'ws_...';
+    DELETE FROM plans WHERE workspace_id = 'ws_...';
+    DELETE FROM fix_allowances WHERE workspace_id = 'ws_...';
+    ```
 - **Ingest is not built for every merge.** `ignoreCommand` in its `vercel.json`
   skips previews, which have no database, and merges that change nothing in
   `services/ingest`. When it can't tell, it builds. So the newest ingest build can

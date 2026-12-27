@@ -207,6 +207,7 @@ export default async function SettingsPage({
 
   const billing: LiveBilling = {
     planName: usage.planName,
+    agreed: usage.agreed,
     eventsUsed: usage.eventsUsed,
     eventQuota: usage.eventQuota,
     seriesToday: series,
@@ -217,7 +218,7 @@ export default async function SettingsPage({
     explainUsed: explain.used,
     explainQuota: explain.quota,
     // Which plans can be had, and how, is decided on the server.
-    plans: planChoices({ plans, planId: usage.planId, open: openPlans(), openYearly, subscription: paid }),
+    plans: planChoices({ plans, planId: usage.planId, agreed: usage.agreed, open: openPlans(), openYearly, subscription: paid }),
     soldYearly: openYearly.length > 0,
     upgraded: upgradedFlag(params.upgraded),
     subscription: subscription && paid && {

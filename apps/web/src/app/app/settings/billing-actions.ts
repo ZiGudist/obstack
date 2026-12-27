@@ -95,8 +95,9 @@ function whereTo(answer: PlanChange): string {
       return `${SETTINGS_PATH}?error=plan-unknown`;
     case "not-owner":
       return `${SETTINGS_PATH}?error=portal-not-owner`;
-    // No live subscription: a tab left open since it ended. The page says which plan it is now.
+    // No live subscription, or limits agreed in writing: a tab left open since then. The page says which plan it is now.
     case "no-subscription":
+    case "agreed":
       return BILLING_TAB;
   }
 }

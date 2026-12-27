@@ -83,13 +83,17 @@ const MIGRATIONS_URL = new URL(`../../${MIGRATIONS}/`, import.meta.url);
 const CONFIG = "apps/web/src/server/auth.ts";
 
 /**
- * better-auth 1.7.3 dropped `issuer`; 0019 keeps it, with the default that lets
- * a version before and after that change share one database. Written out in full
- * so that losing the default, which would stop every sign-up, is a difference.
+ * Rules that the library has no words for, all from 0029. Written out in full, so that losing
+ * one is a difference: one account for each provider and person, one organization for each
+ * proved domain, a company's session that ends in a day, and one removal for each person.
  */
 const KEPT = [
-  `account: column issuer text NOT NULL DEFAULT 'local:credential'::text`,
-  `account: CREATE UNIQUE INDEX "account_issuer_accountId_uidx" ON public.account USING btree (issuer, "accountId")`,
+  `account: CREATE UNIQUE INDEX "account_providerId_accountId_uidx" ON public.account USING btree ("providerId", "accountId")`,
+  `ssoProvider: CREATE UNIQUE INDEX "ssoProvider_domain_proved_uidx" ON public."ssoProvider" USING btree (domain) WHERE "domainVerified"`,
+  `session: CREATE INDEX "session_companyOrganizationId_idx" ON public.session USING btree ("companyOrganizationId") WHERE ("companyOrganizationId" IS NOT NULL)`,
+  `session: session_company_ends_in_a_day CHECK ((("companyOrganizationId" IS NULL) OR ("expiresAt" <= ("createdAt" + '24:00:00'::interval))))`,
+  `member_removals: CREATE UNIQUE INDEX member_removals_org_id_user_id_uidx ON public.member_removals USING btree (org_id, user_id)`,
+  `member_removals: CREATE INDEX member_removals_org_id_email_idx ON public.member_removals USING btree (org_id, email)`,
 ];
 
 /** Columns, indexes and constraints of the named tables, one line each. */
@@ -182,6 +186,9 @@ async function main(): Promise<void> {
   await server.connect();
   console.log(`ddl-drift: building both schemas in scratch database ${scratch} on ${new URL(admin).host}`);
   await server.query(`CREATE DATABASE "${scratch}"`);
+
+  // With every plugin that a setting can turn on: their tables are there on every server.
+  process.env.OBSTACK_SSO = "on";
 
   let drift: Drift;
   let summary: string;

@@ -207,9 +207,9 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
 
 test("(a) no page says that Scale has what no plan has", () => {
   // Single sign-on, an uptime figure and support with a promise: the usual contents of a
-  // third plan, and none of them exists here.
+  // third plan. Companies get the first by agreement, in a list of its own, and nobody the rest.
   const block = tierBlock("Scale");
-  for (const file of [block, PRICING, read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
+  for (const file of [block, PRICING.replace(/const COMPANY = \[[^\]]*\];/, ""), read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
     for (const sentence of file.replace(/\s+/g, " ").split(/(?<=[.?!]) /).filter((s) => /\bscale\b/i.test(s))) {
       assert.doesNotMatch(sentence, /\bsso\b|single sign-on|uptime|priority|support/i);
     }

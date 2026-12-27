@@ -302,7 +302,7 @@ export default function Landing() {
               <div>
                 <h3>Databases and queues</h3>
                 <p>
-                  Redis, PostgreSQL, MongoDB and Kafka: their own statistics, with one small container for each.{" "}
+                  Redis, PostgreSQL, MySQL, MongoDB and Kafka: their own statistics, with one small container for each.{" "}
                   <Link href="/docs/connectors/overview">See all connectors</Link>
                 </p>
               </div>
@@ -373,7 +373,7 @@ export default function Landing() {
             <h2 className="pressure">If it speaks OTel, it plugs in today.</h2>
             <p className="ground-lead">
               {
-                "Any Linux server, Kubernetes, Docker, Syslog, Redis, PostgreSQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account."
+                "Any Linux server, Kubernetes, Docker, Syslog, NGINX, Redis, PostgreSQL, MySQL, MongoDB, Kafka, GitHub Actions, Claude Code, OpenAI Codex and any OpenTelemetry source today; the rest of the catalog has a guide to follow, not yet tried with a live account."
               }
             </p>
             <ul className="connector-list">

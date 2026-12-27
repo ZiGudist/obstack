@@ -152,10 +152,11 @@ side of it:
 - **No processes, and no Docker containers by itself.** It says that memory is short, not
   which program took it. For the containers there is a second collector, which needs the
   Docker socket: [See what each Docker container uses](/docs/guides/docker-containers).
-- **No log files** of the server itself. If you run obstack yourself,
-  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them. On
-  every obstack, rsyslog or syslog-ng on the server can send its system log to
-  [a collector for syslog](/docs/guides/syslog). For other files, use the
+- **No logs** of the server itself. A second collector sends
+  [the systemd journal](/docs/guides/systemd-journal), and one for
+  [NGINX](/docs/connectors/nginx) sends its log files. If you run obstack yourself,
+  [Alloy, Promtail, Fluent Bit or Vector](/docs/guides/loki-agents) can send them too. For
+  other files, use the
   [`filelog` receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver).
 - **node_exporter does not put a server in the list.** Its metrics have other names. They
   are charts in Explore, and this collector can run beside it.
@@ -163,8 +164,10 @@ side of it:
 
 ## Next
 
+- [Collect the systemd journal of this server](/docs/guides/systemd-journal)
 - [See what each Docker container uses](/docs/guides/docker-containers)
 - [Collect Docker container logs](/docs/guides/docker-logs)
 - [Monitor a Kubernetes cluster](/docs/guides/monitor-kubernetes)
-- [Redis](/docs/connectors/redis), [PostgreSQL](/docs/connectors/postgres),
+- [NGINX](/docs/connectors/nginx), [Redis](/docs/connectors/redis),
+  [PostgreSQL](/docs/connectors/postgres), [MySQL](/docs/connectors/mysql),
   [MongoDB](/docs/connectors/mongodb) and [Kafka](/docs/connectors/kafka) on that server

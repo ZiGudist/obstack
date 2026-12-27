@@ -1,0 +1,225 @@
+export const frontmatter = {
+  title: "Collect the systemd journal",
+  searchTitle: "How to collect systemd journal logs (journalctl) in one place",
+  description: "One container sends the systemd journal of a Linux server to a place where you can search it, by service and by level.",
+};
+
+# How to collect the systemd journal of your Linux servers
+
+On most Linux servers, services write to the systemd journal, and you read it with
+`journalctl` on that server. Run one OpenTelemetry Collector on each server, and all their
+journals are in one place, where you can search them by service and level and get an
+alert when a service fails. Your services do not change.
+
+**Status.** Tested on Debian 12 with systemd 252, in a container that ran systemd and
+Docker like a server does. Other distributions have not been tried.
+
+## Why `journalctl` is not enough
+
+| With `journalctl` | With the journals in one place |
+|---|---|
+| one server at a time | all of them in one list |
+| you sign in to the server | you open a page |
+| gone with the server | kept after the server is gone |
+| nobody is told when a service fails | [an alert](#an-alert-when-a-service-fails) |
+
+## What you need
+
+- A Linux server with systemd and Docker, and root on it. It works
+  [without Docker](#without-docker) too.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
+  both.
+
+## 1. Start the collector
+
+```sh
+export OBSTACK_INGEST_ENDPOINT="<the HTTP address, with no path after it>"
+export OBSTACK_COLLECTOR_API_KEY="<your obstack API key>"
+
+curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/systemd-journal.yaml
+
+docker run -d --name obstack-journal --restart unless-stopped \
+  --user 0:0 --cap-drop ALL --cap-add SYS_CHROOT \
+  -v "$PWD/systemd-journal.yaml:/etc/otelcol-contrib/config.yaml:ro" \
+  -v /:/hostfs:ro \
+  -v obstack-journal:/var/lib/otelcol \
+  -e JOURNAL_UNITS -e JOURNAL_LEVEL -e JOURNAL_DROP_LINES \
+  -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
+  otel/opentelemetry-collector-contrib:0.158.0
+```
+
+- `-v /:/hostfs:ro` lets the container read **all files of the server**, and change none.
+  The collector runs the server's own `journalctl` from there, because the container has
+  none, and one of another version may not read this journal. If that is too much, run it
+  [without Docker](#without-docker).
+- `--user 0:0`, because the journal belongs to root. The two `--cap-` options take from
+  this root all that it does not need.
+- The named volume keeps the last line that was read, and what could not be sent yet.
+- The three `JOURNAL_` variables are [explained below](#send-less). Without them, every
+  line of level info or above is sent.
+- `OTEL_RESOURCE_ATTRIBUTES` is for a label of your own on every line, such as
+  `deployment.environment.name=production`. You can leave it out.
+
+Run one of these on each server, and only one.
+
+## 2. Check that it worked
+
+```sh
+logger "hello from the journal"
+```
+
+Open **Logs** and search for `hello from the journal`. If it is not there after some
+seconds, read `docker logs obstack-journal`:
+
+| the log says | what to fix |
+|---|---|
+| `HTTP Status Code 401` | the obstack API key. What was read meanwhile is lost |
+| `Exporting failed. Will retry` | the address of the ingest. The lines wait, and are sent later |
+| `cannot access root_path` | `-v /:/hostfs:ro` is missing |
+| `permission denied` | `--user 0:0` is missing |
+| `insufficient permissions` | without Docker: the user is not in the group `systemd-journal` |
+| `failed to compile expression` | `JOURNAL_DROP_LINES` has a mistake in it |
+| `Journalctl command`, and no error | your filters leave nothing over. That line shows the command with the services and the level that it reads |
+
+## What you see
+
+| In the journal | In obstack |
+|---|---|
+| the service | the **service**: `nginx.service` is `nginx`. What systemd itself says about it, such as that it failed, is under the same name, as with `journalctl -u nginx` |
+| a line without a service, such as one of the kernel | the **service** is the name that `journalctl` shows in front of the line, such as `kernel` |
+| the name of the server | the **server** |
+| the priority | the **level**: emergency is fatal, alert, critical and error are error, warning is warn, notice and info are info, debug is debug |
+| the message | the line, without the codes that colour it |
+| the process | on the line, when you click it: the process number and the unit |
+
+**The level of a line that a program printed.** systemd stores all that a program prints as
+info, also its errors. So the level is read from the line where it states one: `level=error`,
+`"level":"error"`, or `ERROR` in capitals. A line without one stays info. A program that
+prints `<3>` in front of an error, or writes to the journal itself, sets the level on its own.
+
+**Everything else stays on the server**: the journal also has the full command of each
+process, which can hold a password. None of that is sent.
+
+## An alert when a service fails
+
+When a service ends with an error, systemd writes
+`my-app.service: Failed with result 'exit-code'.` In **Alerts**, add a channel first: a Slack
+webhook address, or a webhook of your own. Then choose **New rule**:
+
+| | |
+|---|---|
+| Source | log lines |
+| Service | none, for all of them |
+| Lowest severity | warn or above |
+| Text in the line | `Failed with result` |
+| Window | 5m |
+| Alert at more than | 0 |
+
+The message says how many lines there were, and links to **Logs** with the same filters,
+where the lines name the service. It does not repeat the text of a line.
+
+## Send less
+
+**On the hosted service every line is an event**, and the
+[free plan](/docs/billing-and-plans) has 50,000 a month. That is one line every 52 seconds.
+Look at what a server writes before you connect it. This counts the last 24 hours, at the
+levels that are sent:
+
+```sh
+sudo journalctl --since -24h --priority info --output cat | wc -l
+```
+
+If that is too much, set one or more of these before step 1:
+
+```sh
+export JOURNAL_UNITS="nginx,my-app"
+export JOURNAL_LEVEL="warning"
+export JOURNAL_DROP_LINES="^(docker0|br-.*): port|^veth"
+```
+
+- **`JOURNAL_UNITS`**: only these services, with commas between them.
+- **`JOURNAL_LEVEL`**: the least important level that is still sent, of `emerg`, `alert`,
+  `crit`, `err`, `warning`, `notice`, `info` and `debug`. It goes by the journal's own
+  priority, so **with `warning` you lose the errors that a program only prints**.
+- **`JOURNAL_DROP_LINES`**: lines that match are not sent. It is a regular expression. This one
+  drops what the kernel writes about the network of each container.
+
+Two things that we counted: one start and stop of a container is about 30 lines, from the
+kernel, Docker and systemd. One sign-in over SSH with one `sudo` command is about 9. If
+containers come and go all day, name your services in `JOURNAL_UNITS`.
+
+To change one later, remove the container with `docker rm -f obstack-journal`, and run the
+command of step 1 again. It goes on where it stopped.
+
+## Personal data
+
+Lines are sent as they are. The journal has the names of the people who sign in to the server
+and the addresses that they come from, each command that was run with `sudo`, and what your
+own programs print. `JOURNAL_UNITS` with the services that you want to see leaves the rest
+on the server.
+
+## Without Docker
+
+The same file works with the collector as a service of its own. It then needs no root, only the
+group `systemd-journal`. Get the program `otelcol-contrib`, version 0.158.0, from the
+[releases of OpenTelemetry](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.158.0),
+and put it in `/usr/local/bin`. We tested with the program out of the container image. The
+downloads there have not been tried.
+
+Put `systemd-journal.yaml` in `/etc/obstack`, and the settings in `/etc/obstack/journal.env`.
+`JOURNAL_ROOT` has to be there, and empty:
+
+```sh
+JOURNAL_ROOT=
+OBSTACK_INGEST_ENDPOINT=<the HTTP address, with no path after it>
+OBSTACK_COLLECTOR_API_KEY=<your obstack API key>
+```
+
+This is `/etc/systemd/system/obstack-journal.service`:
+
+```sh
+[Unit]
+Description=Send the journal to obstack
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+StateDirectory=otelcol
+EnvironmentFile=/etc/obstack/journal.env
+ExecStart=/usr/local/bin/otelcol-contrib --config=/etc/obstack/systemd-journal.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo chmod 600 /etc/obstack/journal.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now obstack-journal
+```
+
+Its own log is in `journalctl -u obstack-journal`. The collector does not send that. What
+systemd writes when it starts and stops is sent.
+
+## What it does not do
+
+- **No old lines.** It starts with what is written after you install it.
+- **No log files.** What a program writes to a file, such as the
+  [access log of NGINX](/docs/connectors/nginx), is not in the journal.
+- **No more than the journal has.** systemd itself drops lines of a service that writes very
+  many at once: of 200,000 in one go it kept 37,500 in our test, and all of those arrived. The
+  limit is `RateLimitBurst` in `journald.conf`.
+- **No joined stack traces.** Each line is one log line, so a stack trace is many.
+- **No alert when a service goes quiet.** A rule on log lines alerts when there are many, not
+  when there are none.
+
+## Next
+
+- [Monitor the Linux server itself](/docs/guides/linux-server): processor, memory, disks and
+  network. With the same name of the server, its page shows its error lines too
+- [Collect the logs of your containers](/docs/guides/docker-logs)
+- [Take syslog from devices that have no journal](/docs/guides/syslog)
+- [How long logs are kept](/docs/retention)

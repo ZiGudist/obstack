@@ -1,0 +1,166 @@
+# obstack-collector — the NGINX connector: the access and error logs of one NGINX,
+# and its own numbers from `stub_status`.
+#
+# A configuration over an unmodified upstream image,
+# `otel/opentelemetry-collector-contrib:0.158.0`. The customer guide is
+# apps/web/src/content/docs/connectors/nginx/index.mdx.
+#
+# Run ONE copy per NGINX, or every line arrives twice. `cumulative_to_delta` keeps the
+# last value of each counter in memory, so two copies would also count twice.
+
+receivers:
+  file_log:
+    include:
+      - /var/log/nginx/*.log
+    # What is already in the files stays there. Only what is written from now on is sent.
+    start_at: end
+    # How far each file was read, so that a restart goes on where it stopped.
+    storage: file_storage
+    # While the queue below is full, a line waits in its file.
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0
+    operators:
+      # What is not worth storing: a regular expression that is tried on the whole line.
+      # It is put into the text here and not read with env(), so that one with a mistake
+      # stops the collector at its start.
+      - type: filter
+        expr: '`${env:NGINX_DROP_LINES:-}` != "" and body matches `${env:NGINX_DROP_LINES:-}`'
+
+      # An access log line, in the form `combined` or in one that begins like it. The
+      # status is the level: 5xx is an error of the server, 4xx one of the visitor.
+      - type: regex_parser
+        if: 'body matches "^\\S+ - .* \\[[^\\]]+\\] \"[^\"]*\" \\d{3} "'
+        regex: '^\S+ - .*? \[(?P<time>[^\]]+)\] "[^"]*" (?P<level>\d{3}) '
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: '02/Jan/2006:15:04:05 -0700'
+        severity:
+          parse_from: attributes.level
+          preset: none
+          mapping: &status
+            info: [1xx, 2xx, 3xx]
+            warn: 4xx
+            error: 5xx
+          overwrite_text: true
+      # The same from a log format in JSON that has a field `status`.
+      - type: regex_parser
+        if: 'body matches "^{.*\"status\": ?\"?\\d{3}\\b"'
+        regex: '"status": ?"?(?P<level>\d{3})\b'
+        severity:
+          parse_from: attributes.level
+          preset: none
+          mapping: *status
+          overwrite_text: true
+
+      # An error log line. Its time has no time zone, so the time of reading stands for it.
+      - type: regex_parser
+        if: 'body matches "^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d \\[[a-z]+\\] "'
+        regex: '^\S+ \S+ \[(?P<level>[a-z]+)\] '
+        severity:
+          parse_from: attributes.level
+          preset: none
+          mapping:
+            debug: debug
+            info: [info, notice]
+            warn: warn
+            error: [error, crit, alert]
+            fatal: emerg
+          overwrite_text: true
+
+      # Used up above. The name of the file stays: it says which site a line is from.
+      - type: remove
+        if: 'attributes.time != nil'
+        field: attributes.time
+      - type: remove
+        if: 'attributes.level != nil'
+        field: attributes.level
+
+  nginx:
+    endpoint: "${env:NGINX_STATUS_URL:-http://127.0.0.1:8081/nginx_status}"
+    # obstack stores one point a minute. Two readings per point is enough for the
+    # minute's low and high.
+    collection_interval: 30s
+
+processors:
+  # Copies what the operator states in OTEL_RESOURCE_ATTRIBUTES (service.name, host.name,
+  # ...) onto every line and every metric.
+  resource_detection:
+    detectors: [env]
+    override: false
+
+  # Personal data, if it is to stay here: the address and the name of the visitor, and
+  # what comes after a `?`, which can be a search, an e-mail address or a token.
+  transform/private:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        conditions:
+          - '"${env:NGINX_HIDE_ADDRESSES:-false}" == "true"'
+        statements:
+          - 'replace_pattern(log.body, "^\\S+ - .*? \\[", "- - - [")'
+          # The last field of the form `main`: $http_x_forwarded_for.
+          - 'replace_pattern(log.body, "^(- - - \\[[^\\]]+\\] \"[^\"]*\" \\d{3} \\S+ \"[^\"]*\" \"[^\"]*\") \"[^\"]*\"", "$${1} \"-\"")'
+          - 'replace_pattern(log.body, ", client: [^,]+", ", client: -")'
+      - context: log
+        conditions:
+          - '"${env:NGINX_HIDE_QUERIES:-false}" == "true"'
+        statements:
+          - 'replace_pattern(log.body, "\\?[^\"\\s]+", "?-")'
+
+  # The number of open connections leaves the receiver typed as a cumulative sum.
+  transform/levels:
+    metric_statements:
+      - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == false
+
+  # The difference of the running totals has to be taken here. The receiver stamps every
+  # counter with the time the COLLECTOR started, so obstack would take everything NGINX
+  # counted since it started for new, one spike at every start of this collector.
+  # `initial_value: drop` keeps the first reading as the starting point only.
+  # `max_staleness: 0` keeps the last value for as long as the collector runs.
+  cumulative_to_delta:
+    initial_value: drop
+    max_staleness: 0
+
+exporters:
+  otlp_http:
+    endpoint: "${env:OBSTACK_INGEST_ENDPOINT}"
+    headers:
+      Authorization: "Bearer ${env:OBSTACK_COLLECTOR_API_KEY}"
+    # While obstack cannot be reached, what waits is kept on the disk and tried again.
+    retry_on_failure:
+      max_elapsed_time: 0s
+    sending_queue:
+      storage: file_storage
+      sizer: bytes
+      queue_size: 50000000
+      block_on_overflow: true
+      # Hosted ingest refuses a request over 4.5 MB, so the limit is in bytes.
+      batch:
+        sizer: bytes
+        min_size: 1000000
+        max_size: 4000000
+        flush_timeout: 1s
+
+extensions:
+  file_storage:
+    directory: /var/lib/otelcol
+    create_directory: true
+
+service:
+  extensions: [file_storage]
+  telemetry:
+    metrics:
+      # The collector would serve its own numbers on port 8888 of the server, and not
+      # start where something else has that port.
+      level: none
+  pipelines:
+    logs:
+      receivers: [file_log]
+      processors: [resource_detection, transform/private]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [nginx]
+      processors: [resource_detection, transform/levels, cumulative_to_delta]
+      exporters: [otlp_http]

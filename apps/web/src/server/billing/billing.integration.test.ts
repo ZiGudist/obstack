@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { after, mock, test } from "node:test";
 import { getPool, queryRows, withTransaction, type QueryRows } from "@/server/postgres";
 import { changePlan } from "./change";
@@ -395,5 +397,64 @@ test("a workspace that pays is never sent to a second checkout, whatever it asks
     assert.deepEqual(await press("pro", on(ws, "scale")), portal);
     assert.deepEqual(await press("scale", on(ws, "pro"), "member"), { refused: "not-owner" });
     assert.deepEqual((await logging(() => press("scale", on(ws, null)))).result, { refused: "unknown-product" });
+  });
+});
+
+/** The script that a person runs with psql, with its values put in as psql puts them in. */
+const COMPANY_PLAN = path.resolve(import.meta.dirname, "../../../../../deploy/vercel/company-plan.sql");
+async function agree(workspace: string, values: Record<string, number>) {
+  const sql = readFileSync(COMPANY_PLAN, "utf8")
+    .replace(/^\\set .*$/gm, "")
+    .replaceAll(":'workspace'", `'${workspace}'`)
+    .replace(/:(events|series|days|explain|price|fixes)\b/g, (_, name: string) => String(values[name]));
+  await queryRows(sql, []);
+}
+const AGREED = { events: 20_000_000, series: 120_000, days: 90, explain: 5_000, price: 499, fixes: 20 };
+
+test("what a company agreed on outlives the subscription it had before, whoever rings", { skip }, async () => {
+  await withWorkspaces(2, async (ws, other) => {
+    await convergePlan(ws, answering(on(ws, "scale")));
+    await agree(ws, AGREED);
+    const before = await rowOf(ws);
+    assert.deepEqual(
+      [before?.plan_id, before?.polar_customer_id, before?.polar_subscription_id, before?.renews_at],
+      [`agreed_${ws}`, null, null, null],
+    );
+    assert.deepEqual(await queryRows(`SELECT monthly FROM fix_allowances WHERE workspace_id = $1`, [ws]), [{ monthly: 20 }]);
+
+    // The old subscription goes on for a while: it changes nothing, and somebody is told to end it.
+    const live = polarWith({ [ws]: on(ws, "scale") });
+    const { lines, corrected } = await check(live.billing, ws);
+    assert.equal(corrected, 0);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /pay for something else: .* its plan was agreed in writing and this subscription should be cancelled/);
+
+    // Then it ends: a bell, somebody back from an old checkout, and the clock.
+    const over = polarWith({}, [`sub_${ws}`]).billing;
+    await withTransaction((query) => applyWebhook({ consumed: "plan", type: "subscription.revoked", workspaceId: ws }, query, over));
+    const back = await withTransaction((query) =>
+      reconcileCheckout("chk_1", ws, query, { ...over, getCheckout: async () => ({ status: "succeeded", workspaceId: ws }) }),
+    );
+    assert.deepEqual(back, { applied: false });
+    assert.deepEqual(await check(over, ws), { live: 0, corrected: 0, lines: [] });
+    assert.deepEqual(await rowOf(ws), before);
+
+    // A tab from before the agreement still has a button, and it sells nothing.
+    const selling = { ...over, createCheckout: async () => assert.fail("a checkout for a plan it would never get") };
+    const pressed = changePlan({ workspaceId: ws, userId: "user_1", planId: "pro", returnPath: "/app/settings" }, queryRows, selling);
+    assert.deepEqual(await pressed, { refused: "agreed" });
+
+    // Changed later, and still only theirs.
+    await agree(ws, { ...AGREED, events: 30_000_000, fixes: 40 });
+    assert.deepEqual(
+      await queryRows(
+        `SELECT p.event_quota, a.monthly FROM plans p JOIN fix_allowances a USING (workspace_id) WHERE p.workspace_id = $1`,
+        [ws],
+      ),
+      [{ event_quota: "30000000", monthly: 40 }],
+    );
+    await convergePlan(other, answering(on(other, "scale")));
+    await convergePlan(other, answering({ active: false, planId: null, customerId: null, subscriptionId: null }));
+    assert.equal(await planOf(other), "free", "everybody else's plan still follows their subscription");
   });
 });

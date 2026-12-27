@@ -26,6 +26,7 @@ import { serverHref, type ServerNumbers } from "@/lib/server-history";
 import { historyValue, type HistoryUnit } from "@/lib/server-words";
 import type { SloRow } from "@/lib/slo-types";
 import { peerLabel, peerSystem, type Topology } from "@/lib/topology-types";
+import { EMPTY_TRACES_FILTERS, tracesHref, tracesSearchString } from "@/lib/traces-filter";
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
@@ -168,18 +169,35 @@ const words = (...parts: unknown[]) => parts.filter((part) => typeof part === "s
 
 type Args = Record<string, unknown>;
 
+/** `user.id = 42 and session.id = s_1`, of arguments that nothing has checked yet. */
+const carried = ({ attributes }: Args) =>
+  typeof attributes === "object" && attributes !== null ? Object.entries(attributes).map(([key, value]) => `${key} = ${value}`).join(" and ") : "";
+
+/** The page behind a list of runs. With attributes, over the widest range it has, as the link on a span is. */
+function runsHref({ status, attributes }: Args): string {
+  const carries = Object.entries((attributes ?? {}) as Record<string, string>).map(([key, value]) => ({ key, value }));
+  return tracesHref(
+    tracesSearchString({
+      ...EMPTY_TRACES_FILTERS,
+      status: status === "error" ? "error" : "all",
+      attributes: carries,
+      ...(carries.length > 0 && { range: "24h" }),
+    }),
+  );
+}
+
 /** How each read is named while it runs, and what the page draws from it. */
 const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args) => string; panel?: (result: unknown, args: Args) => AgentPanel | undefined; text?: (result: unknown) => string }> = {
   query_traces: {
     label: "Searched traces",
     layer: "api",
-    detail: (a) => words(a.status === "error" ? "failed runs" : "runs", a.service && `on ${a.service}`, a.model && `using ${a.model}`, a.q && `matching "${a.q}"`) + hours(searchedMs(a)),
+    detail: (a) => words(a.status === "error" ? "failed runs" : "runs", a.service && `on ${a.service}`, a.model && `using ${a.model}`, carried(a) && `with ${carried(a)}`, a.q && `matching "${a.q}"`) + hours(searchedMs(a)),
     panel: (result, a) => {
       const { traces, total, notes } = result as { traces: Trace[]; total: number; notes?: string[] };
       return table(
         `traces:${JSON.stringify(a)}`,
         `${a.status === "error" ? "Failed runs" : "Runs"}${notes ? ", the last 7 days" : ""}`,
-        a.status === "error" ? "/app/traces?status=error" : "/app/traces",
+        runsHref(a),
         ["Run", "Service", "Started, UTC", "Took", "Cost"],
         traces.map((t) => ({ cells: [t.rootName, t.service, when(t.startedAt), fmtMs(t.durationMs), costCell(t.costUsd, t)], href: `/app/traces/${t.id}`, bad: t.status === "error" })),
         total,

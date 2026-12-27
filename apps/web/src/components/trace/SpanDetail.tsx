@@ -1,19 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
 import { fmtMs } from "@/lib/format";
 import { callCost, tokenCount } from "@/lib/llm-labels";
 import { cutText } from "@/lib/log-line";
+import { tracesWithAttribute } from "@/lib/traces-filter";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { Span } from "@/lib/types";
 
-/** One key and its value. `fit` is what a value too long for the line does: stop, go on below itself, or start under its key. */
-export function KV({ k, v, fit = "cut" }: { k: string; v: ReactNode; fit?: "cut" | "wrap" | "below" }) {
+/**
+ * One key and its value. `fit` is what a value too long for the line does: stop, go on
+ * below itself, or start under its key. `action` is what can be done with the pair.
+ */
+export function KV({ k, v, fit = "cut", action }: { k: string; v: ReactNode; fit?: "cut" | "wrap" | "below"; action?: ReactNode }) {
   if (fit === "below") {
     return (
       <div className="border-b border-line/60 py-1 font-mono text-[11px] [overflow-wrap:anywhere] last:border-0">
-        <div className="text-faint">{k}</div>
+        <div className="flex items-baseline justify-between gap-3 text-faint">
+          {k}
+          {action}
+        </div>
         <div className="mt-0.5 leading-relaxed whitespace-pre-wrap text-mid">{v}</div>
       </div>
     );
@@ -21,32 +30,74 @@ export function KV({ k, v, fit = "cut" }: { k: string; v: ReactNode; fit?: "cut"
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1 last:border-0">
       <span className="font-mono text-[11px] text-faint">{k}</span>
-      <span className={`${fit === "cut" ? "truncate" : "min-w-0 [overflow-wrap:anywhere]"} text-right font-mono text-[11px] text-mid`}>
+      <span className={`${fit === "cut" ? "truncate" : "min-w-0 [overflow-wrap:anywhere]"} ml-auto text-right font-mono text-[11px] text-mid`}>
         {v}
       </span>
+      {action}
     </div>
   );
 }
 
-export function KVBox({ label, children }: { label: string; children: ReactNode }) {
+export function KVBox({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
   return (
     <div className="mt-3">
-      <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+        {note}
+      </div>
       <div className="rounded-md border border-line bg-raised px-2.5 py-1">{children}</div>
     </div>
   );
 }
 
-/** Another system wrote these: they are text here, whatever they look like. */
-export function Attributes({ label, values }: { label: string; values: Record<string, string | number> }) {
-  const entries = Object.entries(values).map(([k, v]) => [k, String(v)]);
+/**
+ * Another system wrote these: they are text here, whatever they look like. With
+ * `findable` each one leads to the traces that carry the same value, which is true of a
+ * span's attributes and of no others.
+ */
+export function Attributes({ label, values, findable = false }: { label: string; values: Record<string, string | number>; findable?: boolean }) {
+  const entries = Object.entries(values).map(([k, v]) => {
+    const text = String(v);
+    return { k, v: text, href: findable ? tracesWithAttribute(k, text) : null };
+  });
   if (entries.length === 0) return null;
   return (
-    <KVBox label={label}>
-      {entries.map(([k, v]) => (
-        <KV key={k} k={k} v={<LongText text={v} />} fit={k.length + v.length > 44 || v.includes("\n") ? "below" : "wrap"} />
+    <KVBox
+      label={label}
+      note={
+        entries.some((e) => e.href) && (
+          <span className="flex items-center gap-1 font-mono text-[10px] text-faint">
+            <Search aria-hidden className="h-2.5 w-2.5" />
+            find traces with this
+          </span>
+        )
+      }
+    >
+      {entries.map(({ k, v, href }) => (
+        <KV
+          key={k}
+          k={k}
+          v={<LongText text={v} />}
+          fit={k.length + v.length > 44 || v.includes("\n") ? "below" : "wrap"}
+          action={href && <FindTraces k={k} v={v} href={href} />}
+        />
       ))}
     </KVBox>
+  );
+}
+
+/** Not prefetched: a span has many of these, and each is a search of its own. */
+function FindTraces({ k, v, href }: { k: string; v: string; href: string }) {
+  return (
+    <Link
+      href={href}
+      prefetch={false}
+      title="Find traces with this"
+      aria-label={`Find traces with ${k} = ${v}`}
+      className="-my-1 -mr-1.5 -ml-2 shrink-0 self-center rounded p-1.5 text-faint hover:bg-surface hover:text-ink"
+    >
+      <Search className="h-3 w-3" />
+    </Link>
   );
 }
 
@@ -179,7 +230,7 @@ export function SpanDetail({ span }: { span: Span }) {
       )}
 
       {/* Keyed, so a value opened on one span is not open on the next. */}
-      <Attributes key={span.id} label="attributes" values={span.attrs} />
+      <Attributes key={span.id} label="attributes" values={span.attrs} findable />
     </div>
   );
 }

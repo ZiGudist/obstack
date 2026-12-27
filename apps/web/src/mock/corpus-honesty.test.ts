@@ -321,6 +321,18 @@ test("every sample objective is one the product can measure, with the numbers it
   }
 });
 
+test("the demo's agent runs name a user and a session, by a number and not an address, and a filter finds them again", () => {
+  const sent = (key: string) => new Set(allTraces.flatMap((t) => t.spans.flatMap((s) => (key in s.attrs ? [String(s.attrs[key])] : []))));
+  for (const key of ["user.id", "session.id"]) {
+    const values = [...sent(key)];
+    assert.ok(values.length >= 3, `the demo has ${values.length} values of ${key}`);
+    assert.ok(values.every((value) => !value.includes("@")), `the guide asks for no addresses in ${key}, and the demo has one`);
+    const totals = values.map((value) => mockSearchTraces(allTraces, toTraceFilter(parseTracesUrl({ [`filter.${key}`]: value }))).total);
+    assert.ok(totals.every((total) => total > 0 && total < allTraces.length / 2), `a value of ${key} finds ${totals}`);
+    assert.ok(totals.some((total) => total > 1), `no value of ${key} brings runs together`);
+  }
+});
+
 test("the compliance rows claim nothing obstack does not have", () => {
   for (const { control, status, detail } of complianceItems) {
     // "pending" is drawn as PENDING, which reads as an audit under way.

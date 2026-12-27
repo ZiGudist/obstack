@@ -21,6 +21,7 @@ import { refusalNote, shownRefusals } from "@/lib/key-refusals";
 import { minuteUtc } from "@/lib/infra-words";
 import { serverInNumbers } from "@/lib/server-history";
 import { spanTree } from "@/lib/span-tree";
+import { MAX_ATTRIBUTE_FILTERS } from "@/lib/traces-filter";
 import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "@/lib/metric-filters";
 import { metricNotes } from "@/lib/metric-notes";
 import { VALID_AGGS, type MetricAgg, type MetricSeriesQuery } from "@/lib/metrics-types";
@@ -85,6 +86,7 @@ const RANGE_MS_MAX = 30 * 24 * 60 * 60 * 1000;
  * The most that a trace search with text goes back on Postgres. It reads every prompt
  * and log line of its window: at 5 million events a month, 30 days of them took about
  * as long as the 30 seconds a read may take, or longer, and then there was no answer.
+ * Attributes alone have no such limit: over the same 30 days they took 10 at most.
  */
 const TEXT_RANGE_MS_MAX = 7 * 24 * 60 * 60 * 1000;
 /** The list bound the trace page uses (`TRACE_PAGE_SIZE`), applied to the two lists the stores floor but do not cap. */
@@ -113,6 +115,7 @@ const queryTraces: ToolDefinition<{
   minMs?: number;
   minCostUsd?: number;
   maxCostUsd?: number;
+  attributes?: Record<string, string>;
   rangeMs?: number;
   page?: number;
 }> = {
@@ -125,6 +128,11 @@ const queryTraces: ToolDefinition<{
     minMs: z.number().int().nonnegative().optional(),
     minCostUsd: z.number().nonnegative().optional(),
     maxCostUsd: z.number().nonnegative().optional(),
+    attributes: z
+      .record(z.string().min(1).max(MAX_FILTER_KEY_CHARS), z.string().min(1).max(MAX_FILTER_VALUE_CHARS))
+      .refine((attributes) => Object.keys(attributes).length <= MAX_ATTRIBUTE_FILTERS, `at most ${MAX_ATTRIBUTE_FILTERS} attributes`)
+      .optional()
+      .describe(`span attributes the app sent and their exact values, as text, such as {"user.id": "42"}; each has to be on a span of the trace; at most ${MAX_ATTRIBUTE_FILTERS}`),
     rangeMs: z.number().int().positive().max(RANGE_MS_MAX).optional().describe("window back from now; default 6h, at most 30 days; with q at most 7 days are searched where telemetry is in Postgres, and notes says so"),
     page: z.number().int().positive().optional().describe("1-based page of 200"),
   }),

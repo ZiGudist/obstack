@@ -8,6 +8,7 @@ import { fmtCost, fmtMs, fmtTokens, timeAgo } from "@/lib/format";
 import { costCell, withUnknown } from "@/lib/llm-labels";
 import { LayerDot } from "@/components/ui/LayerChip";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
+import { AddAttributeFilter, AttributeFilters } from "@/components/traces/AttributeFilters";
 import {
   TRACE_RANGE_HOURS,
   TRACE_STATUSES,
@@ -52,7 +53,7 @@ const COST_STEPS = [0.01, 0.1, 1] as const;
  * rule for telling an echo of this bar's own navigation from someone else's is
  * one tested module, not one implementation per surface.
  *
- * `service` and `model` are typed exactly rather than picked from a list: the
+ * `service`, `model` and the attributes are typed exactly rather than picked from a list: the
  * facade has no distinct-values entry point, and a hardcoded option list would
  * be the mock's vocabulary — buttons that reliably return nothing on real data,
  * which is why the shipped presets were dropped (D47(iv)).
@@ -187,6 +188,11 @@ export function TracesSearch({
             </option>
           ))}
         </select>
+        {/* A new row is empty and asks nothing yet, so it leaves the page where it is. */}
+        <AddAttributeFilter
+          count={edited.attributes.length}
+          onAdd={() => setEdited((f) => ({ ...f, attributes: [...f.attributes, { key: "", value: "" }] }))}
+        />
         {/* Views come from the workspace's rows and nowhere else: one filter
             set, replaced whole, back to the first page. */}
         <SavedViewsMenu
@@ -194,6 +200,7 @@ export function TracesSearch({
           filters={tracesViewFilters(edited)}
           onApply={(view) => setEdited(parseTracesUrl(view))}
         />
+        <AttributeFilters filters={edited.attributes} onChange={(attributes) => update({ attributes })} />
       </div>
 
       {/* results */}

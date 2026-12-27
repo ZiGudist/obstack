@@ -1,7 +1,19 @@
 /** What the demo workspace spent on model calls, in the shape the costs page reads (`lib/costs-types.ts`). */
-import type { CostsPoint, CostsRange, CostsReport, ModelCost, ServiceCost } from "@/lib/costs-types";
+import {
+  COSTS_GROUP_CAP,
+  DEFAULT_COSTS_ATTRIBUTE,
+  type CostsByAttribute,
+  type CostsPoint,
+  type CostsRange,
+  type CostsReport,
+  type ModelCost,
+  type ServiceCost,
+  type TracesCost,
+} from "@/lib/costs-types";
+import type { Span } from "@/lib/types";
 import { NOW } from "./generate";
 import { between, mulberry32 } from "./rand";
+import { allTraces } from "./traces";
 import { modelPrices } from "./workspace";
 
 const HOUR = 3600_000;
@@ -95,6 +107,70 @@ export function costsReport(range: CostsRange): CostsReport {
     totalUnknownCosts: 0,
     totalUnpricedModels: 0,
     series: series(range, total("costUsd"), total("calls")),
+  };
+}
+
+interface Carrier {
+  value: string;
+  carriedBy: string;
+}
+
+/** The value on a trace's earliest span that carries one: the rule of `server/queries/costs.ts`. */
+export function carrierOf(spans: Pick<Span, "id" | "startMs" | "attrs">[], names: string[]): Carrier | null {
+  for (const { attrs } of spans.toSorted((a, b) => a.startMs - b.startMs || (a.id < b.id ? -1 : 1))) {
+    for (const name of names) {
+      const value = Object.hasOwn(attrs, name) ? String(attrs[name]) : "";
+      if (value !== "") return { value, carriedBy: name };
+    }
+  }
+  return null;
+}
+
+/**
+ * The same split as the product's, for any attribute that the demo's traces carry. Those
+ * traces are a few hours of the 30 days, so what a service cost is shared out as they
+ * share it, and every value shown is one that the Traces page finds. A service whose
+ * traces are not among them has named nobody.
+ */
+export function costsByAttribute(range: CostsRange, attribute: string): CostsByAttribute {
+  const names = attribute === DEFAULT_COSTS_ATTRIBUTE ? ["enduser.id", attribute] : [attribute];
+  const groups = new Map<string, TracesCost & { carrier: Carrier | null }>();
+  for (const service of costsReport(range).byService) {
+    const sampled = allTraces.flatMap((trace) => {
+      const calls = trace.spans.filter((span) => span.layer === "llm" && span.service === service.service);
+      const costUsd = calls.reduce((sum, call) => sum + (call.llm?.costUsd ?? 0), 0);
+      return calls.length > 0 ? [{ carrier: carrierOf(trace.spans, names), calls: calls.length, costUsd }] : [];
+    });
+    const runs = sampled.length > 0 ? sampled : [{ carrier: null, calls: 1, costUsd: 1 }];
+    const all = { calls: runs.reduce((sum, run) => sum + run.calls, 0), costUsd: runs.reduce((sum, run) => sum + run.costUsd, 0) };
+    // Whole calls and traces that still add up: each run takes what is new since the one before it.
+    const upTo = (n: number) => Math.round((service.calls * n) / all.calls);
+    let seen = 0;
+    for (const run of runs) {
+      const key = run.carrier?.value ?? "";
+      const group = groups.get(key) ?? { carrier: run.carrier, costUsd: 0, calls: 0, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, traces: 0 };
+      const calls = upTo(seen + run.calls) - upTo(seen);
+      seen += run.calls;
+      group.calls += calls;
+      group.traces += Math.round(calls / run.calls);
+      group.costUsd += (service.costUsd * run.costUsd) / all.costUsd;
+      groups.set(key, group);
+    }
+  }
+  const unset = groups.get("") ?? null;
+  groups.delete("");
+  const ranked = [...groups.values()].sort((a, b) => b.costUsd - a.costUsd);
+  const beyond = ranked.slice(COSTS_GROUP_CAP);
+  const sum = (key: keyof TracesCost) => beyond.reduce((total, group) => total + group[key], 0);
+  return {
+    attribute,
+    values: ranked.slice(0, COSTS_GROUP_CAP).map(({ carrier, ...cost }) => ({ ...carrier!, ...cost })),
+    totalValues: ranked.length,
+    others:
+      beyond.length > 0
+        ? { costUsd: sum("costUsd"), calls: sum("calls"), uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, traces: sum("traces") }
+        : null,
+    unset: unset && { costUsd: unset.costUsd, calls: unset.calls, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, traces: unset.traces },
   };
 }
 

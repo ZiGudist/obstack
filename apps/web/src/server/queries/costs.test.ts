@@ -4,7 +4,8 @@ import { COSTS_GROUP_CAP, DEFAULT_COSTS_RANGE, type CostsRange } from "@/lib/cos
 import { forWorkspace } from "@/server/clickhouse";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { TOKENS_MISSING } from "@/server/token-counts";
-import { parseCostsRange, queryCosts } from "./costs";
+import { parseCostsRange, queryCosts, queryCostsByAttribute } from "./costs";
+import { USER_ID } from "./user-id";
 
 // run with: npm test --workspace apps/web -- costs
 //
@@ -469,6 +470,59 @@ test("queryCosts: a bucket keyed outside the grid is folded into the nearest end
   assert.equal(report.series[0].calls, 1);
   assert.equal(report.series[24].calls, 2);
   assert.equal(report.series.reduce((sum, p) => sum + p.costUsd, 0), 0.75);
+});
+
+// ---- the split by an attribute --------------------------------------------
+
+const PART = { value: "", older_name: 0, uncounted_calls: "0", unpriced_calls: "0", free_calls: "0", value_count: "1" };
+
+test("queryCostsByAttribute: one scoped read, the attribute's name bound and never written into it", async () => {
+  for (const attribute of ["user.id", "customer.id", "'; DROP TABLE spans; --", "__proto__"]) {
+    const { ch, calls } = recorder(() => []);
+    const split = await queryCostsByAttribute(ch, "7d", attribute);
+    assert.equal(calls.length, 1, "every span of the range is read, so it is read once");
+    assertEveryCallScopedToLlm("queryCostsByAttribute", calls);
+    const [{ sql, params }] = calls;
+    if (attribute === "user.id") {
+      assert.deepEqual(params, { window_hours: 168, cap: COSTS_GROUP_CAP });
+      assert.ok(sql.includes(USER_ID), "a user is the one of the Users page");
+    } else {
+      assert.deepEqual(params, { window_hours: 168, cap: COSTS_GROUP_CAP, attribute });
+      assert.ok(sql.includes("attributes[{attribute:String}]"));
+      assert.ok(!sql.includes(attribute), "a customer's text is in the statement");
+      assert.ok(!sql.includes("enduser.id"), "only `user.id` has an older name");
+    }
+    assert.ok(!/\bJOIN\b/.test(sql), "a join is what made such a read slow on Postgres");
+    assert.deepEqual(split, { attribute, values: [], totalValues: 0, others: null, unset: null });
+  }
+});
+
+test("queryCostsByAttribute: what a call's cost of 0 means is the text that the page's other tables use", async () => {
+  const page = recorder(respond);
+  await queryCosts(page.ch, "24h");
+  const [kind] = page.calls.find((c) => byModel(c.sql))!.sql.match(/CASE[\s\S]*?END/)!;
+  const { ch, calls } = recorder(() => []);
+  await queryCostsByAttribute(ch, "24h", "user.id");
+  assert.ok(calls[0].sql.includes(kind));
+});
+
+test("queryCostsByAttribute: the values, the rest and the traces without one are told apart by the part they are", async () => {
+  const { ch } = recorder(() => [
+    { ...PART, part: "others", cost_usd: 9, calls: "30", traces: "12", value_count: "7" },
+    { ...PART, part: "value", value: "42", cost_usd: 2, calls: "4", unpriced_calls: "1", traces: "3" },
+    { ...PART, part: "unset", cost_usd: 1, calls: "2", uncounted_calls: "1", free_calls: "1", traces: "2" },
+    { ...PART, part: "value", value: "acct", older_name: 1, cost_usd: 0.5, calls: "1", traces: "1" },
+  ]);
+  assert.deepEqual(await queryCostsByAttribute(ch, "24h", "user.id"), {
+    attribute: "user.id",
+    values: [
+      { value: "42", carriedBy: "user.id", costUsd: 2, calls: 4, uncountedCalls: 0, unpricedCalls: 1, freeCalls: 0, traces: 3 },
+      { value: "acct", carriedBy: "enduser.id", costUsd: 0.5, calls: 1, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, traces: 1 },
+    ],
+    totalValues: 9,
+    others: { costUsd: 9, calls: 30, uncountedCalls: 0, unpricedCalls: 0, freeCalls: 0, traces: 12 },
+    unset: { costUsd: 1, calls: 2, uncountedCalls: 1, unpricedCalls: 0, freeCalls: 1, traces: 2 },
+  });
 });
 
 // ---- parseCostsRange (D462: invalid ⇒ the default, never a throw) ---------

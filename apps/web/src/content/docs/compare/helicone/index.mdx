@@ -1,0 +1,164 @@
+export const frontmatter = {
+  title: "obstack and Helicone",
+  searchTitle: "obstack vs Helicone: differences and moving over",
+  description: "Helicone is a gateway that your model calls go through. obstack watches from inside your app. What each does, and how to move from one to the other.",
+};
+
+# obstack vs Helicone
+
+Choose Helicone when you want something between your app and the model provider: its
+gateway can cache answers, limit requests and fall back to another provider. obstack does
+none of that. Choose obstack to find out why a run failed when the cause may be outside
+the model call: it puts the request, the agent, the tools, the model calls, the logs and
+the pods in one trace. Both are open source, and you can run both yourself.
+
+*We make obstack. Everything about Helicone here was checked on Helicone's own pages on
+2026-12-27. If something has changed, please
+[tell us](https://github.com/ZiGudist/obstack/issues).*
+
+## Side by side
+
+| | Helicone | obstack |
+|---|---|---|
+| Licence | [Apache-2.0](https://github.com/Helicone/helicone/blob/main/LICENSE) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| How it sees a call | your app calls [its gateway](https://docs.helicone.ai/gateway/overview) instead of the provider. There is also [a logger](https://docs.helicone.ai/getting-started/integration-method/openllmetry) that stays out of the way of the call | your app sends OpenTelemetry, and calls the provider directly |
+| Cache, rate limits, fallbacks | [yes](https://docs.helicone.ai/features/advanced-usage/caching), [yes](https://docs.helicone.ai/features/advanced-usage/custom-rate-limits) and [yes](https://docs.helicone.ai/gateway/provider-routing), in the gateway | no |
+| What it groups | model calls, and [tool calls and other steps that you log](https://docs.helicone.ai/integrations/tools/logger-sdk), in [a session](https://docs.helicone.ai/features/sessions) | the request, agent steps, tools, model calls, web calls and database queries, in one trace |
+| The log lines of your services, server metrics and pods | we found no page that offers them | yes, with [servers](/docs/guides/linux-server) and [Kubernetes](/docs/guides/monitor-kubernetes) |
+| Cost | for each [request](https://docs.helicone.ai/references/how-we-calculate-cost), and [for each user or feature](https://docs.helicone.ai/features/advanced-usage/custom-properties), by properties that you set | for each [request, model and service](/docs/guides/llm-cost-per-request), and [for each user or customer](/docs/guides/llm-cost-per-request#cost-per-user-and-customer), by attributes that you set |
+| Prompt management | [yes](https://docs.helicone.ai/features/advanced-usage/prompts/overview) | no |
+| Evaluations | [keeps scores](https://docs.helicone.ai/features/advanced-usage/scores) that you work out elsewhere, and [datasets](https://docs.helicone.ai/features/datasets) | no |
+| Alerts | on [errors, cost, latency, tokens and the number of requests](https://docs.helicone.ai/features/alerts), by email or in Slack, from the Pro plan on | on errors, latency, any metric and log lines, in Slack or by webhook. Not on cost |
+| MCP server | [yes](https://docs.helicone.ai/integrations/tools/mcp), to query your data | [reads only](/docs/mcp), except for creating an ingest key |
+| Self-hosting | [with Docker or Kubernetes](https://docs.helicone.ai/getting-started/self-host/overview). The gateway [runs beside it](https://docs.helicone.ai/getting-started/self-host/docker) | [free, with no usage limit](/docs/self-hosting/install) |
+| Hosted, free | [10,000 requests a month, 1 GB, 7 days, 1 seat](https://www.helicone.ai/pricing) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$79 a month, then by use, 1 month](https://www.helicone.ai/pricing) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
+
+The two hosted plans count different things. Helicone counts requests, and the space they
+take. obstack counts spans and log lines. An agent run with three model calls and four tool
+calls is three requests through Helicone's gateway. In obstack it is nine spans or more,
+because the libraries in your app can add their own, and its log lines. Count what one run of
+yours sends before you compare the prices.
+
+## Choose Helicone when
+
+- you want a cache, rate limits or fallbacks. obstack only watches: it cannot stop, repeat
+  or redirect a call;
+- you want [one address for many models](https://docs.helicone.ai/gateway/overview);
+- you want to begin with a new address in your client, and no tracing in your app;
+- people change the prompts [without a new release](https://docs.helicone.ai/features/advanced-usage/prompts/overview);
+- you want an Apache-2.0 licence, which asks less of you than AGPL does.
+
+On 27 December 2026 its [sign-up page](https://us.helicone.ai/signup) said that sign-ups are
+disabled. If you have no account yet, you can still
+[run it yourself](https://docs.helicone.ai/getting-started/self-host/overview), or ask
+Helicone. Its homepage says that it is
+[now part of Experiential Labs](https://www.helicone.ai/).
+
+It is also the more established project. obstack became public in December 2026.
+
+## Choose obstack when
+
+- your agents call your own services, and a failure can start in any of them;
+- you want the log lines and the pod next to the model call;
+- you want alerts, service levels and incidents for everything you run, not only for the
+  model calls;
+- you do not want your model calls to depend on one more service. If obstack does not
+  answer, your calls still go to the provider.
+
+## Use both
+
+obstack's SDKs record the call inside your app, whatever address it goes to. So Helicone's
+gateway can stay where it is, and obstack shows what happened around the call. One figure
+can be too high: obstack does not know that an answer came from Helicone's cache, and
+counts its tokens at the full price. We have not tried this with a Helicone account.
+
+## Moving over
+
+With Helicone, the user, the session and your own fields are headers on the call to the
+model. In obstack they are attributes on a span in your app. The rest is setup.
+
+### 1. Send traces first
+
+Follow the [quickstart](/docs/quickstart#send-your-first-trace), with one of our SDKs or with
+plain OpenTelemetry, and look at one run in obstack. Your calls can still go through
+Helicone while you do this.
+
+### 2. Take Helicone's address out
+
+With its AI Gateway, the client looks like this in
+[Helicone's quickstart](https://docs.helicone.ai/getting-started/quick-start):
+
+```ts
+const client = new OpenAI({
+  baseURL: "https://ai-gateway.helicone.ai",
+  apiKey: process.env.HELICONE_API_KEY,
+});
+```
+
+Remove `baseURL`, and give `apiKey` the key of the provider. If you paid with Helicone's
+credits, you need an account at each provider first. The gateway also reaches Claude and
+Gemini with OpenAI's client. Without it, each provider usually needs its own client, and has
+its own names for the models.
+
+With one of the [older addresses](https://docs.helicone.ai/integrations/openai/javascript),
+such as `https://oai.helicone.ai/v1`, the provider's key is there already. Remove `baseURL` and
+every header that starts with `Helicone-`.
+
+With [Helicone's logger](https://docs.helicone.ai/getting-started/integration-method/openllmetry),
+there is no address to remove. Take the logger out. In Python you can
+[set up OpenLLMetry itself](/docs/sdks/bring-your-own-otel#openllmetry), which the logger works
+with, to send to obstack. In Node.js, use our SDK from step 1.
+
+### 3. Move the user, the session and your own fields
+
+| Helicone's header | In obstack |
+|---|---|
+| `Helicone-User-Id` | the attribute `user.id` |
+| `Helicone-Session-Id` | the attribute `session.id` |
+| `Helicone-Session-Path` | nothing to send. The steps of a run are spans inside each other |
+| `Helicone-Property-App`, or any other name | an attribute with a name you choose, such as `app` |
+
+Set them once for each request, not on each model call. In Node.js with Express:
+
+```ts
+import { trace } from "@opentelemetry/api";
+
+app.post("/chat", async (req, res) => {
+  trace.getActiveSpan()?.setAttributes({
+    "user.id": req.user.id,
+    "session.id": req.session.id,
+  });
+  res.json({ answer: await answer(req.body.question) });
+});
+```
+
+If your `package.json` asks for `@opentelemetry/api`, ask for `~1.9.1`. With 1.10 or newer this
+code sets nothing, and there is no error.
+[Find traces by user](/docs/guides/find-traces-by-user) has the same for Python and for jobs
+from a queue, and shows how to search for them. The **Costs** page then adds up what each user,
+session or `app` cost. A run counts once, for the value on its earliest span.
+
+### What does not come along
+
+- **Your old data.** obstack cannot import it. Helicone has
+  [an export tool](https://docs.helicone.ai/guides/cookbooks/etl) that writes your requests to
+  files. Its [price list](https://www.helicone.ai/pricing) shows API access from the Pro plan
+  on, and data export from Team on. So try it with your plan before you count on it.
+- **The cache, the rate limits and the fallbacks.** If you still want a gateway, obstack
+  has guides for [LiteLLM](/docs/gateways/litellm),
+  [OpenRouter](/docs/gateways/openrouter) and the
+  [Vercel AI Gateway](/docs/gateways/vercel-ai-gateway).
+- **Prompts that you keep in Helicone.** A call that names one by its `prompt_id`
+  [works only through its gateway](https://docs.helicone.ai/features/advanced-usage/prompts/overview).
+  Put the text back into your code first.
+- **A page for each session.** In obstack a session is a filter on **Traces**, up to 24
+  hours back, or 30 days over MCP.
+- **Scores and datasets.**
+
+## Next
+
+- [What obstack does not do](/docs/what-obstack-does-not-do), the full list
+- [Trace an AI agent](/docs/guides/trace-ai-agents)
+- [obstack and Langfuse](/docs/compare/langfuse) or [LangSmith](/docs/compare/langsmith),
+  if you want evaluations

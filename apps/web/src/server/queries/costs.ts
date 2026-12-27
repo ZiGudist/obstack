@@ -2,22 +2,27 @@ import "server-only";
 import {
   COSTS_GROUP_CAP,
   COSTS_RANGES,
+  DEFAULT_COSTS_ATTRIBUTE,
   DEFAULT_COSTS_RANGE,
+  type CostsByAttribute,
   type CostsPoint,
   type CostsRange,
   type CostsReport,
   type CostsTotals,
+  type TracesCost,
 } from "@/lib/costs-types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { USER_ID, USER_ID_IS_OLDER, USER_ID_IS_OLDER_PG, USER_ID_PG, userIdAttribute } from "@/server/queries/user-id";
 import { forStore } from "@/server/telemetry-store";
 import { TOKENS_MISSING, TOKENS_MISSING_PG } from "@/server/token-counts";
 
 /**
- * Trace-derived LLM unit economics (D460/D461). Every statement here reads
+ * Trace-derived LLM unit economics (D460/D461). Every statement here adds up
  * `spans` WHERE `layer = 'llm'` — the layer ingest computes at write time (D8)
  * — because that is the only place a per-model or per-service cost exists at
  * all: `trace_summaries` carries `total_cost_usd` with no model and no service
- * dimension (D395's table split).
+ * dimension (D395's table split). The split by an attribute reads the other spans
+ * too: a user is named on the span of the request, not on the model call.
  *
  * Cost is priced at INGEST (`services/ingest/internal/pricing`), so a model
  * with no price row lands in `cost_usd` as 0, and so does a call that was
@@ -484,5 +489,224 @@ export async function queryCosts(ch: ScopedClickHouse, range: CostsRange): Promi
     totalUnknownCosts: unknownRows.length === 0 ? 0 : Number(unknownRows[0].total_unknown_costs),
     totalUnpricedModels: unknownRows.length === 0 ? 0 : Number(unknownRows[0].total_unpriced_models),
     series,
+  };
+}
+
+/**
+ * How far before the range a trace is still read for its value. A run that is going on
+ * at the edge has its calls in the range and the span that names the user before it.
+ */
+const LOOK_BACK_HOURS = 1;
+
+/**
+ * The rule of `CostsByAttribute` in one read: one row for each value up to the
+ * cap, one for all the values beyond it and one for the traces without a value.
+ *
+ * From the inside: the spans that matter, which are the model calls and whatever
+ * carries a value; one row for each trace that has a call, with its earliest value; one
+ * for each value. There is no join, so there is none that Postgres could turn into
+ * a loop over the workspace (`trace-roots.ts`). Two spans that start together are told
+ * apart by their ids, so both stores choose the same one. Spans without a trace id have
+ * nothing to do with each other: their calls are "not set", and no trace.
+ *
+ * The name of the attribute is bound: a customer's code chose it. A user has two names
+ * (`user-id.ts`), and both are texts of the statement.
+ */
+const byAttributeSql = (ofUser: boolean): string => `
+SELECT
+    part,
+    shown                       AS value,
+    min(n_older)                AS older_name,
+    sum(cost)                   AS cost_usd,
+    toString(sum(n_calls))      AS calls,
+    toString(sum(n_uncounted))  AS uncounted_calls,
+    toString(sum(n_unpriced))   AS unpriced_calls,
+    toString(sum(n_free))       AS free_calls,
+    toString(sum(n_traces))     AS traces,
+    toString(count())           AS value_count
+FROM (
+    SELECT
+        *,
+        multiIf(carried = '', 'unset', place <= {cap:UInt32}, 'value', 'others') AS part,
+        if(place <= {cap:UInt32}, carried, '')                                   AS shown
+    FROM (
+        SELECT *, row_number() OVER (PARTITION BY carried = '' ORDER BY cost DESC, n_calls DESC, carried) AS place
+        FROM (
+            SELECT
+                first_value.1    AS carried,
+                min(first_value.2) AS n_older,
+                sum(trace_cost)  AS cost,
+                sum(called)      AS n_calls,
+                sum(uncounted)   AS n_uncounted,
+                sum(unpriced)    AS n_unpriced,
+                sum(free)        AS n_free,
+                sum(traced)      AS n_traces
+            FROM (
+                SELECT
+                    argMinIf((carries, older), (start_time, span_id), carries != '' AND trace_id != '') AS first_value,
+                    if(trace_id = '', 0, 1)      AS traced,
+                    sumIf(cost_usd, kind != '')  AS trace_cost,
+                    countIf(kind != '')          AS called,
+                    countIf(kind = 'uncounted')  AS uncounted,
+                    countIf(kind = 'unpriced')   AS unpriced,
+                    countIf(kind = 'free')       AS free
+                FROM (
+                    SELECT
+                        trace_id,
+                        span_id,
+                        start_time,
+                        cost_usd,
+                        if(layer = 'llm' AND start_time >= now() - toIntervalHour({window_hours:UInt32}), ${KIND}, '') AS kind,
+                        ${
+                          ofUser
+                            ? `${USER_ID_IS_OLDER} AS older,
+                        ${USER_ID} AS carries`
+                            : `0 AS older,
+                        attributes[{attribute:String}] AS carries`
+                        }
+                    FROM obstack.spans
+                    WHERE workspace_id = {workspace_id:String}
+                      AND start_time >= now() - toIntervalHour({window_hours:UInt32} + ${LOOK_BACK_HOURS})
+                      AND (layer = 'llm' OR carries != '')
+                )
+                GROUP BY trace_id
+                HAVING called > 0
+            )
+            GROUP BY carried
+        )
+    )
+)
+GROUP BY part, shown
+ORDER BY cost_usd DESC, sum(n_calls) DESC, value`;
+
+/**
+ * `OFFSET 0` keeps Postgres from working out the attributes again in every place that
+ * uses them, and from carrying them whole through the sort by trace.
+ */
+const byAttributeSqlPg = (ofUser: boolean): string => `
+SELECT
+    part,
+    shown                       AS value,
+    min(n_older)                AS older_name,
+    sum(cost)                   AS cost_usd,
+    sum(n_calls)::text          AS calls,
+    sum(n_uncounted)::text      AS uncounted_calls,
+    sum(n_unpriced)::text       AS unpriced_calls,
+    sum(n_free)::text           AS free_calls,
+    sum(n_traces)::text         AS traces,
+    count(*)::text              AS value_count
+FROM (
+    SELECT
+        *,
+        CASE WHEN carried = '' THEN 'unset' WHEN place <= {cap:UInt32} THEN 'value' ELSE 'others' END AS part,
+        CASE WHEN place <= {cap:UInt32} THEN carried ELSE '' END                                      AS shown
+    FROM (
+        SELECT *, row_number() OVER (PARTITION BY carried = '' ORDER BY cost DESC, n_calls DESC, carried) AS place
+        FROM (
+            SELECT
+                carried,
+                min(older)       AS n_older,
+                sum(trace_cost)  AS cost,
+                sum(called)      AS n_calls,
+                sum(uncounted)   AS n_uncounted,
+                sum(unpriced)    AS n_unpriced,
+                sum(free)        AS n_free,
+                sum(traced)      AS n_traces
+            FROM (
+                SELECT
+                    coalesce((array_agg(carries ORDER BY start_time, span_id) FILTER (WHERE carries <> '' AND trace_id <> ''))[1], '') AS carried,
+                    coalesce((array_agg(older ORDER BY start_time, span_id) FILTER (WHERE carries <> '' AND trace_id <> ''))[1], 0)    AS older,
+                    CASE WHEN trace_id = '' THEN 0 ELSE 1 END   AS traced,
+                    sum(cost_usd) FILTER (WHERE kind <> '')  AS trace_cost,
+                    count(*) FILTER (WHERE kind <> '')          AS called,
+                    count(*) FILTER (WHERE kind = 'uncounted')  AS uncounted,
+                    count(*) FILTER (WHERE kind = 'unpriced')   AS unpriced,
+                    count(*) FILTER (WHERE kind = 'free')       AS free
+                FROM (
+                    SELECT
+                        trace_id,
+                        span_id,
+                        start_time,
+                        cost_usd,
+                        CASE WHEN layer = 'llm' AND start_time >= telemetry.seconds_ago({window_hours:UInt32} * 3600) THEN ${KIND_PG} END AS kind,
+                        ${
+                          ofUser
+                            ? `${USER_ID_IS_OLDER_PG} AS older,
+                        ${USER_ID_PG} COLLATE pg_c_utf8 AS carries`
+                            : `0 AS older,
+                        (attributes ->> {attribute:String}) COLLATE pg_c_utf8 AS carries`
+                        }
+                    FROM telemetry.spans
+                    WHERE workspace_id = {workspace_id:String}
+                      AND start_time >= telemetry.seconds_ago(({window_hours:UInt32} + ${LOOK_BACK_HOURS}) * 3600)
+                      AND (layer = 'llm' OR ${ofUser ? USER_ID_PG : "attributes ->> {attribute:String}"} <> '')
+                    OFFSET 0
+                ) AS span
+                GROUP BY trace_id
+                HAVING count(*) FILTER (WHERE kind <> '') > 0
+            ) AS trace
+            GROUP BY carried
+        ) AS by_value
+    ) AS ranked
+) AS parts
+GROUP BY part, shown
+ORDER BY cost_usd DESC, sum(n_calls) DESC, value`;
+
+interface AttributeRowSql {
+  part: "value" | "others" | "unset";
+  value: string;
+  older_name: number;
+  cost_usd: number;
+  calls: string;
+  uncounted_calls: string;
+  unpriced_calls: string;
+  free_calls: string;
+  traces: string;
+  value_count: string;
+}
+
+/**
+ * In seconds. Longer than this and the page says so instead. With 3.5 million spans in
+ * 30 days, on one CPU of Postgres, the slowest attribute took 4.3 after a restart.
+ */
+const BY_ATTRIBUTE_TIMEOUT_S = 20;
+
+/**
+ * The cost of a range by the value of one attribute. `attribute` has been through
+ * `costsAttribute`. Every span of the range is read, not only the model calls, so the
+ * page asks for this after `queryCosts` has answered: the same rows are then in memory,
+ * and nothing else on the page waits.
+ */
+export async function queryCostsByAttribute(
+  ch: ScopedClickHouse,
+  range: CostsRange,
+  attribute: string,
+): Promise<CostsByAttribute> {
+  const ofUser = attribute === DEFAULT_COSTS_ATTRIBUTE;
+  const rows = await ch.queryRows<AttributeRowSql>(
+    forStore(byAttributeSql(ofUser), byAttributeSqlPg(ofUser)),
+    { window_hours: RANGES[range].windowHours, cap: COSTS_GROUP_CAP, ...(ofUser ? {} : { attribute }) },
+    BY_ATTRIBUTE_TIMEOUT_S,
+    // By trace, the index leads to rows all over the table: for a month that is every page
+    // of it, in no order. Postgres takes that way when it hopes to save the sort.
+    "one pass",
+  );
+  const costOf = (row: AttributeRowSql): TracesCost => ({
+    costUsd: row.cost_usd,
+    calls: Number(row.calls),
+    uncountedCalls: Number(row.uncounted_calls),
+    unpricedCalls: Number(row.unpriced_calls),
+    freeCalls: Number(row.free_calls),
+    traces: Number(row.traces),
+  });
+  const the = (part: "others" | "unset") => rows.find((row) => row.part === part);
+  const [others, unset] = [the("others"), the("unset")];
+  const values = rows.filter((row) => row.part === "value");
+  return {
+    attribute,
+    values: values.map((row) => ({ value: row.value, carriedBy: ofUser ? userIdAttribute(row.older_name) : attribute, ...costOf(row) })),
+    totalValues: values.length + Number(others?.value_count ?? 0),
+    others: others ? costOf(others) : null,
+    unset: unset ? costOf(unset) : null,
   };
 }

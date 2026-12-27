@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-27",
+  kind: "new",
+  title: "What each user or customer costs in model calls",
+};
+
+The Costs page now also splits the cost by user, for 24 hours, 7 days or 30 days. It reads the `user.id` that your app puts on a span, or any other attribute you name, such as `customer.id` or `session.id`. A trace counts once, for the value on its earliest span that has one, and the traces without a value have a row of their own, so the rows add up to the total. Click a value to open its traces, and do the same with an id on the Users page. The guide says [how it counts](/docs/guides/llm-cost-per-request#cost-per-user-and-customer).

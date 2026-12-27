@@ -68,5 +68,6 @@ test("A2/D392: the live component never imports mock data and never ships client
     !LIVE.includes('"use client"'),
     'UsersLive must be a SERVER component (D392) — every selection is a URL or a <Link>, never client-side interactivity',
   );
+  assert.ok(LIVE.includes("tracesWithAttribute(u.carriedBy, u.userId)"), "a user's id must open the traces that carry it, under the name they carry it");
   assert.ok(LIVE.includes('data-tour="users"'), "UsersLive must carry the same data-tour anchor as the original surface (D404)");
 });

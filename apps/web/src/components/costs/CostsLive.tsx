@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { fmtCost, fmtTokens } from "@/lib/format";
 import { costCell, knownCost } from "@/lib/llm-labels";
-import { COSTS_GROUP_CAP, COSTS_RANGES, type CostsRange, type CostsReport } from "@/lib/costs-types";
+import { COSTS_GROUP_CAP, COSTS_RANGES, costsHref, type CostsRange, type CostsReport } from "@/lib/costs-types";
 
 /** D472: the label every sentence on this page uses for its range. */
-const RANGE_LABEL: Record<CostsRange, string> = {
+export const RANGE_LABEL: Record<CostsRange, string> = {
   "24h": "24 hours",
   "7d": "7 days",
   "30d": "30 days",
@@ -65,7 +66,7 @@ type Spend = { costUsd: number; calls: number; uncountedCalls: number; unpricedC
 
 const unknownCalls = (of: Spend) => of.uncountedCalls + of.unpricedCalls;
 
-const missing = (of: Spend) => ({ callsWithoutCost: unknownCalls(of), freeCalls: of.freeCalls });
+export const missing = (of: Spend) => ({ callsWithoutCost: unknownCalls(of), freeCalls: of.freeCalls });
 
 /** A sum of 0 tokens is a dash when a call left its count out: it is not 0. */
 const tokens = (sum: number, of: Spend) => (sum === 0 && of.uncountedCalls > 0 ? "—" : fmtTokens(sum));
@@ -76,9 +77,12 @@ const REASON = { uncounted: "tokens not reported", unpriced: "unpriced: no price
  * Costs, live (D367): trace-derived LLM unit economics, fed exclusively by
  * `server/queries/costs.ts` through `costs/page.tsx`. No `@/mock/` import
  * anywhere in this file (A2) — everything the first design showed that has no
- * trace-derived counterpart (per-customer revenue/margin, infra $, per-feature
- * spend, forecasts) is ABSENT here rather than zeroed (D362/D13): none of it
- * has a field on `CostsReport` at all, so none of it can be rendered.
+ * trace-derived counterpart (revenue, margin, infra $, forecasts) is ABSENT here
+ * rather than zeroed (D362/D13): none of it has a field on `CostsReport` at all,
+ * so none of it can be rendered.
+ *
+ * `byAttribute` is the section "cost by user" (`CostByAttribute.tsx`). It is handed in
+ * because its rows come later than the report, and the page does not wait for them.
  *
  * D461: pricing happens at ingest, so a model with no price row lands in
  * `cost_usd` as 0, and so does a call whose sender did not report its tokens.
@@ -88,7 +92,16 @@ const REASON = { uncounted: "tokens not reported", unpriced: "unpriced: no price
  * row without one known cost; the stat card, both cost cells and the closing
  * section all read the counts, so the honesty is never silent.
  */
-export function CostsLive({ report }: { report: CostsReport }) {
+export function CostsLive({
+  report,
+  attribute,
+  byAttribute,
+}: {
+  report: CostsReport;
+  /** What the last section splits the cost by, which the range links keep. */
+  attribute: string;
+  byAttribute: ReactNode;
+}) {
   const { totals, range } = report;
   const rangeLabel = RANGE_LABEL[range];
 
@@ -100,7 +113,7 @@ export function CostsLive({ report }: { report: CostsReport }) {
           {COSTS_RANGES.map((r) => (
             <Link
               key={r}
-              href={`/app/costs?range=${r}`}
+              href={costsHref(r, attribute)}
               aria-current={r === range ? "page" : undefined}
               className={r === range ? "text-ink" : "hover:text-mid"}
             >
@@ -220,6 +233,8 @@ export function CostsLive({ report }: { report: CostsReport }) {
                 </tbody>
               </table>
             </section>
+
+            {byAttribute}
           </div>
 
           {unknownCalls(totals) > 0 && (

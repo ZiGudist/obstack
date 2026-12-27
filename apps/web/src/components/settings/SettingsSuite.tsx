@@ -1469,11 +1469,12 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
     tab: live?.billing.upgraded || live?.billingError || isAsked ? "Billing & usage" : "General",
     wasAsked: isAsked,
   });
-  // The banner's link asks for it too, and Settings may be open on another tab already.
-  if (isAsked !== view.wasAsked) setView({ tab: isAsked ? "Billing & usage" : view.tab, wasAsked: isAsked });
   const { tab } = view;
+  const setTab = (next: Tab) => setView({ tab: next, wasAsked: isAsked });
+  // The banner's link asks for it too, and Settings may be open on another tab already.
+  if (isAsked !== view.wasAsked) setTab(isAsked ? "Billing & usage" : tab);
   const show = (next: Tab) => {
-    setView({ tab: next, wasAsked: view.wasAsked });
+    setTab(next);
     // It opened Billing & usage, and says so there for as long as the reader stays.
     if (next !== "Billing & usage") forgetOpener(router, "upgraded", "tab");
   };

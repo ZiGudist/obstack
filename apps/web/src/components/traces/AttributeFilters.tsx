@@ -29,7 +29,7 @@ export function AttributeFilters({
                 aria-label="attribute"
                 value={key}
                 onChange={(e) => onChange(filters.with(i, { key: e.target.value, value }))}
-                placeholder="attribute, such as user.id"
+                placeholder="user.id"
                 maxLength={MAX_FILTER_KEY_CHARS}
                 autoCapitalize="none"
                 spellCheck={false}
@@ -41,7 +41,7 @@ export function AttributeFilters({
                 aria-label={`value of ${key || "the attribute"}`}
                 value={value}
                 onChange={(e) => onChange(filters.with(i, { key, value: e.target.value }))}
-                placeholder="the exact value"
+                placeholder="its value"
                 maxLength={MAX_FILTER_VALUE_CHARS}
                 autoCapitalize="none"
                 spellCheck={false}

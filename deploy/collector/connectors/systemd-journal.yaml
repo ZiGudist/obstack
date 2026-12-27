@@ -116,9 +116,9 @@ receivers:
             fatal: [critical, panic]
           overwrite_text: true
       - type: regex_parser
-        if: '((body.PRIORITY == "6" and body._TRANSPORT == "stdout") or body.CONTAINER_NAME != nil) and attributes.level == nil and body.MESSAGE matches "\\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
+        if: '((body.PRIORITY == "6" and body._TRANSPORT == "stdout") or body.CONTAINER_NAME != nil) and attributes.level == nil and body.MESSAGE matches "(\\b|\\x1b\\[[0-9;]*m)(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\\b"'
         parse_from: body.MESSAGE
-        regex: '\b(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
+        regex: '(?:\b|\x1b\[[0-9;]*m)(?P<level>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL|PANIC)\b'
         severity: *level
       - type: remove
         if: 'attributes.level != nil'

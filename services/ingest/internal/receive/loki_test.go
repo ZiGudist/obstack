@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,7 +86,8 @@ func push(t *testing.T, srv *receive.Server, body []byte, headers ...string) pus
 func lines(labels, metadata string, text ...string) []byte {
 	values := make([]string, len(text))
 	for i, line := range text {
-		values[i] = fmt.Sprintf(`["%d",%q,%s]`, time.Now().UnixNano(), line, metadata)
+		text, _ := json.Marshal(line)
+		values[i] = fmt.Sprintf(`["%d",%s,%s]`, time.Now().UnixNano(), text, metadata)
 	}
 	return []byte(fmt.Sprintf(`{"streams":[{"stream":%s,"values":[%s]}]}`, labels, strings.Join(values, ",")))
 }
@@ -179,6 +181,8 @@ func TestLokiPushNames(t *testing.T) {
 			service: "web", level: "error", severity: plog.SeverityNumberError, resource: map[string]string{"service.name": "web", "app": "web"}},
 		"a word in capitals": {labels: `{"app":"web"}`, line: "2026-12-25 WARN disk is slow, no error yet",
 			service: "web", level: "WARN", severity: plog.SeverityNumberWarn, resource: map[string]string{"service.name": "web", "app": "web"}},
+		"a word right behind a color": {labels: `{"app":"web"}`, line: "\x1b[1;31mERROR\x1b[0m disk is full",
+			service: "web", level: "ERROR", severity: plog.SeverityNumberError, resource: map[string]string{"service.name": "web", "app": "web"}},
 		"no level": {labels: `{"app":"web"}`, line: "an error, says the text", service: "web", resource: map[string]string{"service.name": "web", "app": "web"}},
 		"trace": {labels: `{"app":"web"}`, metadata: `{"trace_id":"` + id + `","span_id":"` + span + `","user":"7"}`,
 			service: "web", trace: id, span: span, resource: map[string]string{"service.name": "web", "app": "web"}, attributes: map[string]string{"user": "7"}},

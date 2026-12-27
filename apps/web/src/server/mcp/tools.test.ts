@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { z } from "zod";
 import { MCP_SETUP_TARGETS, MCP_TOOL_NAMES } from "@/lib/mcp-types";
-import { describeStep, runTool } from "@/server/agent/tools";
+import { describeStep, runTool, type AgentContext } from "@/server/agent/tools";
 import { KEY_NAME_MAX } from "@/server/api-keys";
 import type { McpContext } from "@/server/mcp/context";
 import type { LogSearchResult } from "@/server/queries/logs";
@@ -64,7 +64,7 @@ test("D648: the faces mirror their contracts — defaults, bounds and the requir
 async function askTraces(store: "postgres" | "clickhouse", args: Record<string, unknown>) {
   const asked: Record<string, unknown>[] = [];
   const found = { traces: [], total: 0 };
-  const ctx = { data: { searchTraces: async (filter: Record<string, unknown>) => (asked.push(filter), found) } } as unknown as McpContext;
+  const ctx = { data: { searchTraces: async (filter: Record<string, unknown>) => (asked.push(filter), found) } } as unknown as AgentContext;
   const [realStore, realNow] = [process.env.OBSTACK_TELEMETRY_STORE, Date.now];
   process.env.OBSTACK_TELEMETRY_STORE = store;
   Date.now = () => Date.parse("2026-12-26T10:26:40Z");
@@ -161,7 +161,7 @@ test("get_metric_series and the agent say that a sum's last point is not finishe
   const query = { metric: "http.requests", type: "sum", range: "24h", agg: "sum" };
   const quarterS = Math.floor(Date.now() / 900_000) * 900;
   const rows = [[-900, 900], [0, 360]].map(([ago, sum_delta]) => ({ grp: "", bucket_epoch_s: quarterS + ago, sum_delta }));
-  const ctx = { ch: { queryRows: async () => rows } } as unknown as McpContext;
+  const ctx = { ch: { queryRows: async () => rows } } as unknown as AgentContext;
   const real = Date.now;
   Date.now = () => (quarterS + 440) * 1000;
   try {

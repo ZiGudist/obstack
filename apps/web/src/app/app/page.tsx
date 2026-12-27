@@ -188,10 +188,10 @@ async function LiveTopIssues() {
 
 /** What the agent leads with, read only for someone who has the agent leading. */
 async function liveHealth(data: WorkspaceData): Promise<HomeHealth | null> {
-  const view = viewOf((await cookies()).get(VIEW_COOKIE)?.value, defaultView(agentMode()));
-  if (view !== "agent") return null;
   const session = await getSessionContext();
   if (!session) redirect("/login");
+  const view = viewOf((await cookies()).get(VIEW_COOKIE)?.value, defaultView(agentMode(session.workspaceId)));
+  if (view !== "agent") return null;
   return readHomeHealth(session, data);
 }
 

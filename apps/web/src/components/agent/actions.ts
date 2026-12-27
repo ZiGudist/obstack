@@ -2,6 +2,7 @@
 
 import type { AgentProposal, AgentThread } from "@/lib/agent-types";
 import * as store from "@/server/agent/store";
+import { decideTicket } from "@/server/agent/tickets";
 import { AlertRefusal, createAlertRule } from "@/server/alerts";
 import { dataMode } from "@/server/data";
 import { createIncident, IncidentRefusal } from "@/server/incidents";
@@ -19,13 +20,16 @@ async function signedIn(): Promise<SessionContext | null> {
 
 /**
  * The click that makes a proposal real, and the only path from the agent to a
- * change. It goes through the same functions the Incidents and Alerts pages
- * use, in one transaction with the proposal's own row, so it happens once.
+ * change. An incident and a rule go through the same functions the Incidents and
+ * Alerts pages use, in one transaction with the proposal's own row, so it happens
+ * once. A ticket is made at Linear, which `decideTicket` keeps at one.
  */
 export async function decideProposal(id: string, approve: boolean): Promise<{ proposal: AgentProposal } | { refused: string } | null> {
   const session = await signedIn();
   if (!session) return null;
   const { workspaceId, userId } = session;
+  const ticket = await decideTicket(session, id, approve);
+  if (ticket) return ticket;
   try {
     return await withTransaction(async (query) => {
       const proposal = await store.lockProposal(workspaceId, userId, id, query);

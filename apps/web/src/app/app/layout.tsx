@@ -129,7 +129,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           avatar: avatarEtag ? avatarPath(session.userId, avatarEtag) : null,
         }
       : null;
-  const mode = live ? agentMode() : "demo";
+  const mode = session ? agentMode(session.workspaceId) : "demo";
   const fixes = fixesOn();
   const suggestions = live ? LIVE_SUGGESTIONS : demoSuggestions;
   const places = choices.map(({ workspaceId, orgName, role }) => ({ workspaceId, orgName, role }));

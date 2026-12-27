@@ -137,11 +137,12 @@ export default function PrivacyPage() {
             <strong>Alerts:</strong> they go to the web address or Slack channel you enter, with what happened, the values,
             and a link. That can include the names of your services and servers.
           </li>
-          {/* As `/docs/explain` and `/docs/agent` say. It has to change on the day a model is connected. */}
+          {/* As `/docs/explain` and `/docs/agent` say. It has to change on the day a customer has a model. */}
           <li>
-            <strong>AI:</strong> Explain and the agent have no AI model connected in the hosted app, so they send no
-            customer data to one. Horus does, once an owner of your workspace says yes:{" "}
-            <a href="#horus">When you use Horus</a> says what.
+            <strong>AI:</strong> Explain and the agent have no AI model connected for customers in the hosted app, so they
+            send no customer data to one. Horus does, once an owner of your workspace says yes:{" "}
+            <a href="#horus">When you use Horus</a> says what. We try Explain and the agent with a model in our own workspace
+            only.
           </li>
           <li>
             <strong>Voice:</strong> if you talk to the agent, your browser turns your speech into words. Some browsers send

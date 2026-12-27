@@ -20,9 +20,21 @@ export interface ModelTool {
   input_schema: Record<string, unknown>;
 }
 
+/** What the provider counted for an answer, and which model gave it. Numbers only: nothing that was asked or said. */
+export interface ModelUse {
+  model: string;
+  /** Neither written to the provider's cache nor read from it. */
+  input: number;
+  cacheWrite: number;
+  cacheRead: number;
+  output: number;
+}
+
 export interface ModelReply {
   stopReason: string | null;
   content: ModelBlock[];
+  /** Absent when no model answered. */
+  used?: ModelUse;
 }
 
 export interface ModelRequest {

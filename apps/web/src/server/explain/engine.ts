@@ -1,5 +1,4 @@
 import "server-only";
-import { getExplain } from "./client";
 import type { ExplainEvent } from "./contract";
 import { buildPrompt, referenceIndex } from "./subject";
 import type { ExplainProvider, ExplainSubject } from "./types";
@@ -31,7 +30,7 @@ import { parseExplanation } from "./validate";
  */
 export async function* explainSubject(
   subject: ExplainSubject,
-  provider: ExplainProvider = getExplain(),
+  provider: ExplainProvider,
 ): AsyncGenerator<ExplainEvent> {
   const refusal = provider.unavailable();
   if (refusal) {

@@ -105,12 +105,13 @@ install nor the [Helm chart](/docs/self-hosting/helm-chart) has a monthly allowa
 call a model has to say so, and `anthropic` with no key refuses in the surface
 instead of quietly falling back to the fake. A fallback there would show
 somebody a restatement of their own trace as though a model had read it. The
-fake says so in its own answer. The hosted obstack runs Explain in fake mode
-today; no model is behind it.
+fake says so in its own answer. On the hosted obstack no model is connected for
+customers yet, and Explain answers them in fake mode.
 
 | variable | what it does |
 |---|---|
-| `OBSTACK_EXPLAIN_MODE` | `fake` (default) or `anthropic` |
+| `OBSTACK_EXPLAIN_MODE` | `fake` (default) or `anthropic`, for every workspace |
+| `OBSTACK_AI_WORKSPACES` | the ids of workspaces that get `anthropic` whatever the mode is, separated by commas |
 | `ANTHROPIC_API_KEY` | the cloud path: Anthropic's own endpoint and obstack's default model, Claude Opus 5.6 |
 | `OBSTACK_EXPLAIN_API_KEY` | the self-hosted path: any Anthropic-compatible endpoint |
 | `OBSTACK_EXPLAIN_BASE_URL` | that endpoint's base URL |
@@ -126,6 +127,22 @@ safety checks decline a request, it may be retried on another Claude model.
 
 The Helm chart carries the key as `web.explainApiKey`, resolved through the same
 Secret as every other credential — see [the chart](/docs/self-hosting/helm-chart#credentials-and-rotation).
+
+### A model for some workspaces only
+
+Leave `OBSTACK_EXPLAIN_MODE` out and list the workspaces:
+
+```bash
+OBSTACK_AI_WORKSPACES=ws_first,ws_second
+```
+
+Explain, incident analysis and [the agent](/docs/agent) then have the model in these
+workspaces. Every other workspace stays in fake mode, and nothing of theirs is sent. The key
+and the endpoint are the same for all. The **General** tab of Settings shows a workspace's id. An
+id with a typing mistake connects nobody.
+
+In `anthropic` mode every workspace has the model already, so the list changes nothing there.
+That is also so in the one-command install.
 
 ## The stream
 

@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { AgentModelError, type AgentModel, type ModelBlock } from "@/server/agent/model";
+import { AgentModelError, type AgentModel, type ModelBlock, type ModelUse } from "@/server/agent/model";
 import type { ExplainRefusal } from "./contract";
 import { ExplainFormatError, type ExplainProvider } from "./types";
 
@@ -9,9 +9,11 @@ import { ExplainFormatError, type ExplainProvider } from "./types";
  * D110 boundary, applied to Explain). D102 refused a multi-provider
  * abstraction, so there is one SDK here and one shape of configuration:
  *
- *  - cloud: `ANTHROPIC_API_KEY`, Anthropic's own endpoint, `DEFAULT_MODEL`.
- *  - self-hosted: `OBSTACK_EXPLAIN_API_KEY` + `OBSTACK_EXPLAIN_BASE_URL` +
- *    `OBSTACK_EXPLAIN_MODEL` — any Anthropic-compatible endpoint (PRD §6.7).
+ *  - Anthropic's own endpoint and `DEFAULT_MODEL`: a key and no base URL. The key is
+ *    `ANTHROPIC_API_KEY`, or `OBSTACK_EXPLAIN_API_KEY` where this module should have
+ *    one of its own (Horus uses the first one too).
+ *  - any Anthropic-compatible endpoint (PRD §6.7): `OBSTACK_EXPLAIN_API_KEY` +
+ *    `OBSTACK_EXPLAIN_BASE_URL` + `OBSTACK_EXPLAIN_MODEL`.
  *
  * `OBSTACK_EXPLAIN_MODEL` is REQUIRED once a base URL is set, and that is the
  * honesty rule rather than an ergonomic gap: `DEFAULT_MODEL` is an Anthropic
@@ -42,16 +44,41 @@ const MAX_TOKENS = 16_000;
 const GATEWAY_MAX_TOKENS = 1500;
 
 /**
+ * The Claude models that take an effort and adaptive thinking: all whose version
+ * begins with 5. Older ones refuse the first or both, and one that is not known
+ * here gets the plain request, which every model takes.
+ */
+const TAKES_EFFORT = /^claude-(?:opus|sonnet|haiku|fable|mythos)-5(?:-|$)/;
+
+/**
  * What only Anthropic's own endpoint takes. `fallbacks` has the server retry on
  * another Claude model when a safety check declines the request, and does
- * nothing on a model that has no such retry. Effort is named for the default
- * model alone, because older ones reject the field.
+ * nothing on a model that has no such retry. Effort is named because its
+ * default is not the same on every model.
  */
 const onAnthropic = (model: string) => ({
-  betas: ["server-side-fallback-2026-07-01" as const],
+  betas: ["server-side-fallback-2026-07-01"],
   fallbacks: "default" as const,
-  ...(model === DEFAULT_MODEL ? { output_config: { effort: "medium" as const } } : {}),
+  ...(TAKES_EFFORT.test(model) ? { output_config: { effort: "medium" as const } } : {}),
 });
+
+/**
+ * What the agent asks for on top, because it hands a conversation back. The model
+ * signs its thinking together with the instructions, the tools and all that was
+ * said before, and a release can change the first two. Then the API refuses the
+ * conversation, unless it is told to leave that thinking out and go on. The SDK
+ * has no type for the field yet.
+ */
+const forConversations = (model: string) => {
+  const common = onAnthropic(model);
+  return TAKES_EFFORT.test(model)
+    ? {
+        ...common,
+        betas: [...common.betas, "thinking-binding-controls-2026-08-01"],
+        thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } } as Anthropic.Beta.BetaThinkingConfigAdaptive,
+      }
+    : common;
+};
 
 /**
  * A person is waiting on this. The SDK's default is ten minutes, which is a
@@ -141,8 +168,8 @@ const agentConfig = () => readConfig(process.env.OBSTACK_AGENT_MODEL);
  * It holds the same key and endpoint as Explain, because they are one
  * deployment's one arrangement with one provider.
  *
- * Automatic caching, tool input streaming and `onAnthropic`'s fields are left
- * off a self-hosted endpoint.
+ * Automatic caching, tool input streaming and `forConversations`' fields are
+ * left off a self-hosted endpoint.
  */
 export function createAnthropicAgent(): AgentModel {
   return {
@@ -167,7 +194,7 @@ export function createAnthropicAgent(): AgentModel {
                 tools: tools.map((tool) => ({ ...tool, eager_input_streaming: true })) as Anthropic.Beta.BetaTool[],
                 messages: messages as unknown as Anthropic.Beta.BetaMessageParam[],
                 cache_control: { type: "ephemeral" },
-                ...onAnthropic(config.model),
+                ...forConversations(config.model),
               },
               { signal },
             );
@@ -175,12 +202,33 @@ export function createAnthropicAgent(): AgentModel {
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield event.delta.text;
         }
         const message = await stream.finalMessage();
-        return { stopReason: message.stop_reason, content: message.content as unknown as ModelBlock[] };
+        return { stopReason: message.stop_reason, content: message.content as unknown as ModelBlock[], used: countsOf(message) };
       } catch (error) {
         if (signal.aborted) throw error;
         throw new AgentModelError(describeFailure(error));
       }
     },
+  };
+}
+
+/** The four counts of one attempt. An endpoint of somebody's own may leave some out, or write anything. */
+interface Counts {
+  input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+/** When a safety check declined and another model answered, `usage` has the answer alone and `iterations` every attempt. */
+function countsOf({ model, usage }: { model?: string; usage?: Counts & { iterations?: Counts[] | null } }): ModelUse {
+  const attempts = usage?.iterations?.length ? usage.iterations : [usage ?? {}];
+  const sum = (field: keyof Counts) => attempts.reduce((total, { [field]: count }) => total + (typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0), 0);
+  return {
+    model: String(model ?? ""),
+    input: sum("input_tokens"),
+    cacheWrite: sum("cache_creation_input_tokens"),
+    cacheRead: sum("cache_read_input_tokens"),
+    output: sum("output_tokens"),
   };
 }
 

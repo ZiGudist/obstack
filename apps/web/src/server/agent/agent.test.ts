@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, test } from "node:test";
 import { clip, tracePanel } from "@/lib/agent-panels";
 import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type AgentPanel, type AgentProposalInput } from "@/lib/agent-types";
 import type { Span, Trace } from "@/lib/types";
 import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
-import type { McpContext } from "@/server/mcp/context";
+import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
 import { fakeAgent, SCRIPTED_NOTICE } from "./fake";
-import type { AgentModel, ModelBlock, ModelRequest } from "./model";
-import { getAgentModel } from "./provider";
+import type { AgentModel, ModelReply, ModelRequest } from "./model";
+import { agentMode, getAgentModel, workspacesWithAgent } from "./provider";
 import { runTurn, type TurnRecord } from "./run";
 import { alertQuestion } from "./prompt";
 import { findingOf } from "./store";
-import { AGENT_TOOLS, describeStep, forModel, runTool } from "./tools";
+import { AGENT_TOOLS, describeStep, forModel, runTool, type AgentContext } from "./tools";
 
 const TRACE_ID = "3a55f0efeeb800e757fd61001b7cff2e";
 const SECRET = "the customer's own words";
@@ -42,10 +44,15 @@ const ctx = {
     searchLogs: async () => ({ logs: [], truncated: false, namespaces: [], services: [], pods: [], servers: { hosts: [], namespaces: [], services: [], pods: [] }, nowMs: 0 }),
   },
   query: async () => [],
-} as unknown as McpContext;
+  tickets: {
+    place: async () => Promise.reject(new SaidNo("not connected")),
+    search: async () => Promise.reject(new SaidNo("not connected")),
+    open: async () => Promise.reject(new SaidNo("not connected")),
+  },
+} as unknown as AgentContext;
 
 /** A model that answers from a list, and remembers what it was asked. */
-function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): AgentModel & { asked: ModelRequest[] } {
+function scripted(...replies: ModelReply[]): AgentModel & { asked: ModelRequest[] } {
   const asked: ModelRequest[] = [];
   return {
     mode: "fake", asked, available: () => true,
@@ -60,11 +67,11 @@ function scripted(...replies: { stopReason: string; content: ModelBlock[] }[]): 
 const say = (text: string, stopReason = "end_turn") => ({ stopReason, content: [{ type: "text", text }] });
 const use = (name: string, input: unknown, id = `t_${name}`) => ({ stopReason: "tool_use", content: [{ type: "thinking", thinking: "", signature: "sig" }, { type: "tool_use", id, name, input }] });
 
-async function run(model: AgentModel, question = "why?", signal = new AbortController().signal) {
+async function run(model: AgentModel, question = "why?", signal = new AbortController().signal, at = ctx) {
   const events: AgentEvent[] = [];
   const proposed: AgentProposalInput[] = [];
   const turn = runTurn({
-    model, ctx, history: [], question, backed: [], signal,
+    model, ctx: at, history: [], question, backed: [], signal,
     propose: async (input) => (proposed.push(input), { ...input, id: "prp_1", status: "pending", resultId: null }),
   });
   for (;;) {
@@ -79,6 +86,64 @@ test("an answer keeps links to what was read and loses every other one", async (
   const { record } = await run(model);
   assert.equal(record.outcome, "answered");
   assert.equal(record.answer, `See [it](/app/traces/${TRACE_ID}), this and that.`);
+});
+
+const TEAM = { id: "team-1", key: "ENG", name: "Engineering" };
+const ticket = (n: number, over: Partial<Ticket> = {}): Ticket => ({
+  identifier: `ENG-${n}`, title: `Checkout fails ${n}`, url: `https://linear.app/demo/issue/ENG-${n}/checkout-fails`, state: { name: "In Review", type: "started" },
+  createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-20T09:30:00.000Z", closedAt: null, ...over,
+});
+const withTickets = (over: Partial<AgentContext["tickets"]>): AgentContext => ({ ...ctx, tickets: { ...ctx.tickets, ...over } });
+
+test("a ticket that was read is a row with its link, and an answer keeps that address and no other one", async () => {
+  const asked: unknown[] = [];
+  const at = withTickets({ search: async (...args) => (asked.push(args), { team: TEAM, tickets: [ticket(12), ticket(13, { url: null })] }) });
+  const { text, panel, refused } = await runTool("search_linear_tickets", { query: " checkout fails " }, at);
+  assert.deepEqual([asked, refused], [[["checkout fails", 10]], false]);
+  assert.deepEqual(JSON.parse(text).tickets[0], {
+    ticket: "ENG-12", status: "In Review", statusType: "started", title: "Checkout fails 12", url: ticket(12).url, createdAt: ticket(12).createdAt, updatedAt: ticket(12).updatedAt, closedAt: null,
+  });
+  assert.deepEqual(panel?.kind === "table" && [panel.title, panel.href, panel.columns, panel.rows], [
+    "Tickets in Linear, Engineering", null, ["Ticket", "Title", "Status", "Updated, UTC"],
+    [{ cells: ["ENG-12", "Checkout fails 12", "In Review", "2026-12-20 09:30"], href: ticket(12).url }, { cells: ["ENG-13", "Checkout fails 13", "In Review", "2026-12-20 09:30"] }],
+  ]);
+
+  const links = (href: string) => `[t](${href})`;
+  const others = ["https://linear.app/demo/issue/ENG-99", `${ticket(12).url}?x=1`, "https://linear.app.evil.example/demo/issue/ENG-12/checkout-fails", "https://evil.example/x"];
+  const { record } = await run(scripted(use("search_linear_tickets", { query: "x" }), say([ticket(12).url!, ...others].map(links).join(" "))), "is there one?", undefined, at);
+  assert.equal(record.answer, `${links(ticket(12).url!)} t t t t`);
+});
+
+test("a ticket is opened with its description, and what stands in the way is a sentence for the model", async () => {
+  const opened = async (identifier: string) => ({ team: TEAM, ticket: identifier === "ENG-12" ? { ...ticket(12), description: "d".repeat(20_000) } : null });
+  const at = withTickets({ open: opened });
+  const { text, panel } = await runTool("get_linear_ticket", { ticket: "eng-12" }, at);
+  assert.equal(JSON.parse(text).description.length, 8_001);
+  assert.equal(panel?.kind === "table" && panel.rows[0].href, ticket(12).url);
+  assert.deepEqual(await runTool("get_linear_ticket", { ticket: "DES-1" }, at), { text: "Not found: the team Engineering has no ticket DES-1, and obstack reads that team alone.", refused: true });
+  assert.equal((await runTool("get_linear_ticket", { ticket: "https://linear.app/x" }, at)).refused, true);
+  const no = withTickets({ search: async () => Promise.reject(new SaidNo("No team yet. See [Horus](/app/horus).")) });
+  assert.deepEqual(await runTool("search_linear_tickets", { query: "x" }, no), { text: "No team yet. See [Horus](/app/horus).", refused: true });
+  assert.equal(checkLinks("[Horus](/app/horus)", new Set()), "[Horus](/app/horus)");
+});
+
+test("a suggested ticket links to what this conversation read, and without a team in Linear there is none", async () => {
+  process.env.BETTER_AUTH_URL = "https://obstack.example.test";
+  const input = { title: "Checkout fails", description: `Since Monday: [a run](/app/traces/${TRACE_ID}), [another](/app/traces/${"0".repeat(32)}).` };
+  const { proposed, events } = await run(scripted(use("query_traces", {}, "a"), use("propose_linear_ticket", input), say("I suggested a ticket.")), "make a ticket", undefined, withTickets({ place: async () => TEAM }));
+  assert.deepEqual(proposed, [
+    { kind: "linear_ticket", team: TEAM, app: "https://obstack.example.test", input: { title: "Checkout fails", description: `Since Monday: [a run](https://obstack.example.test/app/traces/${TRACE_ID}), another.` } },
+  ]);
+  assert.equal(events.filter((event) => event.type === "proposal").length, 1);
+
+  assert.deepEqual(await runTool("propose_linear_ticket", input, ctx), { text: "not connected", refused: true });
+  assert.equal((await runTool("propose_linear_ticket", { title: "\u200b", description: "d" }, withTickets({ place: async () => TEAM }))).refused, true);
+});
+
+test("nothing behind an API key knows Linear", () => {
+  assert.deepEqual(Object.keys(TOOL_DEFINITIONS).filter((name) => /linear|ticket/.test(name)), []);
+  const folder = path.join(import.meta.dirname, "../mcp");
+  for (const file of readdirSync(folder)) if (!file.endsWith(".test.ts")) assert.doesNotMatch(readFileSync(path.join(folder, file), "utf8"), /linear/i, file);
 });
 
 test("links inside code are code, and named pages need no evidence", () => {
@@ -132,7 +197,7 @@ test("a proposal that could not be approved is refused while the model can still
 
 test("a proposed alert rule keeps its filters and what it does when the data stops", async () => {
   const channel = { id: "chn_1", name: "ops", kind: "webhook", target: "https://example.test/x", enabled: true, created_at: new Date(0) };
-  const withChannel = { ...ctx, query: async () => [channel] } as unknown as McpContext;
+  const withChannel = { ...ctx, query: async () => [channel] } as unknown as AgentContext;
   const shared = { window: "5m", op: ">", threshold: 100 };
   for (const condition of [
     { source: "metric", metric: "worker.queue.depth", type: "gauge", agg: "max", ...shared, filters: { queue: "tickets" }, onNoData: "alert" },
@@ -164,7 +229,7 @@ test("an objective whose traces stopped is not just healthy, for the model or on
     channel_name: null, enabled: true, status: "healthy", current_pct: 100, budget_burned_pct: 0, good_count: "10", total_count: "10",
     evaluated_at: new Date(ctx.nowMs), last_transition_at: null, on_schedule: true,
   };
-  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as McpContext;
+  const quiet = { ...ctx, query: async () => [objective], ch: { queryRows: async () => [] } } as unknown as AgentContext;
   const { text, panel } = await runTool("get_slo_status", {}, quiet);
   const note = "No traces for more than 24 hours. The status is from before that.";
   assert.match(text, new RegExp(`"note":"${note}"`));
@@ -182,7 +247,7 @@ test("the model and the page read the same servers and cluster, and what is not 
   // 210 on one server, of which the page lists 50.
   const docker = Array.from({ length: 210 }, (_, i) => ({ host: "web-1", container: `app-${i}`, last_seen_iso: now, minutes: 60 }));
   const uses = docker.flatMap(({ host, container }, i) => [["container.memory.usage.total", (i + 1) * 2 ** 20], ["container.memory.usage.limit", i === 209 ? 2 ** 30 : 2 ** 34], ["container.cpu.utilization", 150]].map(([name, value]) => ({ name, value, attributes: { "host.name": host, "container.name": container }, last_seen_iso: now })));
-  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods, ...uses] : sql.includes("k8s.node.name") ? reported : sql.includes("min_minutes") ? docker : []) } } as unknown as McpContext;
+  const store = { ...ctx, ch: { queryRows: async (sql: string) => (sql.includes("argMaxMerge(gauge_last)") ? [...fresh, ...pods, ...uses] : sql.includes("k8s.node.name") ? reported : sql.includes("min_minutes") ? docker : []) } } as unknown as AgentContext;
 
   const { structuredContent } = await TOOL_DEFINITIONS.get_infrastructure.handler({}, store);
   const seen = structuredContent as unknown as InfraSnapshot & { notListed: Record<string, number>; containers: { server: string; name: string }[] };
@@ -214,7 +279,7 @@ test("restarts that took too long to count are named, not left to be read as non
     if (sql.includes("k8s.node.name")) return [{ host: "web-1", node: "", last_seen_iso: now }];
     return sql.includes("min_minutes") ? [{ host: "web-1", container: "db", last_seen_iso: now, minutes: 60 }] : [];
   };
-  const { text, panel, refused } = await runTool("get_infrastructure", {}, { ...ctx, ch: { queryRows: answer } } as unknown as McpContext);
+  const { text, panel, refused } = await runTool("get_infrastructure", {}, { ...ctx, ch: { queryRows: answer } } as unknown as AgentContext);
   assert.equal(refused, false);
   assert.match(text, /"notRead":\["restarts: counting them for all containers took too long, so every null there is unknown, not zero\./);
   const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
@@ -238,14 +303,14 @@ test("asked about one server, the agent reads its day and shows it with a way to
   };
   const queryRows = async (sql: string, { names }: { names: string[] }) =>
     sql.includes("AS last_seen_s") ? [{ last_seen_s: lastS }] : names.includes(idle.name) ? [idle] : [];
-  const { text, panel, refused } = await runTool("get_infrastructure", { server: "rack/2" }, { ...ctx, ch: { queryRows } } as unknown as McpContext);
+  const { text, panel, refused } = await runTool("get_infrastructure", { server: "rack/2" }, { ...ctx, ch: { queryRows } } as unknown as AgentContext);
   assert.equal(refused, false);
   assert.match(text, /"processorUsed":\{"now":0\.6,"lowest":0\.1,"lowestAt":"[^"]+","highest":0\.95,/);
   const drawn = panel as Extract<AgentPanel, { kind: "table" }>;
   assert.deepEqual([drawn.title, drawn.href], ["rack/2, the last 24 hours", "/app/infra/servers/rack%2F2"]);
   assert.deepEqual(drawn.rows.map((row) => row.cells.slice(0, 4)), [["processor", "60%", "10%", "95%"]]);
 
-  const unknown = await runTool("get_infrastructure", { server: "nobody" }, { ...ctx, ch: { queryRows: async () => [] } } as unknown as McpContext);
+  const unknown = await runTool("get_infrastructure", { server: "nobody" }, { ...ctx, ch: { queryRows: async () => [] } } as unknown as AgentContext);
   assert.deepEqual([unknown.refused, unknown.panel], [true, undefined]);
   assert.match(unknown.text, /no server reports under this name in your workspace/);
 });
@@ -259,7 +324,7 @@ test("what an alert says reaches the model without a claim that it was measured"
 
 test("the agent has no tool that changes anything or shows a credential", async () => {
   const names = AGENT_TOOLS.map((tool) => tool.name);
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 20);
   assert.ok(!names.includes("issue_ingest_key"));
   const model = scripted(use("issue_ingest_key", { name: "x" }), say("ok"));
   await run(model);
@@ -348,19 +413,43 @@ afterEach(() => {
 test("without a model there is no agent, in Explain's fake mode too, and the script needs its own switch", async () => {
   delete process.env.OBSTACK_AGENT_SCRIPTED;
   delete process.env.OBSTACK_EXPLAIN_MODE;
-  assert.equal(getAgentModel().available(), false);
+  assert.equal(getAgentModel("ws_1").available(), false);
   process.env.OBSTACK_EXPLAIN_MODE = "fake";
-  assert.equal(getAgentModel().available(), false, "hosted obstack runs in fake mode, and its customers must not get scripted findings");
+  assert.equal(getAgentModel("ws_1").available(), false, "hosted obstack runs in fake mode, and its customers must not get scripted findings");
   process.env.OBSTACK_AGENT_SCRIPTED = "1";
-  assert.equal(getAgentModel(), fakeAgent);
+  assert.equal(getAgentModel("ws_1"), fakeAgent);
   delete process.env.OBSTACK_AGENT_SCRIPTED;
   process.env.OBSTACK_EXPLAIN_MODE = "anthropic";
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.OBSTACK_EXPLAIN_API_KEY;
-  assert.equal(getAgentModel().available(), false, "a missing key is never answered by the script");
+  assert.equal(getAgentModel("ws_1").available(), false, "a missing key is never answered by the script");
   process.env.OBSTACK_FIX_API_KEY = "test-value";
-  assert.equal(getAgentModel().available(), false, "the key of Horus is for Horus alone");
+  assert.equal(getAgentModel("ws_1").available(), false, "the key of Horus is for Horus alone");
   delete process.env.OBSTACK_FIX_API_KEY;
+});
+
+test("one workspace has an agent, and every other one stays without", () => {
+  for (const name of ["OBSTACK_AGENT_SCRIPTED", "OBSTACK_EXPLAIN_MODE", "ANTHROPIC_API_KEY", "OBSTACK_EXPLAIN_BASE_URL"]) delete process.env[name];
+  Object.assign(process.env, { OBSTACK_AI_WORKSPACES: "ws_10, ws_2", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  const modes = () => ["ws_1", "ws_2", "ws_10"].map((id) => agentMode(id));
+  assert.deepEqual(modes(), ["none", "ready", "ready"]);
+  assert.deepEqual(workspacesWithAgent(), ["ws_10", "ws_2"], "alerts are looked into for these alone");
+
+  delete process.env.OBSTACK_EXPLAIN_API_KEY;
+  assert.deepEqual(modes(), ["none", "none", "none"]);
+  assert.deepEqual(workspacesWithAgent(), []);
+  process.env.OBSTACK_AGENT_SCRIPTED = "1";
+  assert.deepEqual(modes(), ["scripted", "scripted", "scripted"], "the script still wins, for everybody");
+  assert.equal(workspacesWithAgent(), null);
+  delete process.env.OBSTACK_AGENT_SCRIPTED;
+
+  Object.assign(process.env, { OBSTACK_EXPLAIN_MODE: "anthropic", OBSTACK_EXPLAIN_API_KEY: "test-value" });
+  assert.deepEqual(modes(), ["ready", "ready", "ready"]);
+  assert.equal(workspacesWithAgent(), null);
+  delete process.env.OBSTACK_AI_WORKSPACES;
+  delete process.env.OBSTACK_EXPLAIN_MODE;
+  assert.deepEqual(modes(), ["none", "none", "none"], "a key alone connects nobody");
+  assert.deepEqual(workspacesWithAgent(), []);
 });
 
 test("a scripted answer says no AI model wrote it", async () => {
@@ -372,8 +461,26 @@ test("a scripted answer says no AI model wrote it", async () => {
   assert.doesNotMatch(record.answer, /0{32}/);
 });
 
+test("the scripted agent looks for a ticket, suggests one that is not there, and names one that is", async () => {
+  process.env.BETTER_AUTH_URL = "https://obstack.example.test";
+  const made: Ticket[] = [];
+  const at = withTickets({ place: async () => TEAM, search: async () => ({ team: TEAM, tickets: made }), open: async () => ({ team: TEAM, ticket: made[0] ? { ...made[0], description: "Since Monday." } : null }) });
+  const ask = (question: string) => run(fakeAgent, `The time is 2026-12-27T10:00:00.000Z.\n\n${question}`, undefined, at);
+  assert.match((await ask("Is there a ticket for the checkout?")).record.answer, /No ticket of the team Engineering/);
+  const { proposed, record } = await ask("Make a ticket for: checkout fails 12");
+  assert.equal(proposed[0]?.kind === "linear_ticket" && proposed[0].input.title, "Checkout fails 12");
+  assert.match(JSON.stringify(proposed), new RegExp(`/app/traces/${TRACE_ID}`));
+  assert.match(record.answer, /I suggested a ticket/);
+  made.push(ticket(12));
+  const again = await ask("Make a ticket for: checkout fails 12");
+  assert.equal(again.proposed.length, 0);
+  assert.ok(again.record.answer.includes(`[ENG-12](${ticket(12).url})`));
+  assert.match((await ask("What does ENG-12 say?")).record.answer, /Since Monday\./);
+  assert.match((await run(fakeAgent, "Make a ticket for: x", undefined, ctx)).record.answer, /not connected/);
+});
+
 /** Answers like the Messages API and keeps the request. */
-function stubApi(status = 200) {
+function stubApi(status = 200, usage: Record<string, unknown> = {}) {
   const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const events = [
     { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
@@ -383,7 +490,7 @@ function stubApi(status = 200) {
     { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu", name: "get_trace", input: {} } },
     { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: `{"id":"${TRACE_ID}"}` } },
     { type: "content_block_stop", index: 1 },
-    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5, ...usage } },
     { type: "message_stop" },
   ];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -420,8 +527,30 @@ test("Anthropic gets Opus 5.6 with caching and the refusal retry, and its reply 
   assert.match(headers.get("anthropic-beta") ?? "", /server-side-fallback-2026-07-01/);
   assert.deepEqual(body.cache_control, { type: "ephemeral" });
   assert.deepEqual(body.output_config, { effort: "medium" });
+  assert.deepEqual(body.thinking, { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+  assert.match(headers.get("anthropic-beta") ?? "", /thinking-binding-controls-2026-08-01/, "the API refuses the field without it");
   assert.ok((body.tools as { eager_input_streaming?: boolean }[]).every((tool) => tool.eager_input_streaming === true));
-  for (const banned of ["thinking", "temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
+  for (const banned of ["temperature", "tool_choice"]) assert.ok(!(banned in body), banned);
+});
+
+test("what an answer used is what the provider counted, over every attempt, and a strange count is none", async () => {
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "test-value";
+  stubApi(200, { input_tokens: 40, cache_creation_input_tokens: 300, cache_read_input_tokens: 2000 });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 40, cacheWrite: 300, cacheRead: 2000, output: 5 });
+  const attempt = { input_tokens: 10, cache_creation_input_tokens: 1, cache_read_input_tokens: 2, output_tokens: 3 };
+  stubApi(200, { input_tokens: 10, iterations: [{ type: "message", ...attempt }, { type: "fallback_message", ...attempt, output_tokens: 7 }] });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 20, cacheWrite: 2, cacheRead: 4, output: 10 });
+  stubApi(200, { input_tokens: "many", cache_read_input_tokens: -1, output_tokens: 1.5 });
+  assert.deepEqual((await drain(createAnthropicAgent())).reply.used, { model: "x", input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
+});
+
+test("a turn adds up its rounds, and keeps them when the last one fails", async () => {
+  const used = (model: string, n: number) => ({ used: { model, input: n, cacheWrite: 10 * n, cacheRead: 100 * n, output: 1000 * n } });
+  const both = used("m2", 3);
+  assert.deepEqual((await run(scripted({ ...use("query_traces", {}), ...used("m1", 1) }, { ...say("done"), ...used("m2", 2) }))).record.used, both.used);
+  assert.deepEqual((await run(scripted({ ...use("query_traces", {}), ...used("m1", 1) }, { ...say("half", "max_tokens"), ...used("m2", 2) }))).record.used, both.used);
+  assert.equal((await run(scripted(say("done")))).record.used, undefined);
 });
 
 test("a self-hosted endpoint gets its own model and none of Anthropic's extras", async () => {
@@ -430,7 +559,27 @@ test("a self-hosted endpoint gets its own model and none of Anthropic's extras",
   await drain(createAnthropicAgent());
   assert.match(requests[0].url, /^http:\/\/gateway\.test\//);
   assert.equal(requests[0].body.model, "their-model");
-  for (const extra of ["fallbacks", "cache_control", "output_config", "betas"]) assert.ok(!(extra in requests[0].body), extra);
+  for (const extra of ["fallbacks", "cache_control", "output_config", "betas", "thinking"]) assert.ok(!(extra in requests[0].body), extra);
+  assert.equal(requests[0].headers.get("anthropic-beta"), null);
+});
+
+test("another Claude model gets what it takes: all of it from version 5 on, and the plain request before that", async () => {
+  delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+  process.env.ANTHROPIC_API_KEY = "test-value";
+  const sent = async (model: string) => {
+    process.env.OBSTACK_AGENT_MODEL = model;
+    const requests = stubApi();
+    await drain(createAnthropicAgent());
+    const [{ body, headers }] = requests;
+    assert.equal(body.model, model);
+    return ["thinking" in body, "output_config" in body, (headers.get("anthropic-beta") ?? "").includes("thinking-binding-controls")];
+  };
+  try {
+    for (const model of ["claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5"]) assert.deepEqual(await sent(model), [true, true, true], model);
+    for (const model of ["claude-haiku-4-5", "claude-3-5-sonnet-latest", "claude-opus-50", "claude-sonnet-4-5-20250929"]) assert.deepEqual(await sent(model), [false, false, false], model);
+  } finally {
+    delete process.env.OBSTACK_AGENT_MODEL;
+  }
 });
 
 test("a rejected key is said in one sentence that shows no key", async (t) => {

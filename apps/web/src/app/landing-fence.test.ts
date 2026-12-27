@@ -185,7 +185,7 @@ test("(a) the pricing page and the docs page say the same numbers as the plans s
   // long as its own page does. When that sentence goes, so do these.
   const docs = read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"));
   const explain = read(path.join(WEB, "src/content/docs/explain/index.mdx"));
-  assert.match(explain, /The hosted obstack runs Explain in fake mode\s+today/);
+  assert.match(explain, /On the hosted obstack no model is connected for\s+customers yet/);
   for (const list of [docs, words.replaceAll("&apos;", "'")]) assert.match(list, /isn't connected to\s+an AI model yet/);
 
   const row = (label: string) => {

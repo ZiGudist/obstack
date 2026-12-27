@@ -75,6 +75,19 @@ test("a conversation is read by the person who started it and nobody else", { sk
   }),
 );
 
+test("a turn keeps what it used, no page gets it, and a count that no column holds loses no answer", { skip }, () =>
+  withTwoWorkspaces(async (a) => {
+    const { threadId, turnId } = await ask(a, "ann");
+    await store.finishTurn(a, turnId, record({ used: { model: "a-model", input: 40, cacheWrite: 300, cacheRead: 2 ** 40, output: 0 } }), queryRows);
+    const kept = async (id: string) => (await queryRows(`SELECT model, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens FROM agent_turns WHERE id = $1`, [id]))[0];
+    assert.deepEqual(await kept(turnId), { model: "a-model", input_tokens: 40, cache_write_tokens: 300, cache_read_tokens: 2 ** 31 - 1, output_tokens: 0 });
+    assert.doesNotMatch(JSON.stringify(await store.loadThread(a, "ann", threadId, queryRows)), /a-model|token/);
+    const none = await ask(a, "ann");
+    await store.finishTurn(a, none.turnId, record(), queryRows);
+    assert.deepEqual(await kept(none.turnId), { model: null, input_tokens: null, cache_write_tokens: null, cache_read_tokens: null, output_tokens: null });
+  }),
+);
+
 test("an investigation is read by the whole workspace and by no other", { skip }, () =>
   withTwoWorkspaces(async (a, b) => {
     await alert(a);
@@ -93,6 +106,18 @@ test("an alert is investigated once, however many ask at the same moment", { ski
     await alert(a);
     const claims = await Promise.all(Array.from({ length: 6 }, () => claim(a)));
     assert.equal(claims.filter(Boolean).length, 1);
+  }),
+);
+
+test("the search for waiting alerts stays with the workspaces that have a model", { skip }, () =>
+  withTwoWorkspaces(async (a, b) => {
+    await alert(a);
+    await alert(b);
+    // One place, and the other workspace's alert is newer: it must not take the place of the listed one.
+    assert.deepEqual(await store.workspacesWithAlerts(1, [a], queryRows), [a]);
+    assert.deepEqual(await store.workspacesWithAlerts(1_000, [], queryRows), []);
+    const everybody = await store.workspacesWithAlerts(1_000, null, queryRows);
+    assert.ok(everybody.includes(a) && everybody.includes(b));
   }),
 );
 

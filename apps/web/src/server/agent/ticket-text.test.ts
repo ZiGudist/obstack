@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MAX_TITLE } from "@/lib/linear-text";
+import { ticketDraft } from "./ticket-text";
+
+const APP = "https://obstack.example.test";
+const TRACE = "/app/traces/4bf92f3577b34da6a3ce929d0e0e4736";
+const TICKET = "https://linear.app/demo/issue/ENG-12/checkout-fails";
+const BACKED = new Set([TRACE, "/app/issues/ab12?range=24h", TICKET, "https://evil.example/backed"]);
+const draft = (description: string, app: string | null = APP) => ticketDraft({ title: "t", description }, BACKED, app).description;
+
+test("links to what was read get the whole address, and every other one becomes words", () => {
+  assert.equal(draft(`See [the run](${TRACE}), [alerts](/app/alerts?x=1) and [ENG-12](${TICKET}).`), `See [the run](${APP}${TRACE}), [alerts](${APP}/app/alerts?x=1) and [ENG-12](${TICKET}).`);
+  assert.equal(draft(`[the run](${APP}${TRACE})`), `[the run](${APP}${TRACE})`, "the model may have written the whole address itself");
+  assert.equal(draft(`[a](/app/traces/${"0".repeat(32)}), [b](https://evil.example/x), [c](https://evil.example/backed), [d](${APP}.evil.example/app/alerts)`), "a, b, c, d");
+  assert.equal(draft(`[the run](${TRACE}) and [ENG-12](${TICKET})`, null), `the run and [ENG-12](${TICKET})`);
+});
+
+test("a page that stands alone becomes a link too, when it was read", () => {
+  const link = `[${TRACE}](${APP}${TRACE})`;
+  assert.equal(draft(`Latest: ${TRACE}. First: ${TRACE}`), `Latest: ${link}. First: ${link}`);
+  assert.equal(draft(draft(`Latest: ${TRACE}.`)), `Latest: ${link}.`, "a second pass changes nothing");
+  const words = `at /app/mailer/smtp.py:88, /app/traces/${"0".repeat(32)}, /srv${TRACE} and ${TRACE}/x`;
+  assert.equal(draft(words), words);
+  assert.equal(draft(`\`${TRACE}\``), `\`${TRACE}\``, "code is left as it is");
+  assert.equal(draft(TRACE, null), TRACE);
+});
+
+test("what only Linear would read as a link is taken apart", () => {
+  const evil = "https://evil.example/x";
+  const live = [
+    `go to ${evil}`, `<${evil}>`, `[a](<${evil}>)`, `[a](${evil} "title")`, `[a\nb](${evil})`, `[a [b]](${evil})`, `[a][r]\n\n[r]: ${evil}`, `![a](${evil})`, `[[a](${TRACE})](${evil})`, `www.evil.example`,
+    `\\\`[a](${evil})\\\``, `text \`\`\`[a](${evil})`, `text \`\`\`\n[a](${evil})\n\`\`\``,
+  ];
+  for (const text of live) {
+    const sent = draft(text);
+    // What is left once Linear has taken away its code: blocks on lines of their own first, then what stands between backticks.
+    const read = sent.replace(/^```\w*\n[\s\S]*?\n```$/gm, "").replace(/`[^`\n]+`/g, "").replaceAll(`(${APP}${TRACE})`, "");
+    assert.doesNotMatch(read, /evil|\]\(|\]:|!\[/, `${text}\n->\n${sent}`);
+    assert.match(sent, text.includes("[") && !text.includes("[r]") ? /a/ : /evil/, "the words stay");
+  }
+  assert.equal(draft("before\n```js\nf[0](y)\n```\nafter"), "before\n```js\nf[0](y)\n```\nafter", "code is left as it is");
+});
+
+test("secrets and what nobody sees are gone, also from a secret with a link in it, and a second pass changes nothing", () => {
+  const key = `sk-ant-api03-${"Ab1".repeat(20)}`;
+  const nasty = `The key ${key} and sk-[ant-api03-${"Ab1".repeat(6)}](https://evil.example)${"Ab1".repeat(14)} were\u200b in [the run](${TRACE}).`;
+  const once = draft(nasty);
+  assert.doesNotMatch(once, /Ab1Ab1|\u200b|evil/);
+  assert.ok(once.includes(`[the run](${APP}${TRACE})`), once);
+  assert.equal(draft(once), once);
+});
+
+test("a title is one line, masked, and at most what Linear shows of one", () => {
+  const { title } = ticketDraft({ title: `Fehler\nim  Büro ${"ü".repeat(190)}`, description: "d" }, BACKED, APP);
+  assert.ok(title.startsWith("Fehler im Büro üü") && title.endsWith("…"));
+  assert.ok(Buffer.byteLength(title) <= MAX_TITLE);
+  assert.doesNotMatch(ticketDraft({ title: `password=${"Zx9".repeat(8)}`, description: "d" }, BACKED, APP).title, /Zx9/);
+});

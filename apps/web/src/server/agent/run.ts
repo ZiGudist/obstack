@@ -1,9 +1,8 @@
 import "server-only";
 import { checkLinks, panelLinks, type AgentEvent, type AgentPanel, type AgentProposal, type AgentProposalInput, type AgentStep } from "@/lib/agent-types";
-import type { McpContext } from "@/server/mcp/context";
-import { AgentModelError, type AgentModel, type ModelBlock, type ModelMessage, type ModelReply } from "./model";
+import { AgentModelError, type AgentModel, type ModelBlock, type ModelMessage, type ModelReply, type ModelUse } from "./model";
 import { AGENT_SYSTEM } from "./prompt";
-import { AGENT_TOOLS, describeStep, runTool, type ToolOutcome } from "./tools";
+import { AGENT_TOOLS, describeStep, runTool, type AgentContext, type ToolOutcome } from "./tools";
 
 /** Rounds of reading in one turn. Each is one model call. */
 const MAX_ROUNDS = 12;
@@ -11,7 +10,7 @@ const TURN_MS = 240_000;
 
 export interface TurnInput {
   model: AgentModel;
-  ctx: McpContext;
+  ctx: AgentContext;
   /** Every message of the answered turns before this one, unchanged. */
   history: ModelMessage[];
   question: string;
@@ -31,6 +30,8 @@ export interface TurnRecord {
   panels: AgentPanel[];
   /** The messages this turn added. Empty unless it was answered. */
   transcript: ModelMessage[];
+  /** All its rounds together, also when the last one failed. Absent when no model answered. */
+  used?: ModelUse;
 }
 
 /**
@@ -60,6 +61,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
         yield { type: "delta", text: next.value };
       }
       added.push({ role: "assistant", content: reply.content });
+      record.used = together(record.used, reply.used);
 
       if (reply.stopReason !== "tool_use") {
         const answered = reply.stopReason === "end_turn" && written.trim() !== "";
@@ -80,7 +82,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
       record.steps.push(...steps);
       for (const step of steps) yield { type: "step", step: { ...step } };
 
-      const outcomes = await Promise.all(calls.map((block) => runSafely(block.name, block.input, input.ctx)));
+      const outcomes = await Promise.all(calls.map((block) => runSafely(block.name, block.input, input.ctx, backed)));
       signal.throwIfAborted();
       const results: ModelBlock[] = [];
       for (const [i, outcome] of outcomes.entries()) {
@@ -121,6 +123,18 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<AgentEvent, Tur
   return record;
 }
 
+/** The model is the one that answered last: a round that was declined can have gone to another. */
+function together(before: ModelUse | undefined, now: ModelUse | undefined): ModelUse | undefined {
+  if (!before || !now) return now ?? before;
+  return {
+    model: now.model,
+    input: before.input + now.input,
+    cacheWrite: before.cacheWrite + now.cacheWrite,
+    cacheRead: before.cacheRead + now.cacheRead,
+    output: before.output + now.output,
+  };
+}
+
 function endedEarly(reason: string | null): string {
   if (reason === "refusal") return "The AI model declined to answer this. Ask it another way.";
   if (reason === "max_tokens") return "The answer was cut off because it ran too long. Ask for a shorter one.";
@@ -128,9 +142,9 @@ function endedEarly(reason: string | null): string {
 }
 
 /** A tool that breaks is one failed read, not a failed conversation. */
-async function runSafely(name: string, args: unknown, ctx: McpContext): Promise<ToolOutcome> {
+async function runSafely(name: string, args: unknown, ctx: AgentContext, backed: ReadonlySet<string>): Promise<ToolOutcome> {
   try {
-    return await runTool(name, args, ctx);
+    return await runTool(name, args, ctx, backed);
   } catch (error) {
     console.error(`[agent] ${name} failed:`, error);
     return { text: "obstack could not complete this read.", refused: true };

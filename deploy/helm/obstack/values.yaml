@@ -15,7 +15,7 @@
 # reporting off on every install and adds `ingest.notifier.allowPrivate`,
 # `web.explainBaseUrl` and `web.explainModel`, all default-off. 0.10.0
 # (README.md "Upgrading to 0.10.0") adds `retentionDays` and `plans.enabled`:
-# an install has no plans, and keeps 30 days.
+# an install has no plans, and keeps 30 days. 0.13.0 adds `web.aiWorkspaces`.
 #
 # Every image below is pinned to an exact tag (D14 precedent) — bumping one
 # is a deliberate edit here, never a floating tag.
@@ -194,9 +194,15 @@ web:
   # render (templates/web/deployment.yaml) with the web image's own sentence,
   # so a typo fails `helm template` instead of a pod.
   explainMode: fake
-  # Optional, and never a boot refusal: with `explainMode: fake` above nothing
-  # reads this at all (apps/web/src/server/explain/client.ts). A deployment
-  # that sets the mode to `anthropic` and leaves this empty gets Explain's own
+  # 0.13.0: the ids of workspaces that have the model whatever the mode above
+  # says, so that a server can have one for some of its workspaces. The key and
+  # the endpoint below are the same for all of them. The General tab of Settings
+  # shows a workspace's id.
+  aiWorkspaces: []
+  # Optional, and never a boot refusal: with `explainMode: fake` and no
+  # `aiWorkspaces` above nothing reads this at all
+  # (apps/web/src/server/explain/client.ts). A deployment that turns the model
+  # on and leaves this empty gets Explain's own
   # per-request refusal naming the missing variables — never a fabricated
   # summary (D102).
   explainApiKey: ""

@@ -435,6 +435,13 @@ function chartRenderChecks(): void {
       envOf(gw, "web", "OBSTACK_EXPLAIN_MODEL")?.value === "claude-x",
     `default ${gwDefault.every((e) => e === undefined) ? "absent" : "PRESENT"}, set → ${JSON.stringify(envOf(gw, "web", "OBSTACK_EXPLAIN_BASE_URL")?.value ?? null)} / ${JSON.stringify(envOf(gw, "web", "OBSTACK_EXPLAIN_MODEL")?.value ?? null)}`,
   );
+  const listDefault = envOf(web(base), "web", "OBSTACK_AI_WORKSPACES");
+  const list = envOf(web(renderedDocs(renderChart(["--set", "web.aiWorkspaces={ws_1,ws_2}"]))), "web", "OBSTACK_AI_WORKSPACES")?.value;
+  arm(
+    "0.13.0 web.aiWorkspaces renders nothing until set, then the ids with commas",
+    listDefault === undefined && list === "ws_1,ws_2",
+    `default ${listDefault === undefined ? "absent" : "PRESENT"}, set → ${JSON.stringify(list ?? null)}`,
+  );
   arm(
     "0.8.0 the web pod states NEXT_TELEMETRY_DISABLED",
     envOf(web(base), "web", "NEXT_TELEMETRY_DISABLED")?.value === "1",

@@ -4,7 +4,7 @@ import { clip } from "@/lib/agent-panels";
 import { UNSEEN } from "@/lib/fix-text";
 import { linearHref } from "@/lib/linear-text";
 import { appOrigin } from "@/server/sso/switch";
-import { MOST_ISSUES, NoAnswer, NotAccepted, SaidNo, type Issue, type Linear, type Tokens } from "./types";
+import { MOST_ISSUES, NoAnswer, NotAccepted, SaidNo, type Issue, type Linear, type OpenTicket, type Ticket, type Tokens } from "./types";
 
 /**
  * Linear, through an OAuth app that acts as itself. The only file that calls it.
@@ -55,8 +55,9 @@ function settingsOrRefuse(): Settings {
 // ------------------------------------------------------- what Linear answers
 
 const TokenAnswer = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1), expires_in: z.number().positive() });
-/** A name is somebody's text: it is only ever shown, and as long as a line at most. */
-const Name = z.string().transform((name) => clip(name.replace(UNSEEN, "").replace(/\s+/g, " ").trim(), 100));
+/** Somebody's text on one line. It is only ever shown. */
+const Line = (max: number) => z.string().transform((text) => clip(text.replace(UNSEEN, "").replace(/\s+/g, " ").trim(), max));
+const Name = Line(100);
 const Id = z.string().min(1).max(100);
 const WorkspaceAnswer = z.object({ organization: z.object({ id: Id, name: Name }) });
 const TeamsAnswer = z.object({
@@ -75,6 +76,24 @@ const IssuesAnswer = z.object({ issues: z.object({ nodes: z.array(IssueShape) })
 const CreatedAnswer = z.object({ issueCreate: z.object({ success: z.boolean(), issue: IssueShape.nullish() }) });
 const AttachedAnswer = z.object({ attachmentCreate: z.object({ success: z.boolean() }) });
 const issueOf = ({ trashed, ...issue }: z.infer<typeof IssueShape>): Issue => ({ ...issue, trashed: trashed ?? false });
+
+const Time = z.string().refine((at) => Number.isFinite(Date.parse(at))).transform((at) => new Date(at).toISOString());
+const TicketShape = IssueShape.omit({ id: true }).extend({
+  title: Line(300),
+  createdAt: Time,
+  updatedAt: Time,
+  completedAt: Time.nullish(),
+  canceledAt: Time.nullish(),
+  team: z.object({ id: Id }),
+});
+const TICKET = "identifier title url trashed state { name type } team { id } createdAt updatedAt completedAt canceledAt";
+const FoundAnswer = z.object({ searchIssues: z.object({ nodes: z.array(TicketShape) }) });
+const OpenAnswer = z.object({ issues: z.object({ nodes: z.array(TicketShape.extend({ description: z.string().nullish() })) }) });
+/** Linear is asked for one team, and its answer is held to that here as well. One that somebody deleted is gone. */
+const isOf = (teamId: string) => ({ team, trashed }: z.infer<typeof TicketShape>) => team.id === teamId && !trashed;
+const ticketOf = ({ identifier, title, url, state, createdAt, updatedAt, completedAt, canceledAt }: z.infer<typeof TicketShape>): Ticket => ({
+  identifier, title, url, state, createdAt, updatedAt, closedAt: completedAt ?? canceledAt ?? null,
+});
 
 interface Answer {
   status: number;
@@ -159,7 +178,7 @@ export function createLinear(hosts: Hosts = LINEAR): Linear {
     const answer = await send(what, "/graphql", { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, JSON.stringify({ query, variables }));
     const codes = codesOf(answer.json);
     if (answer.status === 401 || codes?.includes("AUTHENTICATION_ERROR")) throw new NotAccepted();
-    if (answer.status === 429 || codes?.includes("RATELIMITED")) throw new NoAnswer("Linear limits how much obstack may ask in one hour, and that is used up. Try again later.");
+    if (answer.status === 429 || codes?.includes("RATELIMITED")) throw new NoAnswer("Linear limits how often obstack may ask, and that is used up. Try again later.");
     if (codes && answer.status < 500 && !codes.some((code) => /INTERNAL|TIMEOUT|UNAVAILABLE/.test(code))) throw new SaidNo("Linear did not allow this.");
     if (codes || !ok(answer)) throw new NoAnswer(BUSY);
     return shaped(z.object({ data: schema }), answer.json, what).data as T;
@@ -259,6 +278,31 @@ export function createLinear(hosts: Hosts = LINEAR): Linear {
         AttachedAnswer,
       );
       if (!attachmentCreate.success) throw new SaidNo("Linear did not add the link.");
+    },
+
+    async searchIssues(accessToken, { teamId, term, first }) {
+      const { searchIssues } = await ask(
+        "searching tickets",
+        accessToken,
+        `query ($term: String!, $teamId: String!, $first: Int!) { searchIssues(term: $term, teamId: $teamId, first: $first, includeComments: false, includeArchived: true) { nodes { ${TICKET} } } }`,
+        { term, teamId, first },
+        FoundAnswer,
+      );
+      return searchIssues.nodes.filter(isOf(teamId)).map(ticketOf);
+    },
+
+    async readIssue(accessToken, { teamId, identifier }): Promise<OpenTicket | null> {
+      const number = Number(identifier.slice(identifier.lastIndexOf("-") + 1));
+      const { issues } = await ask(
+        "opening a ticket",
+        accessToken,
+        // By team and number, and not by its name: another team's text then never leaves Linear.
+        `query ($teamId: ID!, $number: Float!) { issues(filter: { team: { id: { eq: $teamId } }, number: { eq: $number } }, first: 1, includeArchived: true) { nodes { ${TICKET} description } } }`,
+        { teamId, number },
+        OpenAnswer,
+      );
+      const found = issues.nodes.filter(isOf(teamId)).find((issue) => issue.identifier === identifier.toUpperCase());
+      return found ? { ...ticketOf(found), description: (found.description ?? "").replace(UNSEEN, "") } : null;
     },
   };
 }

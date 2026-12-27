@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { loadThread } from "@/components/agent/actions";
 import { useAgent, type AgentConversation } from "@/components/agent/useAgent";
 import { useView } from "@/components/shell/View";
-import { MAX_QUESTION, type AgentMode, type AgentTurn, type InboxItem } from "@/lib/agent-types";
+import { MAX_QUESTION, type AgentMode, type AgentProposal, type AgentTurn, type InboxItem } from "@/lib/agent-types";
 import { pageAsked } from "@/lib/app-pages";
 import { spoken } from "@/lib/spoken";
 import { browserVoice, type Listening, type Voice, type VoiceTrouble } from "@/lib/voice";
@@ -64,6 +64,8 @@ export function useLead(): Lead {
   return lead;
 }
 
+const OFFERS: Record<AgentProposal["kind"], string> = { incident: "open an incident", alert_rule: "add an alert rule", linear_ticket: "make a ticket in Linear" };
+
 /** What is said when an answer ends: its opening, then what is left to look at or press. */
 export function closingWords({ outcome, answer, proposals }: Pick<AgentTurn, "outcome" | "answer" | "proposals">): string {
   if (outcome === "stopped" || outcome === "running") return "";
@@ -71,7 +73,7 @@ export function closingWords({ outcome, answer, proposals }: Pick<AgentTurn, "ou
   const offer = proposals.find((proposal) => proposal.status === "pending");
   return [
     text,
-    offer ? (offer.kind === "incident" ? "I can open an incident for this. Press the button if you agree." : "I can add an alert rule for this. Press the button if you agree.") : more ? "The rest is on the screen." : "",
+    offer ? `I can ${OFFERS[offer.kind]} for this. Press the button if you agree.` : more ? "The rest is on the screen." : "",
   ]
     .filter(Boolean)
     .join(" ");

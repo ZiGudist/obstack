@@ -6,14 +6,14 @@ import {
   DEFAULT_LOG_RANGE,
   DEFAULT_LOG_SEVERITY,
   SEVERITY_ORDER,
-  logRangeMs,
   type LogSpan,
 } from "@/lib/logs-filter";
 import { parseLogLineId, type LogLineKey } from "@/lib/log-line";
+import { lookBackMs } from "@/lib/look-back";
 import type { Severity } from "@/lib/types";
 import type { ScopedClickHouse } from "@/server/clickhouse";
 import { Kept } from "@/server/kept";
-import { forStore, ReadTimeout } from "@/server/telemetry-store";
+import { forStore, ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
 import { splitSearchTerms } from "./traces";
 
@@ -50,7 +50,7 @@ export const LOG_SEARCH_CAP = 200;
  * label so the header's words and the query's bound cannot mean different
  * windows; `lib/logs-filter.test.ts` pins it equal to `DEFAULT_TRACE_RANGE_MS`.
  */
-export const DEFAULT_LOG_RANGE_MS = logRangeMs(DEFAULT_LOG_RANGE);
+export const DEFAULT_LOG_RANGE_MS = lookBackMs(DEFAULT_LOG_RANGE);
 
 const NS_PER_MS = BigInt(1_000_000);
 
@@ -98,9 +98,10 @@ export interface LogLine {
   traceId?: string;
 }
 
-/** Every server that wrote a line in the window, and the services and pods of the chosen one, or of all. */
+/** Every server that wrote a line in the window, every namespace, and the services and pods of the chosen server, or of all. */
 export interface LogServers {
   hosts: string[];
+  namespaces: string[];
   services: string[];
   pods: string[];
 }
@@ -109,10 +110,15 @@ export interface LogSearchResult {
   logs: LogLine[];
   /** true only when the cap+1 fetch PROVED more rows match (D13/D21) */
   truncated: boolean;
-  /** what the filters offer, each with a renderable row in the window: every namespace, and the services and pods of the chosen one */
+  /**
+   * what the filters offer, each with a renderable row in the window: every namespace, and the services and pods of the
+   * chosen one
+   */
   namespaces: string[];
   services: string[];
   pods: string[];
+  /** The three lists have only the names in `logs`, because listing all of them took too long. `servers` has the rest, if it comes. */
+  namesCut?: true;
   /** Null when listing them took too long. Not there while they are being listed: then `late` answers with them. */
   servers?: LogServers | null;
   late?: Promise<LogServers | null>;
@@ -380,6 +386,13 @@ WHERE workspace_id = {workspace_id:String}
 
 const OPTION_COLUMNS = "k8s_namespace, service, k8s_pod";
 
+/**
+ * How long the lines wait for the options, in seconds. The newest lines are found at
+ * once, but the names are in every line of the window: with 30 days of them that is a
+ * second or many, where the lines take a few milliseconds.
+ */
+const OPTIONS_TIMEOUT_S = 1;
+
 interface OptionRow {
   k8s_namespace: string;
   service: string;
@@ -493,7 +506,7 @@ export function optionNames(names: string[]): string[] {
 export function logOptions(
   from: Pick<LogLine, "namespace" | "service" | "pod" | "host">[],
   { namespace, host }: Pick<LogFilter, "namespace" | "host">,
-): LogServers & { namespaces: string[] } {
+): LogServers {
   const chosen = from.filter((line) => (!namespace || line.namespace === namespace) && (!host || line.host === host));
   return {
     namespaces: optionNames(from.map((line) => line.namespace)),
@@ -542,23 +555,26 @@ export async function queryLogSearch(
   const { params, nowMs, terms, span } = searchParams(filter);
   const [rows, options] = await Promise.all([
     ch.queryRows<LogSearchRow>(forStore(logRowsSql(terms, span).join(""), logRowsSqlPg(terms, span).join("")), params),
-    ch.queryRows<OptionRow>(
-      forStore(optionsSql(OPTION_COLUMNS) + (span ? UNTIL : ""), optionsSqlPg(OPTION_COLUMNS) + (span ? UNTIL_PG : "")),
-      { since_ms: params.since_ms, until_ms: params.until_ms },
+    unlessLate(
+      ch.queryRows<OptionRow>(
+        forStore(optionsSql(OPTION_COLUMNS) + (span ? UNTIL : ""), optionsSqlPg(OPTION_COLUMNS) + (span ? UNTIL_PG : "")),
+        { since_ms: params.since_ms, until_ms: params.until_ms },
+        OPTIONS_TIMEOUT_S,
+      ),
     ),
   ]);
+  const found = capLogRows(toLogLines(rows));
   const { answer, read } = readServers(ch, filter, params);
-  const { namespaces, services, pods } = logOptions(options.map((row) => toSource({ ...row, host: "" })), { namespace: filter.namespace });
-  const toServers = (all: ServerRow[] | null): LogServers | null => {
-    if (!all) return null;
-    const { hosts, services, pods } = logOptions(all.map(toSource), filter);
-    return { hosts, services, pods };
-  };
+  const { namespaces, services, pods } = logOptions(options?.map((row) => toSource({ ...row, host: "" })) ?? found.logs, {
+    namespace: filter.namespace,
+  });
+  const toServers = (all: ServerRow[] | null) => all && logOptions(all.map(toSource), filter);
   return {
-    ...capLogRows(toLogLines(rows)),
+    ...found,
     namespaces,
     services,
     pods,
+    ...(options ? {} : { namesCut: true as const }),
     ...(answer ? { servers: toServers(answer.value) } : { late: read.then(toServers) }),
     nowMs,
   };
@@ -813,7 +829,7 @@ export async function countLogLines(ch: ScopedClickHouse, filter: LogFilter): Pr
 export async function logServices(ch: ScopedClickHouse): Promise<string[]> {
   const rows = await ch.queryRows<{ service: string }>(
     forStore(optionsSql("service"), optionsSqlPg("service")),
-    { since_ms: Date.now() - logRangeMs("1h") },
+    { since_ms: Date.now() - lookBackMs("1h") },
     LOG_COUNT_TIMEOUT_S,
   );
   return optionNames(rows.map((row) => row.service));

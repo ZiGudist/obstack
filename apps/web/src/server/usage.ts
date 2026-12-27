@@ -37,6 +37,8 @@ import { NO_PLAN_NAME, SERIES_CAP, installRetentionDays, plansApply } from "@/se
 export interface WorkspaceUsage {
   planId: string;
   planName: string;
+  /** Its limits were agreed in writing with this company (`0030_agreed_plans.sql`): no plan is an upgrade from it, and none is for sale to it. */
+  agreed: boolean;
   /** Null where no plan applies (`server/plan-limits.ts`): usage is counted, and nothing is it out of. */
   eventQuota: number | null;
   eventsUsed: number;
@@ -88,6 +90,7 @@ export interface Plan {
 const USAGE_SQL = `
   SELECT p.id             AS plan_id,
          p.name           AS plan_name,
+         p.workspace_id IS NOT NULL AS agreed,
          p.event_quota    AS event_quota,
          p.series_limit   AS series_limit,
          p.retention_days AS retention_days,
@@ -105,10 +108,14 @@ const USAGE_SQL = `
               AND period_start >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
          ) l ON true`;
 
-/** The catalog, cheapest first — five rows at most, and the ONE place plans are defined (D163). */
+/**
+ * The catalog, cheapest first — five rows at most, and the ONE place plans are defined (D163).
+ * A row that names a workspace is what one company agreed with us, and nobody else's to see.
+ */
 const PLANS_SQL = `
   SELECT id, name, event_quota, series_limit, retention_days, price_usd_month
     FROM plans
+   WHERE workspace_id IS NULL
    ORDER BY price_usd_month, id`;
 
 /**
@@ -122,6 +129,7 @@ const toCount = (raw: string | number): number => Number(raw);
 type UsageRow = {
   plan_id: string;
   plan_name: string;
+  agreed: boolean;
   event_quota: string;
   series_limit: number;
   retention_days: number;
@@ -169,12 +177,14 @@ export const getUsage = cache(
     const plan = plansApply()
       ? {
           planName: row.plan_name,
+          agreed: row.agreed,
           eventQuota: toCount(row.event_quota),
           seriesLimit: row.series_limit,
           retentionDays: row.retention_days,
         }
       : {
           planName: NO_PLAN_NAME,
+          agreed: false,
           eventQuota: null,
           seriesLimit: SERIES_CAP,
           retentionDays: installRetentionDays(),
@@ -225,7 +235,7 @@ export async function listPlans(query: QueryRows): Promise<Plan[]> {
   }));
 }
 
-/** The cheapest plan that takes more of what is running out. Null when none does, and where no plan applies. */
+/** The cheapest plan that takes more of what is running out. Null when none does, where no plan applies, and for a plan that isn't in the catalog. */
 export async function nextPlan(planId: string, more: "eventQuota" | "seriesLimit", query: QueryRows): Promise<Plan | null> {
   if (!plansApply()) return null;
   const plans = await listPlans(query);

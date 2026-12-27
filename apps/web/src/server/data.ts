@@ -6,9 +6,9 @@ import { postgresTelemetry } from "@/server/telemetry-store";
 // the auth stack (see `dataForSession`).
 import type { SessionContext } from "@/server/session";
 import { NOW } from "@/mock/generate";
-import { streamLogDetail, streamLogs } from "@/mock/logstream";
+import { olderStreamLogs, streamLogDetail, streamLogs } from "@/mock/logstream";
 import { statCards, timeseries } from "@/mock/metrics";
-import { allTraces, getTrace as getMockTrace } from "@/mock/traces";
+import { allTraces, getTrace as getMockTrace, olderTraces } from "@/mock/traces";
 import { suggestedNames } from "@/lib/attribute-names";
 import { DEFAULT_LOG_SEVERITY, SEVERITY_ORDER } from "@/lib/logs-filter";
 import { queryAttributeNames } from "@/server/queries/attribute-names";
@@ -160,12 +160,12 @@ function mockMatchesFilter(trace: Trace, filter: TraceFilter, sinceMs: number): 
  * Mock search over an explicit trace list: filter, order, page, exact filtered
  * total — the same D44 contract shape `queryTraceSearch` answers. The list is
  * a parameter so unit tests can prove pagination and ordering over fixtures
- * larger than a page; `searchTraces` below always passes `allTraces`. Order
+ * larger than a page; `searchTraces` below passes all that the demo has. Order
  * matches live's `ORDER BY min(min_start) DESC, trace_id`: start descending,
  * then trace id ascending by codepoint (ClickHouse `String` order). Reference
  * clock (D50): the mock clock `NOW`, never the wall clock — mock traces are
- * generated inside ~6h behind `NOW`, so a wall-clock reference would empty
- * every mock surface (F6/F7).
+ * generated behind `NOW`, so a wall-clock reference would empty every mock
+ * surface (F6/F7).
  */
 export function mockSearchTraces(all: Trace[], filter: TraceFilter): TraceSearchResult {
   const sinceMs = NOW - (filter.rangeMs ?? DEFAULT_TRACE_RANGE_MS);
@@ -217,10 +217,10 @@ export function mockLogMatches(line: LogLine, q: string): boolean {
  * Mock `/app/logs` search over an explicit line list: filter, cap, options —
  * the same `LogSearchResult` shape `queryLogSearch` answers. The list is a
  * parameter so tests can drive fixtures the mock stream does not contain;
- * `searchLogs` below always passes `streamLogs`, which `mock/logstream.ts`
+ * `searchLogs` below passes all that the demo has, which `mock/logstream.ts`
  * already sorts newest-first, so the rendered order matches live's
  * `ORDER BY timestamp DESC`. Reference clock (D50): the mock clock `NOW`, never
- * the wall clock — the mock stream lives inside ~6h behind `NOW` (F6/F7).
+ * the wall clock — the mock stream lives behind `NOW` (F6/F7).
  *
  * The D42 content-carrier exclusion has no mock counterpart to apply: the mock
  * stream has no bodyless rows at all (data.test.ts guards that, so a mock that
@@ -242,13 +242,12 @@ export function mockSearchLogs(all: LogLine[], filter: LogFilter): LogSearchResu
       mockLogMatches(line, filter.q ?? ""),
   );
   const { namespaces, services, pods } = logOptions(inWindow, { namespace: filter.namespace });
-  const { hosts, ...own } = logOptions(inWindow, filter);
   return {
     ...capLogRows(matched),
     namespaces,
     services,
     pods,
-    servers: { hosts, services: own.services, pods: own.pods },
+    servers: logOptions(inWindow, filter),
     nowMs: NOW,
   };
 }
@@ -298,7 +297,7 @@ const MOCK_DATA: WorkspaceData = {
     return getMockTrace(id);
   },
   async searchTraces(filter = {}) {
-    return mockSearchTraces(allTraces, filter);
+    return mockSearchTraces([...allTraces, ...olderTraces], filter);
   },
   async getAttributeNames(windowHours) {
     return mockAttributeNames(allTraces, windowHours);
@@ -308,10 +307,10 @@ const MOCK_DATA: WorkspaceData = {
     return { points, stats: [...statCards], requests: points.reduce((sum, point) => sum + point.requests, 0) };
   },
   async searchLogs(filter = {}) {
-    return mockSearchLogs(streamLogs, filter);
+    return mockSearchLogs([...streamLogs, ...olderStreamLogs], filter);
   },
   async olderLogs(filter, after) {
-    return mockOlderLogs(streamLogs, filter, after);
+    return mockOlderLogs([...streamLogs, ...olderStreamLogs], filter, after);
   },
   async getLogLine(id) {
     const line = streamLogDetail(id);

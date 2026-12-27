@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { fmtMs } from "@/lib/format";
 import { callCost, tokenCount } from "@/lib/llm-labels";
 import { cutText } from "@/lib/log-line";
+import type { LookBack } from "@/lib/look-back";
 import { tracesWithAttribute } from "@/lib/traces-filter";
 import { LayerChip } from "@/components/ui/LayerChip";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -52,13 +53,13 @@ export function KVBox({ label, note, children }: { label: string; note?: ReactNo
 
 /**
  * Another system wrote these: they are text here, whatever they look like. With
- * `findable` each one leads to the traces that carry the same value, which is true of a
- * span's attributes and of no others.
+ * `findIn` each one leads to the traces of that range that carry the same value, which is
+ * true of a span's attributes and of no others.
  */
-export function Attributes({ label, values, findable = false }: { label: string; values: Record<string, string | number>; findable?: boolean }) {
+export function Attributes({ label, values, findIn }: { label: string; values: Record<string, string | number>; findIn?: LookBack }) {
   const entries = Object.entries(values).map(([k, v]) => {
     const text = String(v);
-    return { k, v: text, href: findable ? tracesWithAttribute(k, text) : null };
+    return { k, v: text, href: findIn ? tracesWithAttribute(k, text, findIn) : null };
   });
   if (entries.length === 0) return null;
   return (
@@ -172,7 +173,8 @@ export function PromptBlock({ label, text, truncated }: { label: string; text: s
   );
 }
 
-export function SpanDetail({ span }: { span: Span }) {
+/** `range` is how far back the span's own trace is, so that a search for one of its attributes finds it again. */
+export function SpanDetail({ span, range }: { span: Span; range: LookBack }) {
   return (
     <div className="p-3">
       <div className="flex items-start justify-between gap-2">
@@ -230,7 +232,7 @@ export function SpanDetail({ span }: { span: Span }) {
       )}
 
       {/* Keyed, so a value opened on one span is not open on the next. */}
-      <Attributes key={span.id} label="attributes" values={span.attrs} findable />
+      <Attributes key={span.id} label="attributes" values={span.attrs} findIn={range} />
     </div>
   );
 }

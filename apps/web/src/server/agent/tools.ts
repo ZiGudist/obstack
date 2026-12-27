@@ -20,6 +20,7 @@ import { INCIDENT_SEVERITIES, type IncidentRow, type IncidentTimeline } from "@/
 import type { InfraContainer, InfraSnapshot } from "@/lib/infra-types";
 import { count, minuteUtc } from "@/lib/infra-words";
 import type { IssuesResult } from "@/lib/issues-types";
+import { lookBackOver } from "@/lib/look-back";
 import { MCP_TOOLS, type McpToolName } from "@/lib/mcp-types";
 import type { MetricSeriesQuery, MetricSeriesResult } from "@/lib/metrics-types";
 import { serverHref, type ServerNumbers } from "@/lib/server-history";
@@ -31,8 +32,9 @@ import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
+import { searchedRangeMs } from "@/server/look-back";
 import type { McpContext } from "@/server/mcp/context";
-import { searchedRangeMs, TOOL_DEFINITIONS } from "@/server/mcp/tools";
+import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import type { LogSearchResult } from "@/server/queries/logs";
 import type { ModelTool } from "./model";
 
@@ -173,15 +175,15 @@ type Args = Record<string, unknown>;
 const carried = ({ attributes }: Args) =>
   typeof attributes === "object" && attributes !== null ? Object.entries(attributes).map(([key, value]) => `${key} = ${value}`).join(" and ") : "";
 
-/** The page behind a list of runs. With attributes, over the widest range it has, as the link on a span is. */
-function runsHref({ status, attributes }: Args): string {
+/** The page behind a list of runs, over the range that was asked for. With attributes and no range, over a day. */
+function runsHref({ status, attributes, rangeMs }: Args): string {
   const carries = Object.entries((attributes ?? {}) as Record<string, string>).map(([key, value]) => ({ key, value }));
   return tracesHref(
     tracesSearchString({
       ...EMPTY_TRACES_FILTERS,
       status: status === "error" ? "error" : "all",
       attributes: carries,
-      ...(carries.length > 0 && { range: "24h" }),
+      ...(typeof rangeMs === "number" ? { range: lookBackOver(rangeMs) } : carries.length > 0 && { range: "24h" }),
     }),
   );
 }

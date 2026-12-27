@@ -30,10 +30,13 @@ export interface PlanChoice extends Plan {
  * Without a subscription these are the plans that cost more than the one the workspace
  * has. With one it is every other paid plan, the smaller one too. The way to Free is
  * cancelling, which has its own button.
+ *
+ * A company with limits of its own has none of them: it writes to us.
  */
 export function planChoices({
   plans,
   planId,
+  agreed = false,
   open,
   openYearly,
   subscription,
@@ -41,12 +44,15 @@ export function planChoices({
   plans: Plan[];
   /** The plan the workspace is on. */
   planId: string;
+  /** Its limits were agreed in writing (`WorkspaceUsage.agreed`). */
+  agreed?: boolean;
   /** The plans that can be paid for on this deployment (`openPlans`). */
   open: readonly PaidPlan[];
   /** And those that can be paid for by the year. */
   openYearly: readonly PaidPlan[];
   subscription: { canManage: boolean; cancelled: boolean } | null;
 }): PlanChoice[] {
+  if (agreed) return [];
   const price = plans.find((plan) => plan.id === planId)?.priceUsdMonth ?? 0;
   const has = (list: readonly PaidPlan[], id: string) => list.some((paid) => paid === id);
   const way = (id: string): PlanWay => {

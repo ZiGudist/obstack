@@ -3,16 +3,18 @@ import test from "node:test";
 import {
   offeredRanges,
   readServerRange,
+  SERVER_RANGES,
   serverHistory,
   serverHref,
   serverInNumbers,
   serverNameFrom,
   serverWindow,
   wholeDisks,
+  type ServerRange,
   type ServerSeriesRow,
 } from "./server-history";
 import { containerLines, historyTime, historyValue, serverLogsHref, stateLine, windowLine } from "./server-words";
-import { EMPTY_LOGS_FILTERS, MAX_SPAN_MS, parseLogsUrl } from "./logs-filter";
+import { EMPTY_LOGS_FILTERS, parseLogsUrl } from "./logs-filter";
 
 // run with: npm test --workspace apps/web -- server-history
 
@@ -230,16 +232,15 @@ test("the words: since when it is quiet, and a day beside the time in a week", (
   );
 });
 
-test("the way to the logs keeps the server, the severity and the window, and never asks for more than a day", () => {
+test("the way to the logs keeps the server, the severity and the window", () => {
   const read = (href: string) => parseLogsUrl(Object.fromEntries(new URL(href, "http://x").searchParams));
   const day = serverWindow("24h", UNTIL);
   const errors = read(serverLogsHref("rack/2", day, true));
   assert.deepEqual([errors.host, errors.sev, errors.span], ["rack/2", "error", { fromMs: day.at[0] * 1000, toMs: UNTIL * 1000 }]);
   assert.equal(read(serverLogsHref("rack/2", day, false)).sev, EMPTY_LOGS_FILTERS.sev);
 
-  const week = serverWindow("7d", UNTIL);
-  const newest = (UNTIL - 3 * 24 * 60 * MINUTE) * 1000;
-  const { span } = read(serverLogsHref("web-1", week, true, newest));
-  assert.equal(span!.toMs - span!.fromMs, MAX_SPAN_MS);
-  assert.ok(span!.fromMs < newest && newest < span!.toMs, "the newest line is not in the window its link opens");
+  for (const range of Object.keys(SERVER_RANGES) as ServerRange[]) {
+    const window = serverWindow(range, UNTIL);
+    assert.deepEqual(read(serverLogsHref("web-1", window, true)).span, { fromMs: window.at[0] * 1000, toMs: UNTIL * 1000 }, range);
+  }
 });

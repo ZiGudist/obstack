@@ -229,7 +229,7 @@ timeout that cannot work, such as zero, is named in a warning and replaced with
 
 The decorators call your function whether or not
 a span could be started, your exceptions propagate untouched (recorded on the
-span, status ERROR, when there is one), and your return value survives an
+span with its stack trace, status ERROR, when there is one), and your return value survives an
 exporter that fails while the span is closing.
 
 ## Environment

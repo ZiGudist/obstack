@@ -59,6 +59,11 @@ test("a plan given by hand has no subscription, so more is bought with a checkou
   assert.deepEqual(shown({ planId: "scale" }), []);
 });
 
+test("a company with limits of its own is offered nothing, not even more than it has", () => {
+  assert.deepEqual(shown({ planId: "agreed_ws_1", agreed: true }), []);
+  assert.deepEqual(shown({ planId: "agreed_ws_1", agreed: true, subscription: paying }), []);
+});
+
 test("in no state between the release, its migration and its setting is there a button that fails", () => {
   // The row is there and the setting isn't.
   assert.deepEqual(shown({ open: ["pro"] }), [["Upgrade to Pro", "checkout"], ["Upgrade to Scale", "closed"]]);

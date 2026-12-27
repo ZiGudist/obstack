@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import { keptLookBack } from "@/lib/look-back";
 import { onlyLogRange, parseLogsUrl, toLogFilter } from "@/lib/logs-filter";
-import { dataForSession } from "@/server/data";
+import { dataForSession, referenceNowMs } from "@/server/data";
+import { workspaceLookBacks } from "@/server/look-back";
 import { nothingHasArrived } from "@/server/onboarding";
 import { queryRows } from "@/server/postgres";
+import { unlessLate } from "@/server/telemetry-store";
 import { NothingYetPage } from "@/components/onboarding/NothingYet";
 import { LogsExplorer } from "@/components/logs/LogsExplorer";
 
@@ -28,15 +31,19 @@ export default async function LogsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const filters = parseLogsUrl(await searchParams);
+  const inAddress = parseLogsUrl(await searchParams);
   // Scoped to the signed-in session's workspace (D113) — both this window and
   // the names its filters offer.
   const data = await dataForSession();
-  const result = await data.searchLogs(toLogFilter(filters));
+  const ranges = await workspaceLookBacks(data.workspaceId);
+  const filters = { ...inAddress, range: keptLookBack(inAddress.range, ranges) };
+  // A long range can hold more than one search can read in its time.
+  const found = await unlessLate(data.searchLogs(toLogFilter(filters)));
+  const result = found ?? { logs: [], namespaces: [], services: [], pods: [], servers: null, truncated: false, nowMs: referenceNowMs() };
 
   // The demo has no workspace, and is never empty. A search that finds nothing keeps its
   // box, whatever has arrived.
-  if (data.workspaceId !== null && result.logs.length === 0 && onlyLogRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
+  if (data.workspaceId !== null && found?.logs.length === 0 && onlyLogRange(filters) && (await nothingHasArrived(data.workspaceId, queryRows))) {
     return <NothingYetPage title="Logs" />;
   }
 
@@ -47,10 +54,14 @@ export default async function LogsPage({
       namespaces={result.namespaces}
       services={result.services}
       pods={result.pods}
+      namesCut={result.namesCut}
       servers={result.servers}
       late={result.late}
       truncated={result.truncated}
       nowMs={result.nowMs}
+      ranges={ranges}
+      asked={inAddress.range}
+      stopped={!found}
     />
   );
 }

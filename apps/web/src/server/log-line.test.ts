@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HOSTILE_URL_VALUES } from "@/lib/hostile-url-values";
-import { EMPTY_LOGS_FILTERS, logRangeMs, olderLogsHref, type LogsFilters } from "@/lib/logs-filter";
+import { lookBackMs } from "@/lib/look-back";
+import { EMPTY_LOGS_FILTERS, olderLogsHref, type LogsFilters } from "@/lib/logs-filter";
 import type { ScopedClickHouse } from "./clickhouse";
 import type { WorkspaceData } from "./data";
 import { olderLogsResponse } from "./log-line";
@@ -32,7 +33,7 @@ test("the older lines are asked for with every filter, the clock of the list and
   const { asked, get } = route();
   assert.equal((await get(olderLogsHref(filters, NOW_MS, LINE))).status, 200);
   assert.deepEqual(asked, [{
-    since_ms: NOW_MS - logRangeMs("24h"), until_ms: 0, min_rank: 2, service: "cart", namespace: "shop", pod: "cart-1", host: "web-1", on_trace_only: 1,
+    since_ms: NOW_MS - lookBackMs("24h"), until_ms: 0, min_rank: 2, service: "cart", namespace: "shop", pod: "cart-1", host: "web-1", on_trace_only: 1,
     fetch_limit: 201, q0: "two", q1: "words", at_ns: "1798189200000000001", trace_id: "a b&c=d", print: "0f".repeat(16), seen: 4,
   }]);
 

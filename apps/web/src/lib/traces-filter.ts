@@ -23,6 +23,7 @@
 import type { SavedViewFilters } from "@/server/saved-views";
 import type { TraceFilter } from "@/server/data";
 import { FILTER_PARAM } from "./explore-query";
+import { lookBackMs, readLookBack, type LookBack } from "./look-back";
 import { MAX_FILTER_KEY_CHARS, MAX_FILTER_VALUE_CHARS } from "./metric-filters";
 
 /** The surface these parameters belong to; the pager and the bar both link here. */
@@ -37,30 +38,17 @@ export const TRACES_PATH = "/app/traces";
 export const PAGE_PARAM = "page";
 
 /**
- * The time ranges the bar offers, in hours back from the reference clock (D50 —
- * the clock is per mode and belongs to the facade, not to this module).
- */
-export const TRACE_RANGE_HOURS = { "1h": 1, "6h": 6, "24h": 24 } as const;
-
-export type TraceRange = keyof typeof TRACE_RANGE_HOURS;
-
-/**
  * The one product-wide default (D50), stated here as a label because the header
  * displays the APPLIED bound. `traces-filter.test.ts` pins it to the facade's
  * `DEFAULT_TRACE_RANGE_MS` so the label and the query can never mean different
  * windows.
  */
-export const DEFAULT_TRACE_RANGE: TraceRange = "6h";
-
-export function traceRangeMs(range: TraceRange): number {
-  return TRACE_RANGE_HOURS[range] * 3_600_000;
-}
+export const DEFAULT_TRACE_RANGE: LookBack = "6h";
 
 /**
  * The status values the URL takes — and the ones the bar's select offers, which
  * renders this list rather than restating it: an option whose value the parse
- * does not recognise is a control that silently filters nothing (K1, the same
- * rule that makes the range select read `TRACE_RANGE_HOURS`).
+ * does not recognise is a control that silently filters nothing (K1).
  */
 export const TRACE_STATUSES = ["all", "ok", "error"] as const;
 
@@ -113,7 +101,8 @@ export interface TracesFilters {
   minCost: number;
   maxCost: number;
   attributes: AttributeFilter[];
-  range: TraceRange;
+  /** Back from the reference clock (D50). The page shortens it to what the workspace keeps. */
+  range: LookBack;
   page: number;
 }
 
@@ -194,7 +183,6 @@ function askedAttributes(params: Record<string, UrlParam>): AttributeFilter[] {
  */
 export function parseTracesUrl(params: Record<string, UrlParam>): TracesFilters {
   const status = one(params.status);
-  const range = one(params.range);
   const page = Math.floor(Number(one(params[PAGE_PARAM])));
   return {
     q: one(params.q),
@@ -205,12 +193,7 @@ export function parseTracesUrl(params: Record<string, UrlParam>): TracesFilters 
     minCost: positive(params.minCost),
     maxCost: ceiling(params.maxCost),
     attributes: askedAttributes(params),
-    // `Object.hasOwn`, never `in`: `in` walks the prototype chain, so
-    // `?range=toString` would name `Function.prototype.toString` a range and
-    // hand the query `NaN` milliseconds (D66). Same guard, same reason, as the
-    // logs surface's range parse — the canonical one, cross-cited here so the
-    // two surfaces cannot diverge on what a valid range name is.
-    range: Object.hasOwn(TRACE_RANGE_HOURS, range) ? (range as TraceRange) : DEFAULT_TRACE_RANGE,
+    range: readLookBack(one(params.range)) ?? DEFAULT_TRACE_RANGE,
     // A SAFE integer, not merely a finite one (D66's class): the page becomes a
     // query offset, and past 2^53 JavaScript prints large numbers in
     // exponential notation — `1e21` reached the query as the literal "2e+23",
@@ -254,15 +237,14 @@ export function tracesHref(search: string): string {
 const MAX_LINK_CHARS = 2_000;
 
 /**
- * Where a span's attribute leads: the traces that carry the same value. Over the
- * widest range the page has, so that a person usually finds the trace they came from.
- * Null when there is no such link: an empty value, one too long for an address, or one
+ * Where an attribute's value leads: the traces that carry it, over the range of the page
+ * it is on. Null when there is no such link: an empty value, one too long for an address, or one
  * with a line break or another control character, which the bar could not show.
  */
-export function tracesWithAttribute(key: string, value: string): string | null {
+export function tracesWithAttribute(key: string, value: string, range: LookBack = "24h"): string | null {
   const attributes = [{ key, value }];
   if (appliedAttributes(attributes).length === 0 || /\p{Cc}/u.test(key + value)) return null;
-  const href = tracesHref(tracesSearchString({ ...EMPTY_TRACES_FILTERS, attributes, range: "24h" }));
+  const href = tracesHref(tracesSearchString({ ...EMPTY_TRACES_FILTERS, attributes, range }));
   return href.length <= MAX_LINK_CHARS ? href : null;
 }
 
@@ -281,7 +263,7 @@ export function toTraceFilter(filters: TracesFilters): TraceFilter {
     minCostUsd: filters.minCost,
     maxCostUsd: filters.maxCost,
     attributes: Object.fromEntries(appliedAttributes(filters.attributes)),
-    rangeMs: traceRangeMs(filters.range),
+    rangeMs: lookBackMs(filters.range),
     page: filters.page,
   };
 }

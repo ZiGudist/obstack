@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { SavedViewsMenu } from "@/components/saved-views/SavedViewsMenu";
+import { EmptyList, KeepsLess, NOTE, RangeOptions } from "@/components/ui/LookBack";
 // The surface's URL contract — parameter names, defaults, serialization —
 // shared with the server page so this bar cannot disagree with the parse on the
 // other side of the round trip (D65).
 import {
-  LOG_RANGE_HOURS,
   SEVERITY_ORDER,
   DEFAULT_LOG_SEVERITY,
   logsHref,
@@ -18,9 +18,10 @@ import {
   olderLogsHref,
   onlyLogRange,
   spanLabel,
-  type LogRange,
+  utcDay,
   type LogsFilters,
 } from "@/lib/logs-filter";
+import { lookBackMs, lookBackWords, type LookBack } from "@/lib/look-back";
 import { useFilterUrlSync } from "@/lib/use-filter-url-sync";
 import type { Severity } from "@/lib/types";
 // Type-only, so nothing from the server graph is emitted into the client
@@ -44,8 +45,6 @@ const SEVERITY_CHOICES = SEVERITY_ORDER.slice(0, -1).map((sev) => ({
   label: sev === DEFAULT_LOG_SEVERITY ? "severity: all" : `${sev}+`,
 }));
 
-const RANGE_CHOICES = Object.keys(LOG_RANGE_HOURS) as LogRange[];
-
 const sevColor: Record<Severity, string> = {
   debug: "var(--color-faint)",
   info: "var(--color-mid)",
@@ -68,6 +67,7 @@ function ago(nowMs: number, ts: number): string {
   const m = Math.floor((nowMs - ts) / 60_000);
   if (m < 1) return "now";
   if (m < 60) return `${m}m`;
+  if (m >= 24 * 60) return `${Math.floor(m / (24 * 60))}d`;
   return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 }
 
@@ -142,9 +142,10 @@ function useOlderLines(page: LogLine[], truncated: boolean, hrefAfter: (id: stri
  */
 export function LogsExplorer({
   logs: page,
-  namespaces,
+  namespaces: knownNamespaces,
   services,
   pods,
+  namesCut,
   servers: knownServers,
   late,
   truncated: pageTruncated,
@@ -158,6 +159,9 @@ export function LogsExplorer({
   onTrace: appliedOnTrace,
   range: appliedRange,
   span: appliedSpan,
+  ranges,
+  asked,
+  stopped,
 }: {
   /** the newest lines; `useOlderLines` has the ones after them */
   logs: LogLine[];
@@ -165,12 +169,20 @@ export function LogsExplorer({
   namespaces: string[];
   services: string[];
   pods: string[];
+  /** the three lists have only the names on these lines */
+  namesCut?: boolean;
   /** every server, and what the chosen one has of the two lists above; `late` when they are still being listed */
   servers?: LogServers | null;
   late?: Promise<LogServers | null>;
   /** proven by the cap+1 fetch — more rows match than the surface renders */
   truncated: boolean;
   nowMs: number;
+  /** what the workspace keeps: the ranges to choose from */
+  ranges: LookBack[];
+  /** the range in the address */
+  asked: LookBack;
+  /** the search took too long, so nobody knows what matches */
+  stopped: boolean;
 } & LogsFilters) {
   const router = useRouter();
   const applied: LogsFilters = {
@@ -217,13 +229,20 @@ export function LogsExplorer({
   const older = useOlderLines(page, pageTruncated, (id) => olderLogsHref(applied, nowMs, id));
   const { truncated } = older;
   const logs = [...page, ...older.lines];
-  const windowLabel = appliedSpan ? spanLabel(appliedSpan) : `last ${appliedRange}`;
+  const windowLabel = appliedSpan ? spanLabel(appliedSpan) : `last ${lookBackWords(appliedRange)}`;
+  const period = `${appliedSpan ? "from" : "in the"} ${windowLabel}`;
+  const dated = (appliedSpan ? appliedSpan.toMs - appliedSpan.fromMs : lookBackMs(appliedRange)) > lookBackMs("24h");
+  const longest = ranges[ranges.length - 1];
 
   const servers = useServers(knownServers, late);
   const serverFilter = serverChoices({ chosen: filters.host, lines: logs, hosts: servers === null ? null : servers?.hosts });
-  // The lists of the chosen server can take the place of the whole ones after the page
-  // is there. So with a server these two have a fixed width, and the pods stay.
-  const own = appliedHost ? servers : null;
+  // When the page's own lists are cut, the servers' read has the rest. A chosen server has its own services and pods.
+  const every = (list: "namespaces" | "services" | "pods", known: string[]) =>
+    appliedHost && servers && list !== "namespaces" ? servers[list] : [...new Set([...known, ...(servers?.[list] ?? [])])].sort();
+  const namespaces = every("namespaces", knownNamespaces);
+  const podNames = every("pods", pods);
+  // These two can change after the page is there. So with a server they have a fixed
+  // width, and the pods stay.
   const width = filters.host ? "md:w-[180px]" : "";
 
   // Which pod or server a line is from, when one of them says so. Two namespaces can
@@ -236,7 +255,7 @@ export function LogsExplorer({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Logs</h1>
         <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
-          {logs.length} shown{truncated && " · more match"} · {windowLabel}
+          {stopped ? "stopped" : `${logs.length} shown`}{truncated && " · more match"} · {windowLabel}
           <button
             type="button"
             onClick={() => router.refresh()}
@@ -285,22 +304,18 @@ export function LogsExplorer({
         {(namespaces.length > 0 || filters.namespace) && (
           <NameFilter name="namespace" value={filters.namespace} names={namespaces} onPick={(namespace) => set({ namespace })} />
         )}
-        <NameFilter name="service" value={filters.service} names={own?.services ?? services} onPick={(service) => set({ service })} className={width} />
-        {(pods.length > 0 || filters.pod) && (
-          <NameFilter name="pod" value={filters.pod} names={own?.pods ?? pods} onPick={(pod) => set({ pod })} className={width} />
+        <NameFilter name="service" value={filters.service} names={every("services", services)} onPick={(service) => set({ service })} className={width} />
+        {(pods.length > 0 || podNames.length > 0 || filters.pod) && (
+          <NameFilter name="pod" value={filters.pod} names={podNames} onPick={(pod) => set({ pod })} className={width} />
         )}
         <select
           value={filters.span ? "span" : filters.range}
-          onChange={(e) => set({ range: e.target.value as LogRange, span: null })}
+          onChange={(e) => set({ range: e.target.value as LookBack, span: null })}
           aria-label="Time range"
           className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
         >
           {filters.span && <option value="span">{spanLabel(filters.span)}</option>}
-          {RANGE_CHOICES.map((range) => (
-            <option key={range} value={range}>
-              last {range}
-            </option>
-          ))}
+          <RangeOptions ranges={ranges} />
         </select>
         <button
           type="button"
@@ -325,31 +340,33 @@ export function LogsExplorer({
         />
       </div>
 
+      <KeepsLess asked={asked} kept={longest} />
+      {namesCut && servers === null && (
+        <p className={NOTE}>The filters don’t list every service, namespace and pod: reading them all took too long. Choose a shorter time.</p>
+      )}
       <div className="overflow-x-auto rounded-lg border border-line bg-surface" data-tour="logs">
         <table className="w-full border-collapse max-md:block md:min-w-[860px]">
           <tbody className="max-md:block">
             {logs.length === 0 && (
               <tr>
                 <td className="px-3 py-10 text-center text-[13px] text-faint">
-                  {!onlyLogRange(applied) ? (
-                    "No log lines match. Loosen a filter or clear the search."
-                  ) : (
-                    <>
-                      No log lines in the last {applied.range}. Choose another time range, or{" "}
-                      <Link
-                        href="/app/connections"
-                        className="text-mid underline decoration-line underline-offset-2 hover:text-ink"
-                      >
-                        connect a source of logs
-                      </Link>
-                      .
-                    </>
-                  )}
+                  <EmptyList
+                    what="log lines"
+                    stopped={stopped}
+                    period={period}
+                    filtered={!onlyLogRange(applied)}
+                    further={
+                      !appliedSpan && appliedRange === longest
+                        ? null
+                        : { range: longest, href: logsHref(logsSearchString({ ...applied, range: longest, span: null })) }
+                    }
+                    connect={{ label: "connect a source of logs", href: "/app/connections" }}
+                  />
                 </td>
               </tr>
             )}
             {logs.map((l) => (
-              <LogRow key={l.id} line={l} nowMs={nowMs} hasSource={hasSource} nameNamespace={nameNamespace} />
+              <LogRow key={l.id} line={l} nowMs={nowMs} dated={dated} hasSource={hasSource} nameNamespace={nameNamespace} />
             ))}
           </tbody>
         </table>
@@ -375,7 +392,7 @@ export function LogsExplorer({
                 ? "The older lines could not be loaded. Try again."
                 : truncated
                   ? `${logs.length} shown`
-                  : `No older lines match ${appliedSpan ? "from" : "in the"} ${windowLabel}.`}
+                  : `No older lines match ${period}.`}
           </p>
         </div>
       )}
@@ -430,7 +447,20 @@ function NameFilter({
  * `memo`, because the filter bar renders with every key that is pressed in it, and
  * the list can be thousands of lines long.
  */
-const LogRow = memo(function LogRow({ line, nowMs, hasSource, nameNamespace }: { line: LogLine; nowMs: number; hasSource: boolean; nameNamespace: boolean }) {
+const LogRow = memo(function LogRow({
+  line,
+  nowMs,
+  dated,
+  hasSource,
+  nameNamespace,
+}: {
+  line: LogLine;
+  nowMs: number;
+  /** the window is longer than a day, so a time alone does not say when */
+  dated: boolean;
+  hasSource: boolean;
+  nameNamespace: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const details = useId();
 
@@ -450,15 +480,15 @@ const LogRow = memo(function LogRow({ line, nowMs, hasSource, nameNamespace }: {
           open ? "bg-overlay" : "hover:bg-raised"
         }`}
       >
-        <td className="w-[84px] py-[5px] align-baseline md:pl-2">
+        <td className={`${dated ? "w-[128px]" : "w-[84px]"} py-[5px] align-baseline md:pl-2`}>
           <button
             type="button"
             aria-expanded={open}
             aria-controls={open ? details : undefined}
-            className="flex items-center gap-1 rounded-[3px] font-mono text-[10.5px] text-faint group-hover:text-ink"
+            className="flex items-center gap-1 rounded-[3px] font-mono text-[10.5px] whitespace-nowrap text-faint group-hover:text-ink"
           >
             <ChevronRight aria-hidden className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
-            <span className="self-baseline">{clock(line.ts)}</span>
+            <span className="self-baseline">{`${dated ? `${utcDay(line.ts)} ` : ""}${clock(line.ts)}`}</span>
           </button>
         </td>
         <td className="w-[46px] py-[5px] align-baseline">

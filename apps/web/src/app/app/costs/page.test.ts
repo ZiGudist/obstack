@@ -255,7 +255,7 @@ test("the split tells what its costs leave out, as the tables above do, and link
   assert.equal((SPLIT.match(/tracesWithAttribute\(/g) ?? []).length, 1, "the rest and the traces without a value have no link");
   assert.match(SPLIT, /ofSession \? sessionHref\(row\.value, range === "30d" \? "30d" : "7d"\) : null/, "a session opens its own page, and that looks back as far as this one");
   assert.ok(SPLIT.includes("traces={session && traces}") && SPLIT.includes("href={session ?? traces}"), "and its traces stay one click away");
-  assert.ok(SPLIT.includes("tracesWithAttribute(row.carriedBy, row.value)"), "it looks in the attribute that carries the value");
+  assert.ok(SPLIT.includes("tracesWithAttribute(row.carriedBy, row.value, range)"), "it looks in the attribute that carries the value, as far back as this page");
   assert.ok(SPLIT.includes("maxLength={MAX_FILTER_KEY_CHARS}"));
   assert.ok(SPLIT.includes('href="/app/docs/guides/find-traces-by-user"'), "an empty split says how to send the attribute");
 });

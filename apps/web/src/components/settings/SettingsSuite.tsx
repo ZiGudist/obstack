@@ -123,6 +123,8 @@ export interface LiveKey {
  */
 export interface LiveBilling {
   planName: string;
+  /** The limits are what this company agreed with us in writing, so nothing here changes them. */
+  agreed: boolean;
   eventsUsed: number;
   /** Both quotas are null, and `plans` is empty, where billing is off (`server/plan-limits.ts`). */
   eventQuota: number | null;
@@ -813,6 +815,15 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
             billing period {billing.periodStart} · UTC calendar month
           </p>
         </div>
+        {billing.agreed && (
+          <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+            These are the limits your company agreed with us in writing. To change them,{" "}
+            <a href={CONTACT_URL} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">
+              write to us
+            </a>
+            .
+          </p>
+        )}
         {billing.subscription && <Subscription subscription={billing.subscription} />}
       </Section>
 

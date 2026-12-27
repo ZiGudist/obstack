@@ -75,6 +75,10 @@ export function asMinute(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+/** A moment of the last day as an age, and an older one as a date. */
+export const when = (iso: string, nowMs: number): string =>
+  nowMs - Date.parse(iso) < 24 * 3_600_000 ? timeAgo(iso, nowMs) : asMinute(new Date(iso));
+
 export function fmtClock(iso: string): string {
   const d = new Date(iso);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")}`;

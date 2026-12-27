@@ -251,6 +251,14 @@
 // implemented: no known producer emits that wire form, and D38 FINAL rules it
 // speculative until one does.
 //
+// # Recorded errors
+//
+// An SDK records an error as a span event called "exception". The type, the message and
+// the stack trace of the last one go into the span's attributes under their own names
+// (exception.type, exception.message, exception.stacktrace), unless the span carries them
+// itself. A failed span without a status message gets its message from there. No other
+// span event is kept.
+//
 // # Precedence when both forms describe one span (D42(d); read-time, T6's to implement)
 //
 // Per field (prompt, completion) independently: a non-empty span column always
@@ -411,6 +419,18 @@ const (
 	attrCostFree   = "obstack.cost.free"
 	attrHTTPMethod = "http.request.method"
 	attrHTTPRoute  = "http.route"
+)
+
+// The error that an SDK recorded on a span: an event of the span, and what it carries.
+const (
+	exceptionEvent          = "exception"
+	attrExceptionType       = "exception.type"
+	attrExceptionMessage    = "exception.message"
+	attrExceptionStacktrace = "exception.stacktrace"
+
+	// In characters. A stack trace of a web framework is 3,000 to 10,000 of them.
+	maxException           = 16_000
+	maxStatusFromException = 1_000
 )
 
 // The log-record GenAI content attributes (D38 FINAL / D42) — see the package

@@ -3779,10 +3779,13 @@ try {
     `no-channel ${latencyCard.includes("no channel — computed only")} · objective ${latencyCard.includes(latencyObjective)} · ` +
       `clip ${latencyCard.includes(`${SLO_LATENCY_WINDOW} · 7d retained on Free`)} · feed ${sloFeed.html.includes(`slo: ${SLO_LATENCY}`)}`,
   );
+  // Over the objective's own window; `&` is escaped in the HTML.
+  const availInspect = `href="/app/traces?status=error&amp;range=${SLO_AVAILABILITY_WINDOW}"`;
+  const latencyInspect = `href="/app/traces?minMs=${SLO_LATENCY_THRESHOLD_MS}&amp;range=${SLO_LATENCY_WINDOW}"`;
   check(
     "the inspect link is the real traces list, filtered the way the objective is defined (D514)",
-    availCard.includes('href="/app/traces?status=error"') && latencyCard.includes(`href="/app/traces?minMs=${SLO_LATENCY_THRESHOLD_MS}"`),
-    `availability ${availCard.includes('href="/app/traces?status=error"')} · latency ${latencyCard.includes(`href="/app/traces?minMs=${SLO_LATENCY_THRESHOLD_MS}"`)}`,
+    availCard.includes(availInspect) && latencyCard.includes(latencyInspect),
+    `availability ${availCard.includes(availInspect)} · latency ${latencyCard.includes(latencyInspect)}`,
   );
   /* Bob's workspace HOLDS traces (the same shape as hers, in his words), so
    * his objective is scoped to a service none of them name: the window is

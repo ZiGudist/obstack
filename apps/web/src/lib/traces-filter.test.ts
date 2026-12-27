@@ -2,18 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_TRACE_RANGE_MS, TRACE_PAGE_SIZE } from "@/server/data";
 import { HOSTILE_URL_VALUES, type HostileUrlValue } from "@/lib/hostile-url-values";
+import { lookBackMs } from "./look-back";
 import {
   DEFAULT_TRACE_RANGE,
   EMPTY_TRACES_FILTERS,
   MAX_ATTRIBUTE_FILTERS,
   PAGE_PARAM,
-  TRACE_RANGE_HOURS,
   TRACE_STATUSES,
   appliedAttributes,
   onlyTraceRange,
   parseTracesUrl,
   toTraceFilter,
-  traceRangeMs,
   tracesHref,
   tracesSearchString,
   tracesViewFilters,
@@ -101,7 +100,7 @@ test("junk in a hand-typed link falls back instead of reaching the facade", () =
 });
 
 test("the header's default bound is the facade's default bound (D50)", () => {
-  assert.equal(traceRangeMs(DEFAULT_TRACE_RANGE), DEFAULT_TRACE_RANGE_MS);
+  assert.equal(lookBackMs(DEFAULT_TRACE_RANGE), DEFAULT_TRACE_RANGE_MS);
   assert.equal(toTraceFilter(EMPTY_TRACES_FILTERS).rangeMs, DEFAULT_TRACE_RANGE_MS);
   // The label the header prints IS the parameter, so it cannot drift from the
   // window that was queried.
@@ -180,7 +179,6 @@ test("D68 totality: no corpus value in any parameter escapes the contract's doma
       // (b) closed fields hold a member of their vocabulary AND, because no
       // corpus value is a legal member, their default.
       assert.ok(TRACE_STATUSES.includes(parsed.status), `${at} left status outside its vocabulary: ${parsed.status}`);
-      assert.ok(Object.hasOwn(TRACE_RANGE_HOURS, parsed.range), `${at} left range outside its vocabulary: ${parsed.range}`);
       assert.equal(parsed.status, "all", `${at} did not fall back to the default status`);
       assert.equal(parsed.range, DEFAULT_TRACE_RANGE, `${at} did not fall back to the default range`);
 
@@ -237,9 +235,8 @@ test("a duration bound that cannot be applied exactly is not a bound (D73)", () 
 });
 
 test("a prototype member is not a time range (D66)", () => {
-  // `range in TRACE_RANGE_HOURS` accepts every name on Object.prototype, so
-  // `?range=toString` used to reach `traceRangeMs` and return NaN — which the
-  // live query sends as `since_ms` and ClickHouse rejects, a 500 on a
+  // A lookup in an object finds every name on Object.prototype, so
+  // `?range=toString` used to come out as NaN — which the live query sends as `since_ms` and ClickHouse rejects, a 500 on a
   // hand-typed URL. Every inherited name that a browser can put in a query
   // string, not just the one that was reported.
   for (const name of ["toString", "constructor", "valueOf", "hasOwnProperty"]) {
@@ -333,6 +330,7 @@ test("a row that is not finished, too long, or there twice asks nothing", () => 
 
 test("a span's attribute leads to the list with exactly that filter, or nowhere", () => {
   assert.equal(tracesWithAttribute("user.id", "42"), "/app/traces?filter.user.id=42&range=24h");
+  assert.equal(tracesWithAttribute("user.id", "42", "30d"), "/app/traces?filter.user.id=42&range=30d");
   for (const [key, value] of [["it's", "a=b&c"], ["größe", "🙂".repeat(20)], ["__proto__", "x"], ["pad", " x "]]) {
     const href = tracesWithAttribute(key, value);
     assert.ok(href, key);

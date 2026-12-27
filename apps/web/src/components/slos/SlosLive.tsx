@@ -52,7 +52,7 @@ const pct = (value: number | null): string =>
 /** The inspect link: the traces that make up the number, through the real
  *  filter vocabulary (`parseTracesUrl` accepts exactly what this builds). */
 function inspectHref(slo: SloRow): string {
-  const filters = parseTracesUrl({});
+  const filters = parseTracesUrl({ range: slo.window });
   filters.service = slo.indicator.service ?? "";
   if (slo.indicator.kind === "availability") filters.status = "error";
   else filters.minMs = slo.indicator.thresholdMs;

@@ -150,6 +150,24 @@ func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {
 	if got := countPG(ctx, t, pool, "change_events", proWS); got != int64(pgBatch+2) {
 		t.Errorf("pro change_events after = %d, want %d (untouched)", got, pgBatch+2)
 	}
+
+	// What a company agreed on is a row of the catalog like the others, for that company alone.
+	if _, err := pool.Exec(ctx, `INSERT INTO plans (id, name, workspace_id, event_quota, retention_days, explain_quota, price_usd_month)
+		VALUES ('agreed', 'Company', $1, 1, 90, 1, 499)`, proWS); err != nil {
+		t.Fatalf("seed agreed plan: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE workspace_plans SET plan_id = 'agreed' WHERE workspace_id = $1", proWS); err != nil {
+		t.Fatalf("give the agreed plan: %v", err)
+	}
+	kept, err := plansReader(pool, 0)(ctx)
+	if err != nil {
+		t.Fatalf("read workspaces: %v", err)
+	}
+	for _, w := range kept {
+		if want := map[string]int32{freeWS: 1, proWS: 90}[w.workspaceID]; w.retentionDays != want {
+			t.Errorf("%s keeps %d days, want %d", w.workspaceID, w.retentionDays, want)
+		}
+	}
 }
 
 // TestSweepDeletingAPromotedAlertEventDoesNotWedge is D526's ruling — the

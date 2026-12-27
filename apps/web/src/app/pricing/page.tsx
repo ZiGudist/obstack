@@ -54,7 +54,7 @@ const COMPANY = [
   "More events and metric series than Scale",
   `Data kept for longer than ${scale.retentionDays} days`,
   "Single sign-on through your own provider, with OpenID Connect",
-  `${COMPANY_FIXES} fixes a month, prepared by Horus`,
+  `Up to ${COMPANY_FIXES} fixes a month, prepared by Horus`,
   "A commercial licence, if you run obstack yourself",
 ];
 

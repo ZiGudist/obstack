@@ -204,15 +204,16 @@ deployment with no AI model connected.
 **[A fix from Horus](/docs/horus) is never merged or deployed by obstack.** It ends as a draft pull
 request that a person asked for twice: with a yes, and again after reading the change. It
 works with GitHub only, one repository for each request, and it does not touch the files
-that decide what your CI runs. On the hosted obstack, Horus can't prepare fixes in every
-workspace yet. Where it can't, a request ends with evidence that you can give to your own coding
-agent. It is not a promise about your uptime, and we name no number for it.
+that decide what your CI runs. On the hosted obstack, it prepares fixes for companies with
+[a plan of their own](/pricing#company). In other workspaces a request ends with evidence that
+you can give to your own coding agent. It is not a promise about your uptime, and we name no number for it.
 
 {/* D226/D163 */}
 
 **Exactly three plans exist, `free`, `pro` and `scale`:** there is no per-event
-overage and no seat count in the catalog. No plan has an uptime guarantee or
-a promise about how fast we answer.
+overage and no seat count in the catalog. A company that needs more
+[agrees its own limits](/pricing#company) with us by email. No plan has an uptime guarantee
+or a promise about how fast we answer.
 
 {/* D273 */}
 {/* D273 as ruled said "or polls"; the quickstart polls (POLL_MS) — manager-ratified 2026-08-30 */}
@@ -246,7 +247,8 @@ no way to rename an organization, and no role change. An owner can
 
 **[Company sign-in](/docs/single-sign-on) has no SAML and no SCIM.** It works with OpenID Connect
 only, a provider can't add or remove people by itself, and everybody comes in as a
-`member`. It isn't part of Free, Pro or Scale.
+`member`. On the hosted obstack it is part of [the plan for companies](/pricing#company), and not
+of Free, Pro or Scale.
 
 {/* D153 */}
 

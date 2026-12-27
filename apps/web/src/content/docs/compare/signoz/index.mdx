@@ -30,10 +30,10 @@ alone, or a hosted plan that is free.
 | Evaluations and prompt versions | ["via integrations"](https://signoz.io/observability-for-ai-native-companies/) | no |
 | Service levels and incidents | we found no page for either. [A formula](https://signoz.io/docs/querying/multi-query-analysis/) can show how many requests met a target | both are built in |
 | Alerts | on [metrics, logs, traces, exceptions and anomalies](https://signoz.io/docs/alerts-management/alert-types/), to [Slack, PagerDuty, Opsgenie, Microsoft Teams, email or a webhook](https://signoz.io/docs/setup-alerts-notification/) | on the error rate, latency, metrics, log lines and data that stops, to Slack or a webhook |
-| Single sign-on | [Google in every edition](https://signoz.io/docs/manage/administrator-guide/sso/overview/), SAML and OIDC in its cloud and Enterprise | [OpenID Connect](/docs/single-sign-on), no SAML. It isn't part of the Free, Pro or Scale plan |
+| Single sign-on | [Google in every edition](https://signoz.io/docs/manage/administrator-guide/sso/overview/), SAML and OIDC in its cloud and Enterprise | [OpenID Connect](/docs/single-sign-on), no SAML. Hosted, it is part of [the plan for companies](/pricing#company) |
 | An AI that looks into a problem | [Noz](https://signoz.io/docs/ai/noz/), in its cloud | [an agent](/docs/agent) on your own server, with your own key. On the hosted version it is not connected yet |
 | MCP server | [reads and writes](https://signoz.io/docs/ai/signoz-mcp-server/) | [reads only](/docs/mcp), except for creating an ingest key |
-| How long data is kept | [up to a year](https://signoz.io/docs/userguide/retention-period/) in its cloud, and metrics for 13 months. On your own server you choose | [up to 90 days](/docs/retention) on your own server, 30 on the hosted version |
+| How long data is kept | [up to a year](https://signoz.io/docs/userguide/retention-period/) in its cloud, and metrics for 13 months. On your own server you choose | [up to 90 days](/docs/retention) on your own server, 30 on the hosted Pro and Scale plans |
 | Hosted, free | [a trial of 30 days](https://signoz.io/) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
 | Hosted, first paid plan | [$49 a month, which is also the first $49 of what you send](https://signoz.io/pricing/) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
 
@@ -56,12 +56,12 @@ The two hosted plans count different things:
 
 - you send many gigabytes, or want to keep them for longer than 90 days;
 - you have more than 25,000 active metric series. obstack stops there, also on your own
-  server, and at 50,000 on its largest plan;
+  server, and at 50,000 on Scale. Only [a company's own plan](/pricing#company) goes above that;
 - a filter is not enough, and you want PromQL, SQL or
   [a formula over two metrics](https://signoz.io/docs/querying/multi-query-analysis/);
 - you want dashboards made to measure;
 - alerts must reach email, PagerDuty or Microsoft Teams;
-- you need single sign-on, [roles that you define](https://signoz.io/docs/manage/administrator-guide/iam/roles/),
+- you need single sign-on with SAML, [roles that you define](https://signoz.io/docs/manage/administrator-guide/iam/roles/),
   [SOC 2](https://signoz.io/pricing/) or an [audit log](https://signoz.io/docs/audit-logs/overview/),
   which is in its cloud and its Enterprise edition. obstack has none of these;
 - you want an MIT licence, which asks less of you than AGPL does.

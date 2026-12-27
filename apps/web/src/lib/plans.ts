@@ -30,5 +30,5 @@ export const shortNumber = (value: number) =>
 
 /** Where the price of a company's own agreement starts. Its limits are agreed one by one, so they are in no table. */
 export const COMPANY_FROM_USD = 499;
-/** How many fixes Horus prepares for a company in a month. `deploy/vercel/company-plan.sql` gives them. */
+/** How many fixes Horus prepares for a company in a month. It is the number to pass to `deploy/vercel/company-plan.sql`. */
 export const COMPANY_FIXES = 20;

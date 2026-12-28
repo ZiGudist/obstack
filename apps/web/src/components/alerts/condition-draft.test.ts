@@ -6,6 +6,7 @@ import { validateAlertCondition, type AlertCondition } from "@/lib/alert-types";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
 import { slos } from "@/mock/slos";
 import {
+  channelFor,
   chosenFilters,
   conditionFrom,
   draftForSlo,
@@ -216,4 +217,14 @@ test("the form says what the rule would do now, and never takes a failed count f
   assert.equal(logLinesHint(log, null, true), "The lines could not be counted.");
   assert.match(logLinesHint(log, now(null), false), /longer than the 5 seconds a rule has, so this rule could not be checked/);
   assert.match(logLinesHint({ ...log, service: "", minSeverity: "any", text: " " }, null, false), /At least one is needed/);
+});
+
+test("a rule is saved with the channel its form shows", () => {
+  const [first, second] = [{ id: "ch_first" }, { id: "ch_second" }];
+  // The first channel is made below the open form, which had none to start with.
+  assert.equal(channelFor("", []), "");
+  assert.equal(channelFor("", [first]), "ch_first");
+  assert.equal(channelFor("ch_second", [first, second]), "ch_second");
+  // The picked one was deleted: the list shows the first again.
+  assert.equal(channelFor("ch_second", [first]), "ch_first");
 });

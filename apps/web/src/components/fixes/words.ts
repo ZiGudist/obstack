@@ -91,9 +91,12 @@ export function agoInWords(iso: string, nowMs: number): string {
 export const minuteOf = shortMinute;
 
 /** How often and since when. The number is of one day, the last one it was seen in. An alert or a missed target counts as one, and goes on. */
-export function howOften({ occurrences, firstSeenAt, lastSeenAt }: Pick<FixRequestSummary, "occurrences" | "firstSeenAt" | "lastSeenAt">): string {
-  if (occurrences > 1) return `${occurrences.toLocaleString("en-US")} times in 24 hours, first seen ${minuteOf(firstSeenAt)}`;
-  return firstSeenAt === lastSeenAt ? `once, at ${minuteOf(firstSeenAt)}` : `since ${minuteOf(firstSeenAt)}`;
+export function howOften(
+  { occurrences, firstSeenAt, lastSeenAt }: Pick<FixRequestSummary, "occurrences" | "firstSeenAt" | "lastSeenAt">,
+  date: (iso: string) => string = minuteOf,
+): string {
+  if (occurrences > 1) return `${occurrences.toLocaleString("en-US")} times in 24 hours, first seen ${date(firstSeenAt)}`;
+  return firstSeenAt === lastSeenAt ? `once, at ${date(firstSeenAt)}` : `since ${date(firstSeenAt)}`;
 }
 
 /** The problems beside the main one. One that says the same words, such as the step around it, would only be read twice. */

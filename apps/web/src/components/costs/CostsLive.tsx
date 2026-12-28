@@ -124,9 +124,12 @@ export function CostsLive({
         </nav>
       </div>
       {totals.calls === 0 ? (
-        <p className="rounded-lg border border-line bg-surface px-3.5 py-6 text-center tabular-nums text-[14px] text-mid">
-          {`No LLM calls in this workspace's traces in the last ${rangeLabel}.`}
-        </p>
+        <div className="rounded-lg border border-line bg-surface px-3.5 py-6 text-center tabular-nums text-[14px] text-mid">
+          <p>{`No LLM calls in this workspace's traces in the last ${rangeLabel}.`}</p>
+          <p className="mt-1 text-[13px] text-faint">
+            Every call to a model is priced as it arrives, from its model and its tokens.
+          </p>
+        </div>
       ) : (
         <>
           {/* stat row */}

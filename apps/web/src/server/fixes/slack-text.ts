@@ -6,6 +6,7 @@ import { clip, oneLine } from "@/lib/linear-text";
 import type { Block, Button, Form, Marked, Message, Option, Plain } from "@/server/slack/types";
 import { kept } from "./text";
 import { line } from "./title";
+import { asMinute } from "@/lib/format";
 
 /**
  * What Horus says in Slack. Everybody in the channel reads it, and it leaves obstack: so it has what
@@ -143,7 +144,10 @@ const open = (url: string): Button => ({ type: "button", action_id: OPEN, text: 
 /** The message about a request, as it has to be now. `url` is null where this server does not know its own address. */
 export function messageOf(shown: Shown, url: string | null): Message {
   const { requestId, asks, environment, environmentKind, service, firstSeenAt, lastSeenAt, occurrences } = shown;
-  const seen = howOften({ occurrences, firstSeenAt: firstSeenAt.toISOString(), lastSeenAt: lastSeenAt.toISOString() });
+  const seen = howOften(
+    { occurrences, firstSeenAt: firstSeenAt.toISOString(), lastSeenAt: lastSeenAt.toISOString() },
+    (iso) => asMinute(new Date(iso)),
+  );
   const where = [line(service) || "a service without a name", environmentInWords(line(environment), environmentKind)].join(", ");
   const buttons: Button[] = [
     ...(asks

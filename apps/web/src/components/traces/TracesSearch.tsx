@@ -331,11 +331,17 @@ export function TracesSearch({
                       <span title={t.rootName} className="block truncate tabular-nums text-[13px] text-ink">
                         {t.rootName}
                       </span>
-                      {t.service && (
-                        <span title={t.service} className="block truncate text-[12px] text-faint">
-                          {t.service}
-                        </span>
-                      )}
+                      <span className="flex gap-1.5 text-[12px] text-faint">
+                        {t.service && (
+                          <>
+                            <span title={t.service} className="min-w-0 truncate">
+                              {t.service}
+                            </span>
+                            <span className="shrink-0">·</span>
+                          </>
+                        )}
+                        <span className="shrink-0 font-mono">{t.id.slice(0, 8)}</span>
+                      </span>
                     </span>
                   </Link>
                 </td>

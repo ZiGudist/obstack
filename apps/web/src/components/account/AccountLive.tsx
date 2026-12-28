@@ -18,6 +18,7 @@ import {
   updatePassword,
 } from "@/app/app/account/actions";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
+import { HowToRead } from "@/components/ui/HowToRead";
 import { AvatarPicker } from "./AvatarPicker";
 import { LeaveOrganization } from "./LeaveOrganization";
 
@@ -326,10 +327,12 @@ function SessionsSection({
           account.ts`), so a deleted row ends on the next request; and the
           address is whatever the proxy forwarded (D359), which is nothing on a
           direct connection. */}
-      <p className="mt-3 text-[14px] leading-relaxed text-mid">
+      <HowToRead className="mt-2">
+        <p>
         A session you sign out ends on its next request. The address is the one the request
         arrived from as obstack saw it, which may be a proxy&rsquo;s, or none.
       </p>
+      </HowToRead>
     </Section>
   );
 }
@@ -365,11 +368,13 @@ function MembershipsSection({
       {/* D120/D717, said where a second row would otherwise raise the question:
           the session reads one workspace at a time — the owned org's by
           default — and every row here is somewhere the sidebar can switch to. */}
-      <p className="mt-3 text-[14px] leading-relaxed text-mid">
+      <HowToRead className="mt-2">
+        <p>
         Your session reads one workspace at a time: by default the one belonging to the
         organization you own. Every organization listed here is one you can switch to from the
         workspace switcher; accepting an invitation adds a row and changes nothing until you do.
       </p>
+      </HowToRead>
     </Section>
   );
 }

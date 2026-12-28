@@ -20,6 +20,7 @@ import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { SampleMark } from "@/components/ui/SampleMark";
 import { DemoSignUp, DemoSignUpLink } from "@/components/demo/DemoSignUp";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
+import { HowToRead } from "@/components/ui/HowToRead";
 import {
   cancelInvitation,
   deleteOverride,
@@ -1257,13 +1258,15 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
       </Section>
 
       <Section title="model pricing · cost attribution">
-        <p className="text-[14px] leading-relaxed text-mid">
+        <HowToRead className="mb-3">
+          <p>
           Cost is computed at ingest from tokens × these rates and stored on the span, so a trace
           keeps the price that was in force when it ran. An override matches a model-name PREFIX,
           longest match first, and your overrides are read before the built-in list — a family
           price you set here beats our per-version row for that family. An override has no price for
           cached input: its input price is charged for the whole input count on the span.
         </p>
+        </HowToRead>
 
         {error && (
           <p role="alert" className="mt-2.5 text-[14px] leading-relaxed" style={{ color: "var(--color-err)" }}>

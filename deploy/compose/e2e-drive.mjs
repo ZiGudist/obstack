@@ -963,7 +963,7 @@ const QUICKSTART = `(() => {
     badge: text.includes("SAMPLE DATA"),
     waiting: text.includes("waiting for data"),
     issued: text.includes("The key is shown once"),
-    received: text.includes("first trace received"),
+    received: text.includes("First trace received"),
     placeholder: snippet.includes("<OBSTACK_API_KEY>"),
     bearer: /OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20\\S+/.test(snippet),
     href: link?.getAttribute("href") ?? null,
@@ -1983,7 +1983,7 @@ try {
       !bobGeneral.text.includes(alice.workspaceId),
     bobGeneral.text.slice(0, 160),
   );
-  await openTab(bob, "API keys", `document.querySelector("main")?.textContent.includes("api keys · ")`);
+  await openTab(bob, "API keys", `document.querySelector("main")?.textContent.includes("API keys · ")`);
   const bobKeysTab = await bob.evaluate(SETTINGS);
   check(
     "his API keys tab is empty — alice's key is hers, shared org or not",
@@ -2072,7 +2072,7 @@ try {
   // a flip that misses it is red. No sleep here at all — the panel polls itself,
   // and this waits on what it renders.
   const flipped = await alice.waitFor(
-    `document.body.textContent.includes("first trace received")`,
+    `document.body.textContent.includes("First trace received")`,
     Math.max(0, sentAt + FLIP_CEILING_MS - Date.now()),
   );
   const flipSeconds = ((Date.now() - sentAt) / 1000).toFixed(1);
@@ -3752,9 +3752,9 @@ try {
   );
   const feedCard = feedCardOf(sloFeed.html);
   check(
-    "the breach rode the S7.1 pipeline: /app/alerts carries the SLO's event by the evaluator's title, marked delivered, attributed `slo:` and not `rule:` (D511/D512)",
-    feedCard.includes(">delivered<") && feedCard.includes(`slo: ${SLO_AVAILABILITY}`) && !feedCard.includes("rule: "),
-    `title ${feedCard !== ""} · delivered ${feedCard.includes(">delivered<")} · slo ${feedCard.includes(`slo: ${SLO_AVAILABILITY}`)} · rule-label ${feedCard.includes("rule: ")}`,
+    "the breach rode the S7.1 pipeline: /app/alerts carries the SLO's event by the evaluator's title, marked delivered, attributed `SLO:` and not `rule:` (D511/D512)",
+    feedCard.includes(">delivered<") && feedCard.includes(`SLO: ${SLO_AVAILABILITY}`) && !feedCard.includes("rule: "),
+    `title ${feedCard !== ""} · delivered ${feedCard.includes(">delivered<")} · slo ${feedCard.includes(`SLO: ${SLO_AVAILABILITY}`)} · rule-label ${feedCard.includes("rule: ")}`,
   );
   const sloHook = sloHooks.length > 0 ? JSON.parse(sloHooks[0].body) : null;
   check(
@@ -3775,9 +3775,9 @@ try {
     latencyCard.includes("no channel — computed only") &&
       latencyCard.includes(latencyObjective) &&
       latencyCard.includes(`${SLO_LATENCY_WINDOW} · 7d retained on Free`) &&
-      !sloFeed.html.includes(`slo: ${SLO_LATENCY}`),
+      !sloFeed.html.includes(`SLO: ${SLO_LATENCY}`),
     `no-channel ${latencyCard.includes("no channel — computed only")} · objective ${latencyCard.includes(latencyObjective)} · ` +
-      `clip ${latencyCard.includes(`${SLO_LATENCY_WINDOW} · 7d retained on Free`)} · feed ${sloFeed.html.includes(`slo: ${SLO_LATENCY}`)}`,
+      `clip ${latencyCard.includes(`${SLO_LATENCY_WINDOW} · 7d retained on Free`)} · feed ${sloFeed.html.includes(`SLO: ${SLO_LATENCY}`)}`,
   );
   // Over the objective's own window; `&` is escaped in the HTML.
   const availInspect = `href="/app/traces?status=error&amp;range=${SLO_AVAILABILITY_WINDOW}"`;
@@ -4359,7 +4359,7 @@ try {
     });
   /** A key of one scope, issued through the settings tab's own picker and captured the way alice's ingest key was (the D98 "shown once" path). */
   const issueScopedKey = async (browser, name, scope) => {
-    await openTab(browser, "API keys", `document.querySelector("main")?.textContent.includes("api keys · ")`);
+    await openTab(browser, "API keys", `document.querySelector("main")?.textContent.includes("API keys · ")`);
     must((await browser.evaluate(choose("scope", scope))) === scope, `${browser.label}: the scope picker did not take ${scope}`);
     must((await browser.evaluate(type("Key name", name))) === name, `${browser.label}: the API keys tab has no name field`);
     must(await browser.evaluate(clickText("Create key")), `${browser.label}: the API keys tab has no create button`);

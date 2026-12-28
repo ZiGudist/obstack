@@ -123,7 +123,7 @@ export function AlertsLive({
                     {e.ruleName && !e.title.startsWith(e.ruleName) && (
                       <span className="tabular-nums text-[12px] text-faint">rule: {e.ruleName}</span>
                     )}
-                    {e.sloName && !e.title.startsWith(e.sloName) && (
+                    {e.sloName && (
                       <span className="tabular-nums text-[12px] text-faint">SLO: {e.sloName}</span>
                     )}
                     {e.link && (

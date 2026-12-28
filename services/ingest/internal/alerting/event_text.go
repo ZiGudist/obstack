@@ -190,6 +190,9 @@ func filterScope(c Condition) string {
 // conditionSummary is what a webhook receiver is told the rule watches for. See
 // the file comment: it is a restatement, not the product's rendered string.
 func conditionSummary(c Condition) string {
+	if c.Source == SourceJob {
+		return jobName(c) + ", which has to run at least every " + jobTimes[c.Every].text
+	}
 	direction := "above"
 	if c.Op == "<" {
 		direction = "below"

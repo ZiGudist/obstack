@@ -38,23 +38,32 @@ var ErrInvalidCondition = errors.New("invalid alert condition")
 
 // The condition sources. `metric` aggregates a metric over a window and `trace`
 // computes one of two signals over trace_summaries (D481); `log` counts the log
-// lines that match.
+// lines that match; `job` asks when something that runs on a schedule last ran (job.go).
 const (
 	SourceMetric = "metric"
 	SourceTrace  = "trace"
 	SourceLog    = "log"
+	SourceJob    = "job"
 )
 
-// ownKeys is what each source has beside `source`, `window`, `op`, `threshold`
-// and, for the first two, `onNoData`. A key of another source is as unknown to a
-// condition as a misspelled one.
+// ownKeys is what each source has beside `source` and, for all but a job, the
+// measuredKeys. A key of another source is as unknown to a condition as a misspelled
+// one.
 var ownKeys = map[string][]string{
 	SourceMetric: {"metric", "type", "agg", "filters", "onNoData", "groupBy"},
 	SourceTrace:  {"signal", "service", "onNoData"},
 	SourceLog:    {"service", "minSeverity", "text"},
+	SourceJob:    {"job", "service", "every"},
 }
 
-var sharedKeys = []string{"source", "window", "op", "threshold"}
+// measuredKeys belong to the sources that hold a number against a threshold.
+var measuredKeys = []string{"window", "op", "threshold"}
+
+// knownKey reports whether a condition of this source can have the key.
+func knownKey(source, key string) bool {
+	return key == "source" || slices.Contains(ownKeys[source], key) ||
+		source != SourceJob && slices.Contains(measuredKeys, key)
+}
 
 // validAggs is the D390 agg-validity table restated in Go.
 //
@@ -83,6 +92,11 @@ var traceSignals = []string{"error_rate_pct", "p95_ms"}
 // (SEVERITY_ORDER in apps/web/src/lib/logs-filter.ts). `debug` is rank 0 and no
 // floor at all, so leaving the filter out is its only spelling.
 var logSeverities = []string{"info", "warn", "error", "fatal"}
+
+// jobIntervals are the longest times between two runs that a job condition can ask for
+// (jobTimes in job.go). Two of them are what a person means by "every day" and "every
+// week", with some time to spare: a run that starts on the minute does not end on it.
+var jobIntervals = []string{"15m", "1h", "2h", "6h", "12h", "25h", "8d"}
 
 // maxLogText is the longest text a log condition looks for, in characters.
 const maxLogText = 200
@@ -123,7 +137,7 @@ type Condition struct {
 	// The trace leg (Source == SourceTrace).
 	Signal string `json:"signal,omitempty"`
 
-	// The trace and the log leg. Nil = every service.
+	// The trace, the log and the job leg. Nil = every service.
 	Service *string `json:"service,omitempty"`
 
 	// The log leg (Source == SourceLog), which has at least one of these two and
@@ -132,7 +146,12 @@ type Condition struct {
 	MinSeverity string `json:"minSeverity,omitempty"`
 	Text        string `json:"text,omitempty"`
 
-	// All legs.
+	// The job leg (Source == SourceJob). Job is the name of the root span of its runs,
+	// exactly, and Every one of jobIntervals.
+	Job   string `json:"job,omitempty"`
+	Every string `json:"every,omitempty"`
+
+	// All legs but the job's.
 	Window    string  `json:"window"`
 	Op        string  `json:"op"`
 	Threshold float64 `json:"threshold"`
@@ -163,6 +182,8 @@ type rawCondition struct {
 	Service     json.RawMessage    `json:"service"`
 	MinSeverity json.RawMessage    `json:"minSeverity"`
 	Text        json.RawMessage    `json:"text"`
+	Job         *string            `json:"job"`
+	Every       *string            `json:"every"`
 	Window      *string            `json:"window"`
 	Op          *string            `json:"op"`
 	Threshold   *float64           `json:"threshold"`
@@ -181,8 +202,8 @@ func invalidf(format string, args ...any) error {
 // no key of another variant, window and op and signal from their closed vocabularies,
 // agg valid for type per
 // validAggs, threshold a finite number, metric and service names non-empty,
-// filter values strings; for the log leg see parseLog. Every rejection wraps
-// ErrInvalidCondition.
+// filter values strings; for the log leg see parseLog, for the job's parseJob. Every
+// rejection wraps ErrInvalidCondition.
 func ParseCondition(data []byte) (Condition, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -198,7 +219,7 @@ func ParseCondition(data []byte) (Condition, error) {
 	}
 
 	if raw.Source == nil || ownKeys[*raw.Source] == nil {
-		return Condition{}, invalidf("source must be %q, %q or %q", SourceMetric, SourceTrace, SourceLog)
+		return Condition{}, invalidf("source must be %q, %q, %q or %q", SourceMetric, SourceTrace, SourceLog, SourceJob)
 	}
 	source := *raw.Source
 	// The decoder above knows every variant's keys, and matches them whatever
@@ -208,12 +229,16 @@ func ParseCondition(data []byte) (Condition, error) {
 		return Condition{}, invalidf("%s", err)
 	}
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		if !slices.Contains(sharedKeys, key) && !slices.Contains(ownKeys[source], key) {
+		if !knownKey(source, key) {
 			return Condition{}, invalidf("unknown key %s for a %s condition", key, source)
 		}
 	}
 
-	// Shared vocabulary, checked once for all variants.
+	if source == SourceJob {
+		return parseJob(raw)
+	}
+
+	// Shared vocabulary, checked once for the other variants.
 	window, err := requireOneOf(raw.Window, "window", alertWindows)
 	if err != nil {
 		return Condition{}, err
@@ -388,6 +413,29 @@ func parseLog(c Condition, raw rawCondition) (_ Condition, err error) {
 	}
 	if c.Service == nil && c.MinSeverity == "" && c.Text == "" {
 		return Condition{}, invalidf("a log condition needs a service, a severity or a text")
+	}
+	return c, nil
+}
+
+// parseJob reads a job condition. It has no window and no threshold: what it asks is
+// how long ago the job last ran, and every is the answer that is still fine.
+func parseJob(raw rawCondition) (c Condition, err error) {
+	c.Source = SourceJob
+	switch {
+	case raw.Job == nil || strings.TrimSpace(*raw.Job) == "":
+		return Condition{}, invalidf("job must be a non-empty string")
+	case strings.ContainsRune(*raw.Job, 0):
+		return Condition{}, invalidf("job must not contain a NUL character")
+	}
+	c.Job = *raw.Job
+	if c.Service, err = serviceOrNull(raw.Service, SourceJob); err != nil {
+		return Condition{}, err
+	}
+	if c.Service != nil && strings.ContainsRune(*c.Service, 0) {
+		return Condition{}, invalidf("service must not contain a NUL character")
+	}
+	if c.Every, err = requireOneOf(raw.Every, "every", jobIntervals); err != nil {
+		return Condition{}, err
 	}
 	return c, nil
 }

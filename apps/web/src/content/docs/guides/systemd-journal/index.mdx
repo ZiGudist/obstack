@@ -214,7 +214,8 @@ systemd writes when it starts and stops is sent.
   limit is `RateLimitBurst` in `journald.conf`.
 - **No joined stack traces.** Each line is one log line, so a stack trace is many.
 - **No alert when a service goes quiet.** A rule on log lines alerts when there are many, not
-  when there are none.
+  when there are none. For a job that runs on a schedule there is
+  [a rule of its own](/docs/guides/cron-jobs).
 
 ## Next
 

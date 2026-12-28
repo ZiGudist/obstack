@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-28",
+  kind: "new",
+  title: "An alert when a scheduled job didn't run",
+};
+
+A nightly backup that stops running makes no error, so no alert spoke of it. A new kind of rule names a job and says how often it has to run, from every 15 minutes to every 8 days. When no run has ended for that long, you get one message, and another when it runs again. A failed run counts as a run. In **Alerts**, choose **New rule** and **scheduled job**, and pick the job from those that obstack has seen, or open one of its runs and choose **Alert me when this stops running**. It works for [workflows in n8n](/docs/guides/n8n#when-a-scheduled-workflow-stops) as they are. For [cron jobs](/docs/guides/cron-jobs) there is a small script that reports each run. A job that never ran does not alert, and neither does one whose run may have been lost because obstack itself was down.

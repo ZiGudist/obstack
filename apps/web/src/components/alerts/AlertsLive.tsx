@@ -149,7 +149,8 @@ export function AlertsLive({
             {rules.length === 0 ? (
               <div className="rounded-lg border border-line bg-surface p-5 text-center">
                 <p className="font-mono text-[12.5px] text-mid">
-                  no rules yet — a rule is a threshold over your own metrics, traces or log lines
+                  no rules yet — a rule is a threshold over your own metrics, traces or log lines, or a job
+                  that has to run
                 </p>
               </div>
             ) : (
@@ -178,6 +179,13 @@ export function AlertsLive({
                         </span>
                       )}
                     </p>
+                    {r.enabled && r.lastRunAt !== undefined && (
+                      <p className="mt-0.5 font-mono text-[10px] text-faint">
+                        {r.lastRunAt
+                          ? `last ran ${r.lastRunAt.slice(0, 16).replace("T", " ")} UTC`
+                          : "no run seen yet: it can alert from the first one on"}
+                      </p>
+                    )}
                     {r.unchecked && (
                       <p className="mt-0.5 font-mono text-[10px]" style={{ color: "var(--color-warn)" }}>
                         not checked since {r.unchecked.since.slice(0, 16).replace("T", " ")} UTC: {r.unchecked.why}

@@ -28,7 +28,7 @@ You can use either half without the other:
 | **Logs** of every container, of a server's services and of NGINX, searched by text, service and level | **Prompts and answers**, where your setup sends them |
 | **Metrics** of clusters, Linux servers, NGINX, Redis, PostgreSQL, MySQL, MongoDB and Kafka, in charts and dashboards | **Tokens and cost** for each call, model and service |
 | **Service map** with the databases, queues and APIs your services call, and service pages, all drawn from your traces | **Issues**: failed runs with the same shape, grouped |
-| **Alerts** to Slack or a webhook, on a threshold or when data stops | **MCP**: your coding agent reads the same data |
+| **Alerts** to Slack or a webhook, on a threshold, when data stops or when a scheduled job did not run | **MCP**: your coding agent reads the same data |
 
 When something new breaks, [Horus](https://obstack.dev/docs/horus) opens a request with the
 evidence. You can copy it for your own coding agent. On a server where Horus is connected,

@@ -120,6 +120,29 @@ An alert in obstack does not depend on how the run ended. In **Alerts**:
 obstack checks about once a minute. The alert fires when n8n reports any step as failed, also a
 tool of an agent whose run is a success.
 
+## When a scheduled workflow stops
+
+A workflow with a Schedule Trigger can stop without an error: somebody deactivated it, n8n is down,
+or an update went wrong. There is no run, so there is nothing that could fail. A rule can say how
+often a run has to be there:
+
+1. Let the workflow run once by its schedule, so that obstack knows it.
+2. In **Alerts**, choose **New rule**, then `scheduled job (cron, n8n)`, and pick the workflow by its
+   name.
+3. Choose how often it has to run, with time to spare: 2 hours for one of every hour, 25 hours for one of
+   every day, 8 days for one of every week.
+
+Or open one of its runs in **Traces** and choose **Alert me when this stops running**.
+
+- **If you have more than one n8n**, [give each a name](#several-n8n-or-one-for-each-client). Then
+  two workflows called "Sync" are two jobs.
+- **A run that failed counts as a run.** The alert above tells you about errors.
+- **A workflow that you rename is another job.** Change the rule too.
+- **Not with `N8N_OTEL_TRACES_SAMPLE_RATE` below 1.** The runs that n8n leaves out would look like
+  missing ones.
+
+The guide to [cron jobs](/docs/guides/cron-jobs) has what such a rule cannot know.
+
 ## Several n8n, or one for each client
 
 All of them can send to one workspace. Give each a name of its own, or they all arrive as
@@ -216,6 +239,7 @@ run in ten, and `N8N_OTEL_TRACES_INCLUDE_NODE_SPANS` set to `false` leaves the n
 
 ## Next
 
+- [Know when a cron job didn't run](/docs/guides/cron-jobs)
 - [Find out why an agent run failed](/docs/guides/failed-agent-run)
 - [Track LLM cost per request](/docs/guides/llm-cost-per-request)
 - [Read the logs of your containers](/docs/guides/docker-logs)

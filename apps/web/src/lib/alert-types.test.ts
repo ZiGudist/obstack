@@ -15,6 +15,7 @@ import {
   ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
   formatAlertCondition,
+  jobIntervalText,
   validateAlertCondition,
   type AlertCondition,
   uncheckedText,
@@ -220,11 +221,13 @@ test("every accepted fixture renders — the rules list can never fail to draw a
   for (const fixture of loadFixtures()) {
     const result = validateAlertCondition(fixture.condition);
     if (!result.ok) continue;
-    const rendered = formatAlertCondition(result.condition);
+    const { condition } = result;
+    const rendered = formatAlertCondition(condition);
     assert.ok(rendered.length > 0, `${fixture.name}: rendered to nothing`);
+    const said = condition.source === "job" ? [condition.job, jobIntervalText(condition.every)] : [condition.window, String(condition.threshold)];
     assert.ok(
-      rendered.includes(result.condition.window) && rendered.includes(String(result.condition.threshold)),
-      `${fixture.name}: the rendered string hides the window or the threshold — "${rendered}"`,
+      said.every((part) => rendered.includes(part)),
+      `${fixture.name}: the rendered string hides ${said.join(" or ")} — "${rendered}"`,
     );
   }
 });

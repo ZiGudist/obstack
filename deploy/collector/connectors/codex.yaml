@@ -5,15 +5,16 @@
 # apps/web/src/content/docs/connectors/codex/index.mdx.
 #
 # Codex can export straight to obstack. This sits in between because of what
-# Codex 0.153.4 sends when it does:
+# Codex sends when it does (checked with 0.153.4 and 0.180.0):
 #
 #   * Every tool result carries the full command and its output, whatever
 #     log_user_prompt says. Both are removed here, and so is the user's email.
 #   * Every log record has an empty body, so the Logs page shows only the event's
 #     name. The tool and the error are added to it.
 #   * One prompt that ran two commands made 765 spans, nearly all of them Codex's
-#     own internals. One span per turn is kept. It is the only one that has both
-#     the model and the tokens.
+#     own internals. Kept are the span of the turn, the only one that has both the
+#     model and the tokens, and one span per tool call. Codex 0.153.4 does not say
+#     which turn a tool call belongs to, so from there only the turn is kept.
 #
 # Set OBSTACK_INGEST_ENDPOINT and OBSTACK_COLLECTOR_API_KEY in the environment.
 # OTEL_RESOURCE_ATTRIBUTES is optional, for labels such as team.id.
@@ -42,7 +43,9 @@ processors:
     error_mode: ignore
     traces:
       span:
-        - attributes["codex.turn.token_usage.total_tokens"] == nil
+        # A turn that somebody stopped has no tokens, so it is kept by its name.
+        # To send fewer events, take out the last part. Then only turns are kept.
+        - attributes["codex.turn.token_usage.total_tokens"] == nil and name != "session_task.turn" and attributes["codex.tool.phase"] != "dispatch"
     logs:
       log_record:
         - severity_number < SEVERITY_NUMBER_INFO
@@ -51,20 +54,46 @@ processors:
   transform/codex:
     error_mode: ignore
     trace_statements:
-      - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
-      # obstack prices cached input at its own rate only for a source it knows, and
-      # it does not know Codex's. These spans now follow obstack's own convention,
-      # where the input count includes the cached tokens, as Codex's does.
-      - set(scope.name, "obstack")
-      # The turn's parents were dropped above.
-      - set(span.parent_span_id, SpanID(0x0000000000000000))
-      - set(span.attributes["gen_ai.operation.name"], "chat")
-      - set(span.attributes["gen_ai.provider.name"], "openai")
-      - set(span.attributes["gen_ai.request.model"], span.attributes["model"])
-      - set(span.attributes["gen_ai.usage.input_tokens"], span.attributes["codex.turn.token_usage.input_tokens"])
-      - set(span.attributes["gen_ai.usage.output_tokens"], span.attributes["codex.turn.token_usage.output_tokens"])
-      - set(span.attributes["gen_ai.usage.cache_read.input_tokens"], span.attributes["codex.turn.token_usage.cached_input_tokens"])
-      - set(span.attributes["gen_ai.usage.cache_write.input_tokens"], span.attributes["codex.turn.token_usage.cache_write_input_tokens"])
+      - context: resource
+        statements:
+          - set(attributes["deployment.environment.name"], attributes["env"]) where attributes["deployment.environment.name"] == nil
+      - context: scope
+        statements:
+          # obstack prices cached input at its own rate only for a source it knows,
+          # and it does not know Codex's. These spans now follow obstack's own
+          # convention, where the input count includes the cached tokens, as Codex's
+          # does.
+          - set(name, "obstack")
+      - context: span
+        conditions:
+          - attributes["codex.turn.token_usage.total_tokens"] != nil or name == "session_task.turn"
+        statements:
+          # Codex writes thread.id twice: the number of an operating system thread,
+          # then the session's id. This takes out the first.
+          - delete_key(attributes, "thread.id") where IsInt(attributes["thread.id"])
+          - set(attributes["gen_ai.conversation.id"], attributes["thread.id"]) where IsString(attributes["thread.id"])
+          - set(attributes["gen_ai.operation.name"], "chat")
+          - set(attributes["gen_ai.provider.name"], "openai")
+          - set(attributes["gen_ai.request.model"], attributes["model"])
+          - set(attributes["gen_ai.usage.input_tokens"], attributes["codex.turn.token_usage.input_tokens"])
+          - set(attributes["gen_ai.usage.output_tokens"], attributes["codex.turn.token_usage.output_tokens"])
+          - set(attributes["gen_ai.usage.cache_read.input_tokens"], attributes["codex.turn.token_usage.cached_input_tokens"])
+          - set(attributes["gen_ai.usage.cache_write.input_tokens"], attributes["codex.turn.token_usage.cache_write_input_tokens"])
+          # The turn's parents were dropped above.
+          - set(parent_span_id, SpanID(0x0000000000000000))
+          # The spans between a turn and its tool calls were dropped too. Both carry
+          # the turn's id, so the turn's span gets an id made from it, and its tool
+          # calls name that one as their parent.
+          - set(span_id.string, Substring(SHA256(attributes["turn.id"]), 0, 16)) where attributes["turn.id"] != nil
+      - context: span
+        conditions:
+          - attributes["codex.tool.phase"] == "dispatch"
+        statements:
+          - set(attributes["gen_ai.operation.name"], "execute_tool")
+          - set(attributes["gen_ai.tool.name"], attributes["tool_name"])
+          - set(attributes["gen_ai.tool.call.id"], attributes["call_id"])
+          - set(attributes["gen_ai.conversation.id"], attributes["conversation.id"])
+          - set(parent_span_id.string, Substring(SHA256(attributes["turn.id"]), 0, 16)) where attributes["turn.id"] != nil
     log_statements:
       - set(resource.attributes["deployment.environment.name"], resource.attributes["env"]) where resource.attributes["deployment.environment.name"] == nil
       # Take a line out to keep that field.

@@ -117,6 +117,37 @@ var gatewayCases = []struct {
 		},
 	},
 	{
+		// LITELLM_OTEL_V2, with prompts on. The alias gpt-4o stands for house-model.
+		file: "litellm-proxy-v2",
+		calls: []gatewayCall{
+			{mini, "", 100, 20, 0.000027},
+			{haiku, "", 100, 20, 0.00022},
+			{"dep-chat", "", 100, 20, 0.000018},
+			{"house-model", "", 100, 20, 0},
+			{"openai/gpt-4o-mini", "", 100, 20, 0.000027},
+			{"FAIL-model", "", 0, 0, 0},
+			{"FAIL-model", "", 0, 0, 0},
+			{mini, "gpt-4o-mini-2024-07-18", 100, 20, 0.000027},
+			// /v1/messages, whose stub answers with other counts.
+			{mini, mini, 1200, 300, 0.000345},
+			{mini, "", 100, 20, 0}, // from LiteLLM's cache
+		},
+		// Each of these but auth has gen_ai.request.model.
+		others: map[string]string{
+			"POST /v1/chat/completions": mapping.LayerAPI,
+			"POST":                      mapping.LayerOther, // /v1/messages, which has no route
+			"auth /v1/chat/completions": mapping.LayerOther,
+			"auth /v1/messages":         mapping.LayerOther,
+			"route chat":                mapping.LayerOther,
+			"route claude":              mapping.LayerOther,
+			"route azure":               mapping.LayerOther,
+			"route gpt-4o":              mapping.LayerOther,
+			"route router":              mapping.LayerOther,
+			"route broken":              mapping.LayerOther,
+			"cache.get llm_response":    mapping.LayerOther,
+		},
+	},
+	{
 		file: "litellm-library",
 		calls: []gatewayCall{
 			{mini, "gpt-4o-mini-2024-07-18", 100, 20, 0.000027},
@@ -307,6 +338,7 @@ func TestReportedCost(t *testing.T) {
 		routerKey    = "span.metadata.openrouter_generation.is_byok"
 		routerKeyTwo = "span.metadata.openrouter_cost_allocation.is_byok"
 		lite         = "gen_ai.cost.total_cost"
+		liteV2       = "litellm.cost.total"
 		vercel       = "vercel.ai_gateway.cost.total"
 		market       = "vercel.ai_gateway.cost.market"
 		credential   = "vercel.ai_gateway.credential.type"
@@ -337,6 +369,9 @@ func TestReportedCost(t *testing.T) {
 		{"litellm", "whatever-it-is-called", attrs{lite: 0.5}, 0.5},
 		{"litellm had no price", "litellm", attrs{lite: 0.0, "litellm.cache_hit": false}, estimated},
 		{"litellm answered from its cache", "litellm", attrs{lite: 0.0, "litellm.cache_hit": true}, 0},
+		{"litellm's newer tracing", "whatever-it-is-called", attrs{liteV2: 0.5}, 0.5},
+		{"litellm's newer tracing had no price", "litellm", attrs{liteV2: 0.0, "litellm.cache_hit": false}, estimated},
+		{"litellm's newer tracing, from the cache", "litellm", attrs{liteV2: 0.0, "litellm.cache_hit": true}, 0},
 
 		{"vercel", "ai-gateway", attrs{vercel: "0.5", credential: "system"}, 0.5},
 		{"vercel charged nothing", "ai-gateway", attrs{vercel: "0", credential: "system"}, 0},

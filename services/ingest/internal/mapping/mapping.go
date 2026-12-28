@@ -177,11 +177,13 @@
 // A gateway bills the call, so its figure beats our estimate, and beats a price
 // the workspace set itself: that price is still a way to estimate. It is read
 // from llm spans only, from exactly these attributes. OpenRouter's and Vercel's
-// come from their documentation, LiteLLM's from a capture of 1.115.0; all of them
+// come from their documentation, LiteLLM's from captures of 1.115.0 and, for its
+// newer tracing (LITELLM_OTEL_V2), of 1.115.1; all of them
 // are in testdata/gateways.
 //
 //	OpenRouter         gen_ai.usage.total_cost, on service.name=openrouter
-//	LiteLLM            gen_ai.cost.total_cost
+//	LiteLLM            gen_ai.cost.total_cost, or litellm.cost.total from its
+//	                   newer tracing
 //	Vercel AI Gateway  vercel.ai_gateway.cost.total, in US dollars
 //
 // An amount that is negative, not finite, not a number or over 10,000 dollars is
@@ -213,6 +215,10 @@
 //	LiteLLM  The proxy reports the alias from its own config as the response
 //	         model. A response model equal to litellm.model_group is that alias
 //	         and is left out: of the price, and of gen_ai_response_model.
+//	         The newer tracing reports the alias as the request model too. When
+//	         litellm.provider.model names another model, the row has that one,
+//	         without the provider in front, and a response model equal to the
+//	         alias is left out as well.
 //	Azure    The request model is the customer's name for a deployment, which can
 //	         be another model's name, so the response model alone decides the
 //	         price. The deployment's name is used only without one. A span is

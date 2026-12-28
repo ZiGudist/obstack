@@ -611,7 +611,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OBSTACK_API_KEY"`,
     category: "LLM & AI",
     status: "available",
     guide: "/docs/connectors/codex",
-    blurb: "Cost, tokens and tool calls for every Codex turn, without commands or output.",
+    blurb: "Every Codex session with its turns, tool calls, tokens and cost, without commands or output.",
     mark: "CX",
     markColor: "var(--color-llm)",
     connectSteps: [

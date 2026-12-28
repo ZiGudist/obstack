@@ -1,0 +1,974 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     { "key": "service.name", "value": { "stringValue": "litellm" } }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "litellm",
+      "version": "1.115.1"
+     },
+     "spans": [
+      {
+       "traceId": "191e86ab891c075efa40b0eb5848d165",
+       "spanId": "7e7eab9b6d9ba139",
+       "parentSpanId": "1d2ac27ab2f860a6",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448668150476000",
+       "endTimeUnixNano": "1798448668270020000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "191e86ab891c075efa40b0eb5848d165",
+       "spanId": "2c926359710e03e4",
+       "parentSpanId": "1d2ac27ab2f860a6",
+       "name": "route chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448668437505000",
+       "endTimeUnixNano": "1798448668443820000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "191e86ab891c075efa40b0eb5848d165",
+       "spanId": "d46bba3a7a62215d",
+       "parentSpanId": "1d2ac27ab2f860a6",
+       "name": "cache.get llm_response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448668456739000",
+       "endTimeUnixNano": "1798448668456900000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "191e86ab891c075efa40b0eb5848d165",
+       "spanId": "e0fc32b9840eaea0",
+       "parentSpanId": "1d2ac27ab2f860a6",
+       "name": "chat chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448668497009152",
+       "endTimeUnixNano": "1798448668614279936",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "0412eb43-c683-420a-aaf9-79960d559e57" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "bf9a4e240b83267044e0c2da3b1dbcc7",
+       "spanId": "4a1cb919eeb23a9f",
+       "parentSpanId": "a4767d8dfe2733a4",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448668643404000",
+       "endTimeUnixNano": "1798448668655043000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "bf9a4e240b83267044e0c2da3b1dbcc7",
+       "spanId": "18093615fb016ced",
+       "parentSpanId": "a4767d8dfe2733a4",
+       "name": "route claude",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448668659029000",
+       "endTimeUnixNano": "1798448668659567000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "bf9a4e240b83267044e0c2da3b1dbcc7",
+       "spanId": "b1b39b72bb8259ae",
+       "parentSpanId": "a4767d8dfe2733a4",
+       "name": "chat claude",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448669371049984",
+       "endTimeUnixNano": "1798448669373480192",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "claude" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-63a51626-f48d-4a42-a45d-c9ce6cd97432" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.cache_creation.input_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "0" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "99d3a2d7-f634-4f01-a8e9-97103892f148" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 0.00011 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 0.00010999999999999999 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 0.00021999999999999998 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "aws.bedrock" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "b62a33ce018fafb4ff138618cd818e0d",
+       "spanId": "22d673d947c7344b",
+       "parentSpanId": "78096aeef1c93e2d",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669383182000",
+       "endTimeUnixNano": "1798448669392759000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "b62a33ce018fafb4ff138618cd818e0d",
+       "spanId": "8c844c36b463a457",
+       "parentSpanId": "78096aeef1c93e2d",
+       "name": "route azure",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669395813000",
+       "endTimeUnixNano": "1798448669396091000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "azure" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "b62a33ce018fafb4ff138618cd818e0d",
+       "spanId": "816b42ed2e1cc443",
+       "parentSpanId": "78096aeef1c93e2d",
+       "name": "chat azure",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448669399091968",
+       "endTimeUnixNano": "1798448669791521024",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "azure.ai.openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "azure" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "azure" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "f9f9cc23-75a9-4598-99a0-964f010ca8c9" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "azure/dep-chat" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 9.999999999999999e-06 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 8e-06 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 1.7999999999999997e-05 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "azure.ai.openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "4b085f38d8613e5b705f9819c659f80e",
+       "spanId": "697e06b135f27212",
+       "parentSpanId": "3058416b849503f0",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669801373000",
+       "endTimeUnixNano": "1798448669804271000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "4b085f38d8613e5b705f9819c659f80e",
+       "spanId": "fa5a2933d3c6a3ad",
+       "parentSpanId": "3058416b849503f0",
+       "name": "route gpt-4o",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669807261000",
+       "endTimeUnixNano": "1798448669807528000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "4b085f38d8613e5b705f9819c659f80e",
+       "spanId": "f4da6674d26ca73d",
+       "parentSpanId": "3058416b849503f0",
+       "name": "chat gpt-4o",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448669809218048",
+       "endTimeUnixNano": "1798448669811362048",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "0b0ab20b-8315-4819-852f-936e89b4d18f" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/house-model" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "a00a4c02fc09a54e2fd5d77ea3732926",
+       "spanId": "f8b32cdea92c3184",
+       "parentSpanId": "6533030552c85c9f",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669819092000",
+       "endTimeUnixNano": "1798448669822459000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "a00a4c02fc09a54e2fd5d77ea3732926",
+       "spanId": "8095ee2a652c38db",
+       "parentSpanId": "6533030552c85c9f",
+       "name": "route router",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669825466000",
+       "endTimeUnixNano": "1798448669825795000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "router" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "a00a4c02fc09a54e2fd5d77ea3732926",
+       "spanId": "611a57b54dfeddda",
+       "parentSpanId": "6533030552c85c9f",
+       "name": "chat router",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448669827735040",
+       "endTimeUnixNano": "1798448669830259968",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openrouter" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "router" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "router" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "f93977f6-15df-465f-941d-5fca2067c933" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openrouter/openai/gpt-4o-mini" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openrouter" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "01b478473c020efb",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669838372000",
+       "endTimeUnixNano": "1798448669841187000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "4083e71f0fb65fad",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "route broken",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669843589000",
+       "endTimeUnixNano": "1798448669843859000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "6d804876736758be",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "cache.get llm_response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448669844483000",
+       "endTimeUnixNano": "1798448669844539000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "42d7cc4e959a6e07",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "chat broken",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448669845515008",
+       "endTimeUnixNano": "1798448669847603200",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "0" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "a1146686-bd8e-42ed-a399-55137c47106f" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "0" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - upstream is down" } },
+        { "key": "litellm.provider.error.code", "value": { "stringValue": "500" } },
+        { "key": "litellm.provider.error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "7379361cfa3029f8",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "route broken",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448670816605000",
+       "endTimeUnixNano": "1798448670817425000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "9b8d2c8d1577ecb4",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "chat broken",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448670820293888",
+       "endTimeUnixNano": "1798448670822777088",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "0" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "a1146686-bd8e-42ed-a399-55137c47106f" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/FAIL-model" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "0" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "0" } },
+        { "key": "error.type", "value": { "stringValue": "InternalServerError" } },
+        { "key": "error.message", "value": { "stringValue": "litellm.InternalServerError: InternalServerError: OpenAIException - upstream is down" } },
+        { "key": "litellm.provider.error.code", "value": { "stringValue": "500" } },
+        { "key": "litellm.provider.error.llm_provider", "value": { "stringValue": "openai" } }
+       ],
+       "status": {
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "2e74bab0c9d219f7",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "route chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448672016868000",
+       "endTimeUnixNano": "1798448672018918000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "bc95875a17c59c05",
+       "parentSpanId": "36ce5b4c08796ae5",
+       "name": "chat chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448672032901888",
+       "endTimeUnixNano": "1798448672044371968",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini-2024-07-18" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "a1146686-bd8e-42ed-a399-55137c47106f" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 1.2e-05 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "0597792c0624fe0caa15e007f6a71dea",
+       "spanId": "ae7f869744093a54",
+       "parentSpanId": "ca65a978963c87ea",
+       "name": "auth /v1/messages",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448672668564000",
+       "endTimeUnixNano": "1798448672670934000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "0597792c0624fe0caa15e007f6a71dea",
+       "spanId": "42eca036bf7d749e",
+       "parentSpanId": "ca65a978963c87ea",
+       "name": "route chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448672673758000",
+       "endTimeUnixNano": "1798448672673969000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "0597792c0624fe0caa15e007f6a71dea",
+       "spanId": "48c00de4eb9b8fad",
+       "parentSpanId": "ca65a978963c87ea",
+       "name": "cache.get llm_response",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448672675187000",
+       "endTimeUnixNano": "1798448672675281000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "0597792c0624fe0caa15e007f6a71dea",
+       "spanId": "9c8f628ddd553d7e",
+       "parentSpanId": "ca65a978963c87ea",
+       "name": "chat chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448672791290880",
+       "endTimeUnixNano": "1798448672820059136",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Where is my refund?\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDplMGZiOTgwNWNiMjVmM2FkYjU5MGM1MzU5Y2RjN2EyMTQzZDg0ZTgyM2E5YmUzMjc3YTM5ZjlhNDFiZTRlMzc2O3Jlc3BvbnNlX2lkOnJlc3BfdGVzdA==" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "1200" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "300" } },
+        { "key": "gen_ai.usage.cache_read.input_tokens", "value": { "intValue": "200" } },
+        { "key": "server.address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "3a905858-e3ea-4bf0-80fe-dec55f7a3b71" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "anthropic_messages" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "openai/gpt-4o-mini" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.000345 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 0.000165 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 0.00017999999999999998 } },
+        { "key": "litellm.cost.cache_read", "value": { "doubleValue": 1.4999999999999999e-05 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 0.000345 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": false } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/messages" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "1200" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "300" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "1500" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "db05689493fee41ec66d41340e463505",
+       "spanId": "e5a267143f1a1ff9",
+       "parentSpanId": "42e93b50ca0fee1f",
+       "name": "auth /v1/chat/completions",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448673401992000",
+       "endTimeUnixNano": "1798448673404109000",
+       "attributes": [],
+       "status": {}
+      },
+      {
+       "traceId": "db05689493fee41ec66d41340e463505",
+       "spanId": "cf9ea20f30bbbe2b",
+       "parentSpanId": "42e93b50ca0fee1f",
+       "name": "route chat",
+       "kind": "SPAN_KIND_INTERNAL",
+       "startTimeUnixNano": "1798448673406686000",
+       "endTimeUnixNano": "1798448673406976000",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "db05689493fee41ec66d41340e463505",
+       "spanId": "1cdd50c9e8280cea",
+       "parentSpanId": "42e93b50ca0fee1f",
+       "name": "chat chat",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1798448673407286784",
+       "endTimeUnixNano": "1798448673407651840",
+       "attributes": [
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "litellm.metadata.requester_ip_address", "value": { "stringValue": "127.0.0.1" } },
+        { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.provider.name", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\": \"user\", \"content\": \"Say it from the cache.\"}]" } },
+        { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"content\": \"Refund sent.\", \"role\": \"assistant\", \"tool_calls\": null, \"function_call\": null}]" } },
+        { "key": "gen_ai.response.model", "value": { "stringValue": "chat" } },
+        { "key": "gen_ai.response.id", "value": { "stringValue": "chatcmpl-test" } },
+        {
+         "key": "gen_ai.response.finish_reasons",
+         "value": {
+          "arrayValue": {
+           "values": [
+            {
+             "stringValue": "stop"
+            }
+           ]
+          }
+         }
+        },
+        { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "20" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "d587aebf-f4bc-43da-83a5-7f19646af49a" } },
+        { "key": "litellm.call_type", "value": { "stringValue": "acompletion" } },
+        { "key": "litellm.provider.model", "value": { "stringValue": "gpt-4o-mini" } },
+        { "key": "litellm.cost.total", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.input", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.output", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.tool_usage", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.original", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.discount_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_fixed_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_percent", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cost.margin_total_amount", "value": { "doubleValue": 0.0 } },
+        { "key": "litellm.cache_hit", "value": { "boolValue": true } },
+        { "key": "litellm.saved_cache_cost", "value": { "doubleValue": 2.7e-05 } },
+        { "key": "litellm.request.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "gen_ai.system", "value": { "stringValue": "openai" } },
+        { "key": "gen_ai.usage.prompt_tokens", "value": { "intValue": "100" } },
+        { "key": "gen_ai.usage.completion_tokens", "value": { "intValue": "20" } },
+        { "key": "gen_ai.usage.total_tokens", "value": { "intValue": "120" } }
+       ],
+       "status": {}
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.fastapi",
+      "version": "0.66b2"
+     },
+     "spans": [
+      {
+       "traceId": "191e86ab891c075efa40b0eb5848d165",
+       "spanId": "1d2ac27ab2f860a6",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448668072426000",
+       "endTimeUnixNano": "1798448668639859000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "0412eb43-c683-420a-aaf9-79960d559e57" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "bf9a4e240b83267044e0c2da3b1dbcc7",
+       "spanId": "a4767d8dfe2733a4",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448668642073000",
+       "endTimeUnixNano": "1798448669380323000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "claude" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "99d3a2d7-f634-4f01-a8e9-97103892f148" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "b62a33ce018fafb4ff138618cd818e0d",
+       "spanId": "78096aeef1c93e2d",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448669382562000",
+       "endTimeUnixNano": "1798448669798265000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "azure" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "f9f9cc23-75a9-4598-99a0-964f010ca8c9" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "4b085f38d8613e5b705f9819c659f80e",
+       "spanId": "3058416b849503f0",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448669800483000",
+       "endTimeUnixNano": "1798448669815918000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-4o" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "0b0ab20b-8315-4819-852f-936e89b4d18f" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "a00a4c02fc09a54e2fd5d77ea3732926",
+       "spanId": "6533030552c85c9f",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448669818168000",
+       "endTimeUnixNano": "1798448669835419000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "router" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "f93977f6-15df-465f-941d-5fca2067c933" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "c6f9c40350b78954434d9b517bf8f0bb",
+       "spanId": "36ce5b4c08796ae5",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448669837564000",
+       "endTimeUnixNano": "1798448672051564000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "broken" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "a1146686-bd8e-42ed-a399-55137c47106f" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "0597792c0624fe0caa15e007f6a71dea",
+       "spanId": "ca65a978963c87ea",
+       "name": "POST",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448672227271000",
+       "endTimeUnixNano": "1798448672827676000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "3a905858-e3ea-4bf0-80fe-dec55f7a3b71" } }
+       ],
+       "status": {}
+      },
+      {
+       "traceId": "db05689493fee41ec66d41340e463505",
+       "spanId": "42e93b50ca0fee1f",
+       "name": "POST /v1/chat/completions",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1798448673401176000",
+       "endTimeUnixNano": "1798448673432365000",
+       "attributes": [
+        { "key": "http.method", "value": { "stringValue": "POST" } },
+        { "key": "http.route", "value": { "stringValue": "/v1/chat/completions" } },
+        { "key": "litellm.api_key.hash", "value": { "stringValue": "litellm_proxy_master_key" } },
+        { "key": "gen_ai.request.model", "value": { "stringValue": "chat" } },
+        { "key": "litellm.metadata.user_api_key_user_id", "value": { "stringValue": "default_user_id" } },
+        { "key": "http.status_code", "value": { "intValue": "200" } },
+        { "key": "litellm.call_id", "value": { "stringValue": "d587aebf-f4bc-43da-83a5-7f19646af49a" } }
+       ],
+       "status": {}
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

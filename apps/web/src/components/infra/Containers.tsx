@@ -25,7 +25,7 @@ function Memory({ container: c, server }: { container: InfraContainer; server: s
     <Link href={containerChartHref(server, c, "memory")} prefetch={false} aria-label={`Memory of ${c.name}`} className="group flex items-center gap-2">
       <span className={`w-10 shrink-0 ${share === null ? "max-md:hidden" : ""}`}>{share !== null && <UtilBar pct={share} />}</span>
       <span className="text-mid group-hover:text-ink">{fmtBytes(c.memoryBytes)}</span>
-      {c.memoryLimitBytes !== null && <span className="text-[10px] text-faint">{`${share}% of ${fmtBytes(c.memoryLimitBytes)}`}</span>}
+      {c.memoryLimitBytes !== null && <span className="text-[12px] text-faint">{`${share}% of ${fmtBytes(c.memoryLimitBytes)}`}</span>}
     </Link>
   );
 }
@@ -85,7 +85,7 @@ function ContainerRow({ container: c, server, late }: { container: InfraContaine
       <td data-name="memory" className={`py-1.5 pr-4 sm:pr-6 ${STACK.cell} ${STACK.wide}`}>
         <Memory container={c} server={server} />
       </td>
-      <td data-name="cpu" className={`py-1.5 pr-4 sm:pr-6 text-right ${STACK.cell}`}>
+      <td data-name="CPU" className={`py-1.5 pr-4 sm:pr-6 text-right ${STACK.cell}`}>
         {c.cpuPercent === null ? (
           none
         ) : (
@@ -119,7 +119,7 @@ function ContainerRow({ container: c, server, late }: { container: InfraContaine
           <Link
             href={`/app/logs?${new URLSearchParams({ host: server, service: c.name })}`}
             prefetch={false}
-            className="inline-flex items-center gap-0.5 text-[10px] hover:underline"
+            className="inline-flex items-center gap-0.5 text-[12px] hover:underline"
             style={{ color: "var(--color-api)" }}
           >
             logs <ArrowUpRight className="h-2.5 w-2.5" />
@@ -156,10 +156,10 @@ export function Containers({ server, containers, late }: { server: InfraServer; 
       </summary>
       <table className={`mt-2 mb-1 ml-[18px] border-collapse whitespace-nowrap max-md:ml-0 ${STACK.table}`}>
         <thead className={STACK.head}>
-          <tr className="text-left text-[10px] uppercase tracking-widest text-faint">
+          <tr className="text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
             <th className="pb-1.5 pr-4 sm:pr-6 font-medium">container</th>
             <th className="pb-1.5 pr-4 sm:pr-6 font-medium">memory</th>
-            <th className="pb-1.5 pr-4 sm:pr-6 text-right font-medium">cpu</th>
+            <th className="pb-1.5 pr-4 sm:pr-6 text-right font-medium">CPU</th>
             <th className="pb-1.5 pr-4 sm:pr-6 text-right font-medium">restarts 24h</th>
             <th className="pb-1.5 pr-4 sm:pr-6 font-medium">uptime</th>
             <th className="pb-1.5 text-right font-medium">logs</th>
@@ -171,7 +171,7 @@ export function Containers({ server, containers, late }: { server: InfraServer; 
           ))}
         </tbody>
       </table>
-      <p className="mt-1.5 mb-1 ml-[18px] text-[10px] max-md:ml-0 text-faint">
+      <p className="mt-1.5 mb-1 ml-[18px] text-[12px] max-md:ml-0 text-faint">
         {containers.total > containers.list.length &&
           `showing the ${containers.list.length} biggest by memory of ${containers.total} containers · `}
         <Link href={containersMemoryHref(server.name)} prefetch={false} className="hover:text-ink hover:underline">

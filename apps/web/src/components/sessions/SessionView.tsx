@@ -22,7 +22,7 @@ import { BOX, LINK, Ranges } from "./SessionsView";
 export function SessionFrame({ id, range, children }: { id: string; range: SessionRange; children: ReactNode }) {
   return (
     <div className="px-5 py-4">
-      <div className="mb-1 flex items-center gap-2 text-[12px] text-faint">
+      <div className="mb-1 flex items-center gap-2 text-[13px] text-faint">
         <Link href="/app/sessions" className="flex items-center gap-1 hover:text-ink">
           <ArrowLeft className="h-3.5 w-3.5" /> sessions
         </Link>
@@ -58,8 +58,8 @@ export function NoSession({ id, range, why }: { id: string; range: SessionRange;
 function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
     <span className="flex min-w-0 items-baseline gap-1.5">
-      <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-faint">{label}</span>
-      <span className="min-w-0 font-mono text-[12px] text-ink [overflow-wrap:anywhere]">{children}</span>
+      <span className="shrink-0 text-[12px] inline-block first-letter:uppercase text-faint">{label}</span>
+      <span className="min-w-0 tabular-nums text-[13px] text-ink [overflow-wrap:anywhere]">{children}</span>
     </span>
   );
 }
@@ -88,7 +88,7 @@ export function SessionTotals({ page, range, nowMs, children }: { page: SessionP
         <Stat label="first">{when(session.firstAt, nowMs)}</Stat>
         <Stat label="last">{when(session.lastAt, nowMs)}</Stat>
       </div>
-      <p className="mt-2.5 mb-3 text-[11.5px] leading-relaxed text-faint">
+      <p className="mt-2.5 mb-3 text-[13px] leading-relaxed text-faint">
         {`The traces that began in the last ${RANGE_WORDS[range]}, the oldest first.`}
         {session.traces > turns.length && ` Shown are the newest ${turns.length}, and the numbers above are of all ${session.traces.toLocaleString("en-US")}.`}
       </p>
@@ -127,7 +127,7 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
       style={{ borderColor: error ? "color-mix(in srgb, var(--color-err) 40%, var(--color-line))" : "var(--color-line)" }}
     >
       <div className="mb-2.5 flex items-start gap-3">
-        <p className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10.5px] text-faint">
+        <p className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0.5 tabular-nums text-[12px] text-faint">
           <span className="text-mid">{number}</span>
           <time dateTime={startedAt}>{asMinute(new Date(startedAt))}</time>
           <span>{fmtMs(durationMs)}</span>
@@ -138,7 +138,7 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
         <Link
           href={`/app/traces/${encodeURIComponent(traceId)}`}
           prefetch={false}
-          className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 tabular-nums text-[13px] hover:underline"
           style={{ color: "var(--color-api)" }}
         >
           trace <ArrowUpRight className="h-3 w-3" />
@@ -153,11 +153,11 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
           {(said.answered || !error) && <Words label={error && said.byModel ? "model said" : "answered"} said={said.answered} traceId={traceId} />}
         </div>
       ) : (
-        <p className="text-[12.5px] text-faint">{typeof texts === "string" ? WITHOUT[texts] : "What was said was not recorded."}</p>
+        <p className="text-[13px] text-faint">{typeof texts === "string" ? WITHOUT[texts] : "What was said was not recorded."}</p>
       )}
 
       {error && (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed [overflow-wrap:anywhere]" style={{ color: "var(--color-err)" }}>
+        <p className="mt-2.5 text-[14px] leading-relaxed [overflow-wrap:anywhere]" style={{ color: "var(--color-err)" }}>
           {`failed in ${error.span}`}
           {error.message !== "" && `: ${error.message}`}
         </p>
@@ -170,16 +170,16 @@ function TurnCard({ number, turn, texts }: { number: number; turn: Turn; texts: 
 function Words({ label, said, traceId }: { label: "asked" | "answered" | "model said"; said: Said | null; traceId: string }) {
   return (
     <div className="sm:grid sm:grid-cols-[5rem_minmax(0,1fr)] sm:gap-x-3">
-      <p className="mb-1 font-mono text-[9.5px] uppercase tracking-widest text-faint sm:mb-0 sm:pt-[3px]">{label}</p>
+      <p className="mb-1 text-[12px] first-letter:uppercase text-faint sm:mb-0 sm:pt-[3px]">{label}</p>
       {said === null ? (
-        <p className="text-[12.5px] text-faint">not recorded</p>
+        <p className="text-[13px] text-faint">not recorded</p>
       ) : (
         <div className={label === "asked" ? "rounded-md bg-raised px-3 py-2" : ""}>
           {said.tools ? (
-            <p className="text-[12.5px] text-mid [overflow-wrap:anywhere]">{`no words, it called ${said.tools.map((tool) => shownId(tool, 80)).join(", ")}`}</p>
+            <p className="text-[14px] text-mid [overflow-wrap:anywhere]">{`no words, it called ${said.tools.map((tool) => shownId(tool, 80)).join(", ")}`}</p>
           ) : (
             said.text !== "" && (
-              <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
+              <p className="text-[14px] leading-relaxed whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
                 {said.cut === "start" && "…"}
                 {said.text}
                 {said.cut === "end" && "…"}
@@ -190,7 +190,7 @@ function Words({ label, said, traceId }: { label: "asked" | "answered" | "model 
             <Link
               href={`/app/traces/${encodeURIComponent(traceId)}?span=${encodeURIComponent(said.spanId)}`}
               prefetch={false}
-              className={`mt-1 inline-block text-[12px] text-mid ${LINK}`}
+              className={`mt-1 inline-block text-[13px] text-mid ${LINK}`}
             >
               {said.text === "" ? "a long text, on its trace" : "the whole text"}
             </Link>

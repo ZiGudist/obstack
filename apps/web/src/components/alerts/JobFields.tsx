@@ -9,8 +9,8 @@ import { jobHint, jobRunAt, type JobSeen, type JobsSeen } from "./job-seen";
 
 /** `AlertsEditor.tsx` has the same two. */
 const FIELD =
-  "rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
-const LABEL = "flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint";
+  "rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+const LABEL = "flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint";
 
 /** The option of the list that turns it into two text fields. */
 const TYPED = "typed";
@@ -68,7 +68,7 @@ export function JobFields({
         <div className="flex flex-col gap-1 sm:col-span-2">
           <div className="grid gap-2.5 sm:grid-cols-2">
             <label className={LABEL}>
-              name of the job
+              Name of the job
               <input
                 className={FIELD}
                 value={draft.job}
@@ -79,7 +79,7 @@ export function JobFields({
               />
             </label>
             <label className={LABEL}>
-              service (blank = any)
+              Service (blank = any)
               <input
                 className={FIELD}
                 value={draft.service}
@@ -91,7 +91,7 @@ export function JobFields({
           {!nothingToPick && (
             <button
               type="button"
-              className="self-start font-mono text-[11px] text-mid underline hover:text-ink"
+              className="self-start tabular-nums text-[13px] text-mid underline hover:text-ink"
               onClick={() => setTyping(false)}
             >
               pick from the list
@@ -100,7 +100,7 @@ export function JobFields({
         </div>
       ) : (
         <label className={`${LABEL} sm:col-span-2`}>
-          job
+          Job
           <select
             className={`${FIELD} w-full`}
             value={draft.job === "" ? "" : pair(draft.job, draft.service)}
@@ -128,7 +128,7 @@ export function JobFields({
         </label>
       )}
       <label className={LABEL}>
-        has to run at least every
+        Has to run at least every
         <select className={FIELD} value={draft.every} onChange={(e) => onChange({ every: e.target.value as JobInterval })}>
           {JOB_INTERVALS.map((every) => (
             <option key={every} value={every}>
@@ -137,7 +137,7 @@ export function JobFields({
           ))}
         </select>
       </label>
-      <div className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+      <div className="self-end pb-1.5 text-[13px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
         {warning && <p style={{ color: "var(--color-warn)" }}>{warning}</p>}
         <p>
           {text}

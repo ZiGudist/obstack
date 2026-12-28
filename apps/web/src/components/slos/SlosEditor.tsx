@@ -32,14 +32,14 @@ const NO_WORKSPACE = "SLOs belong to a workspace, and this session has none";
 const UNREACHABLE = "that change could not be confirmed — reload to see what the store holds";
 
 const FIELD =
-  "rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 const BUTTON =
-  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
+  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
 const QUIET =
-  "rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink disabled:opacity-40";
+  "rounded-md border border-line px-3 py-1.5 tabular-nums text-[13px] text-faint hover:text-ink disabled:opacity-40";
 const ICON_BUTTON =
   "rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink disabled:opacity-40";
-const LABEL = "flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint";
+const LABEL = "flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint";
 
 /** The option value for "no channel" — never sent: the draft maps it to null. */
 const NO_CHANNEL = "";
@@ -73,7 +73,7 @@ function useSloMutation() {
 function Notice({ text }: { text: string | null }) {
   if (!text) return null;
   return (
-    <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--color-warn)" }} role="status">
+    <p className="mt-2 tabular-nums text-[13px]" style={{ color: "var(--color-warn)" }} role="status">
       {text}
     </p>
   );
@@ -168,27 +168,27 @@ function SloForm({ slo, channels, onDone }: { slo: SloRow | null; channels: Noti
     <form onSubmit={submit} className="mt-2 rounded-lg border border-line bg-raised p-3.5">
       <div className="grid gap-2.5 sm:grid-cols-3">
         <label className={`${LABEL} sm:col-span-2`}>
-          name
+          Name
           <input className={FIELD} value={draft.name} onChange={(e) => set("name", e.target.value)} placeholder="API availability" required />
         </label>
-        {select(draft.kind, (v) => set("kind", v as SloIndicatorKind), SLO_INDICATOR_KINDS, "indicator")}
+        {select(draft.kind, (v) => set("kind", v as SloIndicatorKind), SLO_INDICATOR_KINDS, "Indicator")}
         <label className={LABEL}>
-          service (blank = all)
+          Service (blank = all)
           <input className={FIELD} value={draft.service} onChange={(e) => set("service", e.target.value)} placeholder="checkout" />
         </label>
         {draft.kind === "latency" && (
           <label className={LABEL}>
-            good under (ms)
+            Good under (ms)
             <input className={FIELD} value={draft.thresholdMs} onChange={(e) => set("thresholdMs", e.target.value)} placeholder="2000" inputMode="numeric" required />
           </label>
         )}
         <label className={LABEL}>
-          target (%)
+          Target (%)
           <input className={FIELD} value={draft.target} onChange={(e) => set("target", e.target.value)} placeholder="99.9" inputMode="decimal" required />
         </label>
-        {select(draft.window, (v) => set("window", v as SloWindow), SLO_WINDOWS, "window")}
+        {select(draft.window, (v) => set("window", v as SloWindow), SLO_WINDOWS, "Window")}
         <label className={LABEL}>
-          notify (optional)
+          Notify (optional)
           <select className={FIELD} value={draft.channelId} onChange={(e) => set("channelId", e.target.value)}>
             <option value={NO_CHANNEL}>no channel — compute only</option>
             {channels.map((c) => (
@@ -199,7 +199,7 @@ function SloForm({ slo, channels, onDone }: { slo: SloRow | null; channels: Noti
           </select>
         </label>
       </div>
-      {preview && <p className="mt-2 font-mono text-[10.5px] text-faint">{preview}</p>}
+      {preview && <p className="mt-2 tabular-nums text-[12px] text-faint">{preview}</p>}
 
       <div className="mt-3 flex items-center gap-2">
         <button type="submit" className={BUTTON} disabled={pending}>
@@ -209,7 +209,7 @@ function SloForm({ slo, channels, onDone }: { slo: SloRow | null; channels: Noti
           cancel
         </button>
         {slo && (
-          <span className="font-mono text-[11px] text-faint">changing the objective resets its measurement</span>
+          <span className="tabular-nums text-[13px] text-faint">changing the objective resets its measurement</span>
         )}
       </div>
       <Notice text={notice} />

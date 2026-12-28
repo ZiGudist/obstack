@@ -7,7 +7,7 @@ import { type FilterDraft, unfiltered } from "@/lib/metric-filters";
 import type { MetricCatalogEntry } from "@/lib/metrics-types";
 
 const BUTTON =
-  "flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 font-mono text-[10.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-40";
+  "flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 tabular-nums text-[12px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-40";
 
 /** One more filter for the chart in Explore. It is drawn when the filter is applied, and not with each choice on the way there. */
 export function AddFilter({

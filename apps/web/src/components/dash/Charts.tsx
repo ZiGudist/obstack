@@ -42,8 +42,8 @@ function deployLines() {
         value: `deploy ${d.sha}`,
         position: "insideTopRight",
         fill: "var(--color-agent)",
-        fontSize: 9,
-        fontFamily: "var(--font-mono)",
+        fontSize: 12,
+        fontFamily: "var(--font-sans)",
       }}
     />
   ));
@@ -61,8 +61,8 @@ const C = {
 
 const tickStyle = {
   fill: C.tick,
-  fontSize: 10,
-  fontFamily: "var(--font-mono)",
+  fontSize: 12,
+  fontFamily: "var(--font-sans)",
 };
 
 function DarkTooltip({
@@ -79,9 +79,9 @@ function DarkTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{label}</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{label}</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{fmt ? fmt(p.value) : p.value.toLocaleString()}</span>
@@ -95,7 +95,7 @@ function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
     <div className="flex items-center gap-3">
       {items.map((i) => (
-        <span key={i.label} className="flex items-center gap-1.5 font-mono text-[10px] text-mid">
+        <span key={i.label} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: i.color }} />
           {i.label}
         </span>
@@ -108,7 +108,7 @@ const counted = (data: MetricPoint[], keys: ("requests" | "errors" | "tokens")[]
   chartRows(keys.map((key) => ({ points: data.map((point) => ({ t: point.t, v: point[key] })) })), unfinished);
 
 const UnfinishedNote = ({ unfinished }: { unfinished?: Unfinished }) =>
-  unfinished && <p className="mt-2 text-[12px] text-mid">{unfinishedNote(unfinished)}</p>;
+  unfinished && <p className="mt-2 text-[13px] text-mid">{unfinishedNote(unfinished)}</p>;
 
 export function RequestsChart({
   data,

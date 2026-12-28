@@ -26,7 +26,7 @@ import { TIME_AXIS } from "@/lib/time-axis";
  */
 
 /* tick/grid styling + fmtVal copied from ExploreLive.tsx for visual consistency (D391) */
-const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
+const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 12, fontFamily: "var(--font-sans)" };
 const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
@@ -46,9 +46,9 @@ function MiniTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{label}</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{label}</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{p.value == null ? "—" : fmtVal(p.value)}</span>
@@ -67,7 +67,7 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
 
   return (
     <div>
-      {caption && <p className="mb-2 font-mono text-[10px] text-faint">{caption}</p>}
+      {caption && <p className="mb-2 tabular-nums text-[12px] text-faint">{caption}</p>}
       <ResponsiveContainer width="100%" height={150}>
         <LineChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={GRID_COLOR} vertical={false} />
@@ -95,7 +95,7 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
       {names.length > 1 && (
         <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-line pt-2">
           {names.map((name, i) => (
-            <span key={name} className="flex items-center gap-1.5 font-mono text-[10px] text-mid [overflow-wrap:anywhere]">
+            <span key={name} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid [overflow-wrap:anywhere]">
               <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: PALETTE[i % PALETTE.length] }} />
               <span className="min-w-0">{name}</span>
             </span>
@@ -108,11 +108,11 @@ function TimeseriesBody({ result, widget }: { result: MetricSeriesResult; widget
 
 function StatBody({ result, widget }: { result: MetricSeriesResult; widget: DashboardWidget }) {
   const view = statView(result, widget);
-  if (view.empty) return <p className="text-[12px] text-faint">no points in the last {widget.range}</p>;
+  if (view.empty) return <p className="text-[13px] text-faint">no points in the last {widget.range}</p>;
   return (
     <div>
       <p className="text-2xl font-semibold text-ink">{fmtVal(view.value)}</p>
-      <p className="mt-1 font-mono text-[11px] text-faint">{view.caption}</p>
+      <p className="mt-1 tabular-nums text-[13px] text-faint">{view.caption}</p>
     </div>
   );
 }
@@ -124,11 +124,11 @@ function TopNBody({ result, widget }: { result: MetricSeriesResult; widget: Dash
 
   return (
     <div>
-      {caption && <p className="mb-2 font-mono text-[10px] text-faint">{caption}</p>}
+      {caption && <p className="mb-2 tabular-nums text-[12px] text-faint">{caption}</p>}
       <div className="space-y-2.5">
         {rows.map((r, i) => (
           <div key={r.group} className="flex items-center gap-2">
-            <span className="w-28 shrink-0 truncate font-mono text-[10.5px] text-mid">{r.group}</span>
+            <span className="w-28 shrink-0 truncate tabular-nums text-[12px] text-mid">{r.group}</span>
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-overlay">
               <div
                 className="h-full rounded-full"
@@ -138,13 +138,13 @@ function TopNBody({ result, widget }: { result: MetricSeriesResult; widget: Dash
                 }}
               />
             </div>
-            <span className="w-14 shrink-0 text-right font-mono text-[10.5px] text-ink">
+            <span className="w-14 shrink-0 text-right tabular-nums text-[12px] text-ink">
               {r.fold.value === null ? "—" : fmtVal(r.fold.value)}
             </span>
           </div>
         ))}
       </div>
-      <p className="mt-2.5 font-mono text-[10px] text-faint">{cardCaption(result, widget)}</p>
+      <p className="mt-2.5 tabular-nums text-[12px] text-faint">{cardCaption(result, widget)}</p>
     </div>
   );
 }
@@ -155,10 +155,10 @@ function TableBody({ result, widget }: { result: MetricSeriesResult; widget: Das
 
   return (
     <div>
-      {caption && <p className="mb-2 font-mono text-[10px] text-faint">{caption}</p>}
+      {caption && <p className="mb-2 tabular-nums text-[12px] text-faint">{caption}</p>}
       <table className="w-full border-collapse">
         <thead>
-          <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+          <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
             <th className="pb-1.5 font-medium">group</th>
             <th className="pb-1.5 text-right font-medium">value</th>
             <th className="pb-1.5 text-right font-medium">buckets</th>
@@ -167,18 +167,18 @@ function TableBody({ result, widget }: { result: MetricSeriesResult; widget: Das
         <tbody>
           {rows.map((r) => (
             <tr key={r.group} className="border-b border-line/50 last:border-0">
-              <td className="py-[6px] font-mono text-[10.5px] text-mid">{r.group}</td>
-              <td className="py-[6px] text-right font-mono text-[10.5px] text-ink">
+              <td className="py-[6px] tabular-nums text-[12px] text-mid">{r.group}</td>
+              <td className="py-[6px] text-right tabular-nums text-[12px] text-ink">
                 {r.fold.value === null ? "—" : fmtVal(r.fold.value)}
               </td>
-              <td className="py-[6px] text-right font-mono text-[10.5px] text-faint">
+              <td className="py-[6px] text-right tabular-nums text-[12px] text-faint">
                 {r.fold.n}/{r.fold.total}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-2.5 font-mono text-[10px] text-faint">{cardCaption(result, widget)}</p>
+      <p className="mt-2.5 tabular-nums text-[12px] text-faint">{cardCaption(result, widget)}</p>
     </div>
   );
 }
@@ -201,7 +201,7 @@ export function WidgetLive({
   const notes =
     !load.ok || isEmptyResult(load.result) ? [] : (widget.kind === "timeseries" ? metricNotes : cardNotes)(query, load.result);
   const title = (
-    <h3 className="font-mono text-[11px] uppercase tracking-widest text-faint [overflow-wrap:anywhere]">{widget.title}</h3>
+    <h3 className="text-[14px] first-letter:uppercase font-medium text-mid [overflow-wrap:anywhere]">{widget.title}</h3>
   );
 
   return (
@@ -215,11 +215,11 @@ export function WidgetLive({
           title
         )}
         {widget.filters && (
-          <p className="mt-0.5 font-mono text-[10.5px] text-mid [overflow-wrap:anywhere]">{filterLabels(widget.filters).join(" · ")}</p>
+          <p className="mt-0.5 tabular-nums text-[12px] text-mid [overflow-wrap:anywhere]">{filterLabels(widget.filters).join(" · ")}</p>
         )}
       </div>
       {!load.ok ? (
-        <p className="text-[12px] text-faint">
+        <p className="text-[13px] text-faint">
           {load.tooMuch ? (
             <>
               {tooMuchData(widget.range, canFilter)}{" "}
@@ -232,7 +232,7 @@ export function WidgetLive({
           )}
         </p>
       ) : isEmptyResult(load.result) ? (
-        <p className="text-[12px] text-faint">no points in the last {widget.range}</p>
+        <p className="text-[13px] text-faint">no points in the last {widget.range}</p>
       ) : widget.kind === "timeseries" ? (
         <TimeseriesBody result={load.result} widget={widget} />
       ) : widget.kind === "stat" ? (
@@ -243,7 +243,7 @@ export function WidgetLive({
         <TableBody result={load.result} widget={widget} />
       )}
       {notes.map((note) => (
-        <p key={note} className="mt-2 text-[11.5px] leading-snug text-mid">
+        <p key={note} className="mt-2 text-[13px] leading-snug text-mid">
           {note}
         </p>
       ))}

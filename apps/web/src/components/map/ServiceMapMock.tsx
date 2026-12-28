@@ -55,7 +55,7 @@ export function ServiceMapMock() {
     <div className="px-5 py-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-[19px] font-semibold text-ink">Service map</h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10.5px] text-faint">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums text-[12px] text-faint">
           {(["ok", "warn", "err"] as const).map((s) => (
             <span key={s} className="flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor[s] }} />
@@ -87,7 +87,7 @@ export function ServiceMapMock() {
         />
       </div>
 
-      <p className="mt-2 font-mono text-[10.5px] text-faint">
+      <p className="mt-2 tabular-nums text-[12px] text-faint">
         built from trace topology — no manual config. The red edge is today&apos;s incident: 8.1% of
         LLM calls returning 429.
       </p>

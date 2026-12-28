@@ -18,11 +18,11 @@ import { AskFirst } from "@/components/ui/AskFirst";
 import { SIGN_IN_RESULTS, type CompanySignInState, type CompanySignInView, type SignInResult } from "@/lib/company-sign-in";
 
 const FIELD =
-  "w-full rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "w-full rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 const BUTTON =
-  "rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60";
-const MAIN = "rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg hover:opacity-90 disabled:opacity-60";
-const TEXT = "text-[12.5px] leading-relaxed text-mid";
+  "rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60";
+const MAIN = "rounded-md px-3 py-1.5 text-[14px] font-medium text-bg hover:opacity-90 disabled:opacity-60";
+const TEXT = "text-[14px] leading-relaxed text-mid";
 const NO_ANSWER = "obstack didn't answer. Check your connection and try again.";
 const DOCS = "/app/docs/single-sign-on";
 
@@ -33,8 +33,8 @@ function CopyLine({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      <span className="w-full font-mono text-[10.5px] uppercase tracking-widest text-faint sm:w-16">{label}</span>
-      <code className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[11.5px] break-all text-ink select-all">
+      <span className="w-full text-[12px] inline-block first-letter:uppercase text-faint sm:w-16">{label}</span>
+      <code className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[13px] break-all text-ink select-all">
         {value}
       </code>
       <button
@@ -62,10 +62,10 @@ function CopyLine({ label, value }: { label: string; value: string }) {
 function Step({ title, done, children }: { title: string; done: boolean; children: ReactNode }) {
   return (
     <li className="border-t border-line/60 py-3.5">
-      <h3 className="flex items-center gap-2 text-[13px] font-medium text-ink">
+      <h3 className="flex items-center gap-2 text-[14px] font-medium text-ink">
         {title}
         {done && (
-          <span className="flex items-center gap-1 font-mono text-[10.5px] font-normal" style={{ color: "var(--color-ok)" }}>
+          <span className="flex items-center gap-1 tabular-nums text-[12px] font-normal" style={{ color: "var(--color-ok)" }}>
             <Check className="h-3 w-3" /> done
           </span>
         )}
@@ -84,7 +84,7 @@ function Provider({ company, pending, run, close }: { company: CompanySignInView
   };
   const field = (name: string, label: string, placeholder: string, more: React.ComponentProps<"input"> = {}) => (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={`company-${name}`} className="text-[12.5px] text-mid">
+      <label htmlFor={`company-${name}`} className="text-[14px] text-mid">
         {label}
       </label>
       <input id={`company-${name}`} name={name} placeholder={placeholder} autoComplete="off" spellCheck={false} required className={FIELD} {...more} />
@@ -154,7 +154,7 @@ function Setup({ company, callbackUrl, pending, run }: { company: CompanySignInV
         ) : (
           <>
             {stopsOn && (
-              <p role="alert" className="text-[12.5px] leading-relaxed" style={{ color: "var(--color-warn)" }}>
+              <p role="alert" className="text-[14px] leading-relaxed" style={{ color: "var(--color-warn)" }}>
                 The record is gone. Company sign-in stops on {stopsOn} if it doesn&rsquo;t come back.
               </p>
             )}
@@ -290,17 +290,17 @@ export function CompanySignIn({ state, result }: { state: CompanySignInState; re
         </Link>
       </p>
       {error && (
-        <p ref={said} role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+        <p ref={said} role="alert" className="mt-2.5 text-[14px] leading-relaxed" style={{ color: "var(--color-err)" }}>
           {error}
         </p>
       )}
       {!error && result === "tested" && (
-        <p ref={said} role="status" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-ok)" }}>
+        <p ref={said} role="status" className="mt-2.5 text-[14px] leading-relaxed" style={{ color: "var(--color-ok)" }}>
           The test passed. {company?.on ? "" : "You can turn company sign-in on now."}
         </p>
       )}
       {!error && result && result !== "tested" && (
-        <p ref={said} role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+        <p ref={said} role="alert" className="mt-2.5 text-[14px] leading-relaxed" style={{ color: "var(--color-err)" }}>
           The test didn&rsquo;t pass. {SIGN_IN_RESULTS[result]}
         </p>
       )}

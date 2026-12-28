@@ -52,7 +52,7 @@ export function AddWidgetModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-mono text-[12px] uppercase tracking-widest text-faint">Add widget</h2>
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">Add widget</h2>
           <button
             type="button"
             onClick={onClose}
@@ -73,10 +73,10 @@ export function AddWidgetModal({
                 className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-raised"
               >
                 <span className="flex items-center gap-2">
-                  <span className="font-mono text-[12.5px] text-ink">{m.name}</span>
+                  <span className="tabular-nums text-[14px] text-ink">{m.name}</span>
                   <LayerChip layer={m.layer} />
                 </span>
-                <span className="font-mono text-[10.5px] text-faint">{m.unit}</span>
+                <span className="tabular-nums text-[12px] text-faint">{m.unit}</span>
               </button>
             ))}
           </div>
@@ -85,26 +85,26 @@ export function AddWidgetModal({
             <button
               type="button"
               onClick={() => setMetricId(null)}
-              className="font-mono text-[10.5px] text-faint hover:text-ink"
+              className="tabular-nums text-[12px] text-faint hover:text-ink"
             >
               ← back to metrics
             </button>
 
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[13px] text-ink">{metric.name}</span>
+              <span className="tabular-nums text-[14px] text-ink">{metric.name}</span>
               <LayerChip layer={metric.layer} />
-              <span className="font-mono text-[10.5px] text-faint">{metric.unit}</span>
+              <span className="tabular-nums text-[12px] text-faint">{metric.unit}</span>
             </div>
 
             <div>
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">Widget type</p>
+              <p className="mb-1.5 text-[12px] first-letter:uppercase text-faint">Widget type</p>
               <div className="flex flex-wrap gap-1.5">
                 {KIND_OPTIONS.map((k) => (
                   <button
                     key={k.value}
                     type="button"
                     onClick={() => setKind(k.value)}
-                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
                       kind === k.value
                         ? "border-line-strong bg-raised text-ink"
                         : "border-line text-faint hover:text-ink"
@@ -117,14 +117,14 @@ export function AddWidgetModal({
             </div>
 
             <div>
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">Group by</p>
+              <p className="mb-1.5 text-[12px] first-letter:uppercase text-faint">Group by</p>
               <div className="flex flex-wrap gap-1.5">
                 {GROUP_OPTIONS.map((g) => (
                   <button
                     key={g.value}
                     type="button"
                     onClick={() => setGroupBy(g.value)}
-                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
                       groupBy === g.value
                         ? "border-line-strong bg-raised text-ink"
                         : "border-line text-faint hover:text-ink"
@@ -139,7 +139,7 @@ export function AddWidgetModal({
             <button
               type="button"
               onClick={add}
-              className="w-full rounded-md border border-line-strong bg-raised px-3 py-2 font-mono text-[12px] text-ink hover:bg-overlay"
+              className="w-full rounded-md border border-line-strong bg-raised px-3 py-2 tabular-nums text-[13px] text-ink hover:bg-overlay"
             >
               Add widget
             </button>

@@ -35,10 +35,10 @@ export function Refused({ change }: { change: RefusedChange }) {
   return (
     <>
       <Panel title="The change that was refused">
-        <p className="text-[13px] leading-relaxed wrap-anywhere text-warn">{showHidden(refused)}</p>
+        <p className="text-[14px] leading-relaxed wrap-anywhere text-warn">{showHidden(refused)}</p>
         {title && <h3 className="mt-3 text-[15px] leading-snug font-semibold wrap-anywhere text-ink">{showHidden(title)}</h3>}
-        {body && <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(body)}</p>}
-        <p className="mt-3 text-[13px] leading-relaxed text-mid">
+        {body && <p className="mt-1 text-[14px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(body)}</p>}
+        <p className="mt-3 text-[14px] leading-relaxed text-mid">
           Nobody can open it as a pull request. You can read it here for as long as obstack keeps the evidence.
         </p>
       </Panel>
@@ -55,7 +55,7 @@ export function Refused({ change }: { change: RefusedChange }) {
             {files.length > 0 && (
               <ul className="mb-2 space-y-1">
                 {files.map(({ path, change: kind, added, removed }, i) => (
-                  <li key={i} className="flex flex-wrap items-baseline gap-x-3 text-[12px] text-mid">
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-mid">
                     <code className="min-w-0 font-mono wrap-anywhere text-ink">{showHidden(path)}</code>
                     <span>
                       {kind !== "changed" && `${CHANGE[kind]}, `}
@@ -65,7 +65,7 @@ export function Refused({ change }: { change: RefusedChange }) {
                 ))}
               </ul>
             )}
-            <p className="text-[13px] leading-relaxed text-mid">
+            <p className="text-[14px] leading-relaxed text-mid">
               {files.length > 0 ? "obstack did not keep the code, because it may hold a secret." : "obstack did not keep the code of this change."}
             </p>
           </>
@@ -81,19 +81,19 @@ const filesInWords = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 function Found({ result: { cause, tests, unsure }, noTests }: { result: FixResult; noTests: string | null }) {
   return (
     <Panel title="What Horus found">
-      <h3 className="text-[13px] font-medium text-ink">The cause</h3>
-      <p className="mt-1 text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(cause)}</p>
+      <h3 className="text-[14px] font-medium text-ink">The cause</h3>
+      <p className="mt-1 text-[14px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{showHidden(cause)}</p>
 
-      {(tests.length > 0 || noTests) && <h3 className="mt-4 text-[13px] font-medium text-ink">What it ran</h3>}
+      {(tests.length > 0 || noTests) && <h3 className="mt-4 text-[14px] font-medium text-ink">What it ran</h3>}
       {tests.length === 0 ? (
-        noTests && <p className="mt-1 text-[13px] leading-relaxed text-warn">{noTests}</p>
+        noTests && <p className="mt-1 text-[14px] leading-relaxed text-warn">{noTests}</p>
       ) : (
         <ul className="mt-1.5 space-y-1.5">
           {tests.map(({ command, passed }, i) => (
-            <li key={i} className="flex items-start gap-2 text-[13px]" style={{ color: passed ? "var(--color-ok)" : "var(--color-err)" }}>
+            <li key={i} className="flex items-start gap-2 text-[14px]" style={{ color: passed ? "var(--color-ok)" : "var(--color-err)" }}>
               {passed ? <CircleCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <CircleX aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
               <span className="shrink-0">{passed ? "passed" : "failed"}</span>
-              <code className="min-w-0 pt-px font-mono text-[12px] wrap-anywhere text-mid">{showHidden(command)}</code>
+              <code className="min-w-0 pt-px font-mono text-[13px] wrap-anywhere text-mid">{showHidden(command)}</code>
             </li>
           ))}
         </ul>
@@ -101,8 +101,8 @@ function Found({ result: { cause, tests, unsure }, noTests }: { result: FixResul
 
       {unsure.length > 0 && (
         <>
-          <h3 className="mt-4 text-[13px] font-medium text-ink">What it is not certain of</h3>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-mid marker:text-faint">
+          <h3 className="mt-4 text-[14px] font-medium text-ink">What it is not certain of</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[14px] leading-relaxed text-mid marker:text-faint">
             {unsure.map((doubt, i) => (
               <li key={i} className="wrap-anywhere">
                 {showHidden(doubt)}
@@ -122,8 +122,8 @@ function Body({ text }: { text: string }) {
       {text.split(/\n{2,}/).map((part, i) => {
         const heading = /^#{1,6} (.+)$/.exec(part)?.[1];
         if (part === "---") return <hr key={i} className="border-line" />;
-        if (heading) return <h4 key={i} className="pt-1 text-[13px] font-medium text-ink">{heading}</h4>;
-        return <p key={i} className="text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{part}</p>;
+        if (heading) return <h4 key={i} className="pt-1 text-[14px] font-medium text-ink">{heading}</h4>;
+        return <p key={i} className="text-[14px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-mid">{part}</p>;
       })}
     </div>
   );
@@ -131,7 +131,7 @@ function Body({ text }: { text: string }) {
 
 function Diff({ patch, files }: { patch: string; files: FixFile[] }) {
   const parts = readDiff(patch);
-  if (parts.length === 0) return <p className="text-[13px] text-mid">There is no code to show.</p>;
+  if (parts.length === 0) return <p className="text-[14px] text-mid">There is no code to show.</p>;
   return (
     <div className="space-y-3">
       {parts.map((part, i) => (
@@ -157,15 +157,15 @@ function File({ part, file }: { part: DiffFile; file: FixFile | undefined }) {
   return (
     <div className="overflow-hidden rounded-md border border-line">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line bg-raised px-3 py-2">
-        <h3 className="min-w-0 font-mono text-[12px] wrap-anywhere text-ink">{path}</h3>
-        <p className="text-[12px] text-mid sm:ml-auto">
+        <h3 className="min-w-0 tabular-nums text-[13px] wrap-anywhere text-ink">{path}</h3>
+        <p className="text-[13px] text-mid sm:ml-auto">
           {file && file.change !== "changed" && `${CHANGE[file.change]}, `}
           <span className="text-ok">{count("added")} added</span>, <span className="text-err">{count("removed")} removed</span>
         </p>
       </div>
       {/* A long file scrolls in here, so the keyboard has to be able to get in. */}
       <div tabIndex={0} role="region" aria-label={`The change in ${path}`} data-scroll className="max-h-[32rem] overflow-auto -outline-offset-2">
-        <table className="w-full border-collapse font-mono text-[12px] leading-[1.6]">
+        <table className="w-full border-collapse tabular-nums text-[13px] leading-[1.6]">
           <thead className="sr-only">
             <tr>
               <th scope="col">Line before</th>
@@ -185,13 +185,13 @@ function File({ part, file }: { part: DiffFile; file: FixFile | undefined }) {
   );
 }
 
-const NUMBER = "w-px px-2 text-right align-top text-[11px] text-faint select-none";
+const NUMBER = "w-px px-2 text-right align-top text-[13px] text-faint select-none";
 
 function Line({ line: { kind, before, after, text } }: { line: DiffLine }) {
   if (kind === "place" || kind === "note") {
     return (
       <tr className="bg-overlay/50">
-        <td colSpan={4} className="px-2.5 py-0.5 text-[11px] whitespace-pre text-faint">
+        <td colSpan={4} className="px-2.5 py-0.5 text-[13px] whitespace-pre text-faint">
           {showHidden(text)}
         </td>
       </tr>

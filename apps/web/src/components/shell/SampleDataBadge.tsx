@@ -28,12 +28,12 @@ export function SampleDataBadge() {
       }}
     >
       <span
-        className="font-mono text-[11px] tracking-wide"
+        className="tabular-nums text-[13px] tracking-wide"
         style={{ color: "var(--color-warn)" }}
       >
         SAMPLE DATA — preview
       </span>
-      <span className="hidden font-mono text-[11px] text-faint sm:inline">
+      <span className="hidden tabular-nums text-[13px] text-faint sm:inline">
         this surface still renders demo content; real telemetry lands here as it is wired up
       </span>
     </div>

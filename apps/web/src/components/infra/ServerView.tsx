@@ -11,7 +11,8 @@ import {
   type ServerRange,
   type ServerWindow,
 } from "@/lib/server-history";
-import { containerLines, serverLogsHref, stateLine, windowLine } from "@/lib/server-words";
+import { HowToRead } from "@/components/ui/HowToRead";
+import { containerLines, serverLogsHref, stateLine, windowLine, windowTime } from "@/lib/server-words";
 import type { LogLine } from "@/server/data";
 import { HistoryChart } from "./HistoryChart";
 
@@ -29,12 +30,12 @@ import { HistoryChart } from "./HistoryChart";
 export const SERVER_FEED = 10;
 
 const FEED = "min-w-0 rounded-lg border border-line bg-surface p-3.5";
-const FEED_TITLE = "font-mono text-[11px] uppercase tracking-widest text-faint";
-const WAY_OUT = "inline-flex items-center gap-0.5 font-mono text-[10.5px] text-faint hover:text-ink hover:underline";
+const FEED_TITLE = "text-[13px] first-letter:uppercase text-faint";
+const WAY_OUT = "inline-flex items-center gap-0.5 tabular-nums text-[12px] text-faint hover:text-ink hover:underline";
 
 function Back() {
   return (
-    <Link href="/app/infra" className="font-mono text-[11px] text-faint hover:text-ink">
+    <Link href="/app/infra" className="tabular-nums text-[13px] text-faint hover:text-ink">
       ← Infrastructure
     </Link>
   );
@@ -46,12 +47,12 @@ export function UnknownServer({ name }: { name: string }) {
     <div className="px-5 py-4">
       <Back />
       <div className="mt-3 rounded-lg border border-line bg-surface p-6 text-center">
-        <h1 className="font-mono text-[13px] break-all text-ink">{name}</h1>
-        <p className="mx-auto mt-2 max-w-[560px] text-[12.5px] leading-relaxed text-mid">
+        <h1 className="tabular-nums text-[14px] break-all text-ink">{name}</h1>
+        <p className="mx-auto mt-2 max-w-[560px] text-[14px] leading-relaxed text-mid">
           No server reports under this name, or none has for longer than its data is kept. The name is the{" "}
           <code className="font-mono">host.name</code> its collector sends.
         </p>
-        <Link href="/app/docs/guides/linux-server" className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink">
+        <Link href="/app/docs/guides/linux-server" className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink">
           How to monitor a Linux server
         </Link>
       </div>
@@ -108,7 +109,7 @@ export function ServerView({
               prefetch={false}
               scroll={false}
               aria-current={range === window.range ? "page" : undefined}
-              className={`rounded-md border px-2.5 py-1 font-mono text-[10.5px] ${
+              className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
                 range === window.range ? "border-line-strong bg-raised text-ink" : "border-line text-faint hover:text-ink"
               }`}
             >
@@ -117,11 +118,12 @@ export function ServerView({
           ))}
         </nav>
       </div>
-      <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-[11.5px]">
+      <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums text-[13px]">
         <span style={{ color: quiet ? "var(--color-err)" : "var(--color-mid)" }}>{stateLine(page)}</span>
         {alert("system.uptime", "alert when it stops or restarts")}
       </p>
-      <p className="mt-1 mb-4 max-w-[880px] font-mono text-[10px] leading-relaxed text-faint">{windowLine(window)}</p>
+      <p className="mt-1 tabular-nums text-[13px] text-faint">{windowTime(window)}</p>
+      <HowToRead className="mt-1 mb-4">{windowLine(window)}</HowToRead>
 
       <div className="grid gap-3 @min-[860px]:grid-cols-2">
         <HistoryChart
@@ -170,7 +172,7 @@ export function ServerView({
 
       <h2 className={`mt-6 mb-2 ${FEED_TITLE}`}>containers</h2>
       {containers === null ? (
-        <p className="text-[12px] text-mid">
+        <p className="text-[13px] text-mid">
           No Docker containers reported in this range.{" "}
           <Link href="/app/docs/guides/docker-containers" prefetch={false} className="underline underline-offset-2 hover:text-ink">
             See which container uses the memory
@@ -179,7 +181,7 @@ export function ServerView({
       ) : (
         <>
           {containerLines(containers).map((line) => (
-            <p key={line} className="mb-1 text-[12px] leading-relaxed break-words text-mid">
+            <p key={line} className="mb-1 text-[13px] leading-relaxed break-words text-mid">
               {line}
             </p>
           ))}
@@ -225,13 +227,13 @@ function Alerts({ alerts }: { alerts: AlertEventRow[] }) {
         </Link>
       </div>
       {alerts.length === 0 ? (
-        <p className="text-[12px] leading-relaxed text-mid">No alert about this server in this range.</p>
+        <p className="text-[13px] leading-relaxed text-mid">No alert about this server in this range.</p>
       ) : (
         <ul className="space-y-1.5">
           {alerts.slice(0, SERVER_FEED).map((event) => (
-            <li key={event.id} className="flex flex-wrap items-baseline gap-x-2.5 text-[12px] leading-relaxed">
-              <span className="font-mono text-[10.5px] text-faint">{minuteUtc(event.at)}</span>
-              <span style={{ color: severityColor[event.severity] }} className="font-mono text-[10px]">
+            <li key={event.id} className="flex flex-wrap items-baseline gap-x-2.5 text-[13px] leading-relaxed">
+              <span className="tabular-nums text-[12px] text-faint">{minuteUtc(event.at)}</span>
+              <span style={{ color: severityColor[event.severity] }} className="tabular-nums text-[12px]">
                 {event.severity}
               </span>
               <span className="min-w-0 break-words text-ink">{event.title}</span>
@@ -239,7 +241,7 @@ function Alerts({ alerts }: { alerts: AlertEventRow[] }) {
           ))}
         </ul>
       )}
-      <p className="mt-2 font-mono text-[10px] leading-relaxed text-faint">
+      <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
         {alerts.length > SERVER_FEED && `The ${SERVER_FEED} newest. `}
         Only rules that watch each server on its own, or that have this host.name in their filter.
       </p>
@@ -259,7 +261,7 @@ export function ErrorLines({ host, window, lines }: { host: string; window: Serv
         </Link>
       </div>
       {!found ? (
-        <p className="text-[12px] leading-relaxed text-mid">
+        <p className="text-[13px] leading-relaxed text-mid">
           {lines === null
             ? "Looking for them took too long. Choose a shorter range, or look in Logs."
             : "No line with this host.name is marked as an error in this range."}
@@ -267,16 +269,16 @@ export function ErrorLines({ host, window, lines }: { host: string; window: Serv
       ) : (
         <ul className="space-y-1.5">
           {lines.slice(0, SERVER_FEED).map((line) => (
-            <li key={line.id} className="min-w-0 text-[12px] leading-relaxed">
-              <span className="mr-2.5 font-mono text-[10.5px] text-faint">{minuteUtc(new Date(line.ts).toISOString())}</span>
-              {line.service !== "" && <span className="mr-2.5 font-mono text-[10.5px] text-mid">{line.service}</span>}
-              <span className="font-mono text-[11px] break-words text-ink">{line.body.slice(0, 300)}</span>
+            <li key={line.id} className="min-w-0 text-[13px] leading-relaxed">
+              <span className="mr-2.5 tabular-nums text-[12px] text-faint">{minuteUtc(new Date(line.ts).toISOString())}</span>
+              {line.service !== "" && <span className="mr-2.5 tabular-nums text-[12px] text-mid">{line.service}</span>}
+              <span className="font-mono text-[12px] break-words text-ink">{line.body.slice(0, 300)}</span>
             </li>
           ))}
         </ul>
       )}
       {found && lines.length > SERVER_FEED && (
-        <p className="mt-2 font-mono text-[10px] text-faint">{`The ${SERVER_FEED} newest.`}</p>
+        <p className="mt-2 tabular-nums text-[12px] text-faint">{`The ${SERVER_FEED} newest.`}</p>
       )}
     </section>
   );

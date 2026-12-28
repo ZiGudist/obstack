@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const QUIET =
-  "rounded-md border border-line bg-raised px-2.5 py-1 text-[11.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60";
+  "rounded-md border border-line bg-raised px-2.5 py-1 text-[13px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60";
 
 /**
  * A button that asks before it does something that cannot be taken back. The question takes the
@@ -46,7 +46,7 @@ export function AskFirst({ ask, label, yes, keep = "Keep it", pending = false, o
       onKeyDown={(event) => event.key === "Escape" && setAsking(false)}
       className="w-full rounded-md border border-line-strong bg-raised px-3 py-2.5"
     >
-      <div className="text-[12.5px] leading-relaxed text-mid">{children}</div>
+      <div className="text-[14px] leading-relaxed text-mid">{children}</div>
       <div className="mt-2.5 flex flex-wrap gap-2">
         <button
           type="button"

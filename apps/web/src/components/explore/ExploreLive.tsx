@@ -59,7 +59,7 @@ import { SaveToDashboardLive } from "@/components/explore/SaveToDashboardLive";
  */
 
 /* tick/grid styling copied from ExploreChart.tsx for visual consistency */
-const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
+const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 12, fontFamily: "var(--font-sans)" };
 const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
@@ -79,9 +79,9 @@ function MiniTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{label}</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{label}</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{p.value == null ? "—" : fmtVal(p.value)}</span>
@@ -116,14 +116,14 @@ function ChipGroup<T extends string>({
 }) {
   return (
     <div>
-      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+      <p className="mb-1.5 text-[12px] first-letter:uppercase text-faint">{label}</p>
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
           <button
             key={o.value}
             type="button"
             onClick={() => onChange(o.value)}
-            className={`rounded-md border px-2.5 py-1 font-mono text-[10.5px] ${
+            className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
               value === o.value
                 ? "border-line-strong bg-raised text-ink"
                 : "border-line text-faint hover:text-ink"
@@ -197,7 +197,7 @@ export function ExploreLive({
 
   const cap = (
     <div className="mb-4 rounded-lg border border-line-strong bg-overlay px-3.5 py-2.5">
-      <p className="font-mono text-[11.5px] text-ink">
+      <p className="tabular-nums text-[13px] text-ink">
         Series limit reached ({seriesCap.toLocaleString("en-US")}) — data points for new series are
         being dropped.
         {biggerPlan && (
@@ -217,8 +217,8 @@ export function ExploreLive({
     return (
       <main className="h-full overflow-y-auto px-5 py-4">
         <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
-          <p className="text-[13px] text-ink">{LIST_TOO_LATE}</p>
-          <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+          <p className="text-[14px] text-ink">{LIST_TOO_LATE}</p>
+          <p className="mt-1 max-w-prose text-[14px] leading-relaxed text-mid">
             Reload the page to try again. The charts under{" "}
             <Link href="/app/infra" className="text-ink underline underline-offset-2">
               Infrastructure
@@ -240,8 +240,8 @@ export function ExploreLive({
         <main className="flex-1 overflow-y-auto px-5 py-4">
           {capReached && cap}
           <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
-            <p className="text-[13px] text-ink">No metrics yet.</p>
-            <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+            <p className="text-[14px] text-ink">No metrics yet.</p>
+            <p className="mt-1 max-w-prose text-[14px] leading-relaxed text-mid">
               Nothing has arrived on <code className="font-mono">/v1/metrics</code> for this
               workspace. Send an OTLP metrics export and it appears here — see the connect flows
               in{" "}
@@ -267,26 +267,26 @@ export function ExploreLive({
   return (
     <div className="flex h-full flex-col md:flex-row">
       <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line px-3 py-4 md:max-h-none md:w-60 md:border-r md:border-b-0">
-        <h2 className="mb-2 px-1 font-mono text-[11px] uppercase tracking-widest text-faint">Metrics</h2>
+        <h2 className="mb-2 px-1 text-[14px] first-letter:uppercase font-medium text-mid">Metrics</h2>
         <div className="space-y-0.5">
           {catalog.map((m) => (
             <button
               key={`${m.name}:${m.type}`}
               type="button"
               onClick={() => navigate(openMetric(query, m))}
-              className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] ${
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left tabular-nums text-[13px] ${
                 m.name === query.metric && m.type === query.type
                   ? "bg-raised text-ink"
                   : "text-mid hover:bg-raised hover:text-ink"
               }`}
             >
               <span className="truncate">{m.name}</span>
-              <span className="shrink-0 font-mono text-[9.5px] text-faint">{unitLabel(m.unit) || m.type}</span>
+              <span className="shrink-0 tabular-nums text-[12px] text-faint">{unitLabel(m.unit) || m.type}</span>
             </button>
           ))}
         </div>
         {listTooLate && (
-          <p className="mt-2 px-2 text-[12px] leading-relaxed text-mid">{LIST_TOO_LATE} Reload the page to try again.</p>
+          <p className="mt-2 px-2 text-[13px] leading-relaxed text-mid">{LIST_TOO_LATE} Reload the page to try again.</p>
         )}
       </aside>
 
@@ -296,7 +296,7 @@ export function ExploreLive({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="font-display text-[19px] font-semibold text-ink [overflow-wrap:anywhere]">{query.metric}</h1>
-            <p className="mt-0.5 font-mono text-[11px] text-faint">
+            <p className="mt-0.5 tabular-nums text-[13px] text-faint">
               {unitLabel(selected.unit) || selected.type}
               {selected.lastSeen && ` · last seen ${selected.lastSeen}`}
             </p>
@@ -305,7 +305,7 @@ export function ExploreLive({
             <button
               type="button"
               onClick={() => setShowSave(true)}
-              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay"
             >
               <Plus className="h-3.5 w-3.5" />
               Save to dashboard
@@ -317,7 +317,7 @@ export function ExploreLive({
           {/* The demo has nowhere to read the values from. */}
           {(filters.length > 0 || (dashboards && free.length > 0)) && (
             <div className="min-w-0 basis-full">
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">filter</p>
+              <p className="mb-1.5 text-[12px] first-letter:uppercase text-faint">filter</p>
               <div className="flex flex-wrap items-center gap-1.5">
                 {filters.map(([attr, value]) => (
                   <button
@@ -326,7 +326,7 @@ export function ExploreLive({
                     onClick={() => navigate(withoutFilter(query, attr))}
                     aria-label={`${filterName(attr)} is ${valueText(value)}. Take this filter off`}
                     title={`${attr} = ${valueText(value)}`}
-                    className="flex max-w-full items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 font-mono text-[10.5px] text-ink hover:bg-overlay md:max-w-[360px]"
+                    className="flex max-w-full items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 tabular-nums text-[12px] text-ink hover:bg-overlay md:max-w-[360px]"
                   >
                     <span className="truncate">
                       <span className="text-faint">{filterName(attr)} = </span>
@@ -367,14 +367,14 @@ export function ExploreLive({
 
         {result === null ? (
           <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
-            <p className="text-[13px] text-ink">{tooMuchData(query.range, free.length > 0)}</p>
+            <p className="text-[14px] text-ink">{tooMuchData(query.range, free.length > 0)}</p>
           </div>
         ) : (
           <div className="rounded-lg border border-line bg-surface p-3.5">
             {/* D381: the truncation statement and the truncated data are one answer —
                 rendered only when the result actually was truncated. */}
             {result.totalGroups > 10 && (
-              <p className="mb-2.5 font-mono text-[10.5px] text-faint">
+              <p className="mb-2.5 tabular-nums text-[12px] text-faint">
                 showing top 10 of {result.totalGroups}
               </p>
             )}
@@ -393,8 +393,8 @@ export function ExploreLive({
                     angle: -90,
                     position: "insideLeft",
                     fill: "var(--color-faint)",
-                    fontSize: 10,
-                    fontFamily: "var(--font-mono)",
+                    fontSize: 12,
+                    fontFamily: "var(--font-sans)",
                   }}
                 />
                 <Tooltip
@@ -431,14 +431,14 @@ export function ExploreLive({
 
             <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-line pt-2.5">
               {seriesNames.map((name, i) => (
-                <span key={name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid [overflow-wrap:anywhere]">
+                <span key={name} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid [overflow-wrap:anywhere]">
                   <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: palette[i % palette.length] }} />
                   <span className="min-w-0">{name}</span>
                 </span>
               ))}
             </div>
             {notes.map((note) => (
-              <p key={note} className="mt-2 text-[12px] leading-relaxed text-mid">
+              <p key={note} className="mt-2 text-[13px] leading-relaxed text-mid">
                 {note}
               </p>
             ))}
@@ -465,10 +465,10 @@ export function ExploreLive({
 
       {toast && (
         <div className="glass glass-panel fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-2xl px-4 py-3">
-          <p className="font-mono text-[11.5px] text-ink">saved to {toast.name}</p>
+          <p className="tabular-nums text-[13px] text-ink">saved to {toast.name}</p>
           <Link
             href={`/app/dashboards/${toast.id}`}
-            className="font-mono text-[11.5px] text-faint underline hover:text-ink"
+            className="tabular-nums text-[13px] text-faint underline hover:text-ink"
           >
             View
           </Link>

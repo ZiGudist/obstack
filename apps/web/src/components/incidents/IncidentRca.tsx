@@ -71,7 +71,7 @@ export function IncidentRca({ incident }: { incident: Incident }) {
             setChars(totalChars);
           }
         }}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border py-3 text-[13.5px] font-medium transition-colors"
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border py-3 text-[14px] font-medium transition-colors"
         style={{
           color: "var(--color-llm)",
           borderColor: "color-mix(in srgb, var(--color-llm) 40%, var(--color-line))",
@@ -80,7 +80,7 @@ export function IncidentRca({ incident }: { incident: Incident }) {
       >
         <Sparkles className="h-4 w-4" />
         Generate root-cause analysis
-        <span className="font-mono text-[10px] uppercase tracking-widest opacity-[var(--dimmed,0.7)]">ai assist</span>
+        <span className="text-[12px] inline-block first-letter:uppercase opacity-[var(--dimmed,0.7)]">AI assist</span>
       </button>
     );
   }
@@ -91,16 +91,16 @@ export function IncidentRca({ incident }: { incident: Incident }) {
       style={{ borderColor: "color-mix(in srgb, var(--color-llm) 35%, var(--color-line))" }}
     >
       <div className="flex items-center justify-between border-b border-line px-3.5 py-2">
-        <span className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest" style={{ color: "var(--color-llm)" }}>
+        <span className="flex items-center gap-2 text-[13px] first-letter:uppercase" style={{ color: "var(--color-llm)" }}>
           <Sparkles className="h-3.5 w-3.5" />
-          root-cause analysis
+          Root-cause analysis
           {!done && <span className="pulse-dot text-faint">reading the timeline…</span>}
         </span>
         {done && (
           <button
             type="button"
             onClick={copyMarkdown}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 font-mono text-[10.5px] text-mid hover:border-line-strong hover:text-ink"
+            className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 tabular-nums text-[12px] text-mid hover:border-line-strong hover:text-ink"
           >
             {copied ? (
               <Check className="h-3 w-3" style={{ color: "var(--color-ok)" }} />
@@ -115,10 +115,10 @@ export function IncidentRca({ incident }: { incident: Incident }) {
         {rendered.map((s) =>
           s.visible.length === 0 ? null : (
             <div key={s.heading}>
-              <p className="mb-0.5 font-mono text-[9.5px] uppercase tracking-widest text-faint">
+              <p className="mb-0.5 text-[12px] first-letter:uppercase text-faint">
                 {s.heading}
               </p>
-              <p className="text-[13px] leading-relaxed text-mid">
+              <p className="text-[14px] leading-relaxed text-mid">
                 {s.visible}
                 {s.active && (
                   <span
@@ -132,7 +132,7 @@ export function IncidentRca({ incident }: { incident: Incident }) {
         )}
       </div>
       {done && (
-        <p className="border-t border-line px-4 py-2 font-mono text-[10px] leading-relaxed text-faint">
+        <p className="border-t border-line px-4 py-2 tabular-nums text-[12px] leading-relaxed text-faint">
           written for this demo. In your workspace a model writes it from the alerts, changes and
           failed traces in the window. Review before publishing; this is a draft, not a verdict.
         </p>

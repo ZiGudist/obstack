@@ -47,7 +47,7 @@ export function UsageBanner({ planName, eventsUsed, eventQuota, resets, nextPlan
         background: "color-mix(in srgb, var(--color-warn) 6%, transparent)",
       }}
     >
-      <span className="font-mono text-[11px]" style={{ color: "var(--color-warn)" }}>
+      <span className="tabular-nums text-[13px]" style={{ color: "var(--color-warn)" }}>
         {/* Grouped in en-US explicitly, for the same reason the layout formats
             the reset date there: this renders on the server before hydration and
             in the visitor's browser after it, and a bare `toLocaleString()`
@@ -60,14 +60,14 @@ export function UsageBanner({ planName, eventsUsed, eventQuota, resets, nextPlan
           per trace, so a sampled-out trace is gone whole and a surviving one is
           still a complete correlated trace. Nothing here is ever cut off
           mid-trace, and the banner is the last place to imply otherwise. */}
-      <span className="hidden font-mono text-[11px] text-faint sm:inline">
+      <span className="hidden tabular-nums text-[13px] text-faint sm:inline">
         {overQuota
           ? `sampling active now — a sampled-out trace drops whole, survivors stay complete · resets ${resets}`
           : `resets ${resets} · at 100% ingestion degrades to sampling, never a hard cut`}
       </span>
       <Link
         href={href}
-        className="ml-auto shrink-0 font-mono text-[11px] text-mid underline decoration-line underline-offset-2 hover:text-ink"
+        className="ml-auto shrink-0 tabular-nums text-[13px] text-mid underline decoration-line underline-offset-2 hover:text-ink"
       >
         {nextPlan ? `upgrade to ${nextPlan}` : "see usage"}
       </Link>

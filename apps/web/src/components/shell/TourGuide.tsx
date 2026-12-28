@@ -287,9 +287,9 @@ export function TourGuide({ live }: { live: boolean }) {
           style={{ borderColor: "color-mix(in srgb, var(--color-api) 45%, var(--color-line))" }}
         >
           <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-            <span className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-widest" style={{ color: "var(--color-api)" }}>
+            <span className="flex items-center gap-2 text-[12px] first-letter:uppercase" style={{ color: "var(--color-api)" }}>
               <Compass className="h-3.5 w-3.5" />
-              tour · {idx + 1} / {tour.length}
+              Tour · {idx + 1} / {tour.length}
             </span>
             <button
               type="button"
@@ -302,7 +302,7 @@ export function TourGuide({ live }: { live: boolean }) {
           </div>
           <div className="min-h-0 overflow-y-auto px-4 py-3">
             <h3 className="text-[14.5px] font-semibold text-ink">{step.title}</h3>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">{step.body}</p>
+            <p className="mt-1.5 text-[14px] leading-relaxed text-mid">{step.body}</p>
           </div>
           <div className="flex items-center justify-between border-t border-line px-3.5 py-2.5">
             <div className="flex items-center gap-1" aria-hidden>
@@ -330,7 +330,7 @@ export function TourGuide({ live }: { live: boolean }) {
               <button
                 type="button"
                 onClick={() => go(idx + 1)}
-                className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
+                className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[14px] font-medium text-bg"
                 style={{ background: "var(--color-ink)" }}
               >
                 {idx === tour.length - 1 ? "Finish" : "Next"}
@@ -351,7 +351,7 @@ export function StartTourButton({ variant = "chip" }: { variant?: "chip" | "big"
       <button
         type="button"
         onClick={start}
-        className="flex items-center gap-2 rounded-md border px-3.5 py-2 text-[13px] font-medium transition-colors"
+        className="flex items-center gap-2 rounded-md border px-3.5 py-2 text-[14px] font-medium transition-colors"
         style={{
           color: "var(--color-api)",
           borderColor: "color-mix(in srgb, var(--color-api) 45%, var(--color-line))",

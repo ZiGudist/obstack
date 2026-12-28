@@ -3,6 +3,7 @@ import Link from "next/link";
 import { fmtCost, fmtTokens } from "@/lib/format";
 import { costCell, knownCost } from "@/lib/llm-labels";
 import { COSTS_GROUP_CAP, COSTS_RANGES, costsHref, type CostsRange, type CostsReport } from "@/lib/costs-types";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 /** D472: the label every sentence on this page uses for its range. */
 export const RANGE_LABEL: Record<CostsRange, string> = {
@@ -25,8 +26,8 @@ const CHART_FOOTNOTE =
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-line bg-surface px-3.5 py-3">
-      <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
-      <p className="mt-1 font-mono text-[20px] font-medium text-ink">{value}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
+      <p className="mt-1 tabular-nums text-[20px] font-medium text-ink">{value}</p>
     </div>
   );
 }
@@ -109,7 +110,7 @@ export function CostsLive({
     <div className="px-5 py-4">
       <div className="mb-1 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Costs</h1>
-        <nav className="flex items-center gap-3 font-mono text-[11px] text-faint" aria-label="range">
+        <nav className="flex items-center gap-3 tabular-nums text-[13px] text-faint" aria-label="range">
           {COSTS_RANGES.map((r) => (
             <Link
               key={r}
@@ -122,15 +123,13 @@ export function CostsLive({
           ))}
         </nav>
       </div>
-      <p className="mb-4 text-[12.5px] text-mid">
-        Trace-derived LLM spend, priced at ingest from the model and token counts on every LLM
-        span this workspace sent.
-      </p>
-
       {totals.calls === 0 ? (
-        <p className="rounded-lg border border-line bg-surface px-3.5 py-6 text-center font-mono text-[12.5px] text-mid">
-          {`No LLM calls in this workspace's traces in the last ${rangeLabel}.`}
-        </p>
+        <div className="rounded-lg border border-line bg-surface px-3.5 py-6 text-center tabular-nums text-[14px] text-mid">
+          <p>{`No LLM calls in this workspace's traces in the last ${rangeLabel}.`}</p>
+          <p className="mt-1 text-[13px] text-faint">
+            Every call to a model is priced as it arrives, from its model and its tokens.
+          </p>
+        </div>
       ) : (
         <>
           {/* stat row */}
@@ -144,27 +143,33 @@ export function CostsLive({
 
           {/* spend over time */}
           <section className="mb-4 rounded-lg border border-line bg-surface px-3.5 py-3">
-            <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">
+            <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">
               {`Spend per ${BUCKET_LABEL[range]} · last ${rangeLabel}`}
             </h2>
             <SpendBars series={report.series} />
-            <p className="mt-2 font-mono text-[10px] text-faint">{CHART_FOOTNOTE}</p>
+            <HowToRead className="mt-2">
+              <p>
+                Trace-derived LLM spend, priced at ingest from the model and token counts on every LLM
+                span this workspace sent.
+              </p>
+              <p>{CHART_FOOTNOTE}</p>
+            </HowToRead>
           </section>
 
           <div className="grid gap-4 xl:grid-cols-2">
             {/* by model */}
             <section className="min-w-0 overflow-x-auto rounded-lg border border-line bg-surface" data-tour="costs">
               <div className="border-b border-line px-3.5 py-2.5">
-                <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">cost by model</h2>
+                <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">cost by model</h2>
               </div>
               {report.totalModels > report.byModel.length && (
-                <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+                <p className="border-b border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
                   {`showing ${COSTS_GROUP_CAP} of ${report.totalModels} models`}
                 </p>
               )}
               <table className="w-full min-w-[560px] border-collapse">
                 <thead>
-                  <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                  <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                     <th className="py-2 pl-3.5 font-medium">model</th>
                     <th className="py-2 pl-4 font-medium">system</th>
                     <th className="py-2 pl-4 text-right font-medium">cost</th>
@@ -176,18 +181,18 @@ export function CostsLive({
                 <tbody>
                   {report.byModel.map((m) => (
                     <tr key={m.model} className="border-b border-line/50 last:border-0">
-                      <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
+                      <td className="py-2.5 pl-3.5 tabular-nums text-[13px] text-ink">
                         {m.model === "" ? "unknown" : m.model}
                       </td>
-                      <td className="py-2.5 pl-4 font-mono text-[11.5px] text-faint">{m.system}</td>
-                      <td className="py-2.5 pl-4 text-right whitespace-nowrap font-mono text-[12px] text-mid">{costCell(m.costUsd, missing(m), m.calls)}</td>
-                      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
+                      <td className="py-2.5 pl-4 tabular-nums text-[13px] text-faint">{m.system}</td>
+                      <td className="py-2.5 pl-4 text-right whitespace-nowrap tabular-nums text-[13px] text-mid">{costCell(m.costUsd, missing(m), m.calls)}</td>
+                      <td className="py-2.5 pl-4 text-right tabular-nums text-[13px] text-mid">
                         {m.calls.toLocaleString("en-US")}
                       </td>
-                      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+                      <td className="py-2.5 pl-4 text-right tabular-nums text-[13px] text-faint">
                         {tokens(m.inputTokens, m)}
                       </td>
-                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+                      <td className="py-2.5 pr-3.5 pl-4 text-right tabular-nums text-[13px] text-faint">
                         {tokens(m.outputTokens, m)}
                       </td>
                     </tr>
@@ -199,16 +204,16 @@ export function CostsLive({
             {/* by service */}
             <section className="min-w-0 overflow-x-auto rounded-lg border border-line bg-surface">
               <div className="border-b border-line px-3.5 py-2.5">
-                <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">cost by service</h2>
+                <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">cost by service</h2>
               </div>
               {report.totalServices > report.byService.length && (
-                <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+                <p className="border-b border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
                   {`showing ${COSTS_GROUP_CAP} of ${report.totalServices} services`}
                 </p>
               )}
               <table className="w-full min-w-[420px] border-collapse">
                 <thead>
-                  <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                  <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                     <th className="py-2 pl-3.5 font-medium">service</th>
                     <th className="py-2 text-right font-medium">cost</th>
                     <th className="py-2 pl-4 text-right font-medium">calls</th>
@@ -218,14 +223,14 @@ export function CostsLive({
                 <tbody>
                   {report.byService.map((s) => (
                     <tr key={s.service} className="border-b border-line/50 last:border-0">
-                      <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
+                      <td className="py-2.5 pl-3.5 tabular-nums text-[13px] text-ink">
                         {s.service === "" ? "(no service)" : s.service}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-[12px] text-mid">{costCell(s.costUsd, missing(s), s.calls)}</td>
-                      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">
+                      <td className="py-2.5 text-right tabular-nums text-[13px] text-mid">{costCell(s.costUsd, missing(s), s.calls)}</td>
+                      <td className="py-2.5 pl-4 text-right tabular-nums text-[13px] text-mid">
                         {s.calls.toLocaleString("en-US")}
                       </td>
-                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+                      <td className="py-2.5 pr-3.5 pl-4 text-right tabular-nums text-[13px] text-faint">
                         {s.modelCount}
                       </td>
                     </tr>
@@ -240,9 +245,9 @@ export function CostsLive({
           {unknownCalls(totals) > 0 && (
             <section className="mt-4 rounded-lg border border-line bg-surface">
               <div className="border-b border-line px-3.5 py-2.5">
-                <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">calls without a known cost</h2>
+                <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">calls without a known cost</h2>
               </div>
-              <div className="space-y-2 px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-faint">
+              <div className="space-y-2 px-3.5 py-2.5 tabular-nums text-[13px] leading-relaxed text-faint">
                 {totals.uncountedCalls > 0 && (
                   <p>
                     {`${totals.uncountedCalls} calls did not report all of their tokens, so the totals above can be too low. A stream without usage, a stream left early or a failed call often reports none.`}
@@ -261,13 +266,13 @@ export function CostsLive({
                 )}
               </div>
               {report.totalUnknownCosts > report.unknownCosts.length && (
-                <p className="border-t border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+                <p className="border-t border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
                   {`showing ${COSTS_GROUP_CAP} of ${report.totalUnknownCosts}`}
                 </p>
               )}
               <table className="w-full min-w-[320px] border-collapse">
                 <thead>
-                  <tr className="border-b border-t border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                  <tr className="border-b border-t border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                     <th className="py-2 pl-3.5 font-medium">model</th>
                     <th className="py-2 text-right font-medium">calls</th>
                     <th className="py-2 pr-3.5 pl-4 text-right font-medium">why</th>
@@ -276,13 +281,13 @@ export function CostsLive({
                 <tbody>
                   {report.unknownCosts.map((u) => (
                     <tr key={`${u.model} ${u.reason}`} className="border-b border-line/50 last:border-0">
-                      <td className="py-2.5 pl-3.5 font-mono text-[12px] text-ink">
+                      <td className="py-2.5 pl-3.5 tabular-nums text-[13px] text-ink">
                         {u.model === "" ? "unknown" : u.model}
                       </td>
-                      <td className="py-2.5 text-right font-mono text-[11.5px] text-mid">
+                      <td className="py-2.5 text-right tabular-nums text-[13px] text-mid">
                         {u.calls.toLocaleString("en-US")}
                       </td>
-                      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">{REASON[u.reason]}</td>
+                      <td className="py-2.5 pr-3.5 pl-4 text-right tabular-nums text-[13px] text-faint">{REASON[u.reason]}</td>
                     </tr>
                   ))}
                 </tbody>

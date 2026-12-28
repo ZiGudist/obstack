@@ -17,13 +17,13 @@
  */
 
 export const NODE_W = 180;
-export const NODE_H = 56;
+export const NODE_H = 64;
 export const LABEL_W = 62;
-export const LABEL_H = 22;
+export const LABEL_H = 34;
 
 const MARGIN = 16;
 /** The width in which lines change height: more of it where there are more lines. */
-const bend = (lines: number) => Math.min(80, 26 + 2 * lines);
+const bend = (lines: number) => Math.min(80, 22 + 2 * lines);
 /** Between two groups that do not call each other. */
 const GROUP_GAP = 72;
 const ROW_GAP = 32;

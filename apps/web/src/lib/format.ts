@@ -1,3 +1,5 @@
+import { utcDay } from "./logs-filter";
+
 export function fmtMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`;
@@ -74,6 +76,10 @@ export function timeAgo(iso: string, nowMs: number): string {
 export function asMinute(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
+
+/** The same instant in few words, "25 Dec 09:58 UTC", for a list of recent ones. The full one belongs in its `title`. */
+export const shortMinute = (iso: string): string =>
+  Number.isNaN(Date.parse(iso)) ? iso : `${utcDay(Date.parse(iso))} ${iso.slice(11, 16)} UTC`;
 
 /** A moment of the last day as an age, and an older one as a date. */
 export const when = (iso: string, nowMs: number): string =>

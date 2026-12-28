@@ -22,8 +22,8 @@ const LOGS_ANCHOR = "correlated-logs";
 function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <span className="flex items-baseline gap-1.5">
-      <span className="font-mono text-[10px] uppercase tracking-wider text-faint">{label}</span>
-      <span className="font-mono text-[12px] text-ink">{value}</span>
+      <span className="text-[12px] inline-block first-letter:uppercase text-faint">{label}</span>
+      <span className="tabular-nums text-[13px] text-ink">{value}</span>
     </span>
   );
 }
@@ -121,17 +121,17 @@ export function TraceExplorer({
       <div className="mb-1 flex items-center gap-2">
         <Link
           href="/app/traces"
-          className="flex items-center gap-1 text-[12px] text-faint hover:text-ink"
+          className="flex items-center gap-1 text-[13px] text-faint hover:text-ink"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> traces
         </Link>
         <span className="text-faint">/</span>
-        <span className="font-mono text-[11px] text-faint">{trace.id}</span>
+        <span className="font-mono text-[12px] text-faint">{trace.id}</span>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <h1 className="font-mono text-[17px] font-medium text-ink [overflow-wrap:anywhere]">
+          <h1 className="tabular-nums text-[17px] font-medium text-ink [overflow-wrap:anywhere]">
             {trace.rootName}
           </h1>
           <StatusPill status={trace.status} />
@@ -144,7 +144,7 @@ export function TraceExplorer({
                   key={v}
                   type="button"
                   onClick={() => setView(v)}
-                  className={`rounded-[5px] px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  className={`rounded-[5px] px-2.5 py-1 tabular-nums text-[13px] transition-colors ${
                     view === v ? "bg-overlay text-ink" : "text-faint hover:text-mid"
                   }`}
                 >
@@ -156,7 +156,7 @@ export function TraceExplorer({
           <button
             type="button"
             onClick={copyLink}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1.5 text-[12px] text-mid hover:border-line-strong hover:text-ink"
+            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1.5 text-[13px] text-mid hover:border-line-strong hover:text-ink"
           >
             {copied ? <Check className="h-3.5 w-3.5" style={{ color: "var(--color-ok)" }} /> : <Link2 className="h-3.5 w-3.5" />}
             {copied ? "copied" : "copy link"}
@@ -164,7 +164,7 @@ export function TraceExplorer({
           {compare && (
             <Link
               href={compare.href}
-              className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1.5 text-[12px] text-mid hover:border-line-strong hover:text-ink"
+              className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1.5 text-[13px] text-mid hover:border-line-strong hover:text-ink"
             >
               <GitCompareArrows className="h-3.5 w-3.5" />
               diff vs healthy run
@@ -177,7 +177,7 @@ export function TraceExplorer({
             <button
               type="button"
               onClick={() => setExplainOpen(true)}
-              className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium text-bg transition-transform hover:scale-[1.02]"
+              className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-bg transition-transform hover:scale-[1.02]"
               style={{ background: "var(--color-llm)" }}
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -191,7 +191,7 @@ export function TraceExplorer({
         <Stat label="duration" value={fmtMs(trace.durationMs)} />
         <Stat label="spans" value={String(trace.spanCount)} />
         <Stat label="tokens" value={traceTokens(trace)} />
-        <Stat label="llm cost" value={traceCost(trace)} />
+        <Stat label="LLM cost" value={traceCost(trace)} />
         <Stat label="services" value={trace.services.join(" · ")} />
         <Stat
           label="pods"
@@ -221,7 +221,7 @@ export function TraceExplorer({
           <Link
             href={whenItStops}
             prefetch={false}
-            className="text-[12px] text-faint underline decoration-line underline-offset-2 hover:text-ink hover:decoration-line-strong"
+            className="text-[13px] text-faint underline decoration-line underline-offset-2 hover:text-ink hover:decoration-line-strong"
           >
             Alert me when this stops running
           </Link>
@@ -231,7 +231,7 @@ export function TraceExplorer({
       {/* the pipeline this trace traveled, trigger to finish */}
       {journey.length > 1 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-y-1">
-          <span className="mr-3 font-mono text-[10px] uppercase tracking-wider text-faint">
+          <span className="mr-3 text-[12px] inline-block first-letter:uppercase text-faint">
             pipeline
           </span>
           {journey.map((j, i) => (
@@ -239,7 +239,7 @@ export function TraceExplorer({
               {i > 0 && <ArrowRight className="mx-1.5 h-3 w-3 text-faint" />}
               <span className="flex items-center gap-1.5 rounded-[4px] border border-line bg-surface px-1.5 py-0.5">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: j.color }} />
-                <span className="font-mono text-[11px] text-mid">{j.service}</span>
+                <span className="tabular-nums text-[13px] text-mid">{j.service}</span>
               </span>
             </span>
           ))}
@@ -264,10 +264,10 @@ export function TraceExplorer({
               becomes `#log-<id>` with nothing else moving. */}
           <section id={LOGS_ANCHOR} className="rounded-lg border border-line bg-surface">
             <div className="flex items-center justify-between border-b border-line px-3 py-2">
-              <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+              <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">
                 correlated logs
               </h2>
-              <span className="font-mono text-[10.5px] text-faint">
+              <span className="tabular-nums text-[12px] text-faint">
                 {solidCount} on trace · {nearbyCount} nearby (same pods, ±{NEARBY_LOG_WINDOW_S}s)
                 {nearbyTruncated ? ` · ${NEARBY_LOG_CAP} shown, more exist in this window` : ""}
               </span>
@@ -296,7 +296,7 @@ export function TraceExplorer({
           )}
           <section className="rounded-lg border border-line bg-surface">
             <div className="border-b border-line px-3 py-2">
-              <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+              <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">
                 span detail
               </h2>
             </div>

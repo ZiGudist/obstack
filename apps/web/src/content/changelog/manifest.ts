@@ -122,6 +122,7 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-27-stack-traces" },
   { slug: "2026-12-27-terms-and-privacy" },
   { slug: "2026-12-27-whats-new" },
+  { slug: "2026-12-28-clearer-text" },
   { slug: "2026-12-28-horus-slack" },
   { slug: "2026-12-28-litellm-codex" },
   { slug: "2026-12-28-mit-licence" },

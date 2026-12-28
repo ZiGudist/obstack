@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import type { FixPage, FixRequest, Repository } from "@/lib/fix-types";
+import { asMinute } from "@/lib/format";
 import { loadFix } from "./actions";
 import { Change, Refused } from "./Change";
 import { Answer, Ending, Reading, Working } from "./Decision";
@@ -76,7 +77,7 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Request</h1>
-        <Link href="/app/horus" className="font-mono text-[11px] text-faint hover:text-ink">
+        <Link href="/app/horus" className="tabular-nums text-[13px] text-faint hover:text-ink">
           ← all requests
         </Link>
       </div>
@@ -84,7 +85,7 @@ export function FixView({ page: initial, nowMs, demo = false, repositories }: { 
       <Head request={request} nowMs={now} stateRef={state} jump={first !== null} />
 
       {lost && (
-        <p role="status" className="mt-3 text-[13px] text-warn">
+        <p role="status" className="mt-3 text-[14px] text-warn">
           This page could not be brought up to date. It tries again.
         </p>
       )}
@@ -117,33 +118,33 @@ function Head({ request, nowMs, stateRef, jump }: { request: FixRequest; nowMs: 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {isUrgent(request) && <UrgentBadge />}
         <EnvironmentBadge name={environment} kind={environmentKind} />
-        <span className="min-w-0 truncate font-mono text-[11px] text-mid">{service || "—"}</span>
-        <p ref={stateRef} tabIndex={-1} role="status" className="text-[13px] outline-none max-sm:basis-full sm:ml-auto">
+        <span className="min-w-0 truncate tabular-nums text-[13px] text-mid">{service || "—"}</span>
+        <p ref={stateRef} tabIndex={-1} role="status" className="text-[14px] outline-none max-sm:basis-full sm:ml-auto">
           <StateWords request={request} />
         </p>
       </div>
       <h2 className="mt-2 text-[17px] leading-snug font-semibold wrap-anywhere text-ink">{showHidden(title)}</h2>
-      <p className="mt-1.5 text-[13px] leading-relaxed text-mid">
+      <p title={`First seen ${asMinute(new Date(request.firstSeenAt))}, last seen ${asMinute(new Date(lastSeenAt))}`} className="mt-1.5 text-[14px] leading-relaxed text-mid">
         {howOften(request)}, last seen {agoInWords(lastSeenAt, nowMs)}
         {openedBy !== null && `. ${openedBy} asked for a fix`}
       </p>
       {repository && (
-        <p className="mt-0.5 text-[13px] leading-relaxed text-mid">
-          In <span className="font-mono text-[12px] text-ink">{repository}</span>
+        <p className="mt-0.5 text-[14px] leading-relaxed text-mid">
+          In <span className="tabular-nums text-[13px] text-ink">{repository}</span>
           {baseBranch && (
             <>
-              , from the branch <span className="font-mono text-[12px] text-ink">{baseBranch}</span>
+              , from the branch <span className="tabular-nums text-[13px] text-ink">{baseBranch}</span>
             </>
           )}
         </p>
       )}
       {ticket && (
-        <p className="mt-0.5 text-[13px] leading-relaxed wrap-anywhere text-mid">
+        <p className="mt-0.5 text-[14px] leading-relaxed wrap-anywhere text-mid">
           Linear: <Ticket ticket={ticket} />
         </p>
       )}
       {jump && (
-        <a href="#answer" className={`mt-2 inline-block text-[13px] text-mid xl:hidden ${LINK}`}>
+        <a href="#answer" className={`mt-2 inline-block text-[14px] text-mid xl:hidden ${LINK}`}>
           Go to the decision
         </a>
       )}

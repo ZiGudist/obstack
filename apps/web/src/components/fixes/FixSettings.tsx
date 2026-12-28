@@ -28,7 +28,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
     return (
       <section aria-label="Watching" className="rounded-lg border border-line-strong bg-surface p-4">
         <h2 className="text-[15px] font-semibold text-ink">Horus is not watching yet</h2>
-        <p className="mt-1.5 max-w-prose text-[13px] leading-relaxed text-mid">
+        <p className="mt-1.5 max-w-prose text-[14px] leading-relaxed text-mid">
           When you turn this on, Horus looks at your errors, critical alerts and missed SLOs every {LOOKS_EVERY_MINUTES} minutes and opens a request here when one needs
           fixing. It only asks: nothing is read or changed before an owner says yes.
         </p>
@@ -37,7 +37,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
             Turn on watching
           </button>
         ) : (
-          <p className="mt-3 text-[13px] text-mid">An owner of this workspace can turn it on.</p>
+          <p className="mt-3 text-[14px] text-mid">An owner of this workspace can turn it on.</p>
         )}
         <Problem text={problem} />
       </section>
@@ -47,7 +47,7 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
   return (
     <section aria-label="Watching" className="rounded-lg border border-line bg-surface px-3.5 py-2.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="flex min-w-0 flex-1 basis-56 items-baseline gap-2.5 text-[13px] leading-relaxed text-mid">
+        <p className="flex min-w-0 flex-1 basis-56 items-baseline gap-2.5 text-[14px] leading-relaxed text-mid">
           <span aria-hidden className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full" style={{ background: late ? "var(--color-warn)" : "var(--color-ok)" }} />
           <span>
             <span className="text-ink">Watching is on.</span>{" "}
@@ -91,9 +91,9 @@ export function FixSettings({
   const channel = page.channels.find(({ id }) => id === page.settings.channelId) ?? null;
   return (
     <aside aria-label="Settings" className="min-w-0 space-y-4">
-      {!isOwner && <p className="text-[13px] leading-relaxed text-mid">You can read these settings. An owner of this workspace can change them.</p>}
+      {!isOwner && <p className="text-[14px] leading-relaxed text-mid">You can read these settings. An owner of this workspace can change them.</p>}
       {allowance.monthly !== null && allowance.monthly > 0 && (
-        <p className="text-[13px] text-mid">
+        <p className="text-[14px] text-mid">
           {allowance.used} of {allowance.monthly} {allowance.monthly === 1 ? "fix" : "fixes"} used this month
         </p>
       )}
@@ -106,7 +106,7 @@ export function FixSettings({
 
       {environments.length > 0 && (
         <Panel title="Environments">
-          <p className="text-[13px] leading-relaxed text-mid">
+          <p className="text-[14px] leading-relaxed text-mid">
             What each name means. In production a new error opens a request at once. In staging it has to keep coming back, and in development only a person opens one.
           </p>
           <div className="mt-3 space-y-3">
@@ -119,19 +119,19 @@ export function FixSettings({
 
       {unnamedServices.length > 0 && (
         <Panel title="No environment named">
-          <p className="text-[13px] leading-relaxed text-mid">
+          <p className="text-[14px] leading-relaxed text-mid">
             {unnamedServices.length === 1 ? "This service does" : "These services do"} not say where {unnamedServices.length === 1 ? "it runs" : "they run"}, so Horus is as
             careful as in staging:
           </p>
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {unnamedServices.map((service) => (
-              <li key={service} className="max-w-full truncate rounded-[3px] bg-overlay px-1.5 py-px font-mono text-[11px] text-ink">
+              <li key={service} className="max-w-full truncate rounded-[3px] bg-overlay px-1.5 py-px tabular-nums text-[13px] text-ink">
                 {service || "—"}
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-[13px] leading-relaxed text-mid">One line in its settings fixes that. With an OpenTelemetry SDK it is:</p>
-          <code className="mt-2 block rounded-md border border-line bg-bg px-2.5 py-2 font-mono text-[11.5px] leading-relaxed wrap-anywhere text-ink">{NAMING}</code>
+          <p className="mt-3 text-[14px] leading-relaxed text-mid">One line in its settings fixes that. With an OpenTelemetry SDK it is:</p>
+          <code className="mt-2 block rounded-md border border-line bg-bg px-2.5 py-2 font-mono text-[13px] leading-relaxed wrap-anywhere text-ink">{NAMING}</code>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <CopyButton text={NAMING} label="Copy" />
           </div>
@@ -149,7 +149,7 @@ function Channel({ page: { settings, channels, isOwner, linear, slack }, demo }:
   const none = slack?.connection ? "no channel" : "no channel, only this page";
   return (
     <Panel title="Urgent requests">
-      <label htmlFor={isOwner ? id : undefined} className="block text-[13px] leading-relaxed text-mid">
+      <label htmlFor={isOwner ? id : undefined} className="block text-[14px] leading-relaxed text-mid">
         Horus also announces a new problem in production in this channel.{" "}
         {hearsOfTickets ? "A channel in Slack also gets a message when a ticket in Linear is made, done or cancelled." : !slack?.connection && "All others wait on this page."}
       </label>
@@ -163,12 +163,12 @@ function Channel({ page: { settings, channels, isOwner, linear, slack }, demo }:
           ))}
         </select>
       ) : (
-        <p className="mt-2 text-[13px] text-ink">
+        <p className="mt-2 text-[14px] text-ink">
           {chosen?.name ?? `N${none.slice(1)}`}
         </p>
       )}
       {channels.length === 0 && isOwner && (
-        <p className="mt-2.5 text-[13px] text-mid">
+        <p className="mt-2.5 text-[14px] text-mid">
           You have no channel yet.{" "}
           <Link href="/app/alerts" className={LINK}>
             Add one under Alerts
@@ -186,11 +186,11 @@ function GitHub({ page: { connections, fixer, isOwner }, demo, notice, choice }:
   return (
     <Panel title="GitHub" id="github">
       {notice && (
-        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[13px] leading-relaxed text-ink">
+        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[14px] leading-relaxed text-ink">
           {notice}
         </p>
       )}
-      <p className="text-[13px] leading-relaxed text-mid">
+      <p className="text-[14px] leading-relaxed text-mid">
         {available
           ? "On GitHub you choose the repositories that obstack may see. Horus only ever gets a key for one of them, and only after a yes."
           : "This server has no GitHub App, so there is nothing to connect yet."}
@@ -202,7 +202,7 @@ function GitHub({ page: { connections, fixer, isOwner }, demo, notice, choice }:
           ))}
         </ul>
       )}
-      {connections.length === 0 && available && !isOwner && <p className="mt-2 text-[13px] text-ink">Not connected.</p>}
+      {connections.length === 0 && available && !isOwner && <p className="mt-2 text-[14px] text-ink">Not connected.</p>}
       {available && isOwner && choice && <ChooseAccount choice={choice} demo={demo} />}
       {available && isOwner && !choice && (
         <button
@@ -225,7 +225,7 @@ function ChooseAccount({ choice: { token, accounts }, demo }: { choice: Choice; 
   const router = useRouter();
   return (
     <section aria-label="Choose an account" className="mt-3">
-      <p role="status" className="text-[13px] leading-relaxed text-ink">
+      <p role="status" className="text-[14px] leading-relaxed text-ink">
         {accounts.some((account) => !account.problem && !account.isConnected)
           ? "Which GitHub account should this workspace use?"
           : "No account is left to connect here."}
@@ -235,8 +235,8 @@ function ChooseAccount({ choice: { token, accounts }, demo }: { choice: Choice; 
           <li key={installationId} className="py-2">
             {isConnected || reason ? (
               <>
-                <p className="text-[13px] wrap-anywhere text-ink">{account}</p>
-                <p className="mt-0.5 text-[12.5px] leading-relaxed text-mid">{isConnected ? "Connected already." : reason}</p>
+                <p className="text-[14px] wrap-anywhere text-ink">{account}</p>
+                <p className="mt-0.5 text-[14px] leading-relaxed text-mid">{isConnected ? "Connected already." : reason}</p>
               </>
             ) : (
               <button
@@ -264,8 +264,8 @@ function Connection({ connection, isOwner, demo }: { connection: GitConnection; 
   return (
     <li className="py-2">
       <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-[13px] wrap-anywhere text-ink">
-          {connection.account} <span className="block text-[12px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
+        <p className="min-w-0 flex-1 text-[14px] wrap-anywhere text-ink">
+          {connection.account} <span className="block text-[13px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
         </p>
         {isOwner && (
           <button type="button" disabled={pending} aria-label={`Disconnect ${connection.account}`} onClick={() => run(() => disconnectGitHub(connection.id))} className={SECONDARY}>
@@ -288,10 +288,10 @@ function Environment({ environment: { name, kind, chosen, services }, isOwner, d
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="min-w-0 flex-1 basis-32">
-          <label htmlFor={isOwner ? id : undefined} className="block font-mono text-[12px] wrap-anywhere text-ink">
+          <label htmlFor={isOwner ? id : undefined} className="block tabular-nums text-[13px] wrap-anywhere text-ink">
             {name}
           </label>
-          <p className="truncate text-[12px] text-faint" title={services.join(", ")}>
+          <p className="truncate text-[13px] text-faint" title={services.join(", ")}>
             {services.join(", ")}
           </p>
         </div>
@@ -311,7 +311,7 @@ function Environment({ environment: { name, kind, chosen, services }, isOwner, d
             ))}
           </select>
         ) : (
-          <p className="text-[13px] text-mid">
+          <p className="text-[14px] text-mid">
             {kind === "unknown" ? "handled like staging" : kind}
           </p>
         )}

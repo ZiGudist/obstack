@@ -27,23 +27,23 @@ export function ServicesLive({ list }: { list: ServiceList }) {
     <div className="px-5 py-4">
       <div className="mb-1 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Service catalog</h1>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           {totalServices} {totalServices === 1 ? "service" : "services"} · last {WINDOW_HOURS}h
         </span>
       </div>
-      <p className="mb-4 font-mono text-[10.5px] text-faint">
+      <p className="mb-4 tabular-nums text-[12px] text-faint">
         every service that sent a span in the last {WINDOW_HOURS}h, scored from those spans —
         error rate, latency and cost. Nothing here is configured.
       </p>
 
       {rows.length === 0 ? (
         <section className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             no service has sent a span in the last {WINDOW_HOURS}h
           </p>
           <Link
             href="/app/onboarding"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             connect a source →
           </Link>
@@ -53,13 +53,13 @@ export function ServicesLive({ list }: { list: ServiceList }) {
           {/* D402: the truncation statement and the truncated rows are one
               answer — rendered only when the cap actually cut something. */}
           {totalServices > SERVICE_CAP && (
-            <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+            <p className="border-b border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
               showing {SERVICE_CAP} of {totalServices} services by span volume
             </p>
           )}
           <table className="w-full min-w-[980px] border-collapse">
             <thead>
-              <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+              <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                 <th className="py-2 pl-3.5 font-medium">service</th>
                 <th className="py-2 font-medium">layer</th>
                 <th className="py-2 pl-3 text-right font-medium">spans</th>
@@ -79,7 +79,7 @@ export function ServicesLive({ list }: { list: ServiceList }) {
                   <td className="py-2.5 pl-3.5">
                     <Link
                       href={`/app/services/${encodeURIComponent(s.name)}`}
-                      className="font-mono text-[12px] text-ink hover:underline"
+                      className="tabular-nums text-[13px] text-ink hover:underline"
                     >
                       {s.name}
                     </Link>
@@ -87,30 +87,30 @@ export function ServicesLive({ list }: { list: ServiceList }) {
                   <td className="py-2.5">
                     <LayerChip layer={s.layer} />
                   </td>
-                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">
+                  <td className="py-2.5 pl-3 text-right tabular-nums text-[13px] text-mid">
                     {s.spans.toLocaleString("en-US")}
                   </td>
-                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-faint">
+                  <td className="py-2.5 pl-3 text-right tabular-nums text-[13px] text-faint">
                     {fmtPerMin(s.spansPerMin)}
                   </td>
                   <td
-                    className="py-2.5 pl-3 text-right font-mono text-[11.5px]"
+                    className="py-2.5 pl-3 text-right tabular-nums text-[13px]"
                     style={{ color: s.errorPct > 0 ? "var(--color-err)" : "var(--color-faint)" }}
                   >
                     {s.errorPct.toFixed(1)}%
                   </td>
-                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p50Ms)}</td>
-                  <td className="py-2.5 pl-3 text-right font-mono text-[11.5px] text-mid">{fmtMs(s.p95Ms)}</td>
-                  <td className="py-2.5 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">{costCell(s.costUsd, s)}</td>
-                  <td className="py-2.5 pl-6 font-mono text-[10.5px] text-faint">
+                  <td className="py-2.5 pl-3 text-right tabular-nums text-[13px] text-mid">{fmtMs(s.p50Ms)}</td>
+                  <td className="py-2.5 pl-3 text-right tabular-nums text-[13px] text-mid">{fmtMs(s.p95Ms)}</td>
+                  <td className="py-2.5 pl-3 text-right whitespace-nowrap tabular-nums text-[13px] text-mid">{costCell(s.costUsd, s)}</td>
+                  <td className="py-2.5 pl-6 tabular-nums text-[12px] text-faint">
                     {s.models.length === 0 ? "—" : s.models.join(", ")}
                   </td>
                   <td className="py-2.5">
-                    <Link href="/app/map" className="font-mono text-[10.5px] text-faint hover:text-ink">
+                    <Link href="/app/map" className="tabular-nums text-[12px] text-faint hover:text-ink">
                       map →
                     </Link>
                   </td>
-                  <td className="py-2.5 pr-3.5 font-mono text-[10.5px] text-faint">{s.lastSeenAt}</td>
+                  <td className="py-2.5 pr-3.5 tabular-nums text-[12px] text-faint">{s.lastSeenAt}</td>
                 </tr>
               ))}
             </tbody>
@@ -118,7 +118,7 @@ export function ServicesLive({ list }: { list: ServiceList }) {
         </section>
       )}
 
-      <p className="mt-2.5 font-mono text-[10.5px] text-faint">
+      <p className="mt-2.5 tabular-nums text-[12px] text-faint">
         spans/min = spans ÷ {WINDOW_HOURS * 60} minutes · error % = error spans ÷ spans ·
         p50/p95 over span duration · last span in UTC
       </p>

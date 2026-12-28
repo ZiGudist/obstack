@@ -7,7 +7,7 @@ import { requestFix } from "./actions";
 import { Problem, useFixAction } from "./parts";
 
 const BUTTON =
-  "inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 text-[12px] text-ink hover:bg-overlay disabled:opacity-50 max-sm:py-1.5";
+  "inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 text-[13px] text-ink hover:bg-overlay disabled:opacity-50 max-sm:py-1.5";
 
 /**
  * Asks for a fix of one error and goes to the request, which is the one that is open already

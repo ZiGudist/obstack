@@ -7,6 +7,7 @@ import {
   type PromotableAlertEvent,
 } from "@/lib/incident-types";
 import { IncidentCardControls, NewIncidentButton } from "./IncidentEditor";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 /**
  * Incidents, live (S7.4 T6, D519/D545/D546): a SERVER component fed
@@ -51,7 +52,7 @@ const severityStyle: Record<IncidentSeverity, { color: string; label: string }> 
   info: { color: "var(--color-mid)", label: "INFO" },
 };
 
-const PILL = "rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide";
+const PILL = "rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide";
 
 /** Every status pill in the live graph goes through the table — never a literal text node. */
 export function IncidentStatusPill({ status }: { status: IncidentStatus }) {
@@ -77,7 +78,7 @@ export function IncidentSeverityPill({ severity }: { severity: IncidentSeverity 
 export function IncidentOriginMark({ incident }: { incident: IncidentRow }) {
   if (incident.origin !== "alert") return null;
   return (
-    <span className="font-mono text-[10.5px] text-faint">
+    <span className="tabular-nums text-[12px] text-faint">
       from an alert{incident.openedFromEventId === null && " · the event is no longer held"}
     </span>
   );
@@ -104,14 +105,14 @@ export function IncidentsLive({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3" data-tour="incident">
         <div>
           <h1 className="font-display text-[19px] font-semibold text-ink">Incidents</h1>
-          <p className="mt-0.5 font-mono text-[11px] text-faint">{`${ongoing} ongoing · ${total} total`}</p>
+          <p className="mt-0.5 tabular-nums text-[13px] text-faint">{`${ongoing} ongoing · ${total} total`}</p>
         </div>
         <NewIncidentButton promotable={promotable} />
       </div>
 
       {incidents.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">no incidents yet — declare one, or promote an alert event</p>
+          <p className="tabular-nums text-[14px] text-mid">no incidents yet — declare one, or promote an alert event</p>
         </div>
       ) : (
         <div className="grid gap-3">
@@ -131,13 +132,13 @@ export function IncidentsLive({
                   <span className="font-mono text-[12px] text-faint">{i.id}</span>
                   <IncidentStatusPill status={i.status} />
                   <IncidentSeverityPill severity={i.severity} />
-                  <span className="font-mono text-[11px] text-faint">
+                  <span className="tabular-nums text-[13px] text-faint">
                     {formatIncidentWindow(i.startedAt, i.endedAt, nowMs)}
                   </span>
                   <IncidentOriginMark incident={i} />
                 </div>
                 <h2 className="mt-1.5 text-[15px] font-semibold text-ink">{i.title}</h2>
-                {i.summary !== "" && <p className="mt-1 text-[13px] leading-relaxed text-mid">{i.summary}</p>}
+                {i.summary !== "" && <p className="mt-1 text-[14px] leading-relaxed text-mid">{i.summary}</p>}
               </Link>
               <div className="flex items-center justify-end border-t border-line px-4 py-2">
                 <IncidentCardControls incident={i} />
@@ -148,10 +149,12 @@ export function IncidentsLive({
       )}
 
       {/* A CAPABILITY sentence, not story data: what this list is, and only that. */}
-      <p className="mt-3 font-mono text-[10.5px] leading-relaxed text-faint">
+      <HowToRead className="mt-3">
+        <p>
         declared by hand, or promoted from this workspace&apos;s own alert events — every incident it holds, newest
         first by its own start; open one for its timeline.
       </p>
+      </HowToRead>
     </div>
   );
 }

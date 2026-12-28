@@ -131,7 +131,7 @@ export function Quickstart(props: QuickstartProps) {
       <h1 className="font-display text-[22px] font-semibold text-ink">
         {startsWithN8n ? "Connect n8n" : "Get your first trace"}
       </h1>
-      <p className="mt-1 text-[13.5px] text-mid">
+      <p className="mt-1 text-[14px] text-mid">
         {live
           ? startsWithN8n
             ? "Issue a key, enter it in n8n, and your first run shows up at the end of this page."
@@ -142,7 +142,7 @@ export function Quickstart(props: QuickstartProps) {
       {!live && (
         <div className="mt-4">
           <StartTourButton variant="big" />
-          <p className="mt-1.5 font-mono text-[10.5px] text-faint">
+          <p className="mt-1.5 tabular-nums text-[12px] text-faint">
             new here? the tour walks every screen with the demo incident as the thread — ~3 minutes
           </p>
         </div>
@@ -165,7 +165,7 @@ export function Quickstart(props: QuickstartProps) {
             <>
               <ValueRow name="Key" value={token} />
               <ValueRow name="Address" value={endpoints.http ?? `${endpoints.grpc} (gRPC only)`} />
-              <p className="mt-2 flex gap-2 text-[12.5px] leading-relaxed text-mid">
+              <p className="mt-2 flex gap-2 text-[14px] leading-relaxed text-mid">
                 <Check className="mt-[3px] h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-ok)" }} />
                 Both are in the snippets below too. The key is shown once: copy it now, because
                 reloading this page cannot bring it back.
@@ -176,11 +176,11 @@ export function Quickstart(props: QuickstartProps) {
               <button
                 type="submit"
                 disabled={issuing}
-                className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[13px] text-ink hover:bg-overlay disabled:opacity-60"
+                className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[14px] text-ink hover:bg-overlay disabled:opacity-60"
               >
                 {issuing ? "issuing…" : "Issue a key"}
               </button>
-              <span className="min-w-0 flex-1 basis-56 text-[12.5px] text-faint">
+              <span className="min-w-0 flex-1 basis-56 text-[13px] text-faint">
                 Shown once, here and in every snippet below. It is stored hashed and cannot be read back.
               </span>
             </form>
@@ -191,7 +191,7 @@ export function Quickstart(props: QuickstartProps) {
       {!startsWithN8n && (
         <section className="mt-3 rounded-lg border border-line bg-surface p-4">
           <h2 className="text-[14px] font-semibold text-ink">Let your coding agent do it</h2>
-          <p className="mt-1 text-[12.5px] leading-relaxed text-mid">
+          <p className="mt-1 text-[14px] leading-relaxed text-mid">
             Paste this into Claude Code, Codex, Cursor or another agent, inside your project. It shows you a plan
             first and asks you to put the key in your env file yourself.{" "}
             <Link href="/app/docs/coding-agents" className="underline decoration-line underline-offset-2 hover:text-ink">
@@ -200,8 +200,8 @@ export function Quickstart(props: QuickstartProps) {
           </p>
           <AgentPrompt
             guideUrl={props.guideUrl}
-            preClassName="mt-3 whitespace-pre-wrap rounded-md border border-line bg-raised p-3 font-mono text-[12px] leading-relaxed text-mid [overflow-wrap:anywhere]"
-            buttonClassName="mt-2.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink hover:border-line-strong"
+            preClassName="mt-3 whitespace-pre-wrap rounded-md border border-line bg-raised p-3 tabular-nums text-[13px] leading-relaxed text-mid [overflow-wrap:anywhere]"
+            buttonClassName="mt-2.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink hover:border-line-strong"
           />
         </section>
       )}
@@ -217,7 +217,7 @@ export function Quickstart(props: QuickstartProps) {
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`shrink-0 rounded-t-md border-b-2 px-3.5 py-2 text-[13px] transition-colors ${
+            className={`shrink-0 rounded-t-md border-b-2 px-3.5 py-2 text-[14px] transition-colors ${
               tab === t.id
                 ? "border-current text-ink"
                 : "border-transparent text-faint hover:text-mid"
@@ -234,9 +234,9 @@ export function Quickstart(props: QuickstartProps) {
             sentence naming the remedy, with nothing to copy — never a snippet
             with an empty export. */}
         {active.absence !== null ? (
-          <p className="p-4 text-[12.5px] leading-relaxed text-mid">{active.absence}</p>
+          <p className="p-4 text-[14px] leading-relaxed text-mid">{active.absence}</p>
         ) : (
-        <pre className="overflow-x-auto p-4 pt-12 font-mono text-[12px] leading-relaxed text-mid md:pt-4">
+        <pre className="overflow-x-auto p-4 pt-12 font-mono text-[13px] leading-relaxed text-mid md:pt-4">
           {active.code}
         </pre>
         )}
@@ -246,7 +246,7 @@ export function Quickstart(props: QuickstartProps) {
       </div>
 
       {tab === "n8n" ? (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
+        <p className="mt-2.5 text-[13px] leading-relaxed text-faint">
           For an n8n that you host yourself. It sends the runs of published workflows, but not those that you
           start in the editor. <span className="text-mid">Send test trace</span>, in the same settings, shows
           whether the address and the key are right.{" "}
@@ -260,7 +260,7 @@ export function Quickstart(props: QuickstartProps) {
         </p>
       ) : (
       /* What the two SDKs cover: `Quickstart.test.ts` holds the versions to the packages. */
-      <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
+      <p className="mt-2.5 text-[13px] leading-relaxed text-faint">
         The{" "}
         <Link
           href="/app/docs/sdks/python"
@@ -288,7 +288,7 @@ export function Quickstart(props: QuickstartProps) {
       </p>
       )}
 
-      <p className="mt-3 text-[12.5px] text-faint">
+      <p className="mt-3 text-[13px] text-faint">
         Shipping on Docker or Kubernetes? Add the{" "}
         <Link href="/app/connections" className="text-mid underline decoration-line underline-offset-2 hover:text-ink">
           collector
@@ -308,8 +308,8 @@ export function Quickstart(props: QuickstartProps) {
 function ValueRow({ name, value }: { name: string; value: string }) {
   return (
     <div className="mt-2 flex items-center gap-2 rounded-md border border-line bg-raised py-1.5 pr-1.5 pl-3">
-      <span className="w-14 shrink-0 text-[12px] text-faint">{name}</span>
-      <code className="min-w-0 flex-1 select-all font-mono text-[12px] text-ink [overflow-wrap:anywhere]">{value}</code>
+      <span className="w-14 shrink-0 text-[13px] text-faint">{name}</span>
+      <code className="min-w-0 flex-1 select-all font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{value}</code>
       <CopyButton text={value} label={`Copy ${name.toLowerCase()}`} />
     </div>
   );
@@ -367,15 +367,15 @@ function LiveArrival({
       <>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="pulse-dot h-2 w-2 rounded-full" style={{ background: "var(--color-warn)" }} />
-          <span className="font-mono text-[12.5px] text-mid">
+          <span className="tabular-nums text-[14px] text-mid">
             waiting for data<span className="pulse-dot">…</span>
           </span>
-          <span className="font-mono text-[11px] text-faint sm:ml-auto">
+          <span className="tabular-nums text-[13px] text-faint sm:ml-auto">
             listening on {listening}
             {status?.asOf ? ` · as of ${status.asOf}` : ""}
           </span>
         </div>
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">
+        <p className="mt-2.5 text-[13px] leading-relaxed text-faint">
           A trace takes a few seconds to get here. If nothing comes,{" "}
           <Link
             href="/app/docs/quickstart#if-nothing-arrives"
@@ -390,14 +390,14 @@ function LiveArrival({
   }
   return (
     <div className="fade-up">
-      <p className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest" style={{ color: "var(--color-ok)" }}>
-        <Check className="h-3.5 w-3.5" /> first trace received
+      <p className="mb-2 flex items-center gap-2 text-[13px] first-letter:uppercase" style={{ color: "var(--color-ok)" }}>
+        <Check className="h-3.5 w-3.5" /> First trace received
       </p>
       <Link
         href={`/app/traces/${trace.id}`}
         className="flex items-center justify-between rounded-md border border-line bg-raised px-3 py-2.5 transition-colors hover:border-line-strong"
       >
-        <span className="truncate font-mono text-[12.5px] text-ink">{trace.id}</span>
+        <span className="truncate font-mono text-[13px] text-ink">{trace.id}</span>
         <ArrowRight className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-api)" }} />
       </Link>
     </div>

@@ -81,13 +81,13 @@ function SignOutButton() {
         type="button"
         onClick={signOut}
         disabled={state === "busy"}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[12.5px] text-mid hover:bg-raised hover:text-ink disabled:opacity-70"
+        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[14px] text-mid hover:bg-raised hover:text-ink disabled:opacity-70"
       >
         <LogOut className="h-3.5 w-3.5 text-faint" />
         {state === "busy" ? "Signing out…" : "Sign out"}
       </button>
       {state === "failed" && (
-        <p role="alert" className="px-3.5 pb-2 text-[11.5px] leading-snug" style={{ color: "var(--color-err)" }}>
+        <p role="alert" className="px-3.5 pb-2 text-[13px] leading-snug" style={{ color: "var(--color-err)" }}>
           Sign-out failed — you are still signed in. Try again.
         </p>
       )}
@@ -108,7 +108,7 @@ function AccountMenu({ account, entries }: { account: Account | null; entries: n
         {account ? (
           <Avatar src={account.avatar} alt={account.name} initials={initials(account)} size={24} />
         ) : (
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-overlay font-mono text-[10px] text-mid">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-overlay tabular-nums text-[12px] text-mid">
             DO
           </span>
         )}
@@ -129,14 +129,14 @@ function AccountMenu({ account, entries }: { account: Account | null; entries: n
                   it used to borrow a real person's name and address and call
                   them the owner of an account nobody is signed into. The demo
                   now says what it is instead of naming somebody. */}
-              <p className="text-[13px] font-medium text-ink">
+              <p className="text-[14px] font-medium text-ink">
                 {account ? account.name : "Demo operator"}
               </p>
-              <p className="font-mono text-[10.5px] text-faint">
+              <p className="tabular-nums text-[12px] text-faint">
                 {account ? `${account.email} · ${account.role}` : "sample data · not signed in"}
               </p>
               {account && (
-                <p className="mt-1.5 font-mono text-[10.5px] text-faint">
+                <p className="mt-1.5 tabular-nums text-[12px] text-faint">
                   workspace {account.workspaceId}
                 </p>
               )}
@@ -167,7 +167,7 @@ function AccountMenu({ account, entries }: { account: Account | null; entries: n
                   setOpen(false);
                   if (href === "/changelog") sawNews(entries);
                 }}
-                className="flex items-center gap-2.5 px-3.5 py-2 text-[12.5px] text-mid hover:bg-raised hover:text-ink"
+                className="flex items-center gap-2.5 px-3.5 py-2 text-[14px] text-mid hover:bg-raised hover:text-ink"
               >
                 <Icon className="h-3.5 w-3.5 text-faint" />
                 {label}
@@ -180,7 +180,7 @@ function AccountMenu({ account, entries }: { account: Account | null; entries: n
                 <button
                   type="button"
                   title="Disabled in demo"
-                  className="flex w-full cursor-not-allowed items-center gap-2.5 px-3.5 py-2 text-[12.5px] text-mid opacity-70"
+                  className="flex w-full cursor-not-allowed items-center gap-2.5 px-3.5 py-2 text-[14px] text-mid opacity-70"
                 >
                   <LogOut className="h-3.5 w-3.5 text-faint" />
                   Sign out
@@ -227,7 +227,7 @@ export function TopBar({ live, account, tour, entries }: { live: boolean; accoun
       </Link>
       <div className="relative ml-auto flex items-center gap-2 *:pointer-events-auto">
         {!live && (
-          <DemoSignUpLink className="glass-press h-8 rounded-full bg-ink px-3.5 text-[12.5px] font-semibold text-bg max-sm:px-3 max-sm:[&>svg]:hidden">
+          <DemoSignUpLink className="glass-press h-8 rounded-full bg-ink px-3.5 text-[14px] font-semibold text-bg max-sm:px-3 max-sm:[&>svg]:hidden">
             Sign up
           </DemoSignUpLink>
         )}
@@ -235,11 +235,11 @@ export function TopBar({ live, account, tour, entries }: { live: boolean; accoun
           type="button"
           onClick={openPalette}
           aria-label="Jump to a page"
-          className="classic-only glass glass-panel glass-press flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-[12px] text-mid max-sm:px-2.5"
+          className="classic-only glass glass-panel glass-press flex h-8 items-center gap-2 rounded-full pr-2 pl-3 text-[13px] text-mid max-sm:px-2.5"
         >
           <Search className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Jump to…</span>
-          <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9.5px] max-sm:hidden">⌘K</kbd>
+          <kbd className="rounded border border-line bg-surface px-1 font-mono text-[12px] max-sm:hidden">⌘K</kbd>
         </button>
         <div className="relative isolate flex h-8 items-center gap-1 px-1.5 max-sm:gap-0">
           <span aria-hidden className="glass glass-panel absolute inset-0 -z-10 rounded-full" />

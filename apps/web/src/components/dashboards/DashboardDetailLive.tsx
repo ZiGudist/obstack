@@ -30,10 +30,10 @@ export function DashboardDetailLive({
     return (
       <div className="px-5 py-4">
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">no dashboard with this id in your workspace</p>
+          <p className="tabular-nums text-[14px] text-mid">no dashboard with this id in your workspace</p>
           <Link
             href="/app/dashboards"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             ← back to dashboards
           </Link>
@@ -46,7 +46,7 @@ export function DashboardDetailLive({
     <div className="px-5 py-4">
       <div className="mb-4">
         <h1 className="font-display text-[19px] font-semibold text-ink">{dashboard.name}</h1>
-        <p className="mt-0.5 font-mono text-[11px] text-faint">
+        <p className="mt-0.5 tabular-nums text-[13px] text-faint">
           {dashboard.widgets.length} widget{dashboard.widgets.length === 1 ? "" : "s"} · updated{" "}
           {dashboard.updatedAt.slice(0, 16).replace("T", " ")} UTC
         </p>

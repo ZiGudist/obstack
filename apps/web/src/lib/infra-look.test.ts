@@ -73,21 +73,21 @@ test("the most urgent first: what is gone, a disk, memory, restarts, and what is
   });
   assert.deepEqual(said(s, new Map([["web", new Map([["job", 12]])]])), [
     "node n1: not ready",
-    "server gone: quiet since 2026-03-10 10:15 UTC",
+    "server gone: quiet since 10 Mar 10:15 UTC",
     "pod shop/dead: failed",
     "server full: disk / is 97% full, memory 95%",
     "container web / db: memory 95% of its limit",
     "container web / job: restarted 12 times in 24h",
-    "server old: quiet since 2026-03-07 09:30 UTC",
+    "server old: quiet since 7 Mar 09:30 UTC",
   ]);
   // Not read yet, or too slow to read: the rest is there without them.
   assert.equal(said(s).some((line) => line.includes("restarted")), false);
 });
 
 test("a quiet cluster and quiet container numbers are said once, not once for each", () => {
-  assert.deepEqual(said(snapshot({ clusterQuietSince: "2026-03-10T09:00Z" })), ["cluster Kubernetes: quiet since 2026-03-10 09:00 UTC"]);
+  assert.deepEqual(said(snapshot({ clusterQuietSince: "2026-03-10T09:00Z" })), ["cluster Kubernetes: quiet since 10 Mar 09:00 UTC"]);
   const quiet = { ...under(container("db"), container("web")), quietSince: "2026-03-10T09:00Z" };
-  assert.deepEqual(said(snapshot({ servers: [server("s", { containers: quiet })] })), ["server s: no numbers about its containers since 2026-03-10 09:00 UTC"]);
+  assert.deepEqual(said(snapshot({ servers: [server("s", { containers: quiet })] })), ["server s: no numbers about its containers since 10 Mar 09:00 UTC"]);
 });
 
 test("every line leads to the thing it is about", () => {

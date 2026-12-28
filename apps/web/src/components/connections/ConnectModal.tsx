@@ -27,7 +27,7 @@ function Snippet({ code }: { code: string }) {
   };
   return (
     <div className="group relative mt-2 rounded-md border border-line bg-bg">
-      <pre className="overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed text-mid">
+      <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-relaxed text-mid">
         {code}
       </pre>
       <button
@@ -78,14 +78,14 @@ export function ConnectModal({
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div className="flex items-center gap-3">
             <span
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-raised font-mono text-[12px] font-semibold"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-raised tabular-nums text-[13px] font-semibold"
               style={{ color: connector.markColor }}
             >
               {connector.mark}
             </span>
             <div>
               <h2 className="text-[14px] font-medium text-ink">{connector.name}</h2>
-              <p className="font-mono text-[10px] uppercase tracking-widest text-faint">
+              <p className="text-[12px] first-letter:uppercase text-faint">
                 {connector.category}
               </p>
             </div>
@@ -101,15 +101,15 @@ export function ConnectModal({
         </div>
 
         <div className="px-4 py-4">
-          <p className="text-[13px] leading-relaxed text-mid">{connector.blurb}</p>
+          <p className="text-[14px] leading-relaxed text-mid">{connector.blurb}</p>
 
           {available && needsApiKey(connector) && (
             /* D210: this modal issues nothing and never holds a token. The
                snippets carry the slot, and this line says where a real key
                comes from — a key is shown ONCE and is unrecoverable after
                (D98), so there is no key to render here even if we wanted to. */
-            <p className="mt-3 rounded-md border border-line bg-raised px-3 py-2 text-[12.5px] leading-relaxed text-mid">
-              <code className="font-mono text-[11.5px] text-ink">{API_KEY_PLACEHOLDER}</code> is a
+            <p className="mt-3 rounded-md border border-line bg-raised px-3 py-2 text-[14px] leading-relaxed text-mid">
+              <code className="font-mono text-[13px] text-ink">{API_KEY_PLACEHOLDER}</code> is a
               key you issue:{" "}
               <Link href="/app/onboarding" className="text-ink underline underline-offset-2">
                 the Quickstart
@@ -124,7 +124,7 @@ export function ConnectModal({
               {connector.connectSteps.map((step, i) => (
                 <li key={step.title} className="relative pl-7">
                   <span
-                    className="absolute top-0 left-0 flex h-[18px] w-[18px] items-center justify-center rounded-full font-mono text-[10px]"
+                    className="absolute top-0 left-0 flex h-[18px] w-[18px] items-center justify-center rounded-full tabular-nums text-[12px]"
                     style={{
                       color: "var(--color-api)",
                       background: "color-mix(in srgb, var(--color-api) 14%, transparent)",
@@ -132,9 +132,9 @@ export function ConnectModal({
                   >
                     {i + 1}
                   </span>
-                  <p className="text-[13px] font-medium text-ink">{step.title}</p>
+                  <p className="text-[14px] font-medium text-ink">{step.title}</p>
                   {step.body && (
-                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-mid">{step.body}</p>
+                    <p className="mt-0.5 text-[14px] leading-relaxed text-mid">{step.body}</p>
                   )}
                   {step.snippet &&
                     (() => {
@@ -142,7 +142,7 @@ export function ConnectModal({
                       return "code" in resolved ? (
                         <Snippet code={resolved.code} />
                       ) : (
-                        <p className="mt-2 rounded-md border border-line bg-raised px-3 py-2 text-[12px] leading-relaxed text-faint">
+                        <p className="mt-2 rounded-md border border-line bg-raised px-3 py-2 text-[13px] leading-relaxed text-faint">
                           {resolved.absence}
                         </p>
                       );
@@ -151,7 +151,7 @@ export function ConnectModal({
               ))}
             </ol>
           ) : connector.guide ? (
-            <p className="mt-4 rounded-lg border border-line bg-raised p-4 text-center text-[13px] leading-relaxed text-mid">
+            <p className="mt-4 rounded-lg border border-line bg-raised p-4 text-center text-[14px] leading-relaxed text-mid">
               We have not tried this one with a live account yet. The guide is ready, and says what
               was tested.{" "}
               <Link href={guideHref(connector.guide)} className="text-ink underline underline-offset-2">
@@ -160,7 +160,7 @@ export function ConnectModal({
             </p>
           ) : (
             <div className="mt-4 rounded-lg border border-line bg-raised p-4 text-center">
-              <p className="text-[13px] text-mid">
+              <p className="text-[14px] text-mid">
                 This connector is on the roadmap — there is nothing to connect yet.
               </p>
               {/* D220: the acknowledgment is local state and says only that. It
@@ -172,7 +172,7 @@ export function ConnectModal({
                 type="button"
                 onClick={() => setRequested(true)}
                 disabled={requested}
-                className="mt-3 inline-flex items-center gap-2 rounded-md border border-line-strong bg-overlay px-3.5 py-2 text-[12.5px] font-medium text-ink transition-colors hover:border-faint disabled:opacity-80"
+                className="mt-3 inline-flex items-center gap-2 rounded-md border border-line-strong bg-overlay px-3.5 py-2 text-[14px] font-medium text-ink transition-colors hover:border-faint disabled:opacity-80"
               >
                 {requested ? (
                   <>
@@ -189,7 +189,7 @@ export function ConnectModal({
             </div>
           )}
           {available && connector.guide && (
-            <p className="mt-4 text-[12.5px]">
+            <p className="mt-4 text-[14px]">
               <Link href={guideHref(connector.guide)} className="text-ink underline underline-offset-2">
                 Full guide
               </Link>

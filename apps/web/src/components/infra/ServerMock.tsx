@@ -31,8 +31,8 @@ export async function ServerMock({
       readOnly
       errorLines={
         <section className="min-w-0 rounded-lg border border-line bg-surface p-3.5">
-          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">error lines in its logs</h3>
-          <p className="text-[12px] leading-relaxed text-mid">
+          <h3 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">error lines in its logs</h3>
+          <p className="text-[13px] leading-relaxed text-mid">
             These sample servers send no logs. The newest error lines of a real one are here. The{" "}
             <Link href="/app/logs" className="underline underline-offset-2 hover:text-ink">
               logs of the sample cluster

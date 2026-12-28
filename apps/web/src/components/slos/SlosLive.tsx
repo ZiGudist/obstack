@@ -12,6 +12,7 @@ import {
 } from "@/lib/slo-types";
 import { parseTracesUrl, tracesHref, tracesSearchString } from "@/lib/traces-filter";
 import { NewSloButton, SloControls } from "./SlosEditor";
+import { asMinute, shortMinute } from "@/lib/format";
 
 /**
  * SLOs, live (S7.3 T5, D514): a SERVER component fed exclusively by
@@ -43,7 +44,7 @@ const statusStyle: Record<SloStatus, { color: string; label: string }> = {
 };
 
 /** ISO UTC → `YYYY-MM-DD HH:MM UTC`, the alerts feed's idiom. */
-const clock = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const clock = shortMinute;
 
 /** A measured percentage, at most two decimals, trailing zeros trimmed — or a dash. */
 const pct = (value: number | null): string =>
@@ -80,10 +81,10 @@ async function Silence({
 }) {
   const found = (await silence).get(slo.id);
   if (!found) return null;
-  if (found.kind === "unread") return <p className="mt-2 font-mono text-[11px] text-faint">{found.text}</p>;
+  if (found.kind === "unread") return <p className="mt-2 tabular-nums text-[13px] text-faint">{found.text}</p>;
   const rule = watchedBy(slo, rules);
   return (
-    <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: "var(--color-warn)" }}>
+    <p className="mt-2 text-[14px] leading-relaxed" style={{ color: "var(--color-warn)" }}>
       {found.text}{" "}
       <Link
         href={rule ? "/app/alerts" : `/app/alerts?slo=${encodeURIComponent(slo.id)}`}
@@ -123,7 +124,7 @@ export function SlosLive({
 
       {slos.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-6 text-center" data-tour="slos">
-          <p className="font-mono text-[13px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             no SLOs yet — an objective is a target over your own traces, measured every few minutes
           </p>
         </div>
@@ -150,18 +151,18 @@ export function SlosLive({
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[14.5px] font-semibold text-ink">{s.name}</h2>
                   <span
-                    className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+                    className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
                     style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 12%, transparent)` }}
                   >
                     {st.label}
                   </span>
-                  {!s.enabled && <span className="font-mono text-[9.5px] tracking-wide text-faint">DISABLED</span>}
-                  <span className="ml-auto font-mono text-[10.5px] text-faint">
+                  {!s.enabled && <span className="tabular-nums text-[12px] tracking-wide text-faint">DISABLED</span>}
+                  <span className="ml-auto tabular-nums text-[12px] text-faint">
                     {s.window}
                     {clipped && ` · ${retentionDays}d retained on ${planName}`}
                   </span>
                 </div>
-                <p className="mt-1 font-mono text-[11.5px] text-mid">{formatSloObjective(s.indicator, s.target, s.window)}</p>
+                <p className="mt-1 tabular-nums text-[13px] text-mid">{formatSloObjective(s.indicator, s.target, s.window)}</p>
                 {silence && (
                   <Suspense fallback={null}>
                     <Silence slo={s} silence={silence} rules={rules} />
@@ -169,10 +170,10 @@ export function SlosLive({
                 )}
 
                 <div className="mt-3 flex items-baseline gap-4">
-                  <span className="font-mono text-[24px] font-medium text-ink">{pct(s.currentPct)}</span>
-                  <span className="font-mono text-[11px] text-faint">target {formatSloTarget(s.target)}%</span>
+                  <span className="tabular-nums text-[24px] font-medium text-ink">{pct(s.currentPct)}</span>
+                  <span className="tabular-nums text-[13px] text-faint">target {formatSloTarget(s.target)}%</span>
                   {s.goodCount !== null && s.totalCount !== null && (
-                    <span className="font-mono text-[11px] text-faint">
+                    <span className="tabular-nums text-[13px] text-faint">
                       {s.goodCount.toLocaleString("en-US")} of {s.totalCount.toLocaleString("en-US")} traces good
                     </span>
                   )}
@@ -180,7 +181,7 @@ export function SlosLive({
 
                 {/* error budget consumed — the bar is clamped at 100%, the number is not (D509) */}
                 <div className="mt-2.5">
-                  <div className="mb-1 flex justify-between font-mono text-[10px] text-faint">
+                  <div className="mb-1 flex justify-between tabular-nums text-[12px] text-faint">
                     <span>error budget consumed</span>
                     <span style={{ color: hot ? st.color : "var(--color-faint)" }}>{pct(burned)}</span>
                   </div>
@@ -195,7 +196,7 @@ export function SlosLive({
                   </div>
                 </div>
 
-                <p className="mt-2.5 font-mono text-[10px] text-faint">
+                <p title={s.lastTransitionAt ? `since ${asMinute(new Date(s.lastTransitionAt))}` : undefined} className="mt-2.5 tabular-nums text-[12px] text-faint">
                   {s.evaluatedAt ? `evaluated ${clock(s.evaluatedAt)}` : "not yet evaluated"}
                   {s.lastTransitionAt && ` · ${st.label.toLowerCase()} since ${clock(s.lastTransitionAt)}`}
                   {" · "}
@@ -205,7 +206,7 @@ export function SlosLive({
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <Link
                     href={inspectHref(s)}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                    className="inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                     style={{ color: "var(--color-api)" }}
                   >
                     inspect <ArrowUpRight className="h-3 w-3" />

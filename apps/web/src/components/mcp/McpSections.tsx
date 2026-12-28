@@ -21,7 +21,7 @@ export function McpSetupTabs({ endpoint, children }: { endpoint: string; childre
             key={s.id}
             type="button"
             onClick={() => setTab(s.id)}
-            className={`-mb-px rounded-t-md border-b-2 px-3 py-2 text-[12.5px] transition-colors ${
+            className={`-mb-px rounded-t-md border-b-2 px-3 py-2 text-[14px] transition-colors ${
               tab === s.id ? "border-current text-ink" : "border-transparent text-faint hover:text-mid"
             }`}
             style={tab === s.id ? { borderBottomColor: "var(--color-api)" } : undefined}
@@ -31,7 +31,7 @@ export function McpSetupTabs({ endpoint, children }: { endpoint: string; childre
         ))}
       </div>
       <div className="px-4 py-3.5">
-        <pre className="overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-[11.5px] leading-relaxed text-mid">
+        <pre className="overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-[13px] leading-relaxed text-mid">
           {active.snippet}
         </pre>
         {children}
@@ -44,17 +44,17 @@ export function McpToolList({ tools }: { tools: readonly McpToolSpec[] }) {
   return (
     <section className="mt-4 rounded-lg border border-line bg-surface">
       <div className="border-b border-line px-4 py-2.5">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">tools · {tools.length}</h2>
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">tools · {tools.length}</h2>
       </div>
       <div>
         {tools.map((t) => (
           <div key={t.name} className="border-b border-line/50 px-4 py-2.5 last:border-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <code className="font-mono text-[12.5px] font-medium text-ink">{t.name}</code>
-              <span className="font-mono text-[9.5px] uppercase tracking-wide text-faint">{t.kind}</span>
-              <span className="text-[12px] text-mid">{t.description}</span>
+              <code className="font-mono text-[14px] font-medium text-ink">{t.name}</code>
+              <span className="text-[12px] inline-block first-letter:uppercase text-faint">{t.kind}</span>
+              <span className="text-[13px] text-mid">{t.description}</span>
             </div>
-            <code className="mt-1 block truncate font-mono text-[10.5px] text-faint">{t.example}</code>
+            <code className="mt-1 block truncate font-mono text-[12px] text-faint">{t.example}</code>
           </div>
         ))}
       </div>

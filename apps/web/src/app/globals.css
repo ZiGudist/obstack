@@ -58,10 +58,10 @@ body {
   background: color-mix(in srgb, var(--color-api) 30%, transparent);
 }
 
-/* Martian Mono is wide by nature; ids and numbers in dense UI use its narrow cut. */
+/* The code font is for what you copy or read as code: ids, commands, code and log lines.
+   Martian Mono is wide by nature, so it uses a narrower cut. */
 .font-mono {
-  font-variation-settings: "wdth" 75;
-  letter-spacing: -0.01em;
+  font-variation-settings: "wdth" 82;
 }
 
 /*
@@ -76,10 +76,8 @@ body {
 
 /* SVG text names the family without the class, so it would fall back to the wide cut */
 svg text[font-family*="mono"],
-svg text[style*="mono"],
-.recharts-text,
-.recharts-label {
-  font-variation-settings: "wdth" 75;
+svg text[style*="mono"] {
+  font-variation-settings: "wdth" 82;
 }
 
 /* page titles: the surface end of the scale, wide and heavy */

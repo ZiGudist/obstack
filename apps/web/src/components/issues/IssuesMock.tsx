@@ -50,7 +50,7 @@ export function IssuesMock({ fixes }: { fixes: boolean }) {
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Issues</h1>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           {open.length} open · grouped by error fingerprint
         </span>
       </div>
@@ -67,25 +67,25 @@ export function IssuesMock({ fixes }: { fixes: boolean }) {
             >
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span
-                  className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+                  className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
                   style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 12%, transparent)` }}
                 >
                   {st.label}
                 </span>
-                <h2 className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{issue.title}</h2>
+                <h2 className="min-w-0 flex-1 truncate tabular-nums text-[14px] text-ink">{issue.title}</h2>
                 <Spark data={issue.spark} hot={issue.status !== "resolved"} />
-                <span className="w-14 text-right font-mono text-[15px] text-ink">{issue.count7d}</span>
+                <span className="w-14 text-right tabular-nums text-[15px] text-ink">{issue.count7d}</span>
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <LayerChip layer={issue.layer} />
-                <span className="font-mono text-[10.5px] text-faint">{issue.service}</span>
-                <span className="font-mono text-[10.5px] text-faint">
+                <span className="tabular-nums text-[12px] text-faint">{issue.service}</span>
+                <span className="tabular-nums text-[12px] text-faint">
                   first seen {issue.firstSeen} · last {issue.lastSeen} · {issue.count7d}× in 7d
                 </span>
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
                   <Link
                     href={href}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                    className="inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                     style={{ color: "var(--color-api)" }}
                   >
                     {issue.exampleTraceId ? "example trace" : "matching traces"} <ArrowUpRight className="h-3 w-3" />

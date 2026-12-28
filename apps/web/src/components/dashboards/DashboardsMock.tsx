@@ -22,7 +22,7 @@ export function DashboardsMock() {
         <button
           type="button"
           onClick={onNew}
-          className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
+          className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay"
         >
           <Plus className="h-3.5 w-3.5" />
           New dashboard
@@ -40,11 +40,11 @@ export function DashboardsMock() {
             href={`/app/dashboards/${d.id}`}
             className="rounded-lg border border-line bg-surface p-3.5 hover:border-line-strong hover:bg-raised"
           >
-            <h2 className="font-mono text-[13.5px] font-medium text-ink">{d.name}</h2>
-            <p className="mt-1 font-mono text-[11px] text-faint">
+            <h2 className="tabular-nums text-[14px] font-medium text-ink">{d.name}</h2>
+            <p className="mt-1 tabular-nums text-[13px] text-faint">
               {d.owner} · updated {d.updated}
             </p>
-            <p className="mt-2.5 font-mono text-[10.5px] text-mid">
+            <p className="mt-2.5 tabular-nums text-[12px] text-mid">
               {d.widgets.length} widget{d.widgets.length === 1 ? "" : "s"}
             </p>
           </Link>

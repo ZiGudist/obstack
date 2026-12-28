@@ -70,7 +70,7 @@ export function SideNav({
           (D115) stays in its own element, inside no button — and the switcher
           UNDER it (D717): a real form posting a real choice to the store, shown
           only when the person has somewhere else to go. */}
-      <div className="mx-3 mb-3 flex flex-col rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-[12.5px] leading-tight text-ink">
+      <div className="mx-3 mb-3 flex flex-col rounded-md border border-line bg-raised px-2.5 py-1.5 text-left text-[14px] leading-tight text-ink">
         {/* Live mode names no organisation: signup gives an org the operator's
             own name as a stand-in (there is no org-name field), so rendering
             it here would put a person where an org belongs. The workspace
@@ -81,7 +81,7 @@ export function SideNav({
             e2e drive reads the same text to learn it (D115). */}
         <span
           data-workspace-id={workspaceId ?? undefined}
-          className="font-mono text-[10px] text-faint"
+          className="tabular-nums text-[12px] text-faint"
         >
           {workspaceId ?? "loopwork-prod"}
         </span>
@@ -97,7 +97,7 @@ export function SideNav({
             aria-label="Switch workspace"
             defaultValue={workspaceId ?? undefined}
             onChange={(e) => e.currentTarget.form?.requestSubmit()}
-            className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2 py-1 text-[12px] text-mid focus:border-line-strong focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2 py-1 text-[13px] text-mid focus:border-line-strong focus:outline-none"
           >
             {choices.map((choice) => (
               <option key={choice.workspaceId} value={choice.workspaceId}>
@@ -107,7 +107,7 @@ export function SideNav({
           </select>
           <button
             type="submit"
-            className="rounded-md border border-line bg-raised px-2 py-1 font-mono text-[10px] text-faint hover:text-ink"
+            className="rounded-md border border-line bg-raised px-2 py-1 tabular-nums text-[12px] text-faint hover:text-ink"
           >
             switch
           </button>
@@ -117,7 +117,7 @@ export function SideNav({
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {menuOf(fixes).map((sec) => (
           <nav key={sec.label ?? "top"} aria-label={sec.label ?? "Start"} className="px-3 pb-2">
-            {sec.label && <p className="px-2 pt-1.5 pb-1 text-[12px] text-faint">{sec.label}</p>}
+            {sec.label && <p className="px-2 pt-1.5 pb-1 text-[13px] text-faint">{sec.label}</p>}
             {/* One stem per group; the page you are on is the bell on it. */}
             <div className="relative flex flex-col pl-3 before:absolute before:inset-y-1 before:left-[5px] before:w-px before:bg-line-strong">
               {sec.items.map((item) => {
@@ -128,7 +128,7 @@ export function SideNav({
                     key={href}
                     href={href}
                     aria-current={active ? "page" : undefined}
-                    className={`relative flex items-center gap-2.5 rounded-md px-2 py-[3px] text-[13px] transition-colors max-lg:py-2 ${
+                    className={`relative flex items-center gap-2.5 rounded-md px-2 py-[3px] text-[14px] transition-colors max-lg:py-2 ${
                       active
                         ? "bg-overlay font-medium text-ink before:absolute before:top-1/2 before:-left-[13px] before:h-[7px] before:w-[13px] before:-translate-y-1/2 before:rounded-t-full before:bg-ink"
                         : "text-mid hover:bg-raised hover:text-ink"
@@ -143,7 +143,7 @@ export function SideNav({
           </nav>
         ))}
         {/* in live mode the wired surfaces are real telemetry — only the rest is demo content */}
-        <p className="px-5 pt-1 text-[12px] leading-snug text-faint">
+        <p className="px-5 pt-1 text-[13px] leading-snug text-faint">
           {workspaceId
             ? "The planned pages show sample data."
             : "Sample data from a fictional AI support-agent company."}
@@ -162,7 +162,7 @@ export function SideNav({
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[12px] transition-colors ${
+              className={`flex items-center gap-1 rounded-md px-1 py-1.5 text-[13px] transition-colors ${
                 active ? "bg-overlay font-medium text-ink" : "text-mid hover:bg-raised hover:text-ink"
               }`}
             >

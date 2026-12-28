@@ -41,17 +41,17 @@ function rowsFor(a: Trace, b: Trace): DiffRow[] {
 function TraceSummary({ t, label }: { t: Trace; label: string }) {
   return (
     <div className="rounded-lg border border-line bg-surface p-3">
-      <p className="font-mono text-[9.5px] uppercase tracking-widest text-faint">{label}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[12.5px] text-ink">{t.rootName}</span>
+        <span className="tabular-nums text-[14px] text-ink">{t.rootName}</span>
         <StatusPill status={t.status} />
       </div>
-      <p className="mt-1 font-mono text-[11px] text-mid">
+      <p className="mt-1 tabular-nums text-[13px] text-mid">
         {fmtMs(t.durationMs)} · {t.spanCount} spans · {t.services.length} services
       </p>
       <Link
         href={`/app/traces/${t.id}`}
-        className="mt-1 inline-flex items-center gap-1 font-mono text-[10.5px] hover:underline"
+        className="mt-1 inline-flex items-center gap-1 font-mono text-[12px] hover:underline"
         style={{ color: "var(--color-api)" }}
       >
         {t.id} <ArrowUpRight className="h-2.5 w-2.5" />
@@ -77,16 +77,16 @@ export function TraceDiffMock() {
   return (
     <div className="px-5 py-4">
       <div className="mb-1 flex items-center gap-2">
-        <Link href="/app/traces" className="flex items-center gap-1 text-[12px] text-faint hover:text-ink">
+        <Link href="/app/traces" className="flex items-center gap-1 text-[13px] text-faint hover:text-ink">
           <ArrowLeft className="h-3.5 w-3.5" /> traces
         </Link>
         <span className="text-faint">/</span>
-        <span className="font-mono text-[11px] text-faint">diff</span>
+        <span className="tabular-nums text-[13px] text-faint">diff</span>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Trace diff</h1>
         <span
-          className="font-mono text-[12px]"
+          className="tabular-nums text-[13px]"
           style={{ color: totalDelta > 0 ? "var(--color-err)" : "var(--color-ok)" }}
         >
           {totalDelta > 0 ? "+" : ""}
@@ -102,7 +102,7 @@ export function TraceDiffMock() {
             value={side === "A" ? aId : bId}
             onChange={(e) => (side === "A" ? setAId(e.target.value) : setBId(e.target.value))}
             aria-label={`Trace ${side}`}
-            className="min-w-0 rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none"
+            className="min-w-0 rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-mid focus:border-line-strong focus:outline-none"
           >
             {allTraces.slice(0, 30).map((t) => (
               <option key={t.id} value={t.id}>
@@ -122,7 +122,7 @@ export function TraceDiffMock() {
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full min-w-[720px] border-collapse">
           <thead>
-            <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+            <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
               <th className="py-2 pl-3 font-medium">span</th>
               <th className="py-2 font-medium">a / b</th>
               <th className="w-[90px] py-2 text-right font-medium">a</th>
@@ -138,10 +138,10 @@ export function TraceDiffMock() {
                 <tr key={r.name} className="border-b border-line/50 last:border-0">
                   <td className="py-2 pl-3">
                     <span className="flex items-center gap-2">
-                      <span className="max-w-[260px] truncate font-mono text-[12px] text-ink">{r.name}</span>
+                      <span className="max-w-[260px] truncate tabular-nums text-[13px] text-ink">{r.name}</span>
                       <LayerChip layer={r.layer} />
                       {r.aCount > 1 || r.bCount > 1 ? (
-                        <span className="font-mono text-[9.5px] text-faint">
+                        <span className="tabular-nums text-[12px] text-faint">
                           ×{r.aCount || "–"}/{r.bCount || "–"}
                         </span>
                       ) : null}
@@ -157,13 +157,13 @@ export function TraceDiffMock() {
                       ))}
                     </span>
                   </td>
-                  <td className="py-2 text-right font-mono text-[11.5px] text-mid">
+                  <td className="py-2 text-right tabular-nums text-[13px] text-mid">
                     {r.a === null ? "—" : fmtMs(r.a)}
                   </td>
-                  <td className="py-2 text-right font-mono text-[11.5px] text-mid">
+                  <td className="py-2 text-right tabular-nums text-[13px] text-mid">
                     {r.b === null ? "—" : fmtMs(r.b)}
                   </td>
-                  <td className="py-2 pr-3 text-right font-mono text-[11.5px]" style={{
+                  <td className="py-2 pr-3 text-right tabular-nums text-[13px]" style={{
                     color: onlyOne
                       ? "var(--color-faint)"
                       : delta! > 50
@@ -180,7 +180,7 @@ export function TraceDiffMock() {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 font-mono text-[10.5px] text-faint">
+      <p className="mt-2 tabular-nums text-[12px] text-faint">
         spans matched by name; repeated spans (retries) are summed — ×a/×b shows occurrence counts
       </p>
     </div>

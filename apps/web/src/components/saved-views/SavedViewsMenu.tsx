@@ -107,7 +107,7 @@ export function SavedViewsMenu({
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+        className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
       >
         <Bookmark className="h-3.5 w-3.5" />
         saved views
@@ -120,11 +120,11 @@ export function SavedViewsMenu({
           style={{ width: MENU_WIDTH }}
         >
           {views === null && notice === null && (
-            <p className="px-3 py-1.5 text-[12px] text-faint">Loading saved views…</p>
+            <p className="px-3 py-1.5 text-[13px] text-faint">Loading saved views…</p>
           )}
-          {notice && <p className="px-3 py-1.5 text-[12px] text-faint">{notice}</p>}
+          {notice && <p className="px-3 py-1.5 text-[13px] text-faint">{notice}</p>}
           {views?.length === 0 && (
-            <p className="px-3 py-1.5 text-[12px] text-faint">
+            <p className="px-3 py-1.5 text-[13px] text-faint">
               No saved views in this workspace yet. Save the filters you are looking at.
             </p>
           )}
@@ -136,7 +136,7 @@ export function SavedViewsMenu({
                   onApply(v.filters);
                   setOpen(false);
                 }}
-                className="min-w-0 flex-1 truncate px-3 py-1.5 text-left text-[12.5px] text-mid group-hover:text-ink"
+                className="min-w-0 flex-1 truncate px-3 py-1.5 text-left text-[14px] text-mid group-hover:text-ink"
               >
                 {v.name}
               </button>
@@ -158,12 +158,12 @@ export function SavedViewsMenu({
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name this view"
                 aria-label="Name for the current filters"
-                className="w-full rounded-md border border-line bg-surface px-2 py-1 text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+                className="w-full rounded-md border border-line bg-surface px-2 py-1 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!name.trim()}
-                className="mt-1.5 w-full rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mid"
+                className="mt-1.5 w-full rounded-md border border-line bg-surface px-2 py-1 text-[13px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mid"
               >
                 save current filters
               </button>

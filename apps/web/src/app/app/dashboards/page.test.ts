@@ -76,13 +76,14 @@ test("the mock bodies are master's two page bodies, byte for byte, modulo the ex
   // all four mock routes. Diff it:
   //   diff <(git show master:apps/web/src/app/app/dashboards/page.tsx) \
   //        src/components/dashboards/DashboardsMock.tsx
+  // It moved on 28 December 2026, on purpose: larger text, and explanations behind "How to read this".
   const cases = [
     {
       what: "DashboardsMock.tsx",
       source: LIST_MOCK,
       moved: "export function DashboardsMock() {",
       original: "export default function DashboardsPage() {",
-      sha: "97daa91ac257b994f0610f472ba0e1a818185691e2d32a335f347477681bf341",
+      sha: "e8f3f0607165711629f95d51465574922d2b7e11185b299eaab3896543ee157e",
     },
     {
       what: "DashboardDetailMock.tsx",
@@ -90,7 +91,7 @@ test("the mock bodies are master's two page bodies, byte for byte, modulo the ex
       moved: "export function DashboardDetailMock({ params }: { params: Promise<{ id: string }> }) {",
       original:
         "export default function DashboardDetailPage({ params }: { params: Promise<{ id: string }> }) {",
-      sha: "fc979750169bf564d8b66886eb48eeb306f2a689b6e66dd02e377dec07b35e61",
+      sha: "1cbecf0380f5b7ab7b09e76f3e9d5dd3260889abd288837bf269357ae7011a9e",
     },
   ];
 

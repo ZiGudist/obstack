@@ -30,10 +30,10 @@ export async function ServiceDetailMock({
     return (
       <div className="px-5 py-4">
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">Service &ldquo;{id}&rdquo; not found.</p>
+          <p className="tabular-nums text-[14px] text-mid">Service &ldquo;{id}&rdquo; not found.</p>
           <Link
             href="/app/services"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             ← back to service catalog
           </Link>
@@ -54,7 +54,7 @@ export async function ServiceDetailMock({
           <h1 className="font-display text-[19px] font-semibold text-ink">{service.name}</h1>
           <LayerChip layer={service.layer} />
           <span
-            className="inline-flex items-center justify-center rounded-[3px] px-1.5 py-px font-mono text-[10.5px]"
+            className="inline-flex items-center justify-center rounded-[3px] px-1.5 py-px tabular-nums text-[12px]"
             style={{
               color: gradeColor[g],
               background: `color-mix(in srgb, ${gradeColor[g]} 12%, transparent)`,
@@ -63,7 +63,7 @@ export async function ServiceDetailMock({
             {g}
           </span>
         </div>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           {service.team} · T{service.tier} · {service.runtime}
         </span>
       </div>
@@ -71,7 +71,7 @@ export async function ServiceDetailMock({
       <div className="grid gap-4 xl:grid-cols-2">
         {/* scorecard */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Scorecard
           </h2>
           <div className="space-y-1.5">
@@ -79,7 +79,7 @@ export async function ServiceDetailMock({
               const ok = service.score[row.key];
               return (
                 <div key={row.key} className="flex items-center justify-between">
-                  <span className="text-[12.5px] text-mid">{row.label}</span>
+                  <span className="text-[14px] text-mid">{row.label}</span>
                   {ok ? (
                     <Check className="h-3.5 w-3.5" style={{ color: "var(--color-ok)" }} />
                   ) : (
@@ -89,24 +89,24 @@ export async function ServiceDetailMock({
               );
             })}
           </div>
-          <p className="mt-2.5 border-t border-line pt-2 font-mono text-[10.5px] text-faint">
+          <p className="mt-2.5 border-t border-line pt-2 tabular-nums text-[12px] text-faint">
             {passing}/4 checks passing
           </p>
         </section>
 
         {/* dependencies */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Dependencies
           </h2>
           {service.deps.length === 0 ? (
-            <p className="font-mono text-[11.5px] text-faint">no declared dependencies</p>
+            <p className="tabular-nums text-[13px] text-faint">no declared dependencies</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {service.deps.map((dep) => {
                 const exists = services.some((s) => s.id === dep);
                 const chip = (
-                  <span className="inline-flex items-center rounded-[3px] border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-mid">
+                  <span className="inline-flex items-center rounded-[3px] border border-line px-1.5 py-0.5 tabular-nums text-[12px] text-mid">
                     {dep}
                   </span>
                 );
@@ -122,7 +122,7 @@ export async function ServiceDetailMock({
           )}
           <Link
             href="/app/map"
-            className="mt-3 inline-block font-mono text-[10.5px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[12px] text-faint hover:text-ink"
           >
             View on map →
           </Link>
@@ -130,12 +130,12 @@ export async function ServiceDetailMock({
 
         {/* recent deploys */}
         <section className="rounded-lg border border-line bg-surface p-3.5 xl:col-span-2">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Recent deploys
           </h2>
           <div className="space-y-1.5">
             {recentDeploys.map((d) => (
-              <div key={d.sha} className="flex items-center gap-3 font-mono text-[11.5px]">
+              <div key={d.sha} className="flex items-center gap-3 tabular-nums text-[13px]">
                 <span className="text-ink">{d.sha}</span>
                 <span className="text-faint">{d.time}</span>
                 <span className="text-mid">{d.author}</span>
@@ -151,10 +151,10 @@ export async function ServiceDetailMock({
 
         {/* links */}
         <section className="rounded-lg border border-line bg-surface p-3.5 xl:col-span-2">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Links
           </h2>
-          <div className="flex flex-wrap gap-4 font-mono text-[11.5px]">
+          <div className="flex flex-wrap gap-4 tabular-nums text-[13px]">
             <Link href="/app/slos" className="hover:underline" style={{ color: "var(--color-api)" }}>
               SLOs
             </Link>

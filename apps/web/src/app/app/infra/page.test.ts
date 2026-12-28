@@ -221,7 +221,7 @@ test("servers come first, each part only for who has it, and a silent cluster is
 
 test("the servers' table: its columns, what it says about names and order, and where a click goes", () => {
   const headers = [...SERVERS.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
-  assert.deepEqual(headers, ["server", "last seen", "uptime", "cpu", "memory", "fullest disk", "load / cores", "net in", "net out", "logs"]);
+  assert.deepEqual(headers, ["server", "last seen", "uptime", "CPU", "memory", "fullest disk", "load / cores", "net in", "net out", "logs"]);
   assert.ok(
     SERVERS.includes(
       "Some server metrics arrive without a host.name. If more than one server sends them, obstack cannot tell them apart, so they are not in this list.",
@@ -230,7 +230,8 @@ test("the servers' table: its columns, what it says about names and order, and w
   assert.match(SERVERS, /\{hasUnnamedServers && \([\s\S]*?href="\/app\/docs\/guides\/linux-server"/, "the note leads nowhere");
   assert.ok(SERVERS.includes("A quiet one stays here for ${INFRA_SERVER_KEEP_DAYS} days."), "a server disappears after a time nobody is told");
   assert.ok(SERVERS.includes("{totalServers > INFRA_SERVER_CAP && ("));
-  assert.ok(SERVERS.includes("`quiet since ${minuteUtc(s.lastSeen)}`"));
+  assert.ok(SERVERS.includes("`quiet since ${shortMinute(s.lastSeen)}`"));
+  assert.match(SERVERS, /title=\{minuteUtc\(s\.lastSeen\)\}/, "the year of a quiet server is nowhere");
   assert.ok(SERVERS.includes("{s.hasLogs && ("), "a link to logs that are not there");
   assert.ok(SERVERS.includes("`/app/logs?host=${encodeURIComponent(s.name)}`"));
   assert.equal(parseLogsUrl({ host: "db-1.example" }).host, "db-1.example", "the logs page does not read what the link says");
@@ -240,7 +241,7 @@ test("the servers' table: its columns, what it says about names and order, and w
 
 test("the containers under a server: their columns, what is said of a stopped or a silent one, and where a click goes", async () => {
   const headers = [...CONTAINERS.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
-  assert.deepEqual(headers, ["container", "memory", "cpu", "restarts 24h", "uptime", "logs"]);
+  assert.deepEqual(headers, ["container", "memory", "CPU", "restarts 24h", "uptime", "logs"]);
   assert.match(SERVERS, /containers !== null\) \? \([\s\S]*?\) : \([\s\S]*?href="\/app\/docs\/guides\/docker-containers"/, "who has none is not told that it exists");
   assert.ok(SERVERS.includes("{server.containers !== null && ("), "a row without Docker has an empty line under it");
   assert.ok(SERVERS.includes("<td colSpan={10}"), "the part is as wide as the servers' ten columns");
@@ -298,7 +299,7 @@ test("a server's readings lead to its own charts, and Explore opens every one of
 
 test("D459: the pod table's columns are the ruled ones, and `age` is not among them", () => {
   const headers = [...LIVE.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
-  assert.deepEqual(headers, ["pod", "node", "phase", "restarts", "memory", "cpu", "logs"]);
+  assert.deepEqual(headers, ["pod", "node", "phase", "restarts", "memory", "CPU", "logs"]);
   // Scope fence (run-goal condition 10): the metric stream carries no pod age,
   // and "restarts" carries no window because the cluster collector reports the
   // container's lifetime count.
@@ -338,7 +339,7 @@ test("D458: the recs panel states its basis, its three sentences and its per-sta
   assert.ok(LIVE.includes("Right-sizing needs usage from the node collector."));
   // The basis line renders outside every branch of the panel's body, so it is
   // stated whether or not the panel has anything to say.
-  assert.match(LIVE, /\)\}\s*<p[^>]*>\{RECS_BASIS\}<\/p>/);
+  assert.match(LIVE, /\)\}\s*<HowToRead[^>]*>\{RECS_BASIS\}<\/HowToRead>/);
   // The three sentences, with R and H rounded as ruled.
   assert.ok(
     LIVE.includes(

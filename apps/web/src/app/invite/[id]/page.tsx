@@ -44,7 +44,7 @@ function Dead({ title, message }: { title: string; message: string }) {
     <Frame>
       <h1 className="mt-9 text-ink">{title}</h1>
       <p className={BODY}>{message}</p>
-      <p className="mt-6 text-[13.5px] text-mid">
+      <p className="mt-6 text-[14px] text-mid">
         <Link href="/app" className={LINK}>
           Go to your workspace
         </Link>
@@ -79,7 +79,7 @@ function SignInPrompt() {
           You then join by signing in, and don&rsquo;t need this link again.
         </p>
       )}
-      <p className="mt-6 flex gap-4 text-[13.5px] text-mid">
+      <p className="mt-6 flex gap-4 text-[14px] text-mid">
         <Link href="/login" className={LINK}>
           Sign in
         </Link>
@@ -110,7 +110,7 @@ function Joined({ organizationName }: { organizationName: string }) {
         You&rsquo;ve joined {organizationName} as a member. You&rsquo;re viewing your own workspace
         &mdash; switch to {organizationName} from the workspace switcher whenever you like.
       </p>
-      <p className="mt-6 text-[13.5px] text-mid">
+      <p className="mt-6 text-[14px] text-mid">
         <Link href="/app" className={LINK}>
           Go to your workspace
         </Link>
@@ -144,7 +144,7 @@ function AcceptCard({
         {message && (
           <p
             role="alert"
-            className="text-[13.5px] leading-relaxed"
+            className="text-[14px] leading-relaxed"
             style={{ color: "var(--color-err)" }}
           >
             {message}

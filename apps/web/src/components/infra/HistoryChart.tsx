@@ -12,7 +12,7 @@ import type { HistoryLine, ServerRange } from "@/lib/server-history";
  */
 
 /* tick and grid as in ExploreLive.tsx */
-const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
+const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 12, fontFamily: "var(--font-sans)" };
 const GRID_COLOR = "var(--chart-grid)";
 const PALETTE = [layerColor.api, layerColor.agent, layerColor.tool, layerColor.llm, layerColor.infra];
 
@@ -40,9 +40,9 @@ function MomentTooltip({
   if (!active || !payload?.length || label === undefined) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{historyTime(label, range)} UTC</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{historyTime(label, range)} UTC</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="max-w-[160px] truncate text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{historyValue(p.value ?? null, unit)}</span>
@@ -91,11 +91,11 @@ export function HistoryChart({
   return (
     <section className="min-w-0 rounded-lg border border-line bg-surface p-3.5">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="font-mono text-[11px] uppercase tracking-widest text-faint">{title}</h3>
+        <h3 className="text-[14px] first-letter:uppercase font-medium text-mid">{title}</h3>
         {action}
       </div>
       {lines.length === 0 ? (
-        <p className="py-8 text-center text-[12px] text-mid">Nothing arrived in this range.</p>
+        <p className="py-8 text-center text-[13px] text-mid">Nothing arrived in this range.</p>
       ) : (
         <>
           <ResponsiveContainer width="100%" height={170}>
@@ -146,8 +146,8 @@ export function HistoryChart({
             </ComposedChart>
           </ResponsiveContainer>
 
-          <table className="mt-2 w-full border-t border-line font-mono text-[10.5px]">
-            <thead className="text-left text-[9.5px] uppercase tracking-widest text-faint">
+          <table className="mt-2 w-full border-t border-line tabular-nums text-[12px]">
+            <thead className="text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
               <tr>
                 <th className="w-full pt-2 font-medium" />
                 <th className="pt-2 pl-3 text-right font-medium">{quiet ? "last" : "now"}</th>
@@ -181,7 +181,7 @@ export function HistoryChart({
           </table>
         </>
       )}
-      {note && <p className="mt-2 font-mono text-[10px] leading-relaxed text-faint">{note}</p>}
+      {note && <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">{note}</p>}
     </section>
   );
 }

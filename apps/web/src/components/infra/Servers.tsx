@@ -1,12 +1,13 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { fmtByteRate, fmtUptime } from "@/lib/format";
+import { fmtByteRate, fmtUptime, shortMinute } from "@/lib/format";
 import { INFRA_SERVER_CAP, INFRA_SERVER_KEEP_DAYS, type InfraLate, type InfraServer, type InfraSnapshot } from "@/lib/infra-types";
 import { minuteUtc, serverChartHref } from "@/lib/infra-words";
 import { serverHref } from "@/lib/server-history";
 import { Containers, CONTAINERS_NOTE } from "./Containers";
 import { MISSING, STACK, UtilBar } from "./parts";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 /**
  * The servers: hosts that report on their own and are not nodes of a cluster. A
@@ -32,7 +33,7 @@ function Share({ share, href, label, of }: { share: number | null; href: string;
       </span>
       <span className="text-mid group-hover:text-ink">{`${pct(share)}%`}</span>
       {of !== undefined && (
-        <span className={`max-w-[170px] truncate text-[10px] text-faint ${STACK.whole}`} title={of}>
+        <span className={`max-w-[170px] truncate text-[12px] text-faint ${STACK.whole}`} title={of}>
           {of}
         </span>
       )}
@@ -48,7 +49,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
   const value = s.quiet ? "max-md:hidden" : STACK.cell;
   return (
     <tr
-      className={`font-mono text-[10.5px] max-md:px-3.5 max-md:py-3 ${STACK.row} ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}
+      className={`tabular-nums text-[12px] max-md:px-3.5 max-md:py-3 ${STACK.row} ${s.containers === null ? "border-b border-line/50 last:border-0" : ""}`}
     >
       <td className={`py-2.5 pr-3 pl-3.5 ${STACK.name}`}>
         <span className="flex items-center gap-2">
@@ -60,7 +61,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
             href={serverHref(s.name)}
             prefetch={false}
             title={s.name}
-            className={`max-w-[220px] truncate font-mono text-[11.5px] text-ink hover:underline ${STACK.whole}`}
+            className={`max-w-[220px] truncate tabular-nums text-[13px] text-ink hover:underline ${STACK.whole}`}
           >
             {s.name}
           </Link>
@@ -68,7 +69,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
       </td>
       <td data-name="last seen" className={`py-2.5 pr-3 text-faint ${STACK.cell} ${s.quiet ? STACK.wide : ""}`}>
         {s.quiet ? (
-          <span style={{ color: "var(--color-err)" }}>{`quiet since ${minuteUtc(s.lastSeen)}`}</span>
+          <span title={minuteUtc(s.lastSeen)} style={{ color: "var(--color-err)" }}>{`quiet since ${shortMinute(s.lastSeen)}`}</span>
         ) : (
           s.lastSeen.slice(11, 16)
         )}
@@ -82,7 +83,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           </Link>
         )}
       </td>
-      <td data-name="cpu" className={`py-2.5 pr-3 ${value}`}>
+      <td data-name="CPU" className={`py-2.5 pr-3 ${value}`}>
         <Share share={s.cpuUsed} href={serverChartHref(s, "cpu")} label={`Processor of ${s.name}`} />
       </td>
       <td data-name="memory" className={`py-2.5 pr-3 ${value}`}>
@@ -126,7 +127,7 @@ function ServerRow({ server: s }: { server: InfraServer }) {
           <Link
             href={`/app/logs?host=${encodeURIComponent(s.name)}`}
             prefetch={false}
-            className="inline-flex items-center gap-0.5 font-mono text-[10px] hover:underline"
+            className="inline-flex items-center gap-0.5 tabular-nums text-[12px] hover:underline"
             style={{ color: "var(--color-api)" }}
           >
             logs <ArrowUpRight className="h-2.5 w-2.5" />
@@ -141,9 +142,9 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
   const { servers, totalServers, hasUnnamedServers } = snapshot;
   return (
     <section className="mb-6">
-      <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">servers</h2>
+      <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">servers</h2>
       {hasUnnamedServers && (
-        <p className="mb-2 max-w-[880px] text-[12px] leading-relaxed text-mid">
+        <p className="mb-2 max-w-[880px] text-[13px] leading-relaxed text-mid">
           {UNNAMED_NOTE}{" "}
           <Link href="/app/docs/guides/linux-server" className="text-ink underline underline-offset-2">
             Give each server a name
@@ -152,7 +153,7 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
         </p>
       )}
       {totalServers > INFRA_SERVER_CAP && (
-        <p className="mb-2 font-mono text-[10.5px] text-faint">
+        <p className="mb-2 tabular-nums text-[12px] text-faint">
           {`showing ${INFRA_SERVER_CAP} of ${totalServers} servers`}
         </p>
       )}
@@ -161,11 +162,11 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
             <table className={`w-full border-collapse whitespace-nowrap ${STACK.table}`}>
               <thead className={STACK.head}>
-                <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                   <th className="py-2 pr-3 pl-3.5 font-medium">server</th>
                   <th className="py-2 pr-3 font-medium">last seen</th>
                   <th className="py-2 pr-3 font-medium">uptime</th>
-                  <th className="py-2 pr-3 font-medium">cpu</th>
+                  <th className="py-2 pr-3 font-medium">CPU</th>
                   <th className="py-2 pr-3 font-medium">memory</th>
                   <th className="py-2 pr-3 font-medium">fullest disk</th>
                   <th className="py-2 pr-3 font-medium">load / cores</th>
@@ -179,7 +180,7 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
                   <Fragment key={server.name}>
                     <ServerRow server={server} />
                     {server.containers !== null && (
-                      <tr className="border-b border-line/50 font-mono text-[10.5px] last:border-0 max-md:block">
+                      <tr className="border-b border-line/50 tabular-nums text-[12px] last:border-0 max-md:block">
                         <td colSpan={10} className="pr-3.5 pb-2.5 pl-7 max-md:block max-md:pl-3.5">
                           <Containers server={server} containers={server.containers} late={late} />
                         </td>
@@ -190,7 +191,7 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
               </tbody>
             </table>
           </div>
-          <div className="mt-2 max-w-[880px] space-y-1 font-mono text-[10px] leading-relaxed text-faint">
+          <HowToRead className="mt-2">
             <p>{ORDER_NOTE}</p>
             {servers.some((s) => s.containers !== null) ? (
               <p>{CONTAINERS_NOTE}</p>
@@ -202,7 +203,7 @@ export function Servers({ snapshot, late }: { snapshot: InfraSnapshot; late?: In
                 </Link>
               </p>
             )}
-          </div>
+          </HowToRead>
         </>
       )}
     </section>

@@ -20,7 +20,7 @@ export function AgentText({ text, live }: { text: string; live: boolean }) {
 
 function Code({ fence }: { fence: string }) {
   const code = fence.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "");
-  return <pre className="overflow-x-auto rounded-xl border border-line bg-surface px-3.5 py-3 font-mono text-[12px] leading-relaxed text-mid">{code}</pre>;
+  return <pre className="overflow-x-auto rounded-xl border border-line bg-surface px-3.5 py-3 font-mono text-[13px] leading-relaxed text-mid">{code}</pre>;
 }
 
 /** Paragraph lines and bullet lines may share a block, so each run of either is drawn as what it is. */

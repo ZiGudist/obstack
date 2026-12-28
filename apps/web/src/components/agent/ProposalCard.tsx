@@ -41,20 +41,20 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
 
   return (
     <section className="glass glass-panel rounded-2xl p-4" aria-label={words.name}>
-      <p className="text-[12.5px] text-mid">{words.name}</p>
+      <p className="text-[14px] text-mid">{words.name}</p>
       <h3 className="mt-0.5 text-[15px] font-semibold break-words text-ink">{proposal.kind === "alert_rule" ? proposal.input.name : proposal.input.title}</h3>
       {proposal.kind === "incident" && (
         <>
-          {proposal.input.summary && <p className="mt-1.5 text-[13.5px] leading-relaxed whitespace-pre-line text-mid">{proposal.input.summary}</p>}
-          <p className="mt-1.5 text-[12.5px] text-faint">
+          {proposal.input.summary && <p className="mt-1.5 text-[14px] leading-relaxed whitespace-pre-line text-mid">{proposal.input.summary}</p>}
+          <p className="mt-1.5 text-[13px] text-faint">
             {proposal.input.severity}, since {proposal.input.startedAt.slice(0, 16).replace("T", " ")} UTC
           </p>
         </>
       )}
       {proposal.kind === "alert_rule" && (
         <>
-          <p className="mt-1.5 font-mono text-[12px] text-mid">{formatAlertCondition(proposal.input.condition)}</p>
-          <p className="mt-1.5 text-[12.5px] text-faint">
+          <p className="mt-1.5 tabular-nums text-[13px] text-mid">{formatAlertCondition(proposal.input.condition)}</p>
+          <p className="mt-1.5 text-[13px] text-faint">
             {proposal.input.severity}, sent to {proposal.channelName}
           </p>
         </>
@@ -65,7 +65,7 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
             {/* In Linear a link to obstack has the whole address, and here it is a page of this app. */}
             <AgentText text={proposal.app ? proposal.input.description.replaceAll(`](${proposal.app}/app`, "](/app") : proposal.input.description} live />
           </div>
-          <p className="mt-2 text-[12.5px] text-faint">
+          <p className="mt-2 text-[13px] text-faint">
             Goes to the team {proposal.team.name} ({proposal.team.key}) in Linear.
           </p>
         </>
@@ -77,18 +77,18 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
             type="button"
             disabled={working}
             onClick={() => decide(true)}
-            className="glass glass-press rounded-full px-4 py-1.5 text-[13px] font-medium text-bg disabled:opacity-60"
+            className="glass glass-press rounded-full px-4 py-1.5 text-[14px] font-medium text-bg disabled:opacity-60"
             style={{ "--glass-tint": "var(--bright, rgb(255 255 255 / 0.88))", "--glass-solid": "var(--bright, #ffffff)" } as React.CSSProperties}
           >
             {words.button}
           </button>
-          <button type="button" disabled={working} onClick={() => decide(false)} className="rounded-full px-3 py-1.5 text-[13px] text-mid hover:bg-raised hover:text-ink">
+          <button type="button" disabled={working} onClick={() => decide(false)} className="rounded-full px-3 py-1.5 text-[14px] text-mid hover:bg-raised hover:text-ink">
             Dismiss
           </button>
         </div>
       )}
       {proposal.status === "approved" && (
-        <p className="mt-3 text-[13px] text-ok">
+        <p className="mt-3 text-[14px] text-ok">
           {proposal.kind === "linear_ticket" ? (
             <>
               Ticket {proposal.resultId} made.{" "}
@@ -110,7 +110,7 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
       )}
       {proposal.status === "dismissed" && <p className="mt-3 text-[13px] text-faint">Dismissed</p>}
       {problem && (
-        <p role="alert" className="mt-2.5 text-[13px] text-warn">
+        <p role="alert" className="mt-2.5 text-[14px] text-warn">
           {problem}
         </p>
       )}

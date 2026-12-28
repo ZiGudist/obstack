@@ -15,7 +15,7 @@ import { ArrowRight } from "lucide-react";
  */
 export function DemoSignUpLink({
   children,
-  className = "rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-overlay",
+  className = "rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[14px] font-medium text-ink hover:bg-overlay",
 }: {
   children: React.ReactNode;
   className?: string;
@@ -46,7 +46,7 @@ export function DemoSignUp({
     <div
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-surface px-3.5 py-2.5 ${className}`}
     >
-      <p className="min-w-0 flex-1 basis-64 text-[12.5px] leading-relaxed text-mid">{children}</p>
+      <p className="min-w-0 flex-1 basis-64 text-[14px] leading-relaxed text-mid">{children}</p>
       <DemoSignUpLink>{label}</DemoSignUpLink>
     </div>
   );

@@ -1,6 +1,7 @@
 /** What the Overview says about servers and clusters: how many there are, and which of them need a look. */
+import { shortMinute } from "./format";
 import { REC_MEMORY_NEAR_LIMIT_ABOVE, type InfraReporting, type InfraSnapshot, type RestartCounts } from "./infra-types";
-import { count, minuteUtc } from "./infra-words";
+import { count } from "./infra-words";
 import { serverHref } from "./server-history";
 
 /** The disk rule of the Linux server guide fires at the same share. */
@@ -83,7 +84,7 @@ export function needsLook(s: InfraSnapshot, restarts: RestartCounts | null, nowM
     const rank = Math.min(...reasons.map(([r]) => r));
     found.push({ kind, name, href, words: reasons.map(([, words]) => words).join(", "), down: rank === DOWN || rank === LONG_DOWN, rank });
   };
-  const silent = (sinceIso: string): Reason => [nowMs - Date.parse(sinceIso) < DAY_MS ? DOWN : LONG_DOWN, `quiet since ${minuteUtc(sinceIso)}`];
+  const silent = (sinceIso: string): Reason => [nowMs - Date.parse(sinceIso) < DAY_MS ? DOWN : LONG_DOWN, `quiet since ${shortMinute(sinceIso)}`];
 
   if (s.clusterQuietSince !== null) add("cluster", "Kubernetes", "/app/infra", [silent(s.clusterQuietSince)]);
 
@@ -104,7 +105,7 @@ export function needsLook(s: InfraSnapshot, restarts: RestartCounts | null, nowM
       ...(server.quiet ? [silent(server.lastSeen)] : []),
       ...(disk !== null && disk.used >= LOOK_DISK_FROM ? [[DISK, `disk ${disk.mountpoint} is ${pct(disk.used)} full`] as const] : []),
       ...(server.memoryUsed !== null && server.memoryUsed >= LOOK_MEMORY_FROM ? [[MEMORY, `memory ${pct(server.memoryUsed)}`] as const] : []),
-      ...(containers !== null && containers.quietSince !== null ? [[RESTARTS, `no numbers about its containers since ${minuteUtc(containers.quietSince)}`] as const] : []),
+      ...(containers !== null && containers.quietSince !== null ? [[RESTARTS, `no numbers about its containers since ${shortMinute(containers.quietSince)}`] as const] : []),
     ]);
     for (const c of containers?.list ?? []) {
       const memory = shareOf(c.memoryBytes, c.memoryLimitBytes);

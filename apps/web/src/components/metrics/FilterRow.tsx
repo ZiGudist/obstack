@@ -13,8 +13,8 @@ import { useRead } from "@/lib/use-read";
  * `components/traces/AttributeFilters.tsx` has one where both halves are typed.
  */
 export const FIELD =
-  "w-full min-w-0 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none disabled:opacity-40";
-export const NOTE = "text-[11.5px] leading-relaxed text-mid";
+  "w-full min-w-0 rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none disabled:opacity-40";
+export const NOTE = "text-[13px] leading-relaxed text-mid";
 const TYPED = "typed";
 
 export function FilterRow({
@@ -50,7 +50,7 @@ export function FilterRow({
           </option>
         ))}
       </select>
-      <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
+      <span className="py-1.5 tabular-nums text-[13px] text-faint">=</span>
       <FilterValue
         key={`${metric.name}\0${metric.type}\0${filter.key}`}
         url={

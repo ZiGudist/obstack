@@ -11,10 +11,10 @@ import { DEMO_ANSWER, environmentInWords, stateColor, stateInWords } from "./wor
 /** The pieces that the list of requests, a request and the settings share. */
 
 export const PRIMARY =
-  "inline-flex items-center justify-center gap-1.5 rounded-md bg-ink px-3.5 py-2 text-[13px] font-medium text-bg hover:opacity-90 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-ink px-3.5 py-2 text-[14px] font-medium text-bg hover:opacity-90 disabled:opacity-50";
 export const SECONDARY =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-line-strong bg-raised px-3.5 py-2 text-[13px] text-ink hover:bg-overlay disabled:opacity-50 disabled:hover:bg-raised";
-export const FIELD = "w-full min-w-0 rounded-md border border-line-strong bg-raised px-2.5 py-2 text-[13px] text-ink disabled:opacity-60";
+  "inline-flex items-center justify-center gap-1.5 rounded-md border border-line-strong bg-raised px-3.5 py-2 text-[14px] text-ink hover:bg-overlay disabled:opacity-50 disabled:hover:bg-raised";
+export const FIELD = "w-full min-w-0 rounded-md border border-line-strong bg-raised px-2.5 py-2 text-[14px] text-ink disabled:opacity-60";
 export const LINK = "underline decoration-line-strong underline-offset-2 hover:text-ink hover:decoration-current";
 
 const tinted = (color: string) => ({ color, background: `color-mix(in srgb, ${color} 12%, transparent)` });
@@ -29,7 +29,7 @@ const ENVIRONMENT: Record<EnvironmentKind, string> = {
 export function EnvironmentBadge({ name, kind }: { name: string; kind: EnvironmentKind }) {
   const words = environmentInWords(name, kind);
   return (
-    <span title={words} className="max-w-full truncate rounded-[3px] px-1.5 py-px font-mono text-[10.5px] tracking-wide" style={tinted(ENVIRONMENT[kind])}>
+    <span title={words} className="max-w-full truncate rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide" style={tinted(ENVIRONMENT[kind])}>
       {words}
     </span>
   );
@@ -37,7 +37,7 @@ export function EnvironmentBadge({ name, kind }: { name: string; kind: Environme
 
 export function UrgentBadge() {
   return (
-    <span className="rounded-[3px] px-1.5 py-px font-mono text-[10.5px] tracking-wide" style={tinted("var(--color-err)")}>
+    <span className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide" style={tinted("var(--color-err)")}>
       urgent
     </span>
   );
@@ -53,11 +53,11 @@ export function Ticket({ ticket: { identifier, url, status } }: { ticket: FixTic
   return (
     <>
       {href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${identifier} in Linear`} className={`font-mono text-[12px] text-ink ${LINK}`}>
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`${identifier} in Linear`} className={`tabular-nums text-[13px] text-ink ${LINK}`}>
           {identifier}
         </a>
       ) : (
-        <span className="font-mono text-[12px] text-ink">{identifier}</span>
+        <span className="tabular-nums text-[13px] text-ink">{identifier}</span>
       )}
       {status && ` · ${status}`}
     </>
@@ -68,7 +68,7 @@ export function Panel({ title, id, action, children }: { title: string; id?: str
   return (
     <section id={id} aria-label={title} className="min-w-0 scroll-mt-16 rounded-lg border border-line bg-surface">
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-3.5 py-2">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">{title}</h2>
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">{title}</h2>
         {action}
       </div>
       <div className="px-3.5 py-3">{children}</div>
@@ -80,7 +80,7 @@ export function Panel({ title, id, action, children }: { title: string; id?: str
 export function Fold({ label, quiet = false, children }: { label: string; quiet?: boolean; children: React.ReactNode }) {
   return (
     <details className="group">
-      <summary className={`inline-flex cursor-pointer list-none items-center gap-1 rounded-sm hover:text-ink [&::-webkit-details-marker]:hidden ${quiet ? "text-[12.5px] text-faint" : "text-[13px] text-mid"}`}>
+      <summary className={`inline-flex cursor-pointer list-none items-center gap-1 rounded-sm hover:text-ink [&::-webkit-details-marker]:hidden ${quiet ? "text-[13px] text-faint" : "text-[14px] text-mid"}`}>
         <ChevronRight aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
         {label}
       </summary>
@@ -113,7 +113,7 @@ export function useFixAction(demo: boolean) {
 
 export function Problem({ text }: { text: string }) {
   return (
-    <p role="alert" className={text ? "mt-2.5 text-[13px] leading-relaxed text-warn" : "sr-only"}>
+    <p role="alert" className={text ? "mt-2.5 text-[14px] leading-relaxed text-warn" : "sr-only"}>
       {text}
     </p>
   );
@@ -140,12 +140,12 @@ export function CopyButton({ text, label, className = SECONDARY }: { text: strin
         <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
         {status === "copied" ? "Copied" : label}
       </button>
-      <span role="status" className={status === "shown" ? "text-[12.5px] text-mid" : "sr-only"}>
+      <span role="status" className={status === "shown" ? "text-[14px] text-mid" : "sr-only"}>
         {status === "copied" && "Copied."}
         {status === "shown" && "The text is selected. Copy it with your keyboard."}
       </span>
       {status === "shown" && (
-        <pre ref={shown} data-scroll className="max-h-48 w-full basis-full overflow-auto rounded-md border border-line bg-bg p-2.5 font-mono text-[11px] whitespace-pre-wrap text-mid">
+        <pre ref={shown} data-scroll className="max-h-48 w-full basis-full overflow-auto rounded-md border border-line bg-bg p-2.5 font-mono text-[13px] whitespace-pre-wrap text-mid">
           {text}
         </pre>
       )}

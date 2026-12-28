@@ -43,11 +43,11 @@ const NO_WORKSPACE = "dashboards belong to a workspace, and this session has non
 const UNREACHABLE = "that change could not be confirmed — reload to see what the store holds";
 
 const FIELD =
-  "rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 const BUTTON =
-  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
+  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
 const QUIET =
-  "rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink disabled:opacity-40";
+  "rounded-md border border-line px-3 py-1.5 tabular-nums text-[13px] text-faint hover:text-ink disabled:opacity-40";
 const ICON_BUTTON =
   "rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-faint";
 
@@ -80,7 +80,7 @@ function useDashboardMutation() {
 
 function Notice({ text }: { text: string | null }) {
   if (!text) return null;
-  return <p className="font-mono text-[11px] text-warn">{text}</p>;
+  return <p className="tabular-nums text-[13px] text-warn">{text}</p>;
 }
 
 /** Create a dashboard and go straight to it — an empty one is only useful open. */
@@ -117,7 +117,7 @@ export function CreateDashboardForm({ full }: { full: boolean }) {
       </button>
       {/* D402/D430: the cap speaks in the sentence the store would refuse with. */}
       {full && (
-        <p className="font-mono text-[11px] text-warn">
+        <p className="tabular-nums text-[13px] text-warn">
           workspace limit reached ({MAX_DASHBOARDS} dashboards)
         </p>
       )}
@@ -227,7 +227,7 @@ export function DashboardEditor({
           </button>
         )}
         {editing && confirmDelete && (
-          <span className="flex items-center gap-2 font-mono text-[11.5px] text-mid">
+          <span className="flex items-center gap-2 tabular-nums text-[13px] text-mid">
             delete {dashboard.name} and its {widgets.length} widget
             {widgets.length === 1 ? "" : "s"}?
             <button type="button" onClick={drop} disabled={pending} className={QUIET}>
@@ -258,7 +258,7 @@ export function DashboardEditor({
 
       {widgets.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line p-8 text-center">
-          <p className="font-mono text-[12.5px] text-faint">no widgets yet — add one</p>
+          <p className="tabular-nums text-[13px] text-faint">no widgets yet — add one</p>
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -290,7 +290,7 @@ export function DashboardEditor({
                     type="button"
                     onClick={() => change(() => setWidgetPinned(dashboard.id, w.id, !w.pinned))}
                     disabled={pending}
-                    className={`${QUIET} flex items-center gap-1.5 px-2 py-1 text-[11px]`}
+                    className={`${QUIET} flex items-center gap-1.5 px-2 py-1 text-[13px]`}
                   >
                     {w.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
                     {w.pinned ? "unpin from overview" : "pin to overview"}

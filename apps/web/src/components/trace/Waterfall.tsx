@@ -68,10 +68,10 @@ export function Waterfall({
   return (
     <>
       <div className="overflow-x-auto">
-        <div className="min-w-[640px]">
+        <div className="min-w-[690px]">
           {/* time axis */}
-          <div className="flex border-b border-line pb-1 text-[10px] font-mono text-faint">
-            <div className="w-[252px] shrink-0 pl-2">span</div>
+          <div className="flex border-b border-line pb-1 text-[12px] tabular-nums text-faint">
+            <div className="w-[300px] shrink-0 pl-2">span</div>
             <div className="relative h-4 flex-1">
               {ticks.map((f) => (
                 <span
@@ -89,7 +89,7 @@ export function Waterfall({
           <div className="relative">
             {/* gridlines */}
             <div className="pointer-events-none absolute inset-0 flex">
-              <div className="w-[252px] shrink-0" />
+              <div className="w-[300px] shrink-0" />
               <div className="relative flex-1">
                 {ticks.slice(1).map((f) => (
                   <span
@@ -119,14 +119,14 @@ export function Waterfall({
                   }`}
                 >
                   <div
-                    className="flex w-[252px] shrink-0 items-center gap-1.5 overflow-hidden pr-2"
+                    className="flex w-[300px] shrink-0 items-center gap-1.5 overflow-hidden pr-2"
                     style={{ paddingLeft: 8 + depth * indent }}
                   >
                     {err && (
                       <AlertCircle className="h-3 w-3 shrink-0" style={{ color: "var(--color-err)" }} />
                     )}
                     <span
-                      className={`truncate font-mono text-[11.5px] ${
+                      className={`truncate tabular-nums text-[13px] ${
                         isSel ? "text-ink" : err ? "text-ink" : "text-mid group-hover:text-ink"
                       }`}
                     >
@@ -136,7 +136,7 @@ export function Waterfall({
                     <LayerChip layer={span.layer} />
                     {crossesService && (
                       <span
-                        className="shrink-0 truncate font-mono text-[9px] tracking-wide"
+                        className="shrink-0 truncate tabular-nums text-[12px] tracking-wide"
                         style={{ color: layerColor[span.layer] }}
                         title={`service boundary: ${parent.service} → ${span.service}`}
                       >
@@ -159,7 +159,7 @@ export function Waterfall({
                     />
                   </div>
                   <div
-                    className="w-[72px] shrink-0 pr-2 text-right font-mono text-[11px]"
+                    className="w-[72px] shrink-0 pr-2 text-right tabular-nums text-[13px]"
                     style={{ color: err ? "var(--color-err)" : "var(--color-mid)" }}
                   >
                     {fmtMs(span.durationMs)}
@@ -180,7 +180,7 @@ export function Waterfall({
               <>
                 <div className="mt-1 flex items-center border-t border-line pt-1.5 pb-0.5">
                   <span
-                    className="pl-2 font-mono text-[9.5px] uppercase tracking-widest"
+                    className="pl-2 text-[12px] inline-block first-letter:uppercase"
                     style={{ color: "var(--color-infra)" }}
                   >
                     {infraTrackHeading(podTracks)}
@@ -188,17 +188,17 @@ export function Waterfall({
                 </div>
                 {podTracks.map((t) => (
                   <div key={t.pod} className="relative flex w-full items-center py-[3px]">
-                    <div className="flex w-[252px] shrink-0 items-center gap-1.5 overflow-hidden pr-2 pl-2">
+                    <div className="flex w-[300px] shrink-0 items-center gap-1.5 overflow-hidden pr-2 pl-2">
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ background: "var(--color-infra)" }}
                       />
                       <span className="min-w-0">
-                        <span className="block truncate font-mono text-[10.5px] text-mid">
+                        <span className="block truncate tabular-nums text-[12px] text-mid">
                           {t.pod}
                         </span>
                         {t.node && (
-                          <span className="block truncate font-mono text-[9px] text-faint">
+                          <span className="block truncate tabular-nums text-[12px] text-faint">
                             {t.node}
                           </span>
                         )}
@@ -234,7 +234,7 @@ export function Waterfall({
                         );
                       })}
                     </div>
-                    <div className="w-[72px] shrink-0 pr-2 text-right font-mono text-[9.5px] text-faint">
+                    <div className="w-[72px] shrink-0 pr-2 text-right tabular-nums text-[12px] text-faint">
                       {t.events.length > 0
                         ? t.events.map((e) => e.kind.replace("_", " ")).join(" · ")
                         : ""}

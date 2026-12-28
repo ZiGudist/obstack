@@ -7,6 +7,7 @@ import type { ConnectedSource } from "@/mock/types";
 import { categories, connectors, guideHref, type Connector } from "./connectors";
 import { ConnectModal, type ModalEndpoints } from "./ConnectModal";
 import { Tools } from "./Tools";
+import { HowToRead } from "@/components/ui/HowToRead";
 import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
 import { fmtPerMin } from "@/lib/format";
 import { refusalNote, sourceErrors, type RefusedCounts } from "@/lib/key-refusals";
@@ -187,7 +188,7 @@ export function ConnectionsHub({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-[19px] font-semibold text-ink">Connections</h1>
-          <p className="mt-0.5 text-[12.5px] text-mid">
+          <p className="mt-0.5 text-[14px] text-mid">
             Every source of logs and traces you run, and the tools obstack works with.
           </p>
         </div>
@@ -197,13 +198,13 @@ export function ConnectionsHub({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search sources and tools…"
-            className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
         </div>
       </div>
 
       {data.mode === "live" && data.outlook && (
-        <p className="mb-4 max-w-prose text-[13px] leading-relaxed wrap-anywhere text-ink">{data.outlook}</p>
+        <p className="mb-4 max-w-prose text-[14px] leading-relaxed wrap-anywhere text-ink">{data.outlook}</p>
       )}
 
       {/* connected sources — live: this workspace's keys and what has actually
@@ -211,7 +212,7 @@ export function ConnectionsHub({
           anchor stays on this section through the rewrite (D212). */}
       <section className="mb-6 rounded-lg border border-line bg-surface" data-tour="connections">
         <div className="border-b border-line px-3.5 py-2">
-          <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">
             connected · {connectedCount}
           </h2>
         </div>
@@ -222,8 +223,8 @@ export function ConnectionsHub({
                it has issued and nothing sent on them, so the sentence is about
                events, not about keys. */
             <div className="px-3.5 py-5">
-              <p className="text-[13px] text-ink">No sources yet.</p>
-              <p className="mt-1 max-w-prose text-[12.5px] leading-relaxed text-mid">
+              <p className="text-[14px] text-ink">No sources yet.</p>
+              <p className="mt-1 max-w-prose text-[14px] leading-relaxed text-mid">
                 Nothing has reached this workspace on any key. Issue one in the{" "}
                 <Link href="/app/onboarding" className="text-ink underline underline-offset-2">
                   Quickstart
@@ -246,11 +247,11 @@ export function ConnectionsHub({
                     className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-2.5"
                   >
                     <div className="min-w-0 flex-1 basis-full sm:basis-0">
-                      <p className="truncate text-[13px] text-ink">{s.name}</p>
-                      <p className="font-mono text-[10.5px] text-faint">{s.prefix}…</p>
+                      <p className="truncate text-[14px] text-ink">{s.name}</p>
+                      <p className="tabular-nums text-[12px] text-faint">{s.prefix}…</p>
                     </div>
                     <span
-                      className="flex items-center gap-1.5 font-mono text-[11px]"
+                      className="flex items-center gap-1.5 tabular-nums text-[13px]"
                       style={{ color: st.color }}
                     >
                       <span
@@ -262,28 +263,28 @@ export function ConnectionsHub({
                     {/* The measured rate (D260): accepted records per minute
                         over the last complete window, from the windowed rows —
                         not the cumulative total divided by anything. */}
-                    <span className="w-24 text-right font-mono text-[11px] text-ink">
+                    <span className="w-24 text-right tabular-nums text-[13px] text-ink">
                       {formatRate(s.ratePerMin)}
                     </span>
-                    <span className="w-32 text-right font-mono text-[11px] text-mid">
+                    <span className="w-32 text-right tabular-nums text-[13px] text-mid">
                       {s.accepted.toLocaleString("en-US")} accepted
                     </span>
                     {data.limited && (
-                      <span className="w-24 text-right font-mono text-[11px] text-faint">
+                      <span className="w-24 text-right tabular-nums text-[13px] text-faint">
                         {s.droppedQuota.toLocaleString("en-US")} sampled
                       </span>
                     )}
-                    <span className="w-40 text-right font-mono text-[11px] text-faint">
+                    <span className="w-40 text-right tabular-nums text-[13px] text-faint">
                       last event {s.lastEvent ?? "never"}
                     </span>
                     <span
-                      className="w-16 text-right font-mono text-[11px]"
+                      className="w-16 text-right tabular-nums text-[13px]"
                       style={{ color: current ? st.color : "var(--color-faint)" }}
                     >
                       {errors.toLocaleString("en-US")} errs
                     </span>
                     {note && (
-                      <div className="basis-full text-[12px] leading-relaxed text-mid">
+                      <div className="basis-full text-[13px] leading-relaxed text-mid">
                         <p style={current ? { color: st.color } : undefined}>{note}</p>
                         {/* Ingest wrote the sentence, but the name in it is the sender's. */}
                         {s.refusals?.why && (
@@ -309,17 +310,17 @@ export function ConnectionsHub({
                   className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3.5 py-2.5"
                 >
                   <span
-                    className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-raised font-mono text-[10.5px] font-semibold"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-raised tabular-nums text-[12px] font-semibold"
                     style={{ color: c?.markColor }}
                   >
                     {c?.mark}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] text-ink">{s.name}</p>
-                    <p className="font-mono text-[10.5px] text-faint">{c?.name}</p>
+                    <p className="truncate text-[14px] text-ink">{s.name}</p>
+                    <p className="tabular-nums text-[12px] text-faint">{c?.name}</p>
                   </div>
                   <span
-                    className="flex items-center gap-1.5 font-mono text-[11px]"
+                    className="flex items-center gap-1.5 tabular-nums text-[13px]"
                     style={{ color: st.color }}
                   >
                     <span
@@ -328,14 +329,14 @@ export function ConnectionsHub({
                     />
                     {st.label}
                   </span>
-                  <span className="w-24 text-right font-mono text-[11px] text-mid">
+                  <span className="w-24 text-right tabular-nums text-[13px] text-mid">
                     {formatRate(s.ratePerMin)}
                   </span>
-                  <span className="w-20 text-right font-mono text-[11px] text-faint">
+                  <span className="w-20 text-right tabular-nums text-[13px] text-faint">
                     {s.lastEvent}
                   </span>
                   <span
-                    className="w-16 text-right font-mono text-[11px]"
+                    className="w-16 text-right tabular-nums text-[13px]"
                     style={{ color: s.errorCount ? "var(--color-warn)" : "var(--color-faint)" }}
                   >
                     {s.errorCount ? `${s.errorCount} errs` : "0 errs"}
@@ -350,11 +351,18 @@ export function ConnectionsHub({
              numbers. Two different facts, each said as what it is (D260): the
              rate is measured over complete minutes, the totals are lifetime
              counters, and both are as fresh as the last metering flush. */
-          <p className="border-t border-line px-3.5 py-2 font-mono text-[10.5px] leading-relaxed text-faint">
-            {data.asOf
-              ? `rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops: requests obstack could not read, records it cannot store, and new series over the limit, all of them since the key was made${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`
-              : "no events on any key yet — these counts start with the first accepted record"}
-          </p>
+          <div className="border-t border-line px-3.5 py-2 text-[13px] text-faint">
+            {data.asOf ? (
+              <>
+                {`as of ${data.asOf}`}
+                <HowToRead>
+                  {`rate is accepted records per minute over the last ${data.rateWindowMinutes} complete minutes, and — means no records of any kind arrived on that key in the window; ${data.limited ? "accepted and sampled are cumulative per key" : "accepted is cumulative per key"}, as of ${data.asOf} — errors are receive-path or cardinality-cap drops: requests obstack could not read, records it cannot store, and new series over the limit, all of them since the key was made${data.limited ? "; sampled records are the plan's quota, not a fault" : ""}`}
+                </HowToRead>
+              </>
+            ) : (
+              "no events on any key yet — these counts start with the first accepted record"
+            )}
+          </div>
         )}
       </section>
 
@@ -366,7 +374,7 @@ export function ConnectionsHub({
         if (items.length === 0) return null;
         return (
           <section key={cat} className="mb-6">
-            <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">
+            <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">
               {cat}
             </h2>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -388,17 +396,17 @@ export function ConnectionsHub({
                     className="absolute inset-0 rounded-lg"
                   />
                   <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised font-mono text-[13px] font-semibold"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised tabular-nums text-[14px] font-semibold"
                     style={{ color: c.markColor }}
                   >
                     {c.mark}
                   </span>
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-x-2">
-                      <span className="truncate text-[13px] font-medium text-ink">{c.name}</span>
+                      <span className="truncate text-[14px] font-medium text-ink">{c.name}</span>
                       {c.status === "available" ? (
                         <span
-                          className="rounded-[3px] px-1 py-px font-mono text-[9px] tracking-wide"
+                          className="rounded-[3px] px-1 py-px tabular-nums text-[12px] tracking-wide"
                           style={{
                             color: "var(--color-ok)",
                             background: "color-mix(in srgb, var(--color-ok) 12%, transparent)",
@@ -407,7 +415,7 @@ export function ConnectionsHub({
                           CONNECT
                         </span>
                       ) : (
-                        <span className="rounded-[3px] bg-overlay px-1 py-px font-mono text-[9px] tracking-wide text-faint">
+                        <span className="rounded-[3px] bg-overlay px-1 py-px tabular-nums text-[12px] tracking-wide text-faint">
                           {c.guide ? "GUIDE" : "SOON"}
                         </span>
                       )}
@@ -415,13 +423,13 @@ export function ConnectionsHub({
                         <Link
                           href={guideHref(c.guide)}
                           aria-label={`Read the guide: ${c.name}`}
-                          className="relative text-[11px] text-ink underline underline-offset-2"
+                          className="relative text-[13px] text-ink underline underline-offset-2"
                         >
                           Read the guide
                         </Link>
                       )}
                     </span>
-                    <span className="mt-0.5 block text-[12px] leading-snug text-mid">
+                    <span className="mt-0.5 block text-[13px] leading-snug text-mid">
                       {c.blurb}
                     </span>
                   </span>

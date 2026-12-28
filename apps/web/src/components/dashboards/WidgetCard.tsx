@@ -8,7 +8,7 @@ import { exploreSeries, metricCatalog, type ExploreSeries } from "@/mock/explore
 import type { Widget } from "@/mock/dashboards";
 
 /* tick/grid styling copied from src/components/dash/Charts.tsx for visual consistency */
-const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
+const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 12, fontFamily: "var(--font-sans)" };
 const GRID_COLOR = "var(--chart-grid)";
 
 /** units where "up" reads as bad (latency/error/cost-ish); everything else reads "up is good". */
@@ -31,9 +31,9 @@ function MiniTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{label}</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{label}</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{fmtVal(p.value ?? 0)}</span>
@@ -72,7 +72,7 @@ export function WidgetCard({
   return (
     <div className="rounded-lg border border-line bg-surface p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h3 className="truncate font-mono text-[11px] uppercase tracking-widest text-faint">{widget.title}</h3>
+        <h3 className="truncate text-[14px] first-letter:uppercase font-medium text-mid">{widget.title}</h3>
         {editing && (
           <div className="flex shrink-0 items-center gap-1">
             {onMove && (
@@ -129,7 +129,7 @@ function TimeseriesBody({ series }: { series: ExploreSeries[] }) {
       {series.length > 1 && (
         <div className="mb-2 flex flex-wrap items-center gap-3">
           {series.map((s) => (
-            <span key={s.name} className="flex items-center gap-1.5 font-mono text-[10px] text-mid">
+            <span key={s.name} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid">
               <span className="h-2 w-2 rounded-[2px]" style={{ background: s.color }} />
               {s.name}
             </span>
@@ -174,7 +174,7 @@ function StatBody({ series, unit }: { series: ExploreSeries[]; unit: string }) {
   return (
     <div>
       <p className="text-2xl font-semibold text-ink">{fmtVal(last)}</p>
-      <p className="mt-1 flex items-center gap-2 font-mono text-[11px] text-faint">
+      <p className="mt-1 flex items-center gap-2 tabular-nums text-[13px] text-faint">
         <span>{unit}</span>
         <span style={{ color: deltaColor }}>
           {up ? "+" : ""}
@@ -200,14 +200,14 @@ function TopNBody({ series }: { series: ExploreSeries[] }) {
     <div className="space-y-2">
       {rows.map((r) => (
         <div key={r.name} className="flex items-center gap-2">
-          <span className="w-28 shrink-0 truncate font-mono text-[10.5px] text-mid">{r.name}</span>
+          <span className="w-28 shrink-0 truncate tabular-nums text-[12px] text-mid">{r.name}</span>
           <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-overlay">
             <div
               className="h-full rounded-full"
               style={{ width: `${Math.max(2, (r.avg / max) * 100)}%`, background: r.color }}
             />
           </div>
-          <span className="w-14 shrink-0 text-right font-mono text-[10.5px] text-ink">{fmtVal(r.avg)}</span>
+          <span className="w-14 shrink-0 text-right tabular-nums text-[12px] text-ink">{fmtVal(r.avg)}</span>
         </div>
       ))}
     </div>
@@ -226,7 +226,7 @@ function TableBody({ series }: { series: ExploreSeries[] }) {
   return (
     <table className="w-full border-collapse">
       <thead>
-        <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+        <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
           <th className="pb-1.5 font-medium">name</th>
           <th className="pb-1.5 text-right font-medium">avg</th>
           <th className="pb-1.5 text-right font-medium">max</th>
@@ -236,13 +236,13 @@ function TableBody({ series }: { series: ExploreSeries[] }) {
       <tbody>
         {rows.map((r) => (
           <tr key={r.name} className="border-b border-line/50 last:border-0">
-            <td className="py-[6px] font-mono text-[10.5px] text-mid">
+            <td className="py-[6px] tabular-nums text-[12px] text-mid">
               <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: r.color }} />
               {r.name}
             </td>
-            <td className="py-[6px] text-right font-mono text-[10.5px] text-ink">{fmtVal(r.avg)}</td>
-            <td className="py-[6px] text-right font-mono text-[10.5px] text-ink">{fmtVal(r.max)}</td>
-            <td className="py-[6px] text-right font-mono text-[10.5px] text-ink">{fmtVal(r.last)}</td>
+            <td className="py-[6px] text-right tabular-nums text-[12px] text-ink">{fmtVal(r.avg)}</td>
+            <td className="py-[6px] text-right tabular-nums text-[12px] text-ink">{fmtVal(r.max)}</td>
+            <td className="py-[6px] text-right tabular-nums text-[12px] text-ink">{fmtVal(r.last)}</td>
           </tr>
         ))}
       </tbody>

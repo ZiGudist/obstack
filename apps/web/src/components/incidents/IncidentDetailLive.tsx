@@ -16,6 +16,7 @@ import { IncidentControls } from "./IncidentEditor";
 import { IncidentNotFound } from "./IncidentNotFound";
 import { IncidentRcaRail } from "./IncidentRcaRail";
 import { IncidentOriginMark, IncidentSeverityPill, IncidentStatusPill } from "./IncidentsLive";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 /**
  * One incident, live (S7.4 T6, D539/D540/D546): a SERVER component with zero
@@ -165,7 +166,7 @@ export function IncidentDetailLive({
     <div className="mx-auto max-w-3xl px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Incident</h1>
-        <Link href="/app/incidents" className="font-mono text-[11px] text-faint hover:text-ink">
+        <Link href="/app/incidents" className="tabular-nums text-[13px] text-faint hover:text-ink">
           ← all incidents
         </Link>
       </div>
@@ -177,7 +178,7 @@ export function IncidentDetailLive({
             <span className="font-mono text-[12px] text-faint">{incident.id}</span>
             <IncidentStatusPill status={incident.status} />
             <IncidentSeverityPill severity={incident.severity} />
-            <span className="font-mono text-[11px] text-faint">
+            <span className="tabular-nums text-[13px] text-faint">
               {formatIncidentWindow(incident.startedAt, incident.endedAt, nowMs)}
               {timeline.inputClipped && ` · ${timeline.retentionDays}d retained on ${timeline.planName}`}
             </span>
@@ -185,13 +186,13 @@ export function IncidentDetailLive({
           </div>
           <h2 className="mt-1.5 text-[16px] font-semibold text-ink">{incident.title}</h2>
           {incident.summary !== "" && (
-            <p className="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-mid">{incident.summary}</p>
+            <p className="mt-1.5 whitespace-pre-line text-[14px] leading-relaxed text-mid">{incident.summary}</p>
           )}
           {/* ONLY when something was measured (D546): an `impact ·` frame with
               nothing after it is a fabricated claim. */}
           {incident.impact !== "" && (
             <p
-              className="mt-2.5 rounded-md border px-3 py-2 font-mono text-[11.5px] leading-relaxed"
+              className="mt-2.5 rounded-md border px-3 py-2 tabular-nums text-[13px] leading-relaxed"
               style={{
                 color: "var(--color-warn)",
                 borderColor: "color-mix(in srgb, var(--color-warn) 30%, var(--color-line))",
@@ -207,25 +208,25 @@ export function IncidentDetailLive({
 
         {/* timeline */}
         <div className="px-4 py-4">
-          <h3 className="mb-3 font-mono text-[10px] uppercase tracking-widest text-faint">timeline</h3>
+          <h3 className="mb-3 text-[14px] first-letter:uppercase font-medium text-mid">timeline</h3>
 
           {timeline.outsideRetention && (
-            <p className="mb-3 font-mono text-[11px] text-mid">
+            <p className="mb-3 tabular-nums text-[13px] text-mid">
               {`this window is older than the ${timeline.retentionDays} days ${timeline.planName} retains, so no evidence was read for it`}
             </p>
           )}
           {timeline.omissions.map((omission) => (
-            <p key={`${omission.leg}:${omission.band ? "band" : "window"}`} className="mb-1.5 font-mono text-[10.5px] text-faint">
+            <p key={`${omission.leg}:${omission.band ? "band" : "window"}`} className="mb-1.5 tabular-nums text-[12px] text-faint">
               {omissionSentence(omission, shownCount(timeline.entries, omission, timeline.windowStartIso))}
             </p>
           ))}
           {!timeline.outsideRetention && readInWindow.length === 0 && (
-            <p className="mb-3 font-mono text-[11px] text-mid">{NOTHING_READ}</p>
+            <p className="mb-3 tabular-nums text-[13px] text-mid">{NOTHING_READ}</p>
           )}
           {/* An empty changes leg is told why (D537) rather than shown a quiet
               hour: the same recipe link `ChangesLive` is pinned to carry. */}
           {!timeline.outsideRetention && changesLegEmpty && (
-            <p className="mb-3 font-mono text-[10.5px] text-faint">
+            <p className="mb-3 tabular-nums text-[12px] text-faint">
               no change events were read for this window or its lead-in — post one from CI:{" "}
               <Link
                 href="/app/docs/connectors/github-actions"
@@ -256,17 +257,17 @@ export function IncidentDetailLive({
                       <Icon className="h-2.5 w-2.5" style={{ color: s.color }} />
                     </span>
                     <div className="flex flex-wrap items-baseline gap-x-2.5">
-                      <span className="font-mono text-[11px] text-faint">{formatIncidentClock(entry.at)}</span>
-                      <span className="font-mono text-[9px] uppercase tracking-widest" style={{ color: s.color }}>
+                      <span className="tabular-nums text-[13px] text-faint">{formatIncidentClock(entry.at)}</span>
+                      <span className="text-[12px] inline-block first-letter:uppercase" style={{ color: s.color }}>
                         {s.label}
                       </span>
                       {beforeWindow && (
-                        <span className="font-mono text-[9px] uppercase tracking-widest text-faint">before the window</span>
+                        <span className="text-[12px] inline-block first-letter:uppercase text-faint">before the window</span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-[13.5px] font-medium text-ink">{entry.title}</p>
+                    <p className="mt-0.5 text-[14px] font-medium text-ink">{entry.title}</p>
                     {entry.detail !== "" && (
-                      <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-relaxed text-mid">{entry.detail}</p>
+                      <p className="mt-0.5 whitespace-pre-line text-[14px] leading-relaxed text-mid">{entry.detail}</p>
                     )}
                     {/* Two link shapes, discriminated by the FIELD (D538): a
                         change event's link is the customer's own source system
@@ -279,7 +280,7 @@ export function IncidentDetailLive({
                           href={entry.link.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                          className="mt-1 inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                           style={{ color: "var(--color-api)" }}
                         >
                           {entry.link.label} <ArrowUpRight className="h-3 w-3" />
@@ -287,7 +288,7 @@ export function IncidentDetailLive({
                       ) : (
                         <Link
                           href={entry.link.href}
-                          className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                          className="mt-1 inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                           style={{ color: "var(--color-api)" }}
                         >
                           {entry.link.label} <ArrowUpRight className="h-3 w-3" />
@@ -303,7 +304,9 @@ export function IncidentDetailLive({
 
       {/* A CAPABILITY sentence, not story data (D537): it names only what the
           three legs read, and the surfaces that show the same rows. */}
-      <p className="mt-3 font-mono text-[10.5px] leading-relaxed text-faint">{CAPABILITY}</p>
+      <HowToRead className="mt-3">
+        <p>{CAPABILITY}</p>
+      </HowToRead>
     </div>
   );
 }

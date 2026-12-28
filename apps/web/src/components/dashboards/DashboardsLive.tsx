@@ -21,11 +21,11 @@ export function DashboardsLive({ dashboards }: { dashboards: Dashboard[] }) {
       <div className="mb-1 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Dashboards</h1>
         {/* D402: the cap is stated before it bites, not only when it refuses. */}
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           {dashboards.length} of {MAX_DASHBOARDS} per workspace
         </span>
       </div>
-      <p className="mb-4 font-mono text-[10.5px] text-faint">
+      <p className="mb-4 tabular-nums text-[12px] text-faint">
         every dashboard in this workspace, visible to everyone signed into it. Widgets read the
         metrics you have sent — nothing here is seeded.
       </p>
@@ -34,12 +34,12 @@ export function DashboardsLive({ dashboards }: { dashboards: Dashboard[] }) {
 
       {dashboards.length === 0 ? (
         <section className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             no dashboards yet — create one, or save a chart from Explore
           </p>
           <Link
             href="/app/explore"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             open Explore →
           </Link>
@@ -52,11 +52,11 @@ export function DashboardsLive({ dashboards }: { dashboards: Dashboard[] }) {
               href={`/app/dashboards/${d.id}`}
               className="rounded-lg border border-line bg-surface p-3.5 hover:border-line-strong hover:bg-raised"
             >
-              <h2 className="font-mono text-[13.5px] font-medium text-ink">{d.name}</h2>
-              <p className="mt-1 font-mono text-[11px] text-faint">
+              <h2 className="tabular-nums text-[14px] font-medium text-ink">{d.name}</h2>
+              <p className="mt-1 tabular-nums text-[13px] text-faint">
                 updated {d.updatedAt.slice(0, 16).replace("T", " ")} UTC
               </p>
-              <p className="mt-2.5 font-mono text-[10.5px] text-mid">
+              <p className="mt-2.5 tabular-nums text-[12px] text-mid">
                 {d.widgets.length} widget{d.widgets.length === 1 ? "" : "s"}
               </p>
             </Link>

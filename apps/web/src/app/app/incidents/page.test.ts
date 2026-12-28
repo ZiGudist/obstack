@@ -148,6 +148,7 @@ test("IncidentsMock is the pre-flip page body, byte for byte, modulo the export 
   // timeline is built from pipelines and metrics, and four of its seven kinds
   // were ones no leg emits. There are three legs (`server/incident-timeline.ts`);
   // the assertions below the pin name them and hold the kinds to the product's.
+  // It moved on 28 December 2026, on purpose: larger text, and explanations behind "How to read this".
   const MOCK = component("IncidentsMock");
   const moved = "export function IncidentsMock() {";
   const original = "export default function IncidentsPage() {";
@@ -159,7 +160,7 @@ test("IncidentsMock is the pre-flip page body, byte for byte, modulo the export 
   const digest = createHash("sha256").update(MOCK.replace(moved, original)).digest("hex");
   assert.equal(
     digest,
-    "a6bd9e1b1ae4b6a3ae3b7f114065bb70bcd6125226be0b09d73fdcc375b11643",
+    "259815992b8fb754c88f870e0dc66ee7e24cbd2f807b76162f7ec72118446dd3",
     "IncidentsMock is no longer the pre-flip page body modulo the export line (D519)",
   );
   assert.match(MOCK, /built from the alerts, changes and failed traces/, "the demo names a source the timeline does not read");

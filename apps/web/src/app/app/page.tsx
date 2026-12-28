@@ -59,13 +59,13 @@ function Card({
   return (
     <section className={`min-w-0 rounded-lg border border-line bg-surface p-3.5 ${className}`}>
       <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">
           {title}
         </h2>
         {href && (
           <Link
             href={href}
-            className="flex items-center gap-0.5 font-mono text-[10.5px] text-faint hover:text-ink"
+            className="flex items-center gap-0.5 tabular-nums text-[12px] text-faint hover:text-ink"
           >
             {hrefLabel ?? "view traces"} <ArrowUpRight className="h-3 w-3" />
           </Link>
@@ -79,7 +79,7 @@ function Card({
 /** Live mode with nothing ingested yet: a real zero state, never mock points (D13). */
 function NoData() {
   return (
-    <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">
+    <div className="flex h-[170px] items-center justify-center tabular-nums text-[13px] text-faint">
       no traces in this window
     </div>
   );
@@ -116,7 +116,7 @@ async function liveChecklistFlags(data: WorkspaceData): Promise<ChecklistFlags> 
 /** What a visitor is looking at, where a workspace of one's own has its setup steps. */
 function DemoIntro() {
   return (
-    <p className="mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-[13px] leading-relaxed text-mid">
+    <p className="mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-[14px] leading-relaxed text-mid">
       This is a made-up company. At 13:06 its error rate went over the limit:{" "}
       <Link href="/app/traces/c9d4e71f3a2b8c56" className="text-ink underline underline-offset-2">
         open the failed run
@@ -166,7 +166,7 @@ async function LiveTopIssues() {
   const issues = (await listIssues(forWorkspace(session.workspaceId))).issues.slice(0, TOP_ISSUES);
   if (issues.length === 0) {
     return (
-      <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">
+      <div className="flex h-[170px] items-center justify-center tabular-nums text-[13px] text-faint">
         no errors in the last {WINDOW_HOURS}h
       </div>
     );
@@ -176,11 +176,11 @@ async function LiveTopIssues() {
       {issues.map((issue) => (
         <li key={issue.fingerprint} className="border-b border-line/50 last:border-0">
           <Link href={`/app/traces/${issue.exampleTraceId}`} className="group flex items-center gap-3 py-[7px]">
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-mid group-hover:text-ink" title={issue.title}>
+            <span className="min-w-0 flex-1 truncate tabular-nums text-[13px] text-mid group-hover:text-ink" title={issue.title}>
               {issue.title}
             </span>
             <LayerChip layer={issue.layer} />
-            <span className="w-14 text-right font-mono text-[12px] text-ink">{issue.count.toLocaleString("en-US")}</span>
+            <span className="w-14 text-right tabular-nums text-[13px] text-ink">{issue.count.toLocaleString("en-US")}</span>
           </Link>
         </li>
       ))}
@@ -193,11 +193,11 @@ function HorusWaits({ lead: { headline, detail, link } }: { lead: HomeLead }) {
   return (
     <div className="classic-only">
       <section aria-label="Horus" className="mb-4 flex items-center justify-between gap-x-6 gap-y-2.5 rounded-lg border border-line-strong bg-surface px-4 py-2.5 max-sm:flex-col max-sm:items-start">
-        <p className="min-w-0 text-[13px] leading-relaxed wrap-anywhere text-mid">
+        <p className="min-w-0 text-[14px] leading-relaxed wrap-anywhere text-mid">
           <span className="font-medium text-ink">{headline}</span> {detail}
         </p>
         {link && (
-          <Link href={link.href} className="shrink-0 rounded-md border border-line-strong px-3 py-1.5 text-[13px] text-ink hover:bg-raised">
+          <Link href={link.href} className="shrink-0 rounded-md border border-line-strong px-3 py-1.5 text-[14px] text-ink hover:bg-raised">
             {link.label}
           </Link>
         )}
@@ -265,7 +265,7 @@ export default async function OverviewPage() {
             row IS backed by ingested telemetry. The mode seam is the one this
             page already holds; `app/app/page.tsx` joins the honesty test's
             reach so the word cannot come back. */}
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-[11px] text-faint">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 tabular-nums text-[13px] text-faint">
           <span
             className="pulse-dot inline-block h-1.5 w-1.5 rounded-full"
             style={{ background: nothingYet ? "var(--color-warn)" : "var(--color-ok)" }}
@@ -296,12 +296,12 @@ export default async function OverviewPage() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="rounded-lg border border-line bg-surface px-3.5 py-3">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{s.label}</p>
+            <p className="text-[12px] first-letter:uppercase text-faint">{s.label}</p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-              <span className="font-mono text-[22px] font-medium text-ink">{s.value}</span>
-              {s.note && <span className="font-mono text-[11px] text-faint">{s.note}</span>}
+              <span className="tabular-nums text-[22px] font-medium text-ink">{s.value}</span>
+              {s.note && <span className="tabular-nums text-[13px] text-faint">{s.note}</span>}
               <span
-                className="font-mono text-[11px]"
+                className="tabular-nums text-[13px]"
                 style={{ color: s.good ? "var(--color-ok)" : "var(--color-warn)" }}
               >
                 {s.delta}
@@ -326,7 +326,7 @@ export default async function OverviewPage() {
         <Card title="token spend" href="/app/traces" className={infra ? "lg:col-span-2" : ""}>
           {points.length ? <TokensChart data={points} unfinished={unfinished} /> : <NoData />}
           {callsWithoutTokens > 0 && (
-            <p className="mt-2 font-mono text-[10px] text-faint">
+            <p className="mt-2 tabular-nums text-[12px] text-faint">
               {`${callsWithoutTokens.toLocaleString("en-US")} ${callsWithoutTokens === 1 ? "call" : "calls"} did not report all tokens`}
             </p>
           )}
@@ -335,7 +335,7 @@ export default async function OverviewPage() {
           <Card title={`top errors · ${WINDOW_HOURS}h`} href="/app/issues" hrefLabel="view issues" className={infra ? "order-first" : ""}>
             <Suspense
               fallback={
-                <div className="flex h-[170px] items-center justify-center font-mono text-[11px] text-faint">loading…</div>
+                <div className="flex h-[170px] items-center justify-center tabular-nums text-[13px] text-faint">loading…</div>
               }
             >
               <LiveTopIssues />
@@ -345,7 +345,7 @@ export default async function OverviewPage() {
         <Card title="top failing operations" href="/app/traces?status=error" hrefLabel="view errors" className="order-first">
           <table className="w-full border-collapse">
             <thead>
-              <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+              <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                 <th className="pb-1.5 font-medium">operation</th>
                 <th className="pb-1.5 font-medium">layer</th>
                 <th className="pb-1.5 text-right font-medium">errors · 6h</th>
@@ -358,7 +358,7 @@ export default async function OverviewPage() {
                   <td className="py-[7px]">
                     <Link
                       href={`/app/traces?q=${encodeURIComponent(f.name.split(" ").pop() ?? f.name)}&status=error`}
-                      className="font-mono text-[12px] text-mid hover:text-ink"
+                      className="tabular-nums text-[13px] text-mid hover:text-ink"
                     >
                       {f.name}
                     </Link>
@@ -366,9 +366,9 @@ export default async function OverviewPage() {
                   <td className="py-[7px]">
                     <LayerChip layer={f.layer as Layer} />
                   </td>
-                  <td className="py-[7px] text-right font-mono text-[12px] text-ink">{f.errors}</td>
+                  <td className="py-[7px] text-right tabular-nums text-[13px] text-ink">{f.errors}</td>
                   <td
-                    className="py-[7px] text-right font-mono text-[12px]"
+                    className="py-[7px] text-right tabular-nums text-[13px]"
                     style={{
                       color: parseFloat(f.rate) > 5 ? "var(--color-err)" : "var(--color-mid)",
                     }}

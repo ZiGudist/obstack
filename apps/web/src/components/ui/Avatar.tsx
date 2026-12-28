@@ -54,8 +54,8 @@ export function Avatar({
   return (
     <span
       aria-label={alt}
-      className={`flex shrink-0 items-center justify-center rounded-full bg-overlay font-mono text-mid ${className}`}
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.38)) }}
+      className={`flex shrink-0 items-center justify-center rounded-full bg-overlay tabular-nums text-mid ${className}`}
+      style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.38)) }}
     >
       {initials}
     </span>

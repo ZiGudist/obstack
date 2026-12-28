@@ -34,7 +34,7 @@ export const metadata: Metadata = { title: "Account — obstack" };
  */
 
 const POINTER =
-  "rounded-md border border-line bg-raised px-3 py-2.5 text-center text-[13px] font-medium text-ink hover:border-line-strong";
+  "rounded-md border border-line bg-raised px-3 py-2.5 text-center text-[14px] font-medium text-ink hover:border-line-strong";
 
 /**
  * UTC, and formatted here rather than in the component: a date formatted on
@@ -67,12 +67,12 @@ export default async function AccountPage({
     return (
       <div className="mx-auto max-w-3xl px-5 py-6">
         <h1 className="font-display text-[19px] font-semibold text-ink">Account</h1>
-        <p className="mt-2 max-w-prose text-[13px] leading-relaxed text-mid">
+        <p className="mt-2 max-w-prose text-[14px] leading-relaxed text-mid">
           This deployment is the obstack prototype: it shows fictional data and keeps no accounts,
           so there is no name, email address or password here to change, and no session to sign
           out.
         </p>
-        <p className="mt-2 max-w-prose text-[13px] leading-relaxed text-mid">
+        <p className="mt-2 max-w-prose text-[14px] leading-relaxed text-mid">
           Accounts are real {host ? `on ${host}` : "on an obstack you run yourself"}, where this
           page holds all four.
         </p>

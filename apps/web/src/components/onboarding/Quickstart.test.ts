@@ -168,6 +168,15 @@ test("the n8n tab has both ways of the card, with the key and the address in the
 
 // It is pasted into a shell, so it is read by one here: `curl` is a function that prints
 // what it was given.
+test("the first page of a new workspace leads to the n8n tab, and past the coding agent", () => {
+  const read = (file: string) => readFileSync(path.join(HERE, "../..", file), "utf8");
+  assert.ok(read("components/onboarding/NothingYet.tsx").includes('href: "/app/onboarding?with=n8n"'));
+  assert.ok(read("app/app/onboarding/page.tsx").includes('(await searchParams).with === "n8n"'));
+  const quickstart = read("components/onboarding/Quickstart.tsx");
+  assert.ok(quickstart.includes('useState(startsWithN8n ? "n8n" : "python")'));
+  assert.ok(/\{!startsWithN8n && \(\s*<section[^>]*>\s*<h2[^>]*>Let your coding agent do it/.test(quickstart));
+});
+
 test("the curl tab sends one valid trace and one log line in it, both with the key", () => {
   const code = tabCode("curl", DEFAULT_ENDPOINTS);
   const sent = execFileSync("sh", ["-c", `curl() { printf '%s\\0' "$@"; }\n${code}`], { encoding: "utf8" }).split("\0");

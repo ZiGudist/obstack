@@ -86,6 +86,7 @@ export const docsManifest: readonly DocsManifestEntry[] = [
   { slug: ["guides", "find-traces-by-user"], section: "Guides" },
   { slug: ["guides", "sessions"], section: "Guides" },
   { slug: ["guides", "n8n"], section: "Guides" },
+  { slug: ["guides", "cron-jobs"], section: "Guides" },
   { slug: ["guides", "monitor-kubernetes"], section: "Guides" },
   { slug: ["guides", "docker-logs"], section: "Guides" },
   { slug: ["guides", "linux-server"], section: "Guides" },

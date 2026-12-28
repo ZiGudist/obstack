@@ -5,11 +5,13 @@ import type { AgentPanel, AgentProposalInput, AgentStep } from "@/lib/agent-type
 import {
   ALERT_OPS,
   ALERT_WINDOWS,
+  JOB_INTERVALS,
   LOG_SEVERITIES,
   MAX_LOG_TEXT,
   ON_NO_DATA_ALERT,
   TRACE_SIGNALS,
   validateAlertCondition,
+  type AlertCondition,
   type AlertEventRow,
 } from "@/lib/alert-types";
 import { GROUP_KINDS, MAX_GROUP_BY } from "@/lib/alert-groups";
@@ -36,8 +38,10 @@ import { searchedRangeMs } from "@/server/look-back";
 import { LinearProblem, type Ticket } from "@/server/linear/types";
 import type { McpContext } from "@/server/mcp/context";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
+import { jobsSeen } from "@/server/queries/jobs";
 import type { LogSearchResult } from "@/server/queries/logs";
 import { appOrigin } from "@/server/sso/switch";
+import { unlessLate } from "@/server/telemetry-store";
 import type { ModelTool } from "./model";
 import { ticketDraft } from "./ticket-text";
 import type { Tickets } from "./tickets";
@@ -486,6 +490,14 @@ const proposeAlertRule = z.object({
         threshold: z.number().describe("a number of lines"),
       })
       .describe("how many log lines match; set at least one of service, minSeverity and text"),
+    z
+      .object({
+        source: z.literal("job"),
+        job: z.string().min(1).describe("the name of its runs, exactly as the traces list shows it: the name of the root span, and for n8n that of the workflow"),
+        service: z.string().nullable().describe("the service its runs come from; null when the name is enough"),
+        every: z.enum(JOB_INTERVALS).describe("the longest time between the ends of two runs that is still fine, so more than the schedule: 25h for a job of every day, 2h for one of every hour, 8d for one of every week"),
+      })
+      .describe("something that runs on a schedule and stopped: a cron job, a backup, an import, an n8n workflow. It fires when no run has ended for that long. A run that failed counts as a run"),
   ]),
   channelId: z.string().optional().describe("where it notifies; leave out unless you were told which channel to use"),
 });
@@ -517,6 +529,24 @@ async function runTicketProposal(input: unknown, { tickets }: AgentContext, back
 
 const WAITING = "Proposed. The engineer now sees it as a card and decides. Nothing has changed yet.";
 
+/** A rule on a job that has never run would wait for ever, and a card does not show that. The names that did run say so to the model. */
+async function withKnownJob(condition: AlertCondition, ctx: McpContext): Promise<{ condition: AlertCondition; problem?: string }> {
+  if (condition.source !== "job") return { condition };
+  const seen = await unlessLate(jobsSeen(ctx.ch));
+  const runs = seen?.jobs.filter((j) => j.name === condition.job && (condition.service === null || j.service === condition.service)) ?? [];
+  if (runs.length === 1) return { condition: { ...condition, service: runs[0].service || null } };
+  if (runs.length > 1) return { condition, problem: `More than one service has runs called "${condition.job}". Pass one of them: ${runs.map((j) => j.service || "null").join(", ")}` };
+  // Without the whole list nobody can say that the name is wrong.
+  if (!seen || seen.more) return { condition };
+  const names = seen.jobs.filter((j) => !j.request).slice(0, 40).map((j) => `"${j.name}"${j.service && ` of ${j.service}`}`);
+  return {
+    condition,
+    problem: `obstack has seen no run of "${condition.job}"${condition.service === null ? "" : ` of ${condition.service}`}, so the rule could not alert. ${
+      names.length > 0 ? `These have run: ${names.join(", ")}. Take one of them, or ask the engineer.` : "Nothing has reported a run yet."
+    } How a cron job reports its runs: [the guide](/docs/guides/cron-jobs)`,
+  };
+}
+
 async function runProposal(name: string, input: unknown, ctx: McpContext): Promise<ToolOutcome> {
   const refused = (text: string): ToolOutcome => ({ text, refused: true });
 
@@ -533,6 +563,8 @@ async function runProposal(name: string, input: unknown, ctx: McpContext): Promi
   if (!parsed.success) return refused(badInput(parsed.error));
   const condition = validateAlertCondition(parsed.data.condition);
   if (!condition.ok) return refused(condition.error);
+  const { condition: wantedCondition, problem } = await withKnownJob(condition.condition, ctx);
+  if (problem) return refused(problem);
   const channels = (await listNotificationChannels(ctx.workspaceId, ctx.query)).filter((channel) => channel.enabled);
   const wanted = parsed.data.channelId;
   const channel = wanted ? channels.find((c) => c.id === wanted) : channels.length === 1 ? channels[0] : undefined;
@@ -547,7 +579,7 @@ async function runProposal(name: string, input: unknown, ctx: McpContext): Promi
   return {
     text: WAITING,
     refused: false,
-    proposal: { kind: "alert_rule", channelName: channel.name, input: { name: ruleName, severity, condition: condition.condition, channelId: channel.id, runbook: null } },
+    proposal: { kind: "alert_rule", channelName: channel.name, input: { name: ruleName, severity, condition: wantedCondition, channelId: channel.id, runbook: null } },
   };
 }
 
@@ -590,7 +622,7 @@ export const AGENT_TOOLS: readonly ModelTool[] = [
   },
   {
     name: "propose_alert_rule",
-    description: "Suggest an alert rule over a trace signal, a metric or a count of log lines. For servers, containers or nodes make one metric rule with groupBy, and not one rule for each of them. The engineer sees a card and decides; this creates nothing by itself.",
+    description: "Suggest an alert rule over a trace signal, a metric, a count of log lines or a job that has to run on a schedule. For servers, containers or nodes make one metric rule with groupBy, and not one rule for each of them. The engineer sees a card and decides; this creates nothing by itself.",
     input_schema: schema(proposeAlertRule),
   },
   {

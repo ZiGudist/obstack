@@ -48,6 +48,7 @@ import {
   type LogLinesNow,
   type RuleStart,
 } from "./condition-draft";
+import { JobFields } from "./JobFields";
 
 /**
  * The client controls of the live alerts surface (the `DashboardEditor.tsx`
@@ -538,6 +539,9 @@ function RuleForm({
   const set = <K extends keyof ConditionDraft>(key: K, value: ConditionDraft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
+  // A rule on a job has no number and no window: it asks when the last run was.
+  const measured = draft.source !== "job";
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const input = {
@@ -614,10 +618,17 @@ function RuleForm({
             <option value="metric">metric</option>
             <option value="trace">trace</option>
             <option value="log">log lines</option>
+            <option value="job">scheduled job (cron, n8n)</option>
           </select>
         </label>
         {draft.source === "log" ? (
           <LogFields draft={draft} onChange={(part) => setDraft((d) => ({ ...d, ...part }))} />
+        ) : draft.source === "job" ? (
+          <JobFields
+            draft={draft}
+            onChange={(part) => setDraft((d) => ({ ...d, ...part }))}
+            onPick={(job) => setName((n) => (n.trim() === "" ? job : n))}
+          />
         ) : draft.source === "metric" ? (
           <>
             <MetricField
@@ -647,20 +658,22 @@ function RuleForm({
             </label>
           </>
         )}
-        {select(draft.window, (v) => set("window", v as ConditionDraft["window"]), ALERT_WINDOWS, "window")}
-        {draft.source !== "log" && select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "op")}
-        <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-          {draft.source === "log" ? "alert at more than" : "threshold"}
-          <input
-            className={FIELD}
-            value={draft.threshold}
-            onChange={(e) => set("threshold", e.target.value)}
-            placeholder={draft.source === "log" ? "5" : "8000"}
-            inputMode={draft.source === "log" ? "numeric" : "decimal"}
-            required
-          />
-        </label>
-        {draft.source === "log" ? (
+        {measured && select(draft.window, (v) => set("window", v as ConditionDraft["window"]), ALERT_WINDOWS, "window")}
+        {measured && draft.source !== "log" && select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "op")}
+        {measured && (
+          <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
+            {draft.source === "log" ? "alert at more than" : "threshold"}
+            <input
+              className={FIELD}
+              value={draft.threshold}
+              onChange={(e) => set("threshold", e.target.value)}
+              placeholder={draft.source === "log" ? "5" : "8000"}
+              inputMode={draft.source === "log" ? "numeric" : "decimal"}
+              required
+            />
+          </label>
+        )}
+        {!measured ? null : draft.source === "log" ? (
           <LogCount draft={draft} />
         ) : (
           <>
@@ -705,7 +718,7 @@ function RuleForm({
 
 /**
  * Two children for a row that wraps: the button beside the heading, and the open form in a line of its own.
- * When the address says what to watch (`?slo=`, or `?host=` and `?metric=`), the form starts open and filled
+ * When the address says what to watch (`?slo=`, `?host=` and `?metric=`, or `?job=`), the form starts open and filled
  * in for it. Once closed, the next one starts empty.
  */
 export function NewRuleButton({ channels, start }: { channels: NotificationChannelRow[]; start?: RuleStart }) {
@@ -713,7 +726,7 @@ export function NewRuleButton({ channels, start }: { channels: NotificationChann
   const [form, setForm] = useState<{ start?: RuleStart } | null>(start ? { start } : null);
   const close = () => {
     setForm(null);
-    forgetOpener(router, "slo", "host", "metric");
+    forgetOpener(router, "slo", "host", "metric", "job", "service");
   };
   return (
     <>

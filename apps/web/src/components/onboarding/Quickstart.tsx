@@ -55,6 +55,11 @@ export type QuickstartProps = (
 ) & {
   /** Where the agent's guide is: `appHref(INTEGRATE_PATH)`, which only the server can resolve. */
   guideUrl: string;
+  /**
+   * For a person who chose n8n on the first page (`NothingYet`): its tab is open, and the
+   * part for a coding agent is left out, because there is no code to change.
+   */
+  startsWithN8n?: boolean;
 };
 
 export function Quickstart(props: QuickstartProps) {
@@ -70,7 +75,8 @@ export function Quickstart(props: QuickstartProps) {
     grpc: OTLP_GRPC_ENDPOINT,
   };
 
-  const [tab, setTab] = useState("python");
+  const { startsWithN8n = false } = props;
+  const [tab, setTab] = useState(startsWithN8n ? "n8n" : "python");
 
   /**
    * The issued token, D201: client state and nothing else. It is never written
@@ -123,11 +129,13 @@ export function Quickstart(props: QuickstartProps) {
   return (
     <div className="mx-auto max-w-2xl px-5 py-8">
       <h1 className="font-display text-[22px] font-semibold text-ink">
-        Get your first trace
+        {startsWithN8n ? "Connect n8n" : "Get your first trace"}
       </h1>
       <p className="mt-1 text-[13.5px] text-mid">
         {live
-          ? "Issue a key, connect your app, and your first trace shows up at the end of this page."
+          ? startsWithN8n
+            ? "Issue a key, enter it in n8n, and your first run shows up at the end of this page."
+            : "Issue a key, connect your app, and your first trace shows up at the end of this page."
           : `The snippets carry the ${API_KEY_PLACEHOLDER} slot — a real deployment issues the key on this page.`}
       </p>
       {/* The demo only: the tour follows its incident, and a workspace of one's own has none. */}
@@ -180,23 +188,27 @@ export function Quickstart(props: QuickstartProps) {
         </section>
       )}
 
-      <section className="mt-3 rounded-lg border border-line bg-surface p-4">
-        <h2 className="text-[14px] font-semibold text-ink">Let your coding agent do it</h2>
-        <p className="mt-1 text-[12.5px] leading-relaxed text-mid">
-          Paste this into Claude Code, Codex, Cursor or another agent, inside your project. It shows you a plan
-          first and asks you to put the key in your env file yourself.{" "}
-          <Link href="/app/docs/coding-agents" className="underline decoration-line underline-offset-2 hover:text-ink">
-            Read what it does
-          </Link>
-        </p>
-        <AgentPrompt
-          guideUrl={props.guideUrl}
-          preClassName="mt-3 whitespace-pre-wrap rounded-md border border-line bg-raised p-3 font-mono text-[12px] leading-relaxed text-mid [overflow-wrap:anywhere]"
-          buttonClassName="mt-2.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink hover:border-line-strong"
-        />
-      </section>
+      {!startsWithN8n && (
+        <section className="mt-3 rounded-lg border border-line bg-surface p-4">
+          <h2 className="text-[14px] font-semibold text-ink">Let your coding agent do it</h2>
+          <p className="mt-1 text-[12.5px] leading-relaxed text-mid">
+            Paste this into Claude Code, Codex, Cursor or another agent, inside your project. It shows you a plan
+            first and asks you to put the key in your env file yourself.{" "}
+            <Link href="/app/docs/coding-agents" className="underline decoration-line underline-offset-2 hover:text-ink">
+              Read what it does
+            </Link>
+          </p>
+          <AgentPrompt
+            guideUrl={props.guideUrl}
+            preClassName="mt-3 whitespace-pre-wrap rounded-md border border-line bg-raised p-3 font-mono text-[12px] leading-relaxed text-mid [overflow-wrap:anywhere]"
+            buttonClassName="mt-2.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink hover:border-line-strong"
+          />
+        </section>
+      )}
 
-      <h2 className="mt-6 text-[14px] font-semibold text-ink">Or set it up by hand</h2>
+      <h2 className="mt-6 text-[14px] font-semibold text-ink">
+        {startsWithN8n ? "Turn it on in n8n" : "Or set it up by hand"}
+      </h2>
 
       {/* tabs: in two rows on a phone, so that none of them is out of sight */}
       <div className="mt-2 flex flex-wrap gap-x-1 border-b border-line">

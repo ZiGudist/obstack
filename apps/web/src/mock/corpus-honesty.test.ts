@@ -276,9 +276,23 @@ test("every sample alert rule is one the evaluator accepts, and every event is o
     const fired = /: [\d.]+(\D*) > ([\d.]+)\1$/.exec(event.title);
     if (fired) {
       const rule = alertRules.find((r) => r.id === event.ruleId);
-      assert.equal(Number(fired[2]), rule?.condition.threshold, `"${event.title}" fired on a threshold its rule does not have`);
-      assert.equal(event.severity, rule?.severity, `"${event.title}" is not as loud as its rule`);
+      assert.ok(rule && rule.condition.source !== "job", `"${event.title}" fired on a number, and its rule has none`);
+      assert.equal(Number(fired[2]), rule.condition.threshold, `"${event.title}" fired on a threshold its rule does not have`);
+      assert.equal(event.severity, rule.severity, `"${event.title}" is not as loud as its rule`);
     }
+  }
+});
+
+test("a sample rule on a job watches one that the demo has, and its last run is there", () => {
+  const rules = alertRules.flatMap((rule) => (rule.condition.source === "job" ? [{ ...rule, condition: rule.condition }] : []));
+  assert.ok(rules.length > 0);
+  for (const { name, condition, lastRunAt, state } of rules) {
+    const ends = allTraces
+      .filter((t) => t.rootName === condition.job && (condition.service === null || t.service === condition.service))
+      .map((t) => Date.parse(t.startedAt) + t.durationMs);
+    assert.ok(ends.length > 0, `${name} watches a job that never ran in the demo`);
+    assert.equal(Date.parse(lastRunAt ?? ""), Math.max(...ends), name);
+    assert.equal(state, "ok", `${name} is not overdue`);
   }
 });
 

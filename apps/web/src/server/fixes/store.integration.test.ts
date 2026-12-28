@@ -355,13 +355,16 @@ test("what a command printed goes on the date of the evidence, and the rest of t
   withPlaces(async (a) => {
     const [old, recent] = [await opened(a, problem({ service: "old" })), await opened(a, problem({ service: "recent" }))];
     const print = (id: string) => store.addSteps(a.workspaceId, id, [{ by: "agent", kind: "command", text: "npm test", detail: "a line of the log" }], queryRows);
-    const shown = async (id: string) => (await load(a, id)).steps.slice(1).map(({ text, detail }) => [text, detail]);
-    const stored = async (id: string) => (await queryRows<{ detail: string }>(`SELECT detail FROM fix_steps WHERE request_id = $1 AND kind = 'command' ORDER BY id`, [id])).map(({ detail }) => detail);
+    const shown = async (id: string, query = queryRows) => (await store.loadRequest(a.workspaceId, id, query))!.steps.slice(1).map(({ text, detail }) => [text, detail]);
+    const stored = async (id: string, query = queryRows) => (await query<{ detail: string }>(`SELECT detail FROM fix_steps WHERE request_id = $1 AND kind = 'command' ORDER BY id`, [id])).map(({ detail }) => detail);
     await print(old);
     await print(recent);
     assert.deepEqual(await shown(old), [["npm test", "a line of the log"]]);
-    await queryRows(`UPDATE fix_requests SET evidence_expires_at = now() - interval '1 second' WHERE id = $1`, [old]);
-    assert.deepEqual([await shown(old), await stored(old)], [[["npm test", ""]], ["a line of the log"]], "from the page at once");
+    // In one transaction, because a test that runs beside this one may empty all old evidence.
+    await withTransaction(async (query) => {
+      await query(`UPDATE fix_requests SET evidence_expires_at = now() - interval '1 second' WHERE id = $1`, [old]);
+      assert.deepEqual([await shown(old, query), await stored(old, query)], [[["npm test", ""]], ["a line of the log"]], "from the page at once");
+    });
     await store.emptyOldEvidence(queryRows);
     assert.deepEqual(await stored(old), [""]);
     // An agent that was still at work when the date came.

@@ -568,5 +568,110 @@
     "name": "invalid/groupBy on a log condition",
     "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "groupBy": ["service.name"] },
     "valid": false
+  },
+  {
+    "name": "valid/job every 25h, one service",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h" },
+    "valid": true
+  },
+  {
+    "name": "valid/job every 15m, any service",
+    "condition": { "source": "job", "job": "import", "service": null, "every": "15m" },
+    "valid": true
+  },
+  {
+    "name": "valid/job every 8d, a name with spaces around it is that name",
+    "condition": { "source": "job", "job": " Weekly report ", "service": "n8n", "every": "8d" },
+    "valid": true
+  },
+  {
+    "name": "invalid/job without a name",
+    "condition": { "source": "job", "service": "cron", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with a blank name",
+    "condition": { "source": "job", "job": "  ", "service": "cron", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job name is not a string",
+    "condition": { "source": "job", "job": 7, "service": "cron", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job name with a NUL",
+    "condition": { "source": "job", "job": "a\u0000b", "service": "cron", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job service is absent",
+    "condition": { "source": "job", "job": "Nightly backup", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job service is empty",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job service with a NUL",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "a\u0000b", "every": "25h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job every is absent",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job every is null",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": null },
+    "valid": false
+  },
+  {
+    "name": "invalid/job every is not one of the intervals",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "24h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with a window",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "window": "1h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with an op",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "op": ">" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with a threshold",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "threshold": 0 },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with onNoData",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "onNoData": "alert" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with groupBy",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "groupBy": ["service.name"] },
+    "valid": false
+  },
+  {
+    "name": "invalid/job with filters",
+    "condition": { "source": "job", "job": "Nightly backup", "service": "cron", "every": "25h", "filters": {} },
+    "valid": false
+  },
+  {
+    "name": "invalid/every on a trace condition",
+    "condition": { "source": "trace", "signal": "p95_ms", "service": null, "window": "5m", "op": ">", "threshold": 100, "every": "1h" },
+    "valid": false
+  },
+  {
+    "name": "invalid/job on a log condition",
+    "condition": { "source": "log", "service": "nginx", "minSeverity": null, "text": null, "window": "5m", "op": ">", "threshold": 5, "job": "import" },
+    "valid": false
   }
 ]

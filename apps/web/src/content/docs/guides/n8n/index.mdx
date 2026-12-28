@@ -59,7 +59,7 @@ Three things to know:
 
 - **The address has no path.** n8n adds `/v1/traces` to it.
 - **n8n ignores the usual OpenTelemetry variables**, those that start with `OTEL_`. Use its own
-  names, as above. If you have more than one n8n, give each a name with `N8N_OTEL_EXPORTER_SERVICE_NAME`.
+  names, as above. If you have more than one n8n, [give each a name](#several-n8n-or-one-for-each-client).
 - **Runs you start in the editor are not sent**, only those of a published workflow. To send
   both, set `N8N_OTEL_TRACES_PRODUCTION_ONLY` to `false`.
 
@@ -119,6 +119,56 @@ An alert in obstack does not depend on how the run ended. In **Alerts**:
 
 obstack checks about once a minute. The alert fires when n8n reports any step as failed, also a
 tool of an agent whose run is a success.
+
+## When a scheduled workflow stops
+
+A workflow with a Schedule Trigger can stop without an error: somebody deactivated it, n8n is down,
+or an update went wrong. There is no run, so there is nothing that could fail. A rule can say how
+often a run has to be there:
+
+1. Let the workflow run once by its schedule, so that obstack knows it.
+2. In **Alerts**, choose **New rule**, then `scheduled job (cron, n8n)`, and pick the workflow by its
+   name.
+3. Choose how often it has to run, with time to spare: 2 hours for one of every hour, 25 hours for one of
+   every day, 8 days for one of every week.
+
+Or open one of its runs in **Traces** and choose **Alert me when this stops running**.
+
+- **If you have more than one n8n**, [give each a name](#several-n8n-or-one-for-each-client). Then
+  two workflows called "Sync" are two jobs.
+- **A run that failed counts as a run.** The alert above tells you about errors.
+- **A workflow that you rename is another job.** Change the rule too.
+- **Not with `N8N_OTEL_TRACES_SAMPLE_RATE` below 1.** The runs that n8n leaves out would look like
+  missing ones.
+
+The guide to [cron jobs](/docs/guides/cron-jobs) has what such a rule cannot know.
+
+## Several n8n, or one for each client
+
+All of them can send to one workspace. Give each a name of its own, or they all arrive as
+`n8n`. In n8n itself that is the field **Service name**. As a variable:
+
+```yaml
+      - N8N_OTEL_EXPORTER_SERVICE_NAME=n8n-client-a
+```
+
+We ran two n8n with the same workflows and a name each, and broke the database of one:
+
+- **Services** has a row for each n8n, with its errors, its response times and what its model
+  calls cost. Only one of the two was red.
+- **Traces** says under every run which n8n it came from. Enter the name as the service, and you
+  see only the runs of that one.
+- **Costs** adds up the model calls of each n8n, under **cost by service**.
+- **Issues** keeps them apart: the same error in two n8n is two issues.
+- **Alerts** take the name as the service. Make one rule for each n8n, so that the message says
+  whose it is.
+
+**One n8n for several clients** has only one name. Then filter Traces by the attribute
+`n8n.workflow.name`. If you gave each client a team project in n8n, `n8n.project.name` holds its
+name, says [n8n's list](https://docs.n8n.io/deploy/host-n8n/keep-n8n-running/trace-executions-with-opentelemetry/span-reference).
+We have not tried that. For a personal project, n8n leaves the name out.
+
+Everyone you invite to a workspace sees everything in it, so also the runs of every client.
 
 ## Queue mode
 
@@ -189,6 +239,7 @@ run in ten, and `N8N_OTEL_TRACES_INCLUDE_NODE_SPANS` set to `false` leaves the n
 
 ## Next
 
+- [Know when a cron job didn't run](/docs/guides/cron-jobs)
 - [Find out why an agent run failed](/docs/guides/failed-agent-run)
 - [Track LLM cost per request](/docs/guides/llm-cost-per-request)
 - [Read the logs of your containers](/docs/guides/docker-logs)

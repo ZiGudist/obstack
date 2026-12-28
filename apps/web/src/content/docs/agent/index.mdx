@@ -71,7 +71,8 @@ that people can still ask. You can switch this off on the agent's page.
 
 ## What it can and cannot do
 
-It can suggest an incident, an alert rule or a ticket in Linear. You see a card, and
+It can suggest an incident, an alert rule or a ticket in Linear. Ask it, for example, to tell
+you when the nightly backup [didn't run](/docs/guides/cron-jobs). You see a card, and
 nothing is created until a person presses the button on it.
 
 It cannot restart a service, roll back a deploy or edit code, and it has not seen
@@ -132,6 +133,10 @@ counted from its last question.
 
 ## Connecting a model on a self-hosted deployment
 
+**On the hosted obstack no model is connected for customers yet.** Your own Claude, Cursor or
+another coding agent can read your workspace there, through [the MCP server](/docs/mcp). The rest
+of this part is for an obstack that you run yourself.
+
 The agent uses the key and endpoint that Explain uses. If you installed obstack with
 [install.sh](/docs/self-hosting/install#settings), put your `ANTHROPIC_API_KEY` in
 `.env` and run `./install.sh` again. On a deployment of your own making, set
@@ -142,4 +147,3 @@ endpoint of your own is set up as on [the Explain page](/docs/explain#configurin
 To connect the model for some workspaces only, put their ids in `OBSTACK_AI_WORKSPACES`, as on [the Explain page](/docs/explain#a-model-for-some-workspaces-only).
 
 In a workspace with no model connected, the agent's page says so and answers nothing.
-On the hosted obstack no model is connected for customers yet.

@@ -49,6 +49,7 @@ export function TraceExplorer({
   session,
   openAt,
   compare,
+  whenItStops,
   explain,
 }: {
   trace: Trace;
@@ -59,6 +60,8 @@ export function TraceExplorer({
   /** the id of the span to show first, as the address asks for it */
   openAt: string | null;
   compare: { href: string } | null;
+  /** where to make an alert on this name when it stops running; null where that makes no sense */
+  whenItStops: string | null;
   explain: { live: boolean; used: number; quota: number | null };
 }) {
   const firstError = useMemo(
@@ -213,6 +216,15 @@ export function TraceExplorer({
               )
             }
           />
+        )}
+        {whenItStops && (
+          <Link
+            href={whenItStops}
+            prefetch={false}
+            className="text-[12px] text-faint underline decoration-line underline-offset-2 hover:text-ink hover:decoration-line-strong"
+          >
+            Alert me when this stops running
+          </Link>
         )}
       </div>
 

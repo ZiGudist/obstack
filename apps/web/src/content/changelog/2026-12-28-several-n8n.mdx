@@ -1,0 +1,7 @@
+export const frontmatter = {
+  date: "2026-12-28",
+  kind: "improved",
+  title: "Traces says which service a run came from",
+};
+
+Every run in **Traces** has the name of its service under it now. That helps most when the same thing runs in several places, such as one n8n for each client. The [n8n guide](/docs/guides/n8n#several-n8n-or-one-for-each-client) shows how to give each one a name, and what you then see for each: its errors, its response times, its model costs and its alerts.

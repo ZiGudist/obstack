@@ -1,7 +1,7 @@
 # The paid part of the web app
 
 Everything in this folder is under the [obstack Commercial Licence](../../../../ee/LICENSE),
-not the AGPL. You can read it and change it for development and testing. Using it in
+not the MIT licence. You can read it and change it for development and testing. Using it in
 production needs a paid subscription or a written agreement.
 
 There are two parts, each in its own folder and off until you turn it on: `fixes/` for Horus, and

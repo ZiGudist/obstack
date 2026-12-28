@@ -433,7 +433,7 @@ Before we merge a contribution, its author has to agree to [CLA.md](CLA.md). Tha
 text is a draft until a lawyer has checked it, so for now we merge nothing from
 outside. Here is why we need it, plainly.
 
-obstack is open core. Most of it is open source under the AGPL, and the owner,
+obstack is open core. Most of it is open source under the MIT licence, and the owner,
 Ziad, also sells a commercial version, which is meant to pay for the work. Your
 contribution belongs to you, so without your permission he couldn't include it in
 the version he sells. The agreement gives that permission.
@@ -442,7 +442,7 @@ What it means for you:
 
 - **You keep the copyright** in your work, and you can use it anywhere else.
 - **Your contribution is published** under the open-source licence of the folder
-  you put it in: the AGPL for the core, Apache-2.0 for the SDKs and sample apps.
+  you put it in: MIT for the core, Apache-2.0 for the SDKs and sample apps.
 - **The owner may also sell it** under other terms, as part of obstack. You aren't
   paid for that.
 

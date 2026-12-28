@@ -20,7 +20,7 @@ alone, or a hosted plan that is free.
 
 | | SigNoz | obstack |
 |---|---|---|
-| Licence | [MIT](https://github.com/SigNoz/signoz/blob/main/LICENSE), except its enterprise folders, which need [a paid licence](https://github.com/SigNoz/signoz/blob/main/ee/LICENSE) in production | AGPL-3.0 for the core, Apache-2.0 for the SDKs. The `ee` folders need [a paid licence](https://github.com/ZiGudist/obstack/blob/master/LICENSING.md) in production here too |
+| Licence | [MIT](https://github.com/SigNoz/signoz/blob/main/LICENSE), except its enterprise folders, which need [a paid licence](https://github.com/SigNoz/signoz/blob/main/ee/LICENSE) in production | MIT for the core, Apache-2.0 for the SDKs. The `ee` folders need [a paid licence](https://github.com/ZiGudist/obstack/blob/master/LICENSING.md) in production here too |
 | What you run | [SigNoz, a collector, ClickHouse, ClickHouse Keeper and Postgres](https://signoz.io/docs/install/docker/), with at least 4 GB of memory. ClickHouse [is always needed](https://signoz.io/docs/manage/administrator-guide/configuration/relational-database/) | web, ingest, Postgres, and [ClickHouse unless you leave it out](/docs/guides/opentelemetry-postgres), with [at least 3 GB](/docs/self-hosting/install) |
 | OpenTelemetry | traces, logs and metrics, [over HTTP and gRPC](https://signoz.io/docs/ingestion/self-hosted/overview/) | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
 | Asking questions | a query builder, [PromQL](https://signoz.io/docs/userguide/write-a-prom-query-with-new-format/) for metrics, and [ClickHouse SQL](https://signoz.io/docs/userguide/writing-clickhouse-traces-query/) | filters and text search. No query language |
@@ -63,8 +63,7 @@ The two hosted plans count different things:
 - alerts must reach email, PagerDuty or Microsoft Teams;
 - you need single sign-on with SAML, [roles that you define](https://signoz.io/docs/manage/administrator-guide/iam/roles/),
   [SOC 2](https://signoz.io/pricing/) or an [audit log](https://signoz.io/docs/audit-logs/overview/),
-  which is in its cloud and its Enterprise edition. obstack has none of these;
-- you want an MIT licence, which asks less of you than AGPL does.
+  which is in its cloud and its Enterprise edition. obstack has none of these.
 
 It is also far more mature. SigNoz has had
 [releases since May 2021](https://github.com/SigNoz/signoz/releases/tag/0.2.0), and obstack

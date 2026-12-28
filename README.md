@@ -234,12 +234,12 @@ to set up, test and propose a change. Everyone who takes part follows the
 
 obstack is open core:
 
-- The core is under the [GNU AGPL, version 3](LICENSE). Self-hosting is free,
-  for companies too.
+- The core is under the [MIT licence](LICENSE). Self-hosting is free, for
+  companies too.
 - The SDKs and the sample apps are under Apache-2.0, so you can use them in a
   closed app.
 - Any folder named `ee` is under a commercial licence. Today that is
   [`apps/web/src/ee`](apps/web/src/ee): the GitHub connection and the agent behind
-  Horus. The rest of the product works without it.
+  Horus, and company sign-in. The rest of the product works without it.
 
 [LICENSING.md](LICENSING.md) has the details.

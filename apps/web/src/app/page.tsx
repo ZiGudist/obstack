@@ -220,7 +220,7 @@ export default function Landing() {
               <a href={GITHUB_URL} target="_blank" rel="noopener">
                 on GitHub
               </a>
-              , under AGPL-3.0.
+              , under the MIT licence.
             </p>
           </div>
         </section>

@@ -1,4 +1,4 @@
-// Under the obstack Commercial Licence, not the AGPL: see ee/LICENSE at the root of the repository.
+// Under the obstack Commercial Licence, not the MIT licence: see ee/LICENSE at the root of the repository.
 import "server-only";
 import { evidenceText } from "@/lib/fix-text";
 import { maskSecrets } from "@/server/fixes/mask";

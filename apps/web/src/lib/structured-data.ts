@@ -17,7 +17,7 @@ export type JsonLd = { "@context": "https://schema.org"; "@graph": Record<string
 
 const graph = (...nodes: Record<string, unknown>[]): JsonLd => ({ "@context": "https://schema.org", "@graph": nodes });
 
-const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
+const LICENSE_URL = "https://opensource.org/license/mit";
 
 /** The home page: who publishes this, the product, and its source. */
 export function homeStructuredData(description: string): JsonLd | null {

@@ -88,7 +88,7 @@ COPY --from=build /repo/apps/web/.next/standalone ./
 # same monorepo-relative paths.
 COPY --from=build /repo/apps/web/public apps/web/public
 COPY --from=build /repo/apps/web/.next/static apps/web/.next/static
-# The AGPL text and LICENSING.md, which holds the GSAP permission. The notices
+# The MIT licence and LICENSING.md, which says what it does not cover. The notices
 # of the packages in this image are in public/third-party-notices.txt, written
 # by the build.
 COPY LICENSE LICENSING.md /licences/
@@ -99,7 +99,7 @@ COPY LICENSE LICENSING.md /licences/
 # outside a running container.
 ARG OBSTACK_DATA_MODE
 LABEL io.obstack.data-mode=${OBSTACK_DATA_MODE}
-LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+LABEL org.opencontainers.image.licenses="MIT"
 RUN test -n "$OBSTACK_DATA_MODE" \
     && printf '%s' "$OBSTACK_DATA_MODE" > apps/web/.obstack-mode-stamp
 

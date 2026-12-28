@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { SetupOffer } from "@/components/marketing/SetupOffer";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { appHref } from "@/lib/app-href";
 import { CONTACT_EMAIL } from "@/lib/community";
@@ -203,6 +204,7 @@ export default function PricingPage() {
         <p className="mt-4 max-w-[70ch] text-[13.5px] leading-relaxed text-mid">
           A yearly plan renews each year. Cancel any time and it stays until the end of the year you paid for.
         </p>
+        <SetupOffer className="mt-3 max-w-[70ch] text-[13.5px] leading-relaxed text-mid" link={LINK} />
 
         <section id="company" className="mt-8 scroll-mt-24 rounded-lg border border-line bg-surface p-5 text-[14px] leading-relaxed text-mid">
           <div className="grid gap-x-10 gap-y-5 sm:grid-cols-2">

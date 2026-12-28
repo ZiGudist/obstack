@@ -9,6 +9,7 @@ import { DescentWorld } from "@/components/marketing/DescentWorld";
 import { HeroTrace } from "@/components/marketing/HeroTrace";
 import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
 import { ScreensShowcase } from "@/components/marketing/ScreensShowcase";
+import { SetupOffer } from "@/components/marketing/SetupOffer";
 import { connectors } from "@/components/connections/connectors";
 import { AgentPrompt } from "@/components/onboarding/AgentPrompt";
 import { StructuredData } from "@/components/shell/StructuredData";
@@ -425,6 +426,7 @@ export default function Landing() {
                 <p>Requests, agent decisions, prompts and the infrastructure underneath, joined and searchable.</p>
               </li>
             </ol>
+            <SetupOffer className="setup-offer" link="" />
             <ScreensShowcase />
           </section>
 

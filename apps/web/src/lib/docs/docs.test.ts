@@ -246,6 +246,7 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "lib/mcp-types.ts": "the MCP contract the docs, the server and the live page share (S8.1 D647) — `lib/mcp-types.test.ts` guards it",
   "components/marketing/CommunityLinks.tsx": "GitHub and Discord, on every public page's header and footer — `CommunityLinks.test.tsx` guards it",
   "components/marketing/FooterLinks.tsx": "the price and the contact page, in every public page's footer — `CommunityLinks.test.tsx` guards it",
+  "components/marketing/SetupOffer.tsx": "the offer to write the set-up lines, on the front page and the prices too — `SetupOffer.test.tsx` guards it",
   "lib/community.ts": "the addresses those links and the contact page open",
   "lib/legal.ts": "whether that footer links to the terms and the privacy page — `app/legal.test.ts` guards it",
   "components/shell/LookSwitch.tsx": "the choice of look, in every public page's header and the app's top bar",

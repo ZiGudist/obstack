@@ -1,4 +1,4 @@
-// Under the obstack Commercial Licence, not the AGPL: see ee/LICENSE at the root of the repository.
+// Under the obstack Commercial Licence, not the MIT licence: see ee/LICENSE at the root of the repository.
 import "server-only";
 import { NotPublic, publicUrl, readPublicJson, requirePublic, type PublicOptions } from "@/server/public-request";
 import type { ProviderConfig } from "./config";

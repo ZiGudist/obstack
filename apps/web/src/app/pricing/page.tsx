@@ -197,7 +197,7 @@ export default function PricingPage() {
               Install it
             </Link>
             <p className={NOTE}>
-              Open source, under the AGPL-3.0. With Docker on one machine, or in Kubernetes.
+              Open source, under the MIT licence. With Docker on one machine, or in Kubernetes.
             </p>
           </Plan>
         </div>
@@ -215,8 +215,8 @@ export default function PricingPage() {
                 month
               </p>
               <p className="mt-3">
-                For companies that need more than Scale, or a licence other than the AGPL. Tell us what you send, and we
-                agree the limits and the price with you in writing. How{" "}
+                For companies that need more than Scale. Tell us what you send, and we agree the limits and the
+                price with you in writing. How{" "}
                 <Link href="/docs/single-sign-on" className={LINK}>
                   single sign-on
                 </Link>{" "}

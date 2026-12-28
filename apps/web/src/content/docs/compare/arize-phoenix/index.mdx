@@ -19,7 +19,7 @@ its services, logs and pods in the same trace.
 
 | | Phoenix | obstack |
 |---|---|---|
-| Licence | [Elastic License 2.0](https://arize.com/docs/phoenix/self-hosting/license): you can use and change it, but [not offer it to others as a hosted service](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Licence | [Elastic License 2.0](https://arize.com/docs/phoenix/self-hosting/license): you can use and change it, but [not offer it to others as a hosted service](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) | MIT for the core, Apache-2.0 for the SDKs |
 | Self-hosting | [free, with every feature](https://arize.com/docs/phoenix/self-hosting) | [free, with no usage limit](/docs/self-hosting/install) |
 | What you run | [one server, with SQLite or PostgreSQL](https://arize.com/docs/phoenix/self-hosting/architecture) | web, ingest, Postgres, and [ClickHouse unless you leave it out](/docs/guides/opentelemetry-postgres) |
 | OpenTelemetry | [traces, over HTTP and gRPC](https://arize.com/docs/phoenix/tracing/concepts-tracing/how-tracing-works) | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
@@ -45,7 +45,7 @@ is the more established project, because obstack became public in December 2026.
 - a run crosses your own services, and the cause can be a log line or a pod that ran out
   of memory;
 - you want metrics, alerts, service levels and incidents over the same data;
-- you want a licence that is approved as open source. AGPL-3.0 is, and the Elastic
+- you want a licence that is approved as open source. MIT is, and the Elastic
   License 2.0 is not on the
   [Open Source Initiative's list](https://opensource.org/licenses).
 

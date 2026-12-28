@@ -47,7 +47,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "- It stores prompts, completions, tokens and cost on the same trace as the request, the agent's steps, the pod it " +
       "ran on and that request's container logs.",
     "- It serves a read-only MCP endpoint, so a coding agent can read the traces.",
-    "- The core is AGPL-3.0 and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
+    "- The core is MIT and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
     ...(host ? [`- There is a hosted version at ${host}, with a free plan.`] : []),
     `- The SDKs install from a release on GitHub, not by name from PyPI or npm. Python: \`${SDK_INSTALL.python}\`. ` +
       `Node.js: \`${SDK_INSTALL.typescript}\`. The package called obstack on PyPI is somebody else's.`,
@@ -63,7 +63,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "",
     link({
       title: "Pricing",
-      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. Paid for a whole year it is $${yearlyPrice(HOSTED_PLANS.pro.priceUsd).toLocaleString("en-US")} and $${yearlyPrice(HOSTED_PLANS.scale.priceUsd).toLocaleString("en-US")}. A company that needs more than Scale, or a licence other than the AGPL, agrees it with us, from $${COMPANY_FROM_USD} a month. What each includes, and what happens at a limit.`,
+      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. Paid for a whole year it is $${yearlyPrice(HOSTED_PLANS.pro.priceUsd).toLocaleString("en-US")} and $${yearlyPrice(HOSTED_PLANS.scale.priceUsd).toLocaleString("en-US")}. A company that needs more than Scale agrees it with us, from $${COMPANY_FROM_USD} a month. What each includes, and what happens at a limit.`,
       path: "/pricing",
     }),
     link({

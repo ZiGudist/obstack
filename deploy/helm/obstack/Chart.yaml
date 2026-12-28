@@ -82,4 +82,4 @@ type: application
 version: 0.13.0
 appVersion: "0.1.0"
 annotations:
-  artifacthub.io/license: AGPL-3.0-only
+  artifacthub.io/license: MIT

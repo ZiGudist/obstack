@@ -20,7 +20,7 @@ the pods in one trace. Both are open source, and you can run both yourself.
 
 | | Helicone | obstack |
 |---|---|---|
-| Licence | [Apache-2.0](https://github.com/Helicone/helicone/blob/main/LICENSE) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Licence | [Apache-2.0](https://github.com/Helicone/helicone/blob/main/LICENSE) | MIT for the core, Apache-2.0 for the SDKs |
 | How it sees a call | your app calls [its gateway](https://docs.helicone.ai/gateway/overview) instead of the provider. There is also [a logger](https://docs.helicone.ai/getting-started/integration-method/openllmetry) that stays out of the way of the call | your app sends OpenTelemetry, and calls the provider directly |
 | Cache, rate limits, fallbacks | [yes](https://docs.helicone.ai/features/advanced-usage/caching), [yes](https://docs.helicone.ai/features/advanced-usage/custom-rate-limits) and [yes](https://docs.helicone.ai/gateway/provider-routing), in the gateway | no |
 | What it groups | model calls, and [tool calls and other steps that you log](https://docs.helicone.ai/integrations/tools/logger-sdk), in [a session](https://docs.helicone.ai/features/sessions) | the request, agent steps, tools, model calls, web calls and database queries, in one trace, and the traces of a conversation in [a session](/docs/guides/sessions) |
@@ -46,8 +46,7 @@ yours sends before you compare the prices.
   or redirect a call;
 - you want [one address for many models](https://docs.helicone.ai/gateway/overview);
 - you want to begin with a new address in your client, and no tracing in your app;
-- people change the prompts [without a new release](https://docs.helicone.ai/features/advanced-usage/prompts/overview);
-- you want an Apache-2.0 licence, which asks less of you than AGPL does.
+- people change the prompts [without a new release](https://docs.helicone.ai/features/advanced-usage/prompts/overview).
 
 On 27 December 2026 its [sign-up page](https://us.helicone.ai/signup) said that sign-ups are
 disabled. If you have no account yet, you can still

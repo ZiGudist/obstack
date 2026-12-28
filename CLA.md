@@ -18,7 +18,7 @@ Your contribution goes to everyone under the licence of the place you put it:
 
 | Where | Licence |
 | --- | --- |
-| The core | AGPL-3.0-only, with the [additional permission for GSAP](LICENSING.md#additional-permission-for-gsap) |
+| The core | [MIT](LICENSE) |
 | `packages/obstack-js`, `packages/obstack-py`, `deploy/cloudwatch-forwarder` and `demo/` | Apache-2.0 |
 | Any directory named `ee` | The [obstack Commercial Licence](ee/LICENSE) |
 
@@ -37,7 +37,7 @@ If you hold a patent that your contribution would infringe, alone or combined
 with obstack, you give the owner and everyone who receives obstack a free
 licence to that patent, for using and distributing obstack.
 
-This doesn't undo section 1. A version already published under the AGPL or
+This doesn't undo section 1. A version already published under the MIT licence or
 Apache-2.0 stays available under that licence.
 
 ## 3. What you confirm

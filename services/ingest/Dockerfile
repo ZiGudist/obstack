@@ -13,7 +13,7 @@ COPY --from=build /out/ingest /ingest
 # Copies of the repository's own two files: the build context stops at this
 # module. licences/licences_test.go fails when they differ from the originals.
 COPY licences/LICENSE licences/LICENSING.md /licences/
-LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+LABEL org.opencontainers.image.licenses="MIT"
 USER nonroot:nonroot
 EXPOSE 4317 4318 8080
 ENTRYPOINT ["/ingest"]

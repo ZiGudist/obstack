@@ -1,12 +1,12 @@
 # Paid features
 
 This folder holds the licence of obstack's paid features. Their code is in
-directories of the same name, beside what it belongs to. None of it is switched
-on today: everything obstack does now is in the open-source core, and it stays
-free to self-host.
+directories of the same name, beside what it belongs to. Today that is
+[`apps/web/src/ee`](../apps/web/src/ee). Everything else is in the open-source core,
+which is free to self-host.
 
 Code in any directory named `ee`, here or elsewhere in the repository, is under
-the [obstack Commercial Licence](LICENSE), not the AGPL. You can read it, and
+the [obstack Commercial Licence](LICENSE), not the MIT licence. You can read it, and
 change it for development and testing. Using it in production needs a paid
 subscription or a written agreement.
 

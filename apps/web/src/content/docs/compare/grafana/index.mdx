@@ -19,7 +19,7 @@ already joined to each other, or when AI agents run on the same servers.
 
 | | Grafana, Loki, Tempo and Mimir | obstack |
 |---|---|---|
-| Licence | AGPL-3.0 for [Grafana, Loki, Tempo](https://grafana.com/licensing/) and [Mimir](https://github.com/grafana/mimir) | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Licence | AGPL-3.0 for [Grafana, Loki, Tempo](https://grafana.com/licensing/) and [Mimir](https://github.com/grafana/mimir) | MIT for the core, Apache-2.0 for the SDKs |
 | What you run | four programs, each with its own settings. [One image](https://github.com/grafana/docker-otel-lgtm) has them all, for development and tests | a web app and an ingest, with Postgres, and [ClickHouse unless you leave it out](/docs/self-hosting/install) |
 | Size | Mimir was [tested by its makers with 1 billion active series](https://github.com/grafana/mimir) | 25,000 active series for a workspace, 3,000 on the hosted free plan and 50,000 on the hosted Scale plan |
 | OpenTelemetry | yes, in [Loki](https://grafana.com/docs/loki/latest/send-data/otel/), [Mimir](https://grafana.com/docs/mimir/latest/configure/configure-otel-collector/) and [Tempo](https://grafana.com/docs/tempo/latest/configuration/), each at its own address | traces, logs and metrics at one address |

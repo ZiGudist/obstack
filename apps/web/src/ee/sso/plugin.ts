@@ -1,4 +1,4 @@
-// Under the obstack Commercial Licence, not the AGPL: see ee/LICENSE at the root of the repository.
+// Under the obstack Commercial Licence, not the MIT licence: see ee/LICENSE at the root of the repository.
 import "server-only";
 import { sso } from "@better-auth/sso";
 import type { BetterAuthPlugin } from "better-auth";

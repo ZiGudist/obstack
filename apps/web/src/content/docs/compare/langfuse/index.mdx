@@ -20,7 +20,7 @@ both can be self-hosted for free, and both accept OpenTelemetry.
 
 | | Langfuse | obstack |
 |---|---|---|
-| Licence | [MIT for the core](https://github.com/langfuse/langfuse/blob/main/LICENSE), and [a paid key](https://langfuse.com/self-hosting/license-key) for features such as audit logs and project roles | AGPL-3.0 for the core, Apache-2.0 for the SDKs |
+| Licence | [MIT for the core](https://github.com/langfuse/langfuse/blob/main/LICENSE), and [a paid key](https://langfuse.com/self-hosting/license-key) for features such as audit logs and project roles | MIT for the core, Apache-2.0 for the SDKs |
 | Self-hosting | [free, with no usage limit](https://langfuse.com/pricing-self-host) | [free, with no usage limit](/docs/self-hosting/install) |
 | What you run | [web, worker, Postgres, ClickHouse, Redis or Valkey, and blob storage](https://langfuse.com/self-hosting) | web, ingest, Postgres, and [ClickHouse unless you leave it out](/docs/guides/opentelemetry-postgres) |
 | OpenTelemetry | [traces only](https://langfuse.com/faq/all/opentelemetry-logs-metrics-span-links), over HTTP | traces, logs and metrics, over HTTP. The standard Docker install takes gRPC too |
@@ -42,7 +42,6 @@ compare the prices.
 - you want to score answers, build datasets from production and run experiments;
 - people who do not write code
   [change the prompts](https://langfuse.com/docs/prompt-management/overview);
-- you want an MIT licence, which asks less of you than AGPL does;
 - you need its [100+ integrations](https://langfuse.com/integrations), or a longer history
   on a free hosted plan;
 - you need audit logs, which Langfuse sells and obstack does not have.

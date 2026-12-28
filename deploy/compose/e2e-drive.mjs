@@ -3930,7 +3930,7 @@ try {
       must(await browser.evaluate(clickText("New incident")), `${browser.label}: the New incident control did not click`);
       must(await browser.waitFor(`!!document.querySelector('${TITLE_FIELD}')`), `${browser.label}: the new-incident form never opened`);
       must((await browser.evaluate(type("what is broken", title))) === title, `${browser.label}: the form has no title field`);
-      must((await browser.evaluate(choose("severity", severity))) === severity, `${browser.label}: the severity picker did not take ${severity}`);
+      must((await browser.evaluate(choose("Severity", severity))) === severity, `${browser.label}: the severity picker did not take ${severity}`);
       must(
         (await browser.evaluate(type("YYYY-MM-DD HH:MM", fieldText(sinceMs)))) === fieldText(sinceMs),
         `${browser.label}: the form has no start field`,
@@ -3987,7 +3987,7 @@ try {
     must(await alice.waitFor(`!!document.querySelector("[aria-pressed]")`), "the new-incident form never opened");
     must(await alice.evaluate(clickText("from an alert")), "the form offers no `from an alert` mode");
     must(
-      (await alice.evaluate(choose("alert event", originEvent.id))) === originEvent.id,
+      (await alice.evaluate(choose("Alert event", originEvent.id))) === originEvent.id,
       `the promote picker does not offer ${originEvent.id}`,
     );
     must(await alice.evaluate(clickText("promote to incident")), "the promote control did not click");

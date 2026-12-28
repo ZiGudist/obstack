@@ -171,9 +171,7 @@ func readModelCall(attrs pcommon.Map) (call modelCall, moved []string) {
 		attrOpenInferenceRequestModel, attrOpenInferenceModel, attrOpenInferenceEmbeddingModel, attrAIModel)
 	call.responseModel, _ = firstStr(attrs, attrGenAIResponseModel,
 		attrOpenInferenceResponseModel, attrAIResponseModel)
-	if call.responseModel == attrText(attrs, attrLiteLLMAlias) {
-		call.responseModel = ""
-	}
+	call.requestModel, call.responseModel = withoutLiteLLMAlias(attrs, call.requestModel, call.responseModel)
 	call.inputTokens = attrUint32(attrs, attrGenAIInputTokens, attrGenAIPromptTokens,
 		attrOpenInferencePromptTokens, attrAIInputTokens, attrAIPromptTokens, attrAIEmbeddingTokens)
 	call.outputTokens = attrUint32(attrs, attrGenAIOutputTokens, attrGenAICompletionTokens,

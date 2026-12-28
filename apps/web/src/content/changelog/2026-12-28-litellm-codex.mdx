@@ -1,0 +1,9 @@
+export const frontmatter = {
+  date: "2026-12-28",
+  kind: "improved",
+  title: "LiteLLM's newer tracing, and Codex's tool calls and sessions",
+};
+
+obstack reads LiteLLM's newer tracing (`LITELLM_OTEL_V2=true`) now. Each call has the model that LiteLLM really called and the cost that LiteLLM worked out, and the steps around it, such as routing and the cache, do not count as model calls. The [LiteLLM guide](/docs/gateways/litellm) has the settings.
+
+For OpenAI Codex, each turn shows the tools it called and how long each took, and **Sessions** puts the turns of one session together. The tool calls need a recent Codex, such as 0.180.0. If you already send Codex to obstack, download `codex.yaml` again and restart the Collector, as the [Codex guide](/docs/connectors/codex) shows.

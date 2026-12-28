@@ -8,7 +8,7 @@ export const frontmatter = {
 
 LiteLLM can send an OpenTelemetry trace of every call it handles. This works for
 the LiteLLM proxy and for the `litellm` Python library. Checked with LiteLLM
-1.115.0.
+1.115.0 and 1.115.1, with stand-ins for the model providers.
 
 ## Set it up
 
@@ -25,8 +25,8 @@ where LiteLLM runs.
    export USE_OTEL_LITELLM_REQUEST_SPAN=true
    ```
 
-   **Write a normal space after `Bearer`.** LiteLLM does not decode `%20`. With
-   `%20` obstack refuses every export as an unknown key.
+   **Write a normal space after `Bearer`.** With these settings LiteLLM does not
+   decode `%20`, and obstack refuses every export as an unknown key.
 
 2. Turn the callback on. For the proxy, in `config.yaml`:
 
@@ -54,6 +54,35 @@ traces flat: a call made inside another span is written onto that span. That wor
 for one call. When your app makes two calls inside one span, only the last one is
 left, and obstack never receives the first. If you build LiteLLM's
 `OpenTelemetryConfig` in code, `always_create_request_span=True` does the same.
+
+## LiteLLM's newer tracing
+
+LiteLLM has a newer tracing, which you turn on with `LITELLM_OTEL_V2=true`. obstack
+reads both. For the newer one, turn the callback on as in step 2, and set these
+variables in place of the ones in steps 1 and 3:
+
+```sh
+export OTEL_EXPORTER=otlp_http
+export OTEL_ENDPOINT="<your ingest address>/v1/traces"
+export OTEL_HEADERS="Authorization=Bearer <your obstack API key>"
+export LITELLM_OTEL_V2=true
+```
+
+What is different:
+
+- **Prompts and answers are left out.** To send them, set
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only`.
+- **There are fewer spans, so fewer events of your plan.** A call to our test proxy
+  arrived as 4 spans, and as 9 to 11 with the older tracing. With LiteLLM's cache on,
+  there are 2 more.
+- **The call is named after your alias**, such as `chat support-bot`. Its model in
+  obstack is the one LiteLLM called.
+- **The exact version of the model is often missing**, such as
+  `gpt-4o-mini-2024-07-18`. LiteLLM writes your alias in its place, and obstack leaves
+  that out. `return_raw_model_name: true` under `general_settings` brings the version
+  back, but your callers then get the real model name in their answers too.
+- **A `litellm_session_id` in the request** is the session in obstack, so Sessions puts
+  its calls together.
 
 ## What you see
 
@@ -95,6 +124,4 @@ The same goes for a gateway behind LiteLLM. If LiteLLM calls OpenRouter and
 
 ## Limits
 
-- LiteLLM's newer tracing, `LITELLM_OTEL_V2=true`, has not been tested.
-- Streamed answers, and calls through LiteLLM's Anthropic and Responses routes, have
-  not been tested.
+- With the newer tracing, embeddings, images and audio have not been tested.

@@ -188,7 +188,7 @@ func classify(attrs pcommon.Map) string {
 	if stated == LayerLLM {
 		return LayerLLM
 	}
-	if stated == "" {
+	if stated == "" && !isLiteLLMStep(attrs) {
 		for k := range attrs.All() {
 			if strings.HasPrefix(k, genAIPrefix) && !isRunContext(k) {
 				return LayerLLM

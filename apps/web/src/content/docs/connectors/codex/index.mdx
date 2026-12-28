@@ -11,8 +11,9 @@ OpenTelemetry Collector, point Codex at it, and obstack shows each turn with its
 model, tokens, cost and tool calls.
 
 **Status.** Checked with real `codex exec` runs of Codex CLI 0.153.4 on
-`gpt-5.6-luna`. The interactive CLI, the editor extension and the desktop app were
-not tried.
+`gpt-5.6-luna`, and with `codex exec` and `codex app-server` of 0.180.0 against a
+stand-in for the model. The interactive CLI, the editor extension and the desktop app
+were not tried.
 
 ## Why a Collector
 
@@ -23,7 +24,8 @@ problems that the Collector solves:
   command and up to 2 KB of what it printed, even with `log_user_prompt = false`.
   The Collector deletes both, and the user's email.
 - **It sends its own internals.** One prompt that ran two commands made 765 spans,
-  and your plan counts every one. The Collector keeps one span per turn.
+  and your plan counts every one. The Collector keeps one span per turn and one per
+  tool call.
 - **It is hard to read.** An event line is only a name, without the tool or the
   error, and tokens arrive without a model, so they have no price. The Collector
   fills in both.
@@ -98,11 +100,16 @@ from the service `codex_exec`. If there is none, read `docker logs obstack-codex
 `HTTP Status Code 401` there means the obstack API key is wrong. `codex exec` says
 nothing when it cannot reach the Collector.
 
+**If you set this up before 28 December 2026**, you see turns without their tool calls,
+and Sessions stays empty. Download `codex.yaml` again with the first command of step 1,
+and run `docker restart obstack-codex`.
+
 ## What you see
 
 | Page | What it shows |
 |---|---|
-| Traces | One trace per turn: how long it took, the model, tokens and cost |
+| Traces | One trace per turn: how long it took, the model, tokens and cost, with its tool calls under it |
+| Sessions | The turns of one Codex session together, with what they cost |
 | Costs | Tokens and estimated cost by model |
 | Logs | One line per event, such as `codex.tool_result exec_command`. Failures are marked as errors, with the message |
 | Explore, Dashboards | `codex.tool.call` by `tool` and `success`, `codex.turn.token_usage` by `token_type`, `codex.turn.e2e_duration_ms`, and many more |
@@ -117,10 +124,18 @@ In our runs, tokens and cached tokens were the same as the totals Codex printed.
 - **Users** stays empty. Codex puts no user on its spans. Its events carry
   `user.account_id`, which you see when you click a line in Logs.
 - **Infrastructure** stays empty. No host or container is measured.
-- **No single tool or model call in a trace.** Those are in Logs and in metrics.
+- **No single model call in a trace.** A turn has the total of its model calls.
+- **No command on a tool call.** It has the tool's name and how long it took.
 
 ## Good to know
 
+- **Tool calls in a trace need a recent Codex.** 0.180.0 says which turn a tool call
+  belongs to. 0.153.4 does not, so from there you see the turns alone, and the tools in
+  Logs and in metrics.
+- **Every tool call is an event of your plan**, like the turn and each line in Logs. To
+  send the turns alone, take out the last part of the filter in `codex.yaml`.
+- **A turn that somebody stops has no tokens.** Codex does not report them, so its cost
+  is not known. Costs counts such turns apart.
 - **One turn counts as one call.** Codex makes several model calls in a turn. The
   Costs page counts them as one, with the tokens of all of them.
 - **A turn never gets the higher price for long prompts.** OpenAI charges more for a
@@ -131,7 +146,9 @@ In our runs, tokens and cached tokens were the same as the totals Codex printed.
   is not what you pay.
 - **A command that fails is not a failed tool.** `success` says whether Codex could
   run the command, not how the command ended.
-- **One shell command can count as two tool calls**, `exec` and `exec_command`.
+- **One shell command can count as two tool calls**, `exec` and `exec_command`. Newer
+  models run commands from code: `exec` is that code, and each `exec_command` is one
+  command it ran.
 - **Metric series.** Expect about 190 for each `environment` label, and more for each
   Codex version and operating system. New sessions reuse them.
 - **Do not add up `codex.sse_event` tokens.** They include a warm-up request that

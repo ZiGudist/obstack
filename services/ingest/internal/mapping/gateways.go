@@ -31,11 +31,18 @@ const (
 	attrServerAddress = "server.address"
 
 	attrLiteLLMTotalCost = "gen_ai.cost.total_cost"
-	attrLiteLLMCacheHit  = "litellm.cache_hit"
+	// attrLiteLLMV2TotalCost is the same figure from LITELLM_OTEL_V2.
+	attrLiteLLMV2TotalCost = "litellm.cost.total"
+	attrLiteLLMCacheHit    = "litellm.cache_hit"
 	// attrLiteLLMAlias is the name the proxy's own config gives a model. The proxy
 	// answers its clients under that name and reports it as the response model,
 	// where an alias gpt-4o can stand for anything.
 	attrLiteLLMAlias = "litellm.model_group"
+	// attrLiteLLMCalled is what LiteLLM called, behind the provider's name:
+	// openai/gpt-4o-mini. LITELLM_OTEL_V2 has the alias in both of the standard
+	// attributes, so there it is the only one that names the model.
+	attrLiteLLMCalled = "litellm.provider.model"
+	liteLLMPrefix     = "litellm."
 
 	attrVercelTotalCost      = "vercel.ai_gateway.cost.total"
 	attrVercelTotalCurrency  = "vercel.ai_gateway.cost.currency"
@@ -92,10 +99,12 @@ func reportedCost(service string, attrs pcommon.Map, call modelCall) (usd float6
 	if service == openRouterService {
 		return openRouterCost(attrs)
 	}
-	if usd, ok := costAttr(attrs, attrLiteLLMTotalCost); ok {
-		// LiteLLM also reports 0 for a model it has no price for. From its cache an
-		// answer really is free.
-		return usd, usd > 0 || attrIs(attrs, attrLiteLLMCacheHit, "true")
+	for _, key := range []string{attrLiteLLMTotalCost, attrLiteLLMV2TotalCost} {
+		if usd, ok := costAttr(attrs, key); ok {
+			// LiteLLM also reports 0 for a model it has no price for. From its cache an
+			// answer really is free.
+			return usd, usd > 0 || attrIs(attrs, attrLiteLLMCacheHit, "true")
+		}
 	}
 	return vercelCost(attrs)
 }
@@ -201,6 +210,41 @@ func isGatewayAttempt(service, name string, attrs pcommon.Map) bool {
 		}
 	}
 	return false
+}
+
+// withoutLiteLLMAlias takes the name that the proxy's own config gives a model out of
+// a call's two models. Which attributes hold it depends on LiteLLM's version, and an
+// alias can be the name of another model.
+func withoutLiteLLMAlias(attrs pcommon.Map, request, response string) (requestModel, responseModel string) {
+	if response == attrText(attrs, attrLiteLLMAlias) {
+		response = ""
+	}
+	called := attrText(attrs, attrLiteLLMCalled)
+	if called == "" || called == request || strings.HasSuffix(called, "/"+request) {
+		return request, response
+	}
+	if response == request {
+		response = ""
+	}
+	if _, model, ok := strings.Cut(called, "/"); ok {
+		called = model
+	}
+	return called, response
+}
+
+// isLiteLLMStep reports a span that says which model a request asked for and nothing
+// else about a model. LITELLM_OTEL_V2 writes that on every step of a request, such as
+// routing and each look into the cache, and not only on the call.
+func isLiteLLMStep(attrs pcommon.Map) bool {
+	fromLiteLLM := false
+	for k := range attrs.All() {
+		if strings.HasPrefix(k, liteLLMPrefix) {
+			fromLiteLLM = true
+		} else if strings.HasPrefix(k, genAIPrefix) && k != attrGenAIRequestModel && !isRunContext(k) {
+			return false
+		}
+	}
+	return fromLiteLLM
 }
 
 // isAzure reports a call to a model deployed on Azure. OpenTelemetry's own OpenAI

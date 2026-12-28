@@ -25,8 +25,8 @@ export function ChannelToggles() {
           >
             <Icon className="h-3.5 w-3.5 shrink-0 text-faint" />
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] text-ink">{c.name}</span>
-              <span className="block font-mono text-[10.5px] text-faint">{c.target}</span>
+              <span className="block text-[14px] text-ink">{c.name}</span>
+              <span className="block tabular-nums text-[12px] text-faint">{c.target}</span>
             </span>
             <button
               type="button"

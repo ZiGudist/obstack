@@ -69,6 +69,7 @@ const RENDER_ORDER = [
   "2026-12-28-mit-licence",
   "2026-12-28-litellm-codex",
   "2026-12-28-horus-slack",
+  "2026-12-28-clearer-text",
   "2026-12-27-whats-new",
   "2026-12-27-terms-and-privacy",
   "2026-12-27-stack-traces",

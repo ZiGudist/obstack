@@ -27,12 +27,12 @@ export function LogsRail({ logs }: { logs: LogRecord[] }) {
             const solid = Boolean(l.traceId);
             return (
               <tr key={l.id} className="group border-b border-line/50 last:border-0">
-                <td className="w-[64px] py-[5px] pr-2 align-baseline font-mono text-[10.5px] text-faint">
+                <td className="w-[64px] py-[5px] pr-2 align-baseline tabular-nums text-[12px] text-faint">
                   {fmtOffset(l.atMs)}
                 </td>
                 <td className="w-[52px] py-[5px] pr-2 align-baseline">
                   <span
-                    className="font-mono text-[10px] font-medium uppercase"
+                    className="text-[12px] font-medium inline-block first-letter:uppercase"
                     style={{ color: sevColor[l.severity], fontWeight: l.severity === "fatal" ? 700 : 500 }}
                   >
                     {l.severity}
@@ -41,7 +41,7 @@ export function LogsRail({ logs }: { logs: LogRecord[] }) {
                 <td className="py-[5px] pr-3 align-baseline">
                   {/* A body can be a whole stack trace: its start is here, and all of it, line by line, when opened. */}
                   <div
-                    className="border-l-2 pl-2 font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink has-aria-expanded:whitespace-pre-wrap"
+                    className="border-l-2 pl-2 font-mono text-[12px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink has-aria-expanded:whitespace-pre-wrap"
                     style={{
                       borderColor: solid
                         ? "var(--color-infra)"
@@ -53,18 +53,18 @@ export function LogsRail({ logs }: { logs: LogRecord[] }) {
                   </div>
                 </td>
                 <td className="w-[190px] py-[5px] pr-2 text-right align-baseline">
-                  <span className="font-mono text-[10px] text-faint">
+                  <span className="tabular-nums text-[12px] text-faint">
                     {l.pod}
                     {l.container !== "app" ? ` · ${l.container}` : ""}
                   </span>
                 </td>
                 <td className="w-[56px] py-[5px] text-right align-baseline">
                   {solid ? (
-                    <span className="font-mono text-[9.5px] tracking-wide" style={{ color: "var(--color-infra)" }}>
+                    <span className="tabular-nums text-[12px] tracking-wide" style={{ color: "var(--color-infra)" }}>
                       TRACE
                     </span>
                   ) : (
-                    <span className="font-mono text-[9.5px] tracking-wide text-faint">NEARBY</span>
+                    <span className="tabular-nums text-[12px] tracking-wide text-faint">NEARBY</span>
                   )}
                 </td>
               </tr>

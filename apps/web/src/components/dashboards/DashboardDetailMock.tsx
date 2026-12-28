@@ -19,8 +19,8 @@ export function DashboardDetailMock({ params }: { params: Promise<{ id: string }
     return (
       <div className="px-5 py-4">
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">Dashboard not found.</p>
-          <Link href="/app/dashboards" className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink">
+          <p className="tabular-nums text-[14px] text-mid">Dashboard not found.</p>
+          <Link href="/app/dashboards" className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink">
             ← back to dashboards
           </Link>
         </div>
@@ -33,7 +33,7 @@ export function DashboardDetailMock({ params }: { params: Promise<{ id: string }
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h1 className="font-display text-[19px] font-semibold text-ink">{dashboard.name}</h1>
-          <p className="mt-0.5 font-mono text-[11px] text-faint">
+          <p className="mt-0.5 tabular-nums text-[13px] text-faint">
             {dashboard.owner} · updated {dashboard.updated}
           </p>
         </div>
@@ -42,7 +42,7 @@ export function DashboardDetailMock({ params }: { params: Promise<{ id: string }
             <button
               type="button"
               onClick={() => setShowAdd(true)}
-              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay"
             >
               <Plus className="h-3.5 w-3.5" />
               Add widget
@@ -51,21 +51,21 @@ export function DashboardDetailMock({ params }: { params: Promise<{ id: string }
           <button
             type="button"
             onClick={() => setEditing((e) => !e)}
-            className="rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink"
+            className="rounded-md border border-line px-3 py-1.5 tabular-nums text-[13px] text-faint hover:text-ink"
           >
             {editing ? "Done" : "Edit"}
           </button>
         </div>
       </div>
       {(editing || dashboard.owner === "You") && (
-        <p className="mb-3 text-[12.5px] text-mid">
+        <p className="mb-3 text-[14px] text-mid">
           The demo saves nothing: your changes last until you reload.
         </p>
       )}
 
       {dashboard.widgets.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line p-8 text-center">
-          <p className="font-mono text-[12.5px] text-faint">Add your first widget</p>
+          <p className="tabular-nums text-[13px] text-faint">Add your first widget</p>
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">

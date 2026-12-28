@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { FixesPage, FixRequestSummary } from "@/lib/fix-types";
+import { asMinute } from "@/lib/format";
 import { EnvironmentBadge, StateWords, Ticket, UrgentBadge } from "./parts";
 import { FixSettings, Watching, type Choice } from "./FixSettings";
 import { agoInWords, fixerInWords, groupRequests, howOften, isUrgent, LOOKS_EVERY_MINUTES } from "./words";
@@ -36,12 +37,12 @@ export function FixesLive({
   return (
     <div className="px-5 py-4">
       <h1 className="font-display text-[19px] font-semibold text-ink">Horus</h1>
-      <p className="mt-1 mb-4 max-w-3xl text-[13px] leading-relaxed text-mid">
+      <p className="mt-1 mb-4 max-w-3xl text-[14px] leading-relaxed text-mid">
         When something breaks, Horus asks here whether to fix it. After a yes, it prepares a fix for you to read.
       </p>
 
       {aboutAgent && (
-        <p role="note" className="mb-4 max-w-3xl rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-mid">
+        <p role="note" className="mb-4 max-w-3xl rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[14px] leading-relaxed text-mid">
           {aboutAgent}
         </p>
       )}
@@ -57,8 +58,8 @@ export function FixesLive({
           />
           {requests.length === 0 ? (
             <div className="rounded-lg border border-line bg-surface px-3.5 py-5">
-              <p className="text-[13px] text-ink">No requests yet.</p>
-              <p className="mt-1 max-w-prose text-[13px] leading-relaxed text-mid">
+              <p className="text-[14px] text-ink">No requests yet.</p>
+              <p className="mt-1 max-w-prose text-[14px] leading-relaxed text-mid">
                 You can open one yourself: every error on{" "}
                 <Link href="/app/issues" className="underline decoration-line-strong underline-offset-2 hover:text-ink">
                   Issues
@@ -83,7 +84,7 @@ export function FixesLive({
 function Group({ title, requests, nowMs, none }: { title: string; requests: FixRequestSummary[]; nowMs: number; none?: string }) {
   return (
     <section aria-label={title}>
-      <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">
+      <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">
         {title} · {requests.length}
       </h2>
       {requests.length === 0 ? (
@@ -113,8 +114,8 @@ function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {urgent && <UrgentBadge />}
         <EnvironmentBadge name={environment} kind={environmentKind} />
-        <span className="min-w-0 truncate font-mono text-[11px] text-mid">{service || "—"}</span>
-        <span className="text-[12.5px] max-sm:basis-full sm:ml-auto">
+        <span className="min-w-0 truncate tabular-nums text-[13px] text-mid">{service || "—"}</span>
+        <span className="text-[14px] max-sm:basis-full sm:ml-auto">
           <StateWords request={request} />
         </span>
       </div>
@@ -123,12 +124,12 @@ function Row({ request, nowMs }: { request: FixRequestSummary; nowMs: number }) 
           {title}
         </Link>
       </h3>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-faint">
+      <p title={`First seen ${asMinute(new Date(request.firstSeenAt))}, last seen ${asMinute(new Date(lastSeenAt))}`} className="mt-1 text-[13px] leading-relaxed text-faint">
         {howOften(request)}, last seen {agoInWords(lastSeenAt, nowMs)}
       </p>
       {ticket && (
         // Above the link that lies over the row.
-        <p className="relative z-10 mt-1 w-fit max-w-full text-[12.5px] leading-relaxed wrap-anywhere text-mid">
+        <p className="relative z-10 mt-1 w-fit max-w-full text-[14px] leading-relaxed wrap-anywhere text-mid">
           <Ticket ticket={ticket} />
         </p>
       )}

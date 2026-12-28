@@ -3,7 +3,7 @@ import { lookBackMs, lookBackWords, type LookBack } from "@/lib/look-back";
 
 // What the lists of traces and of logs share about how far back they look.
 
-export const NOTE = "mb-3 text-[12.5px] text-mid";
+export const NOTE = "mb-3 text-[14px] text-mid";
 const LINK = "text-mid underline decoration-line underline-offset-2 hover:text-ink";
 
 export function RangeOptions({ ranges }: { ranges: readonly LookBack[] }) {

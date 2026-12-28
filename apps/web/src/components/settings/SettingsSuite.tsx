@@ -188,7 +188,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <section className="mb-5 rounded-lg border border-line bg-surface">
       <div className="border-b border-line px-4 py-2.5">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">{title}</h2>
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">{title}</h2>
       </div>
       <div className="px-4 py-3.5">{children}</div>
     </section>
@@ -201,8 +201,8 @@ function Meter({ label, used, quota, unit }: { label: string; used: number; quot
   return (
     <div className="mb-3.5 last:mb-0">
       <div className="mb-1 flex items-baseline justify-between">
-        <span className="text-[12.5px] text-mid">{label}</span>
-        <span className="font-mono text-[11.5px] text-ink">
+        <span className="text-[14px] text-mid">{label}</span>
+        <span className="tabular-nums text-[13px] text-ink">
           {/* Grouped in en-US explicitly, matching the shell's usage banner
               (UsageBanner.tsx): both render on the server before hydration and in
               the visitor's browser after it, and a bare `toLocaleString()` groups
@@ -234,8 +234,8 @@ function Meter({ label, used, quota, unit }: { label: string; used: number; quot
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4 border-b border-line/60 py-2.5 last:border-0">
-      <span className="font-mono text-[11px] uppercase tracking-widest text-faint">{label}</span>
-      <span className="truncate font-mono text-[12.5px] text-mid">{value}</span>
+      <span className="text-[13px] inline-block first-letter:uppercase text-faint">{label}</span>
+      <span className="truncate tabular-nums text-[14px] text-mid">{value}</span>
     </div>
   );
 }
@@ -260,7 +260,7 @@ function GeneralTab({ orgName, workspaceId }: { orgName: string; workspaceId: st
 /** The avatar both rosters render: up to two initials off a name or an address. */
 function Initials({ name }: { name: string }) {
   return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-overlay font-mono text-[10px] text-mid">
+    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-overlay tabular-nums text-[12px] text-mid">
       {name
         .split(/[\s@]/)
         .slice(0, 2)
@@ -284,8 +284,8 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
     <div className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
       <Initials name={invite.email} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] text-ink">{invite.email}</span>
-        <span className="block font-mono text-[10.5px] text-faint">
+        <span className="block truncate text-[14px] text-ink">{invite.email}</span>
+        <span className="block tabular-nums text-[12px] text-faint">
           link expires {invite.expires}
         </span>
       </span>
@@ -298,7 +298,7 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         }}
-        className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1 text-[11.5px] text-mid hover:border-line-strong hover:text-ink"
+        className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1 text-[13px] text-mid hover:border-line-strong hover:text-ink"
       >
         {copied ? (
           <Check className="h-3.5 w-3.5" style={{ color: "var(--color-ok)" }} />
@@ -311,7 +311,7 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
         <input type="hidden" name="invitationId" value={invite.id} />
         <button
           type="submit"
-          className="font-mono text-[10.5px] text-faint hover:text-err"
+          className="tabular-nums text-[12px] text-faint hover:text-err"
           style={{ color: "var(--color-faint)" }}
         >
           cancel
@@ -347,7 +347,7 @@ function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string
         </p>
       </AskFirst>
       {error && (
-        <p role="alert" className="w-full text-[12.5px]" style={{ color: "var(--color-err)" }}>
+        <p role="alert" className="w-full text-[14px]" style={{ color: "var(--color-err)" }}>
           {error}
         </p>
       )}
@@ -380,17 +380,17 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
           >
             <Avatar src={m.avatar} alt={m.name} initials={initialsOf(m.name, m.email)} size={28} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-ink">{m.name}</span>
-              <span className="block font-mono text-[10.5px] text-faint">{m.email}</span>
+              <span className="block truncate text-[14px] text-ink">{m.name}</span>
+              <span className="block tabular-nums text-[12px] text-faint">{m.email}</span>
             </span>
-            <span className="font-mono text-[11px] text-mid">{m.role}</span>
+            <span className="tabular-nums text-[13px] text-mid">{m.role}</span>
             {owner && m.userId !== live.userId && <RemoveMember member={m} orgName={live.orgName} />}
           </div>
         ))}
         {/* The roster shows a name and an address it does not own: both are the
             person's, changed on their own page (D707), so the one place a
             member would look for the control says where it is. */}
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
           Your own name, email address and password are on your{" "}
           <Link href="/app/account" className="text-ink underline underline-offset-2">
             account page
@@ -402,7 +402,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
       {owner && (
         <Section title={`pending invites · ${live.invites.length}`}>
           {live.invites.length === 0 ? (
-            <p className="py-1 text-[12.5px] text-faint">No open invitations.</p>
+            <p className="py-1 text-[13px] text-faint">No open invitations.</p>
           ) : (
             live.invites.map((invite) => <PendingInviteRow key={invite.id} invite={invite} />)
           )}
@@ -411,7 +411,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
 
       <Section title="invite a teammate">
         {!owner && (
-          <p className="text-[12.5px] leading-relaxed text-mid">
+          <p className="text-[14px] leading-relaxed text-mid">
             Only {live.orgName}&rsquo;s owner invites teammates and sees or cancels invitations. You
             are a member here: everything else on these tabs is yours to use.
           </p>
@@ -424,11 +424,11 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             required
             aria-label="Teammate's email address"
             placeholder="teammate@example.com"
-            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <button
             type="submit"
-            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
+            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[14px] font-medium text-bg"
             style={{ background: "var(--color-ink)" }}
           >
             <Plus className="h-3.5 w-3.5" /> Invite
@@ -437,11 +437,11 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
         )}
         {owner && (
           <>
-            <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+            <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
               No email is sent — copy the invite link from the list above and send it yourself. It
               works only for an account with the address you invited.
             </p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
+            <p className="mt-1.5 text-[14px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
               from the workspace switcher. These things stay with you, the owner: who is a member,{" "}
               {live.company && live.company.kind !== "not-included" && "how your company signs in, "}and what Horus may do with your
@@ -480,16 +480,16 @@ function MembersTab() {
           >
             <Initials name={m.name} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-ink">{m.name}</span>
-              <span className="block font-mono text-[10.5px] text-faint">{m.email}</span>
+              <span className="block truncate text-[14px] text-ink">{m.name}</span>
+              <span className="block tabular-nums text-[12px] text-faint">{m.email}</span>
             </span>
             {m.pending && (
-              <span className="rounded-[3px] bg-overlay px-1.5 py-px font-mono text-[9.5px] tracking-wide text-faint">
+              <span className="rounded-[3px] bg-overlay px-1.5 py-px tabular-nums text-[12px] tracking-wide text-faint">
                 PENDING
               </span>
             )}
-            <span className="w-16 font-mono text-[11px] text-mid">{m.role}</span>
-            <span className="w-20 text-right font-mono text-[10.5px] text-faint">{m.joined}</span>
+            <span className="w-16 tabular-nums text-[13px] text-mid">{m.role}</span>
+            <span className="w-20 text-right tabular-nums text-[12px] text-faint">{m.joined}</span>
           </div>
         ))}
       </Section>
@@ -500,12 +500,12 @@ function MembersTab() {
             onChange={(e) => setEmail(e.target.value)}
             aria-label="Teammate's email address"
             placeholder="teammate@loopwork.example"
-            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <button
             type="button"
             onClick={invite}
-            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg"
+            className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[14px] font-medium text-bg"
             style={{ background: "var(--color-ink)" }}
           >
             <Plus className="h-3.5 w-3.5" /> Invite
@@ -542,7 +542,7 @@ function IssuedKeyBanner({
       style={{ borderColor: "color-mix(in srgb, var(--color-ok) 40%, var(--color-line))" }}
     >
       <div className="flex items-center justify-between">
-        <p className="font-mono text-[10.5px] uppercase tracking-widest" style={{ color: "var(--color-ok)" }}>
+        <p className="text-[12px] first-letter:uppercase" style={{ color: "var(--color-ok)" }}>
           {title}
         </p>
         <button type="button" onClick={onDismiss} aria-label="Dismiss" className="text-faint hover:text-ink">
@@ -550,7 +550,7 @@ function IssuedKeyBanner({
         </button>
       </div>
       <div className="mt-2 flex items-center gap-2">
-        <code className="flex-1 overflow-x-auto rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[11.5px] text-ink">
+        <code className="flex-1 overflow-x-auto rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[13px] text-ink">
           {token}
         </code>
         <button
@@ -599,9 +599,9 @@ function LiveKeysTab({ live }: { live: LiveSettings }) {
   return (
     <>
       {issued && <IssuedKeyBanner token={issued} onDismiss={() => setIssued(null)} />}
-      <Section title={`api keys · ${live.keys.length}`}>
+      <Section title={`API keys · ${live.keys.length}`}>
         {live.keys.length === 0 && (
-          <p className="py-1 text-[12.5px] text-faint">
+          <p className="py-1 text-[13px] text-faint">
             No keys yet. The one you create is shown once, here.
           </p>
         )}
@@ -611,20 +611,20 @@ function LiveKeysTab({ live }: { live: LiveSettings }) {
             className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-ink">{k.name}</span>
-              <span className="block font-mono text-[11px] text-faint">
+              <span className="block truncate text-[14px] text-ink">{k.name}</span>
+              <span className="block tabular-nums text-[13px] text-faint">
                 {k.prefix}… · {k.scope}
               </span>
             </span>
-            <span className="w-24 text-right font-mono text-[10.5px] text-faint">{k.created}</span>
+            <span className="w-24 text-right tabular-nums text-[12px] text-faint">{k.created}</span>
             {k.revoked ? (
-              <span className="font-mono text-[10.5px] text-faint">revoked {k.revoked}</span>
+              <span className="tabular-nums text-[12px] text-faint">revoked {k.revoked}</span>
             ) : (
               <form action={revokeKey}>
                 <input type="hidden" name="keyId" value={k.id} />
                 <button
                   type="submit"
-                  className="font-mono text-[10.5px] text-faint hover:text-err"
+                  className="tabular-nums text-[12px] text-faint hover:text-err"
                   style={{ color: "var(--color-faint)" }}
                 >
                   revoke
@@ -639,13 +639,13 @@ function LiveKeysTab({ live }: { live: LiveSettings }) {
               form, so the demo's bytes do not move. `ingest` is selected by
               default: the drive's key step and every pre-0014 habit keep
               issuing what they always issued. */}
-          <label className="flex items-center gap-1.5 font-mono text-[10.5px] text-faint">
+          <label className="flex items-center gap-1.5 tabular-nums text-[12px] text-faint">
             scope
             <select
               name="scope"
               aria-label="Key scope"
               defaultValue={DEFAULT_API_KEY_SCOPE}
-              className="rounded-md border border-line bg-raised px-2 py-1.5 font-sans text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
+              className="rounded-md border border-line bg-raised px-2 py-1.5 font-sans text-[14px] text-mid focus:border-line-strong focus:outline-none"
             >
               {API_KEY_SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
@@ -659,18 +659,18 @@ function LiveKeysTab({ live }: { live: LiveSettings }) {
             required
             aria-label="Key name"
             placeholder="what this key is for, e.g. production ingest"
-            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="min-w-[220px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <button
             type="submit"
             disabled={issuing}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" /> {issuing ? "Creating…" : "Create key"}
           </button>
         </form>
       </Section>
-      <p className="font-mono text-[10.5px] leading-relaxed text-faint">
+      <p className="tabular-nums text-[12px] leading-relaxed text-faint">
         send it as <code>Authorization: Bearer &lt;token&gt;</code> — a revoked key stops being
         accepted within 30 seconds
       </p>
@@ -707,15 +707,15 @@ function KeysTab() {
       {revealed && (
         <IssuedKeyBanner token={revealed} title="sample key — it opens nothing" onDismiss={() => setRevealed(null)} />
       )}
-      <Section title={`api keys · ${keys.length}`}>
+      <Section title={`API keys · ${keys.length}`}>
         {keys.map((k) => (
           <div key={k.name + k.created} className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] text-ink">{k.name}</span>
-              <span className="block font-mono text-[11px] text-faint">{k.masked}</span>
+              <span className="block text-[14px] text-ink">{k.name}</span>
+              <span className="block tabular-nums text-[13px] text-faint">{k.masked}</span>
             </span>
-            <span className="w-24 text-right font-mono text-[10.5px] text-faint">{k.created}</span>
-            <button type="button" className="font-mono text-[10.5px] text-faint hover:text-err" style={{ color: "var(--color-faint)" }}>
+            <span className="w-24 text-right tabular-nums text-[12px] text-faint">{k.created}</span>
+            <button type="button" className="tabular-nums text-[12px] text-faint hover:text-err" style={{ color: "var(--color-faint)" }}>
               revoke
             </button>
           </div>
@@ -723,7 +723,7 @@ function KeysTab() {
         <button
           type="button"
           onClick={createKey}
-          className="mt-3 flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+          className="mt-3 flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
         >
           <Plus className="h-3.5 w-3.5" /> Create key
         </button>
@@ -768,14 +768,14 @@ function UsageTab({ billing }: { billing: LiveBilling }) {
     <Section title={`usage · ${billing.periodStart}`}>
       {rows.map(([label, value]) => (
         <div key={label} className="flex items-center justify-between py-1.5">
-          <span className="text-[12.5px] text-mid">{label}</span>
-          <span className="font-mono text-[12.5px] text-ink">{value}</span>
+          <span className="text-[14px] text-mid">{label}</span>
+          <span className="tabular-nums text-[14px] text-ink">{value}</span>
         </div>
       ))}
-      <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+      <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
         {billing.asOf ? `as of ${billing.asOf}` : "no events yet this month"} · neither events nor runs are limited here
       </p>
-      <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+      <p className="mt-1 tabular-nums text-[12px] leading-relaxed text-faint">{SERIES_NOTE}</p>
     </Section>
   );
 }
@@ -802,7 +802,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
       {billing.upgraded && (
         <p
           role="status"
-          className="mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-[12.5px] leading-relaxed text-mid"
+          className="mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-[14px] leading-relaxed text-mid"
         >
           {UPGRADED_NOTICE}
         </p>
@@ -811,12 +811,12 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
       <Section title="plan">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <p className="text-[15px] font-semibold text-ink">{billing.planName}</p>
-          <p className="font-mono text-[11px] text-faint">
+          <p className="tabular-nums text-[13px] text-faint">
             billing period {billing.periodStart} · UTC calendar month
           </p>
         </div>
         {billing.agreed && (
-          <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+          <p className="mt-2 text-[14px] leading-relaxed text-mid">
             These are the limits your company agreed with us in writing. To change them,{" "}
             <a href={CONTACT_URL} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2">
               write to us
@@ -841,7 +841,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
                   <button
                     type="submit"
                     aria-label={`Pay yearly for ${plan.name}`}
-                    className="w-full rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-overlay"
+                    className="w-full rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[14px] font-medium text-ink hover:bg-overlay"
                   >
                     Pay yearly
                   </button>
@@ -856,7 +856,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
                   {plan.way === "checkout" && <input type="hidden" name="planId" value={plan.id} />}
                   <button
                     type="submit"
-                    className="w-full rounded-md border border-transparent px-3 py-1.5 text-[12.5px] font-medium text-bg"
+                    className="w-full rounded-md border border-transparent px-3 py-1.5 text-[14px] font-medium text-bg"
                     style={{ background: "var(--color-ink)" }}
                   >
                     {plan.button}
@@ -883,10 +883,10 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
           used={billing.explainUsed}
           quota={billing.explainQuota}
         />
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
           {billing.asOf ? `as of ${billing.asOf}` : "no events yet this period"}
         </p>
-        <p className="mt-1 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-1 tabular-nums text-[12px] leading-relaxed text-faint">
           {overQuota
             ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
             : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
@@ -894,20 +894,20 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
         {/* Of today and not of the period, so it stands below both notes above. */}
         <div className="mt-4">
           {billing.seriesToday === null ? (
-            <p className="text-[12.5px] text-mid">
+            <p className="text-[14px] text-mid">
               {SERIES_LABEL}: not known right now, of {billing.seriesLimit.toLocaleString("en-US")}
             </p>
           ) : (
             <Meter label={SERIES_LABEL} used={billing.seriesToday} quota={billing.seriesLimit} />
           )}
-          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+          <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">{SERIES_NOTE}</p>
         </div>
       </Section>
 
       <Section title="retention">
         <div className="flex items-center justify-between">
-          <span className="text-[12.5px] text-mid">telemetry retention</span>
-          <span className="font-mono text-[12.5px] text-ink">
+          <span className="text-[14px] text-mid">telemetry retention</span>
+          <span className="tabular-nums text-[14px] text-ink">
             {billing.retentionDays} days · {billing.planName}
           </span>
         </div>
@@ -916,7 +916,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
   );
 }
 
-const PRICE = "font-mono text-[12.5px] text-mid";
+const PRICE = "tabular-nums text-[14px] text-mid";
 
 /** One plan of "change plan", the live one and the demo's. The children are the monthly button. */
 function PlanRow({
@@ -936,8 +936,8 @@ function PlanRow({
     <div className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0">
       {/* On a phone the numbers have a line of their own, above the prices and the buttons. */}
       <span className="min-w-0 flex-1 max-sm:basis-full">
-        <span className="block text-[13px] text-ink">{name}</span>
-        <span className="block font-mono text-[10.5px] text-faint">
+        <span className="block text-[14px] text-ink">{name}</span>
+        <span className="block tabular-nums text-[12px] text-faint">
           {eventQuota.toLocaleString("en-US")} events/mo · {retentionDays}-day retention ·{" "}
           {seriesLimit.toLocaleString("en-US")} active metric series
         </span>
@@ -970,27 +970,27 @@ function PlanNotes({ billing: { planName, plans, soldYearly } }: { billing: Live
   return (
     <>
       {has("checkout") && (
-        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
+        <p className="mt-2.5 tabular-nums text-[12px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
       )}
       {has("polar") && (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
           The button opens your page at Polar, where you change the plan{soldYearly && ", or between monthly and yearly"}. It
           counts from that moment, and Polar settles the difference at once.
         </p>
       )}
       {has("owner") && (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
           Only the organization&apos;s owner can change the plan.
         </p>
       )}
       {has("cancelled") && (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
           {planName} was cancelled, and a cancelled plan can&apos;t be changed. To have {names("cancelled").join(" or ")},
           press Manage subscription, take the cancellation back at Polar, and change the plan there.
         </p>
       )}
       {closed.length > 0 && (
-        <p className="mt-2.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2.5 text-[14px] leading-relaxed text-mid">
           {closed.join(" and ")} {closed.length > 1 ? "aren't" : "isn't"} open for payment yet. <ContactLink />
         </p>
       )}
@@ -1010,7 +1010,7 @@ function ContactLink() {
 function Subscription({ subscription }: { subscription: NonNullable<LiveBilling["subscription"]> }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line/60 pt-3">
-      <p className="min-w-0 flex-1 basis-72 text-[12.5px] leading-relaxed text-mid">
+      <p className="min-w-0 flex-1 basis-72 text-[14px] leading-relaxed text-mid">
         {subscription.note}
         {!subscription.canManage &&
           ` Only the organization's owner can ${subscription.cancelled ? "change" : "change or cancel"} it.`}
@@ -1019,11 +1019,11 @@ function Subscription({ subscription }: { subscription: NonNullable<LiveBilling[
         <form action={manageSubscription}>
           <button
             type="submit"
-            className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[12.5px] font-medium text-ink hover:bg-overlay"
+            className="rounded-md border border-line-strong bg-raised px-3 py-1.5 text-[14px] font-medium text-ink hover:bg-overlay"
           >
             Manage subscription
           </button>
-          <p className="mt-1 font-mono text-[10.5px] text-faint">
+          <p className="mt-1 tabular-nums text-[12px] text-faint">
             {subscription.cancelled ? "" : "cancel, "}card, invoices · opens Polar
           </p>
         </form>
@@ -1038,19 +1038,19 @@ function BillingTab() {
     <>
       <Section title="plan">
         <p className="text-[15px] font-semibold text-ink">{usage.plan}</p>
-        <p className="mt-0.5 font-mono text-[11px] text-faint">
+        <p className="mt-0.5 tabular-nums text-[13px] text-faint">
           {usage.retentionDays}-day retention · resets {usage.resetsOn}
         </p>
       </Section>
       <Section title="usage this cycle">
         <Meter label="events (spans + log records)" used={usage.events.used} quota={usage.events.quota} />
         <Meter label="Explain runs" used={usage.explainRuns.used} quota={usage.explainRuns.quota} />
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
           at quota, ingestion degrades to sampled mode (never a hard cut) — see Data &amp; ingest
         </p>
         <div className="mt-4">
           <Meter label={SERIES_LABEL} used={usage.series.used} quota={usage.series.quota} />
-          <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">{SERIES_NOTE}</p>
+          <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">{SERIES_NOTE}</p>
         </div>
       </Section>
       <Section title="change plan">
@@ -1067,7 +1067,7 @@ function BillingTab() {
             <DemoSignUpLink>Sign up to upgrade</DemoSignUpLink>
           </PlanRow>
         ))}
-        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
+        <p className="mt-2.5 tabular-nums text-[12px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
       </Section>
     </>
   );
@@ -1143,9 +1143,9 @@ const INGEST_UNREACHABLE =
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
   return (
     <div>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
       <p
-        className="mt-0.5 font-mono text-[20px]"
+        className="mt-0.5 tabular-nums text-[20px]"
         style={{ color: warn && value > 0 ? "var(--color-warn)" : "var(--color-ink)" }}
       >
         {value.toLocaleString("en-US")}
@@ -1202,12 +1202,12 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
         </div>
         {/* The basis and the staleness in one sentence (D162): the whole row set is
             as old as the last metering flush. */}
-        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2.5 tabular-nums text-[12px] leading-relaxed text-faint">
           {ingest.asOf
             ? `counted since each key was made, as of ${ingest.asOf}`
             : "no events on any key yet — these counts start with the first accepted record"}
         </p>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-1.5 text-[14px] leading-relaxed text-mid">
           How many records were refused, when and why is on{" "}
           <Link href="/app/connections" className="text-ink underline underline-offset-2">
             Connections
@@ -1217,7 +1217,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
 
         <div className="mt-3 rounded-md border border-line bg-raised">
           {ingest.keys.length === 0 ? (
-            <p className="px-3 py-2 text-[12.5px] text-faint">
+            <p className="px-3 py-2 text-[13px] text-faint">
               No keys yet — create one on the API keys tab and its health appears here.
             </p>
           ) : (
@@ -1227,20 +1227,20 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
                 className="flex flex-wrap items-center gap-3 border-b border-line/60 px-3 py-2 last:border-0"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] text-ink">
+                  <span className="block truncate text-[14px] text-ink">
                     {key.name}
                     {key.revoked && (
-                      <span className="ml-1.5 font-mono text-[9.5px] tracking-wide text-faint">
+                      <span className="ml-1.5 tabular-nums text-[12px] tracking-wide text-faint">
                         REVOKED
                       </span>
                     )}
                   </span>
-                  <span className="block font-mono text-[10.5px] text-faint">{key.prefix}…</span>
+                  <span className="block tabular-nums text-[12px] text-faint">{key.prefix}…</span>
                 </span>
-                <span className="font-mono text-[10.5px] text-faint">
+                <span className="tabular-nums text-[12px] text-faint">
                   {key.lastEvent ? `last event ${key.lastEvent}` : "no events yet"}
                 </span>
-                <span className="w-[190px] text-right font-mono text-[11px] text-mid">
+                <span className="w-[190px] text-right tabular-nums text-[13px] text-mid">
                   {key.accepted.toLocaleString("en-US")} accepted
                   {limited && ` · ${key.sampled.toLocaleString("en-US")} sampled`}
                 </span>
@@ -1250,14 +1250,14 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
         </div>
 
         {/* Qualitative on purpose (D165): the rate is one constant, in Go. */}
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
           malformed data is dropped and counted — ingest never 500s back at your services.
           {limited && " Over quota it samples whole traces instead of cutting off: see Billing & usage."}
         </p>
       </Section>
 
       <Section title="model pricing · cost attribution">
-        <p className="text-[12.5px] leading-relaxed text-mid">
+        <p className="text-[14px] leading-relaxed text-mid">
           Cost is computed at ingest from tokens × these rates and stored on the span, so a trace
           keeps the price that was in force when it ran. An override matches a model-name PREFIX,
           longest match first, and your overrides are read before the built-in list — a family
@@ -1266,14 +1266,14 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
         </p>
 
         {error && (
-          <p role="alert" className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+          <p role="alert" className="mt-2.5 text-[14px] leading-relaxed" style={{ color: "var(--color-err)" }}>
             {error}
           </p>
         )}
 
         <div className="mt-3 rounded-md border border-line bg-raised">
           {ingest.overrides.length === 0 ? (
-            <p className="px-3 py-2 text-[12.5px] text-faint">
+            <p className="px-3 py-2 text-[13px] text-faint">
               No overrides — every model is priced from the built-in list.
             </p>
           ) : (
@@ -1282,13 +1282,13 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
                 key={override.id}
                 className="flex flex-wrap items-center gap-3 border-b border-line/60 px-3 py-2 last:border-0"
               >
-                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-mid">
+                <span className="min-w-0 flex-1 truncate tabular-nums text-[13px] text-mid">
                   {override.match}
                 </span>
-                <span className="font-mono text-[11.5px] text-mid">
+                <span className="tabular-nums text-[13px] text-mid">
                   ${override.inputPerMTok} in · ${override.outputPerMTok} out / M
                 </span>
-                <span className="w-24 text-right font-mono text-[10px] text-faint">
+                <span className="w-24 text-right tabular-nums text-[12px] text-faint">
                   {override.updated}
                 </span>
                 <button
@@ -1299,7 +1299,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
                     form.set("overrideId", override.id);
                     call(() => deleteOverride(form));
                   }}
-                  className="font-mono text-[10.5px] text-faint hover:text-err disabled:opacity-60"
+                  className="tabular-nums text-[12px] text-faint hover:text-err disabled:opacity-60"
                   style={{ color: "var(--color-faint)" }}
                 >
                   remove
@@ -1335,7 +1335,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
             required
             aria-label="Model name prefix"
             placeholder="model prefix, e.g. my-ft-classifier"
-            className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <input
             name="inputPerMTok"
@@ -1343,7 +1343,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
             inputMode="decimal"
             aria-label="Input price per million tokens"
             placeholder="input $/M"
-            className="w-[110px] rounded-md border border-line bg-raised px-3 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="w-[110px] rounded-md border border-line bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <input
             name="outputPerMTok"
@@ -1351,18 +1351,18 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
             inputMode="decimal"
             aria-label="Output price per million tokens"
             placeholder="output $/M"
-            className="w-[110px] rounded-md border border-line bg-raised px-3 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="w-[110px] rounded-md border border-line bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
           <button
             type="submit"
             disabled={pending}
-            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" /> {pending ? "Saving…" : "Set price"}
           </button>
         </form>
 
-        <p className="mt-2.5 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2.5 tabular-nums text-[12px] leading-relaxed text-faint">
           {ingest.overrides.length} of {ingest.overrideMax} overrides used · everything else is
           priced from the built-in list of {ingest.pricedModels} models, last checked{" "}
           {ingest.pricesAsOf} · a new price applies to spans that arrive within 30 seconds, never
@@ -1379,12 +1379,12 @@ function IngestTab() {
       <Section title="ingest health · last 24h">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-faint">events received</p>
-            <p className="mt-0.5 font-mono text-[20px] text-ink">{ingest.eventsLast24h.toLocaleString("en-US")}</p>
+            <p className="text-[12px] first-letter:uppercase text-faint">events received</p>
+            <p className="mt-0.5 tabular-nums text-[20px] text-ink">{ingest.eventsLast24h.toLocaleString("en-US")}</p>
           </div>
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-faint">dropped (malformed)</p>
-            <p className="mt-0.5 font-mono text-[20px]" style={{ color: ingest.droppedLast24h ? "var(--color-warn)" : "var(--color-ink)" }}>
+            <p className="text-[12px] first-letter:uppercase text-faint">dropped (malformed)</p>
+            <p className="mt-0.5 tabular-nums text-[20px]" style={{ color: ingest.droppedLast24h ? "var(--color-warn)" : "var(--color-ink)" }}>
               {ingest.droppedLast24h}
             </p>
           </div>
@@ -1392,30 +1392,30 @@ function IngestTab() {
         <div className="mt-3 rounded-md border border-line bg-raised">
           {ingest.droppedBySource.map((d) => (
             <div key={d.source} className="flex items-center justify-between border-b border-line/60 px-3 py-2 last:border-0">
-              <span className="text-[12.5px] text-mid">{d.source}</span>
-              <span className="font-mono text-[11px] text-faint">
+              <span className="text-[14px] text-mid">{d.source}</span>
+              <span className="tabular-nums text-[13px] text-faint">
                 {d.count} · {d.reason}
               </span>
             </div>
           ))}
         </div>
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
           malformed data is dropped and counted — ingest never 500s back at your services
         </p>
       </Section>
 
       <Section title="sampling & degradation">
         <div className="flex items-center justify-between">
-          <span className="text-[12.5px] text-mid">sampling rate</span>
-          <span className="font-mono text-[12.5px] text-ink">{ingest.samplingRate}%</span>
+          <span className="text-[14px] text-mid">sampling rate</span>
+          <span className="tabular-nums text-[14px] text-ink">{ingest.samplingRate}%</span>
         </div>
         <div className="mt-2 flex items-center justify-between">
-          <span className="text-[12.5px] text-mid">degraded mode</span>
-          <span className="font-mono text-[12.5px]" style={{ color: "var(--color-ok)" }}>
+          <span className="text-[14px] text-mid">degraded mode</span>
+          <span className="tabular-nums text-[14px]" style={{ color: "var(--color-ok)" }}>
             off
           </span>
         </div>
-        <p className="mt-2 font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">
           at 100% of quota, ingestion automatically samples down instead of dropping everything; a
           banner appears in the app while degraded
         </p>
@@ -1424,7 +1424,7 @@ function IngestTab() {
       <Section title="model pricing · cost attribution">
         <table className="w-full border-collapse">
           <thead>
-            <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+            <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
               <th className="pb-1.5 font-medium">model</th>
               <th className="pb-1.5 text-right font-medium">input $/M</th>
               <th className="pb-1.5 text-right font-medium">output $/M</th>
@@ -1434,12 +1434,12 @@ function IngestTab() {
           <tbody>
             {modelPrices.map((m) => (
               <tr key={m.model} className="border-b border-line/50 last:border-0">
-                <td className="py-2 font-mono text-[11.5px] text-mid">{m.model}</td>
-                <td className="py-2 text-right font-mono text-[11.5px] text-mid">${m.inputPerM.toFixed(2)}</td>
-                <td className="py-2 text-right font-mono text-[11.5px] text-mid">${m.outputPerM.toFixed(2)}</td>
+                <td className="py-2 tabular-nums text-[13px] text-mid">{m.model}</td>
+                <td className="py-2 text-right tabular-nums text-[13px] text-mid">${m.inputPerM.toFixed(2)}</td>
+                <td className="py-2 text-right tabular-nums text-[13px] text-mid">${m.outputPerM.toFixed(2)}</td>
                 <td className="py-2 text-right">
                   <span
-                    className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+                    className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
                     style={
                       m.source === "custom"
                         ? { color: "var(--color-agent)", background: "color-mix(in srgb, var(--color-agent) 12%, transparent)" }
@@ -1453,15 +1453,15 @@ function IngestTab() {
             ))}
           </tbody>
         </table>
-        <p className="mt-2 font-mono text-[10.5px] text-faint">
+        <p className="mt-2 tabular-nums text-[12px] text-faint">
           cost is computed at ingest from tokens × these rates — override any row for custom models
         </p>
       </Section>
 
       <Section title="retention">
         <div className="flex items-center justify-between">
-          <span className="text-[12.5px] text-mid">telemetry retention</span>
-          <span className="font-mono text-[12.5px] text-ink">
+          <span className="text-[14px] text-mid">telemetry retention</span>
+          <span className="tabular-nums text-[14px] text-ink">
             {usage.retentionDays} days · {usage.plan}
           </span>
         </div>
@@ -1479,10 +1479,10 @@ function AuditTab() {
       <Section title={`audit log · last ${auditLog.length} events`}>
         {auditLog.map((e, i) => (
           <div key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line/60 py-2.5 last:border-0">
-            <span className="w-[150px] shrink-0 truncate font-mono text-[11px] text-mid">{e.who}</span>
-            <span className="min-w-0 flex-1 text-[12.5px] text-ink">{e.action}</span>
-            <span className="font-mono text-[10.5px] text-faint">{e.when}</span>
-            <span className="w-[100px] text-right font-mono text-[10px] text-faint">{e.ip}</span>
+            <span className="w-[150px] shrink-0 truncate tabular-nums text-[13px] text-mid">{e.who}</span>
+            <span className="min-w-0 flex-1 text-[14px] text-ink">{e.action}</span>
+            <span className="tabular-nums text-[12px] text-faint">{e.when}</span>
+            <span className="w-[100px] text-right tabular-nums text-[12px] text-faint">{e.ip}</span>
           </div>
         ))}
       </Section>
@@ -1498,7 +1498,7 @@ function ComplianceTab() {
       {complianceItems.map((c) => (
         <div key={c.control} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line/60 py-2.5 last:border-0">
           <span
-            className="w-14 shrink-0 rounded-[3px] px-1.5 py-px text-center font-mono text-[9px] tracking-wide"
+            className="w-14 shrink-0 rounded-[3px] px-1.5 py-px text-center tabular-nums text-[12px] tracking-wide"
             style={
               c.status === "ok"
                 ? { color: "var(--color-ok)", background: "color-mix(in srgb, var(--color-ok) 12%, transparent)" }
@@ -1507,8 +1507,8 @@ function ComplianceTab() {
           >
             {c.status === "ok" ? "OK" : "PENDING"}
           </span>
-          <span className="w-[160px] shrink-0 text-[13px] font-medium text-ink">{c.control}</span>
-          <span className="min-w-0 flex-1 text-[12px] leading-relaxed text-mid">{c.detail}</span>
+          <span className="w-[160px] shrink-0 text-[14px] font-medium text-ink">{c.control}</span>
+          <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-mid">{c.detail}</span>
         </div>
       ))}
     </Section>
@@ -1552,7 +1552,7 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
       {live?.errorMessage && (
         <p
           role="alert"
-          className="mt-2 text-[12.5px] leading-relaxed"
+          className="mt-2 text-[14px] leading-relaxed"
           style={{ color: "var(--color-err)" }}
         >
           {live.errorMessage}
@@ -1574,7 +1574,7 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
               key={t}
               type="button"
               onClick={() => show(t)}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] transition-colors ${
+              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[14px] transition-colors ${
                 tab === t ? "border-current text-ink" : "border-transparent text-faint hover:text-mid"
               }`}
               style={tab === t ? { borderBottomColor: "var(--color-api)" } : undefined}

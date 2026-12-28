@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, Boxes, Flag, KeyRound, Rocket, Scaling, Settings2 } from "lucide-react";
 import type { ChangeEventRow, ChangeKind } from "@/lib/change-types";
+import { asMinute, shortMinute } from "@/lib/format";
 
 /**
  * Changes, live (S7.2 T5, D502): a SERVER component fed exclusively by
@@ -30,30 +31,30 @@ const kindStyle: Record<ChangeKind, { icon: typeof Rocket; color: string; label:
 };
 
 /** ISO UTC → `YYYY-MM-DD HH:MM UTC`, the alerts feed's idiom. */
-const clock = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const clock = shortMinute;
 
 export function ChangesLive({ events }: { events: ChangeEventRow[] }) {
   return (
     <div className="mx-auto max-w-3xl px-5 py-4">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
         <h1 className="font-display text-[19px] font-semibold text-ink">Changes</h1>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           deploys · config · scaling · secrets · flags — one answer to “what changed?”
         </span>
       </div>
-      <p className="mb-5 text-[12.5px] text-mid">
+      <p className="mb-5 text-[14px] text-mid">
         Everything your systems reported changing, newest first — posted to{" "}
-        <code className="font-mono text-[11.5px]">POST /v1/changes</code> with your ingest key.
+        <code className="font-mono text-[13px]">POST /v1/changes</code> with your ingest key.
       </p>
 
       {events.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             no changes recorded yet — post one from CI
           </p>
           <Link
             href="/app/docs/connectors/github-actions"
-            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+            className="mt-2 inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
             style={{ color: "var(--color-api)" }}
           >
             the GitHub Actions recipe <ArrowUpRight className="h-3 w-3" />
@@ -75,26 +76,26 @@ export function ChangesLive({ events }: { events: ChangeEventRow[] }) {
                 <div className="rounded-lg border border-line bg-surface p-3">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <span
-                      className="font-mono text-[9px] uppercase tracking-widest"
+                      className="text-[12px] inline-block first-letter:uppercase"
                       style={{ color: s.color }}
                     >
                       {s.label}
                     </span>
-                    <span className="font-mono text-[10.5px] text-faint">{clock(e.at)}</span>
-                    {e.who && <span className="font-mono text-[10.5px] text-faint">by {e.who}</span>}
+                    <span title={asMinute(new Date(e.at))} className="tabular-nums text-[12px] text-faint">{clock(e.at)}</span>
+                    {e.who && <span className="tabular-nums text-[12px] text-faint">by {e.who}</span>}
                     {e.service && (
-                      <span className="font-mono text-[10.5px] text-mid">{e.service}</span>
+                      <span className="tabular-nums text-[12px] text-mid">{e.service}</span>
                     )}
-                    {e.ref && <span className="font-mono text-[10.5px] text-ink">{e.ref}</span>}
+                    {e.ref && <span className="tabular-nums text-[12px] text-ink">{e.ref}</span>}
                     {e.source && (
-                      <span className="ml-auto rounded-[3px] border border-line px-1.5 py-px font-mono text-[9px] tracking-wide text-faint">
+                      <span className="ml-auto rounded-[3px] border border-line px-1.5 py-px tabular-nums text-[12px] tracking-wide text-faint">
                         via {e.source}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-[13.5px] font-medium text-ink">{e.title}</p>
+                  <p className="mt-1 text-[14px] font-medium text-ink">{e.title}</p>
                   {e.detail && (
-                    <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-relaxed text-mid">
+                    <p className="mt-0.5 whitespace-pre-line text-[14px] leading-relaxed text-mid">
                       {e.detail}
                     </p>
                   )}
@@ -103,7 +104,7 @@ export function ChangesLive({ events }: { events: ChangeEventRow[] }) {
                       href={e.link.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                      className="mt-1.5 inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                       style={{ color: "var(--color-api)" }}
                     >
                       {e.link.label} <ArrowUpRight className="h-3 w-3" />

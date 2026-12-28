@@ -20,9 +20,9 @@ import {
 import { tracesWithAttribute } from "@/lib/traces-filter";
 
 export const LINK = "underline decoration-line underline-offset-2 hover:text-ink";
-export const BOX = "rounded-lg border border-line bg-surface px-3.5 py-5 text-[12.5px] leading-relaxed text-mid";
+export const BOX = "rounded-lg border border-line bg-surface px-3.5 py-5 text-[14px] leading-relaxed text-mid";
 const FIELD =
-  "min-w-0 rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "min-w-0 rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 
 /** A choice of ranges, as the Costs page has it. */
 export function Ranges<Range extends keyof typeof RANGE_WORDS>({
@@ -35,7 +35,7 @@ export function Ranges<Range extends keyof typeof RANGE_WORDS>({
   href: (range: Range) => string | null;
 }) {
   return (
-    <nav className="flex shrink-0 items-center gap-3 font-mono text-[11px] text-faint" aria-label="range">
+    <nav className="flex shrink-0 items-center gap-3 tabular-nums text-[13px] text-faint" aria-label="range">
       {ranges.map((r) => (
         <Link key={r} href={href(r) ?? ""} aria-current={r === range ? "page" : undefined} className={r === range ? "text-ink" : "hover:text-mid"}>
           {RANGE_WORDS[r]}
@@ -54,7 +54,7 @@ export function SessionsFrame({ filter, children }: { filter: SessionsFilter; ch
         <h1 className="font-display text-[19px] font-semibold text-ink">Sessions</h1>
         <Ranges ranges={Object.keys(SESSIONS_RANGES) as SessionsRange[]} range={range} href={(r) => sessionsHref({ ...filter, range: r })} />
       </div>
-      <p className="mb-4 max-w-prose text-[12.5px] text-mid">
+      <p className="mb-4 max-w-prose text-[14px] text-mid">
         A session is one conversation: the traces that carry the same{" "}
         <code className="font-mono [overflow-wrap:anywhere]">{SESSION_ID}</code> or{" "}
         <code className="font-mono [overflow-wrap:anywhere]">{CONVERSATION_ID}</code>.
@@ -83,18 +83,18 @@ export function SessionsFrame({ filter, children }: { filter: SessionsFilter; ch
           spellCheck={false}
           className={`${FIELD} flex-1 basis-32 sm:max-w-56`}
         />
-        <label className="flex items-center gap-1.5 text-[12.5px] text-mid">
+        <label className="flex items-center gap-1.5 text-[14px] text-mid">
           <input key={`errors ${errors}`} type="checkbox" name="errors" value="1" defaultChecked={errors} className="accent-[var(--color-err)]" />
           with an error
         </label>
         <button
           type="submit"
-          className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+          className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
         >
           find
         </button>
         {(session || user || errors) && (
-          <Link href={sessionsHref({ range, session: "", user: "", errors: false })} className={`text-[12.5px] text-mid ${LINK}`}>
+          <Link href={sessionsHref({ range, session: "", user: "", errors: false })} className={`text-[14px] text-mid ${LINK}`}>
             clear
           </Link>
         )}
@@ -106,7 +106,7 @@ export function SessionsFrame({ filter, children }: { filter: SessionsFilter; ch
 
 export function Reading() {
   return (
-    <p className="flex min-h-40 items-center justify-center rounded-lg border border-line bg-surface font-mono text-[11px] text-faint">
+    <p className="flex min-h-40 items-center justify-center rounded-lg border border-line bg-surface tabular-nums text-[13px] text-faint">
       reading…
     </p>
   );
@@ -149,7 +149,7 @@ export function SessionsList({ result, filter, nowMs }: { result: SessionsResult
   }
   return (
     <>
-      <p className="mb-2 font-mono text-[10.5px] text-faint">
+      <p className="mb-2 tabular-nums text-[12px] text-faint">
         {`${result.sessions.length} of ${result.total.toLocaleString("en-US")} sessions · last ${RANGE_WORDS[range]} · newest activity first`}
       </p>
       <ul className="divide-y divide-line/50 rounded-lg border border-line bg-surface">
@@ -166,7 +166,7 @@ const NUMBERS = "grid w-full grid-cols-[3.5rem_3.5rem_1fr_3.5rem] gap-x-3 sm:w-a
 function Row({ row, filter, nowMs }: { row: SessionRow; filter: SessionsFilter; nowMs: number }) {
   // An id that no address can hold still has its traces.
   const href = sessionHref(row.id) ?? tracesWithAttribute(row.carriedBy, row.id, filter.range);
-  const name = "block truncate font-mono text-[13px] text-ink";
+  const name = "block truncate tabular-nums text-[14px] text-ink";
   return (
     <li className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3.5 py-2.5 hover:bg-raised">
       <div className="min-w-0 flex-1 basis-full sm:basis-0">
@@ -179,7 +179,7 @@ function Row({ row, filter, nowMs }: { row: SessionRow; filter: SessionsFilter; 
             {shownId(row.id)}
           </span>
         )}
-        <p className="flex gap-x-3 font-mono text-[10.5px] text-faint">
+        <p className="flex gap-x-3 tabular-nums text-[12px] text-faint">
           <span className="shrink-0">{when(row.lastAt, nowMs)}</span>
           {row.user !== "" && (
             <span className="min-w-0 truncate">
@@ -212,8 +212,8 @@ function Row({ row, filter, nowMs }: { row: SessionRow; filter: SessionsFilter; 
 function Number({ label, color, children }: { label: string; color?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col-reverse justify-end sm:text-right">
-      <dt className="font-mono text-[9.5px] uppercase tracking-wider text-faint">{label}</dt>
-      <dd className="font-mono text-[12.5px] text-mid" style={{ color }}>
+      <dt className="text-[12px] first-letter:uppercase text-faint">{label}</dt>
+      <dd className="tabular-nums text-[14px] text-mid" style={{ color }}>
         {children}
       </dd>
     </div>

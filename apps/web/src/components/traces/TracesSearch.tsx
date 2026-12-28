@@ -3,7 +3,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
 import { fmtCost, fmtMs, fmtTokens, when } from "@/lib/format";
 import { costCell, withUnknown } from "@/lib/llm-labels";
 import { lookBackMs, lookBackWords, type LookBack } from "@/lib/look-back";
@@ -104,6 +104,9 @@ export function TracesSearch({
     onAdopt: () => setEdited(filters),
   });
 
+  const [open, setOpen] = useState(false);
+  const active = activeFilters(edited);
+
   // Any filter change is a new question, so it starts at the first page; the
   // pager is the only control that moves `page`.
   const update = (patch: Partial<TracesFilters>) =>
@@ -113,7 +116,7 @@ export function TracesSearch({
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Traces</h1>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           last {lookBackWords(searched)} · {stopped ? "stopped" : `${traces.length} of ${total} traces`}
         </span>
       </div>
@@ -126,85 +129,30 @@ export function TracesSearch({
             value={edited.q}
             onChange={(e) => update({ q: e.target.value })}
             placeholder="Search traces, spans, prompts, logs…"
-            className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
+            className="w-full rounded-md border border-line bg-surface py-1.5 pr-3 pl-8 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
           />
         </div>
-        <input
-          value={edited.service}
-          onChange={(e) => update({ service: e.target.value })}
-          placeholder="service"
-          aria-label="Service filter"
-          className="w-[120px] rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
-        />
-        <input
-          value={edited.model}
-          onChange={(e) => update({ model: e.target.value })}
-          placeholder="model"
-          aria-label="Model filter"
-          className="w-[120px] rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none"
-        />
-        <select
-          value={edited.status}
-          onChange={(e) => update({ status: e.target.value as TracesFilters["status"] })}
-          aria-label="Status filter"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
-        >
-          {TRACE_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {`status: ${s}`}
-            </option>
-          ))}
-        </select>
-        <select
-          value={edited.minMs}
-          onChange={(e) => update({ minMs: Number(e.target.value) })}
-          aria-label="Duration filter"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
-        >
-          <option value={0}>duration: any</option>
-          <option value={1000}>&gt; 1s</option>
-          <option value={5000}>&gt; 5s</option>
-          <option value={10000}>&gt; 10s</option>
-        </select>
-        <select
-          value={edited.minCost}
-          onChange={(e) => update({ minCost: Number(e.target.value) })}
-          aria-label="Minimum cost filter"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
-        >
-          <option value={0}>cost: any</option>
-          {COST_STEPS.map((c) => (
-            <option key={c} value={c}>
-              &gt; {fmtCost(c)}
-            </option>
-          ))}
-        </select>
-        <select
-          value={edited.maxCost}
-          onChange={(e) => update({ maxCost: Number(e.target.value) })}
-          aria-label="Maximum cost filter"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
-        >
-          <option value={-1}>max cost: none</option>
-          {COST_STEPS.map((c) => (
-            <option key={c} value={c}>
-              ≤ {fmtCost(c)}
-            </option>
-          ))}
-        </select>
         <select
           value={edited.range}
           onChange={(e) => update({ range: e.target.value as TracesFilters["range"] })}
           aria-label="Time range filter"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
+          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid focus:border-line-strong focus:outline-none"
         >
           <RangeOptions ranges={ranges} />
         </select>
-        {/* A new row is empty and asks nothing yet, so it leaves the page where it is. */}
-        <AddAttributeFilter
-          count={edited.attributes.length}
-          onAdd={() => setEdited((f) => ({ ...f, attributes: [...f.attributes, { key: "", value: "" }] }))}
-        />
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-controls="trace-filters"
+          className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Filters
+          {active.length > 0 && (
+            <span className="min-w-5 rounded-full bg-overlay px-1.5 text-center text-[12px] text-ink tabular-nums">{active.length}</span>
+          )}
+        </button>
         {/* Views come from the workspace's rows and nowhere else: one filter
             set, replaced whole, back to the first page. */}
         <SavedViewsMenu
@@ -213,12 +161,121 @@ export function TracesSearch({
           // By its address, so that the page cuts a range the plan no longer keeps, and says so.
           onApply={(view) => router.replace(tracesHref(tracesSearchString(parseTracesUrl(view))), { scroll: false })}
         />
-        <AttributeFilters
-          filters={edited.attributes}
-          names={names}
-          onAskNames={ask}
-          onChange={(attributes) => update({ attributes })}
-        />
+        {/* Closed, what is set stays in view, and one press takes it away. */}
+        {!open &&
+          active.map(({ name, value, clear }, i) => (
+            <button
+              key={`${i} ${name}`}
+              type="button"
+              onClick={() => update(clear)}
+              aria-label={`Remove the filter ${name}: ${value}`}
+              className="flex max-w-full items-center gap-1.5 rounded-md bg-raised px-2 py-1 text-[13px] text-mid hover:text-ink"
+            >
+              <span className="truncate">
+                {name}: <span className="text-ink">{value}</span>
+              </span>
+              <X className="h-3 w-3 shrink-0" />
+            </button>
+          ))}
+        {/* Hidden and not taken away: a link or a saved view fills these while they are closed. */}
+        <div
+          id="trace-filters"
+          hidden={!open}
+          className="basis-full rounded-lg border border-line bg-surface p-3.5 [&:not([hidden])]:flex [&:not([hidden])]:flex-wrap [&:not([hidden])]:items-end [&:not([hidden])]:gap-3"
+        >
+          <label className={PICK_LABEL}>
+            Service
+            <input
+              value={edited.service}
+              onChange={(e) => update({ service: e.target.value })}
+              placeholder="any"
+              aria-label="Service filter"
+              className={PICK}
+            />
+          </label>
+          <label className={PICK_LABEL}>
+            Model
+            <input
+              value={edited.model}
+              onChange={(e) => update({ model: e.target.value })}
+              placeholder="any"
+              aria-label="Model filter"
+              className={PICK}
+            />
+          </label>
+          <label className={PICK_LABEL}>
+            Status
+            <select
+              value={edited.status}
+              onChange={(e) => update({ status: e.target.value as TracesFilters["status"] })}
+              aria-label="Status filter"
+              className={PICK}
+            >
+              {TRACE_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={PICK_LABEL}>
+            Duration
+            <select
+              value={edited.minMs}
+              onChange={(e) => update({ minMs: Number(e.target.value) })}
+              aria-label="Duration filter"
+              className={PICK}
+            >
+              <option value={0}>any</option>
+              <option value={1000}>&gt; 1s</option>
+              <option value={5000}>&gt; 5s</option>
+              <option value={10000}>&gt; 10s</option>
+            </select>
+          </label>
+          <label className={PICK_LABEL}>
+            Cost over
+            <select
+              value={edited.minCost}
+              onChange={(e) => update({ minCost: Number(e.target.value) })}
+              aria-label="Minimum cost filter"
+              className={PICK}
+            >
+              <option value={0}>any</option>
+              {COST_STEPS.map((c) => (
+                <option key={c} value={c}>
+                  &gt; {fmtCost(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={PICK_LABEL}>
+            Cost up to
+            <select
+              value={edited.maxCost}
+              onChange={(e) => update({ maxCost: Number(e.target.value) })}
+              aria-label="Maximum cost filter"
+              className={PICK}
+            >
+              <option value={-1}>any</option>
+              {COST_STEPS.map((c) => (
+                <option key={c} value={c}>
+                  ≤ {fmtCost(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* A new row is empty and asks nothing yet, so it leaves the page where it is. */}
+          <AddAttributeFilter
+            count={edited.attributes.length}
+            onAdd={() => setEdited((f) => ({ ...f, attributes: [...f.attributes, { key: "", value: "" }] }))}
+          />
+          <AttributeFilters
+            filters={edited.attributes}
+            names={names}
+            onAskNames={ask}
+            onChange={(attributes) => update({ attributes })}
+          />
+        </div>
       </div>
 
       <KeepsLess asked={asked} kept={ranges[ranges.length - 1]} />
@@ -226,9 +283,9 @@ export function TracesSearch({
 
       {/* results */}
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-[820px] border-collapse text-[12.5px]">
+        <table className="w-full min-w-[820px] border-collapse text-[14px]">
           <thead>
-            <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+            <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
               <th className="py-2 pl-3 font-medium">trace</th>
               <th className="py-2 pl-3 font-medium">layers</th>
               <th className="py-2 pl-3 text-right font-medium">duration</th>
@@ -263,7 +320,7 @@ export function TracesSearch({
             {traces.map((t) => (
               <tr key={t.id} className="group border-b border-line/50 last:border-0 hover:bg-raised">
                 <td className="py-0 pl-3">
-                  <Link href={`/app/traces/${t.id}`} className="flex items-center gap-2.5 py-2">
+                  <Link href={`/app/traces/${t.id}`} title={`Trace ${t.id}`} className="flex items-center gap-2.5 py-2">
                     <span
                       className="h-1.5 w-1.5 shrink-0 rounded-full"
                       style={{
@@ -271,20 +328,14 @@ export function TracesSearch({
                       }}
                     />
                     <span className="max-w-[32rem] min-w-0">
-                      <span title={t.rootName} className="block truncate font-mono text-[12px] text-ink">
+                      <span title={t.rootName} className="block truncate tabular-nums text-[13px] text-ink">
                         {t.rootName}
                       </span>
-                      <span className="flex gap-1.5 font-mono text-[10px] text-faint">
-                        {t.service && (
-                          <>
-                            <span title={t.service} className="min-w-0 truncate text-mid">
-                              {t.service}
-                            </span>
-                            <span aria-hidden>·</span>
-                          </>
-                        )}
-                        <span className="shrink-0">{t.id}</span>
-                      </span>
+                      {t.service && (
+                        <span title={t.service} className="block truncate text-[12px] text-faint">
+                          {t.service}
+                        </span>
+                      )}
                     </span>
                   </Link>
                 </td>
@@ -297,23 +348,23 @@ export function TracesSearch({
                   </span>
                 </td>
                 <td
-                  className="py-2 pl-3 text-right font-mono text-[11.5px]"
+                  className="py-2 pl-3 text-right tabular-nums text-[13px]"
                   style={{
                     color: t.durationMs > 5000 ? "var(--color-warn)" : "var(--color-mid)",
                   }}
                 >
                   {fmtMs(t.durationMs)}
                 </td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums text-[13px] text-mid">
                   {t.totalTokens ? withUnknown(fmtTokens(t.totalTokens), t.callsWithoutTokens) : "—"}
                 </td>
-                <td className="py-2 pl-3 text-right whitespace-nowrap font-mono text-[11.5px] text-mid">
+                <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums text-[13px] text-mid">
                   {costCell(t.costUsd, t)}
                 </td>
-                <td className="py-2 pl-4 font-mono text-[11px] text-faint">
+                <td className="py-2 pl-4 tabular-nums text-[13px] text-faint">
                   {t.models.length ? t.models[t.models.length - 1] : "—"}
                 </td>
-                <td className="py-2 pr-3 text-right font-mono text-[11px] text-faint">
+                <td className="py-2 pr-3 text-right tabular-nums text-[13px] text-faint">
                   {when(t.startedAt, nowMs)}
                 </td>
               </tr>
@@ -328,7 +379,7 @@ export function TracesSearch({
           bar, which is a list nobody is looking at yet. */}
       {pageCount > 1 && (
         <div className="mt-3 flex items-center justify-between">
-          <span className="font-mono text-[11px] text-faint">
+          <span className="tabular-nums text-[13px] text-faint">
             page {filters.page} of {pageCount}
           </span>
           <span className="flex items-center gap-1.5">
@@ -351,6 +402,26 @@ export function TracesSearch({
   );
 }
 
+const PICK_LABEL = "flex flex-col gap-1 text-[12px] text-faint max-sm:w-[calc(50%-0.375rem)]";
+const PICK =
+  "w-[132px] rounded-md border border-line bg-bg px-2.5 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none max-sm:w-full";
+
+/** The filters behind the button that narrow the list, in words, and what takes each away. */
+function activeFilters(f: TracesFilters): { name: string; value: string; clear: Partial<TracesFilters> }[] {
+  const of = (on: boolean, name: string, value: string, clear: Partial<TracesFilters>) => (on ? [{ name, value, clear }] : []);
+  return [
+    ...of(f.service !== "", "Service", f.service, { service: "" }),
+    ...of(f.model !== "", "Model", f.model, { model: "" }),
+    ...of(f.status !== "all", "Status", f.status, { status: "all" }),
+    ...of(f.minMs > 0, "Duration", `over ${fmtMs(f.minMs)}`, { minMs: 0 }),
+    ...of(f.minCost > 0, "Cost", `over ${fmtCost(f.minCost)}`, { minCost: 0 }),
+    ...of(f.maxCost >= 0, "Cost limit", `up to ${f.maxCost === 0 ? "$0" : fmtCost(f.maxCost)}`, { maxCost: -1 }),
+    ...f.attributes.flatMap(({ key, value }, i) =>
+      key === "" && value === "" ? [] : [{ name: key || "attribute", value, clear: { attributes: f.attributes.toSpliced(i, 1) } }],
+    ),
+  ];
+}
+
 /** A pager step: a real link while there is a page to reach, plain text at the end. */
 function PageLink({
   filters,
@@ -363,7 +434,7 @@ function PageLink({
   disabled: boolean;
   children: ReactNode;
 }) {
-  const className = "flex items-center gap-1 rounded-md border border-line px-2.5 py-1.5 text-[12.5px]";
+  const className = "flex items-center gap-1 rounded-md border border-line px-2.5 py-1.5 text-[14px]";
   if (disabled) {
     return <span className={`${className} text-faint opacity-50`}>{children}</span>;
   }

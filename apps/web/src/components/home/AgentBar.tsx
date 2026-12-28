@@ -59,7 +59,7 @@ function Bar({ workspaceId, choices, fixes }: { workspaceId: string | null; choi
   }, [menu]);
 
   const link = ({ href, label: name, icon: ItemIcon }: NavItem) => (
-    <Link key={href} href={href} onClick={() => setMenu(null)} aria-current={pathname.startsWith(href) ? "page" : undefined} className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-[13.5px] text-ink hover:bg-overlay aria-[current=page]:bg-overlay">
+    <Link key={href} href={href} onClick={() => setMenu(null)} aria-current={pathname.startsWith(href) ? "page" : undefined} className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-[14px] text-ink hover:bg-overlay aria-[current=page]:bg-overlay">
       <ItemIcon aria-hidden className="h-4 w-4 text-mid" />
       {name}
     </Link>
@@ -73,13 +73,13 @@ function Bar({ workspaceId, choices, fixes }: { workspaceId: string | null; choi
         </button>
         {menu === label && (
           <div className="glass glass-panel bar-menu fade-up">
-            <h2 className="px-3 pt-1 pb-1.5 text-[12.5px] text-mid">{label}</h2>
+            <h2 className="px-3 pt-1 pb-1.5 text-[14px] text-mid">{label}</h2>
             <nav aria-label={label} className={items.length > 7 ? "grid grid-cols-2" : "grid"}>
               {items.map(link)}
             </nav>
             {label === "More" && (
               <nav aria-label="Planned" className="mt-1.5 grid grid-cols-2">
-                <h3 className="col-span-2 px-3 pt-1 pb-1 text-[12.5px] text-mid">Planned, not built yet</h3>
+                <h3 className="col-span-2 px-3 pt-1 pb-1 text-[14px] text-mid">Planned, not built yet</h3>
                 {planned.map(link)}
               </nav>
             )}
@@ -91,14 +91,14 @@ function Bar({ workspaceId, choices, fixes }: { workspaceId: string | null; choi
                     setMenu(null);
                     window.dispatchEvent(new globalThis.KeyboardEvent("keydown", { key: "k", metaKey: true }));
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-2xl px-1.5 py-1.5 text-[13.5px] text-ink hover:bg-overlay"
+                  className="flex w-full items-center gap-2.5 rounded-2xl px-1.5 py-1.5 text-[14px] text-ink hover:bg-overlay"
                 >
                   <Search aria-hidden className="h-4 w-4 text-mid" />
                   Search every page
                 </button>
                 {choices.length > 1 && (
                   <form action={switchWorkspace}>
-                    <select name="workspaceId" aria-label="Switch workspace" defaultValue={workspaceId ?? undefined} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="w-full rounded-2xl border border-line bg-raised px-2.5 py-2 text-[13px] text-ink">
+                    <select name="workspaceId" aria-label="Switch workspace" defaultValue={workspaceId ?? undefined} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="w-full rounded-2xl border border-line bg-raised px-2.5 py-2 text-[14px] text-ink">
                       {choices.map((choice) => (
                         <option key={choice.workspaceId} value={choice.workspaceId}>
                           {choice.orgName}, {choice.role}
@@ -184,7 +184,7 @@ function Ask({ onAsk }: { onAsk: () => void }) {
         <ul className="bar-ideas" onPointerDown={(event) => event.preventDefault()}>
           {lead.suggestions.slice(0, 4).map((idea) => (
             <li key={idea}>
-              <button type="button" onClick={() => ask(idea)} className="glass glass-panel rounded-full px-4 py-2 text-left text-[13.5px] text-ink hover:bg-overlay">
+              <button type="button" onClick={() => ask(idea)} className="glass glass-panel rounded-full px-4 py-2 text-left text-[14px] text-ink hover:bg-overlay">
                 {idea}
               </button>
             </li>

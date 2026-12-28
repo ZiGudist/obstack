@@ -48,7 +48,7 @@ export function WhatsNew({ entries }: { entries: number }) {
       onClick={() => sawNews(entries)}
       aria-label={news ? "What's new (not read yet)" : "What's new"}
       title="What's new"
-      className="relative flex items-center gap-1.5 rounded-md p-1.5 text-[12.5px] whitespace-nowrap text-mid transition-colors hover:bg-raised hover:text-ink"
+      className="relative flex items-center gap-1.5 rounded-md p-1.5 text-[14px] whitespace-nowrap text-mid transition-colors hover:bg-raised hover:text-ink"
     >
       <span className="relative">
         <Megaphone aria-hidden className="h-4 w-4" />

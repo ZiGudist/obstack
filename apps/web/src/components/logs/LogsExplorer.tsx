@@ -254,7 +254,7 @@ export function LogsExplorer({
     <div className="px-5 py-4">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Logs</h1>
-        <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
+        <span className="flex items-center gap-2 tabular-nums text-[13px] text-faint">
           {stopped ? "stopped" : `${logs.length} shown`}{truncated && " · more match"} · {windowLabel}
           <button
             type="button"
@@ -275,7 +275,7 @@ export function LogsExplorer({
             value={filters.q}
             onChange={(e) => set({ q: e.target.value })}
             placeholder="Search log bodies…"
-            className={`w-full rounded-md border border-line bg-surface py-1.5 pl-8 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none ${serverFilter ? "pr-[calc(min(46%,180px)+8px)]" : "pr-3"}`}
+            className={`w-full rounded-md border border-line bg-surface py-1.5 pl-8 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none ${serverFilter ? "pr-[calc(min(46%,180px)+8px)]" : "pr-3"}`}
           />
           {/* In the search field, because it can come later than the rest: here it moves nothing. */}
           {serverFilter && (
@@ -293,7 +293,7 @@ export function LogsExplorer({
           value={filters.sev}
           onChange={(e) => set({ sev: e.target.value as Severity })}
           aria-label="Minimum severity"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
+          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid focus:border-line-strong focus:outline-none"
         >
           {SEVERITY_CHOICES.map((choice) => (
             <option key={choice.value} value={choice.value}>
@@ -312,7 +312,7 @@ export function LogsExplorer({
           value={filters.span ? "span" : filters.range}
           onChange={(e) => set({ range: e.target.value as LookBack, span: null })}
           aria-label="Time range"
-          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid focus:border-line-strong focus:outline-none"
+          className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid focus:border-line-strong focus:outline-none"
         >
           {filters.span && <option value="span">{spanLabel(filters.span)}</option>}
           <RangeOptions ranges={ranges} />
@@ -320,7 +320,7 @@ export function LogsExplorer({
         <button
           type="button"
           onClick={() => set({ onTrace: !filters.onTrace })}
-          className="rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors"
+          className="rounded-md border px-2.5 py-1.5 tabular-nums text-[14px] transition-colors"
           style={{
             borderColor: filters.onTrace
               ? "color-mix(in srgb, var(--color-infra) 45%, var(--color-line))"
@@ -380,12 +380,12 @@ export function LogsExplorer({
               type="button"
               onClick={older.load}
               aria-disabled={older.state === "loading"}
-              className="rounded-md border border-line bg-surface px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink aria-disabled:cursor-default aria-disabled:opacity-60"
+              className="rounded-md border border-line bg-surface px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink aria-disabled:cursor-default aria-disabled:opacity-60"
             >
               Load older lines
             </button>
           )}
-          <p role="status" className="text-center text-[12.5px] text-faint">
+          <p role="status" className="text-center text-[13px] text-faint">
             {older.state === "loading"
               ? "Loading older lines…"
               : older.state === "failed"
@@ -425,7 +425,7 @@ function NameFilter({
       value={value}
       onChange={(e) => onPick(e.target.value)}
       aria-label={`${name[0].toUpperCase()}${name.slice(1)} filter`}
-      className={`max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[11.5px] text-mid focus:border-line-strong focus:outline-none ${className}`}
+      className={`max-w-[220px] rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[14px] text-mid focus:border-line-strong focus:outline-none ${className}`}
     >
       <option value="">{name}: all</option>
       {choices.map((choice) => (
@@ -485,7 +485,7 @@ const LogRow = memo(function LogRow({
             type="button"
             aria-expanded={open}
             aria-controls={open ? details : undefined}
-            className="flex items-center gap-1 rounded-[3px] font-mono text-[10.5px] whitespace-nowrap text-faint group-hover:text-ink"
+            className="flex items-center gap-1 rounded-[3px] tabular-nums text-[12px] whitespace-nowrap text-faint group-hover:text-ink"
           >
             <ChevronRight aria-hidden className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`} />
             <span className="self-baseline">{`${dated ? `${utcDay(line.ts)} ` : ""}${clock(line.ts)}`}</span>
@@ -493,23 +493,23 @@ const LogRow = memo(function LogRow({
         </td>
         <td className="w-[46px] py-[5px] align-baseline">
           <span
-            className="font-mono text-[10px] font-medium uppercase"
+            className="text-[12px] font-medium inline-block first-letter:uppercase"
             style={{ color: sevColor[line.severity], fontWeight: line.severity === "fatal" ? 700 : 500 }}
           >
             {line.severity}
           </span>
         </td>
-        <td className="w-[130px] max-w-[130px] py-[5px] pr-3 align-baseline font-mono text-[11px] leading-relaxed text-ink max-md:max-w-none max-md:min-w-0 max-md:flex-1">
+        <td className="w-[130px] max-w-[130px] py-[5px] pr-3 align-baseline tabular-nums text-[13px] leading-relaxed text-ink max-md:max-w-none max-md:min-w-0 max-md:flex-1">
           <span title={line.service} className="block truncate">
             {line.service}
           </span>
         </td>
-        <td className="py-[5px] pr-3 align-baseline font-mono text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
+        <td className="py-[5px] pr-3 align-baseline font-mono text-[12px] leading-relaxed text-mid [overflow-wrap:anywhere] group-hover:text-ink max-md:order-last max-md:w-full max-md:pt-0 max-md:pr-0">
           {/* A body can be a whole stack trace. The row shows its start, its details show all of it. */}
           <div className="line-clamp-4">{line.body}</div>
         </td>
         {hasSource && (
-          <td className="w-[180px] max-w-[180px] py-[5px] pr-2 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
+          <td className="w-[180px] max-w-[180px] py-[5px] pr-2 text-right align-baseline tabular-nums text-[12px] text-faint max-md:hidden">
             {nameNamespace && line.namespace && `${line.namespace}/`}
             {line.pod || (
               <span title={line.host} className="block truncate">
@@ -518,20 +518,20 @@ const LogRow = memo(function LogRow({
             )}
           </td>
         )}
-        <td className="w-[48px] py-[5px] pr-1 text-right align-baseline font-mono text-[10px] text-faint max-md:hidden">
+        <td className="w-[48px] py-[5px] pr-1 text-right align-baseline tabular-nums text-[12px] text-faint max-md:hidden">
           {ago(nowMs, line.ts)}
         </td>
         <td className="w-[70px] py-[5px] text-right align-baseline md:pr-3">
           {line.traceId ? (
             <Link
               href={`/app/traces/${line.traceId}`}
-              className="inline-flex items-center gap-0.5 font-mono text-[9.5px] tracking-wide hover:underline"
+              className="inline-flex items-center gap-0.5 tabular-nums text-[12px] tracking-wide hover:underline"
               style={{ color: "var(--color-infra)" }}
             >
               TRACE <ArrowUpRight className="h-2.5 w-2.5" />
             </Link>
           ) : (
-            <span className="font-mono text-[9.5px] text-faint/60">—</span>
+            <span className="tabular-nums text-[12px] text-faint/60">—</span>
           )}
         </td>
       </tr>

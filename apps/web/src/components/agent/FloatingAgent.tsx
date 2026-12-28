@@ -56,7 +56,7 @@ export function FloatingAgent({ mode, suggestions }: { mode: AgentMode; suggesti
                   <ul className="space-y-2">
                     {suggestions.map((question) => (
                       <li key={question}>
-                        <button type="button" onClick={() => chat.send(question)} className="glass rounded-2xl px-3.5 py-2 text-left text-[13.5px] text-ink hover:bg-raised">
+                        <button type="button" onClick={() => chat.send(question)} className="glass rounded-2xl px-3.5 py-2 text-left text-[14px] text-ink hover:bg-raised">
                           {question}
                         </button>
                       </li>

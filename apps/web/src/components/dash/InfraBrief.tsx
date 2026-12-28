@@ -48,11 +48,11 @@ function Counts({ counts }: { counts: InfraCount[] }) {
           href="/app/infra"
           className="rounded-lg border border-line bg-surface px-3.5 py-3 transition-colors hover:border-line-strong"
         >
-          <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+          <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className="font-mono text-[22px] font-medium text-ink">{value?.toLocaleString("en-US") ?? MISSING}</span>
+            <span className="tabular-nums text-[22px] font-medium text-ink">{value?.toLocaleString("en-US") ?? MISSING}</span>
             {note && (
-              <span className="font-mono text-[11px]" style={{ color: `var(--color-${bad ? "err" : "faint"})` }}>
+              <span className="tabular-nums text-[13px]" style={{ color: `var(--color-${bad ? "err" : "faint"})` }}>
                 {note}
               </span>
             )}
@@ -72,7 +72,7 @@ export function NeedsLook({ read, nowMs }: { read: Read; nowMs: number }) {
 }
 
 const Words = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex min-h-[170px] items-center justify-center text-center font-mono text-[11px] leading-relaxed text-faint">
+  <div className="flex min-h-[170px] items-center justify-center text-center tabular-nums text-[13px] leading-relaxed text-faint">
     <p className="max-w-[46ch]">{children}</p>
   </div>
 );
@@ -110,8 +110,8 @@ function List({ items, restarts }: { items: InfraLook[]; restarts: string | null
         {items.slice(0, SHOWN).map((item) => (
           <li key={`${item.kind} ${item.name}`} className="border-b border-line/50 last:border-0">
             {/* On a phone the reason goes under the name. */}
-            <Link href={item.href} className="group flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-[7px] font-mono text-[12px]">
-              <span className="w-[66px] shrink-0 text-[10.5px] text-faint">{item.kind}</span>
+            <Link href={item.href} className="group flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-[7px] tabular-nums text-[13px]">
+              <span className="w-[66px] shrink-0 text-[12px] text-faint">{item.kind}</span>
               <span className="min-w-0 flex-1 basis-[170px] truncate text-mid group-hover:text-ink" title={item.name}>
                 {item.name}
               </span>
@@ -123,7 +123,7 @@ function List({ items, restarts }: { items: InfraLook[]; restarts: string | null
         ))}
       </ul>
       {(items.length > SHOWN || restarts) && (
-        <p className="mt-2 font-mono text-[10.5px] text-faint">
+        <p className="mt-2 tabular-nums text-[12px] text-faint">
           {[items.length > SHOWN && `and ${items.length - SHOWN} more`, restarts].filter(Boolean).join(" · ")}
         </p>
       )}

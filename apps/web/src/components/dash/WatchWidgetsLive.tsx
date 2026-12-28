@@ -26,18 +26,18 @@ export function WatchWidgetsLive({
 }) {
   return (
     <div data-tour="watches">
-      <h2 className="mt-4 mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">
+      <h2 className="mt-4 mb-2 text-[14px] first-letter:uppercase font-medium text-mid">
         pinned from your dashboards · {pinned.length}
       </h2>
 
       {pinned.length === 0 ? (
         <section className="rounded-lg border border-dashed border-line-strong bg-surface/50 p-6 text-center">
-          <p className="font-mono text-[13px] text-faint">
+          <p className="tabular-nums text-[13px] text-faint">
             nothing pinned to the overview yet — pin a widget from any dashboard
           </p>
           <Link
             href="/app/dashboards"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             dashboards
           </Link>

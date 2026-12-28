@@ -72,12 +72,12 @@ export function AgentConsole({ mode, threads, initial, watch, runsLeft, tickets,
             <button
               type="button"
               onClick={() => window.history.pushState(null, "", AGENT)}
-              className="flex shrink-0 items-center gap-1 rounded-full py-1 pr-3 pl-1.5 text-[13px] text-mid hover:bg-raised hover:text-ink"
+              className="flex shrink-0 items-center gap-1 rounded-full py-1 pr-3 pl-1.5 text-[14px] text-mid hover:bg-raised hover:text-ink"
             >
               <ChevronLeft aria-hidden className="h-4 w-4" />
               Agent
             </button>
-            <h1 className="min-w-0 truncate text-[13.5px] text-mid">{chat.thread?.title ?? chat.turns[0].question}</h1>
+            <h1 className="min-w-0 truncate text-[14px] text-mid">{chat.thread?.title ?? chat.turns[0].question}</h1>
             {!demo && chat.thread && !chat.thread.fromAlert && !chat.busy && <DeleteButton key={chat.thread.id} id={chat.thread.id} onDeleted={() => (window.history.replaceState(null, "", AGENT), router.refresh())} />}
           </header>
         )}
@@ -96,7 +96,7 @@ export function AgentConsole({ mode, threads, initial, watch, runsLeft, tickets,
                 </p>
               </div>
               {gone && (
-                <p role="alert" className="text-[13.5px] text-warn">
+                <p role="alert" className="text-[14px] text-warn">
                   That conversation is gone. Conversations are kept as long as your plan keeps data.
                 </p>
               )}
@@ -104,7 +104,7 @@ export function AgentConsole({ mode, threads, initial, watch, runsLeft, tickets,
                 <ul className="flex flex-wrap gap-2.5">
                   {suggestions.map((question) => (
                     <li key={question}>
-                      <button type="button" onClick={() => chat.send(question)} className="glass glass-panel glass-press rounded-full px-4 py-2 text-left text-[13.5px] text-ink">
+                      <button type="button" onClick={() => chat.send(question)} className="glass glass-panel glass-press rounded-full px-4 py-2 text-left text-[14px] text-ink">
                         {question}
                       </button>
                     </li>
@@ -131,7 +131,7 @@ export function AgentConsole({ mode, threads, initial, watch, runsLeft, tickets,
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-2">
               <ModeNotice mode={mode} />
               {chat.runsLeft !== null && mode !== "none" && (
-                <p className="text-[12.5px] text-faint">
+                <p className="text-[13px] text-faint">
                   {chat.runsLeft} AI {chat.runsLeft === 1 ? "run" : "runs"} left this month
                 </p>
               )}
@@ -166,7 +166,7 @@ function ThreadInAddress({ onChange }: { onChange: (id: string | null) => void }
 function DeleteButton({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const [sure, setSure] = useState(false);
   return sure ? (
-    <span className="ml-auto flex shrink-0 items-center gap-1 text-[13px]">
+    <span className="ml-auto flex shrink-0 items-center gap-1 text-[14px]">
       <button
         type="button"
         onClick={async () => {
@@ -222,7 +222,7 @@ function Watching({ watch: stored, demo }: { watch: WatchState; demo: boolean })
     <div className="flex items-start gap-4">
       <div className="min-w-0">
         <h2 className="text-[14px] font-semibold text-ink">Looks into alerts by itself</h2>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-mid">{WATCH_WORDS[watch]}</p>
+        <p className="mt-0.5 text-[14px] leading-relaxed text-mid">{WATCH_WORDS[watch]}</p>
       </div>
       {watch !== "no-model" && (
         <button
@@ -260,11 +260,11 @@ function Rows({ threads, nowMs }: { threads: AgentThreadSummary[]; nowMs: number
               e.preventDefault();
               window.history.pushState(null, "", e.currentTarget.href);
             }}
-            className="flex items-baseline gap-3 py-2.5 text-[13.5px] hover:bg-raised"
+            className="flex items-baseline gap-3 py-2.5 text-[14px] hover:bg-raised"
           >
             {thread.severity && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[thread.severity] }} />}
             <span className="min-w-0 flex-1 truncate text-ink">{thread.title}</span>
-            <span className="shrink-0 text-[12.5px] text-faint">{thread.outcome === "running" ? "working on it" : timeAgo(thread.updatedAt, nowMs)}</span>
+            <span className="shrink-0 text-[13px] text-faint">{thread.outcome === "running" ? "working on it" : timeAgo(thread.updatedAt, nowMs)}</span>
           </Link>
         </li>
       ))}

@@ -25,7 +25,7 @@ export function SaveToDashboardModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-mono text-[12px] uppercase tracking-widest text-faint">Save to dashboard</h2>
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">Save to dashboard</h2>
           <button
             type="button"
             onClick={onClose}
@@ -47,8 +47,8 @@ export function SaveToDashboardModal({
               }}
               className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-raised"
             >
-              <span className="font-mono text-[12.5px] text-ink">{d.name}</span>
-              <span className="font-mono text-[10.5px] text-faint">
+              <span className="tabular-nums text-[14px] text-ink">{d.name}</span>
+              <span className="tabular-nums text-[12px] text-faint">
                 {d.widgets.length} widget{d.widgets.length === 1 ? "" : "s"}
               </span>
             </button>

@@ -26,17 +26,17 @@ function PromptBlock({ label, text, defaultOpen }: { label: string; text: string
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="mb-1 flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-widest text-faint hover:text-mid"
+        className="mb-1 flex items-center gap-1 text-[12px] first-letter:uppercase text-faint hover:text-mid"
       >
         {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
         {label}
       </button>
       {open ? (
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2.5 font-mono text-[11.5px] leading-relaxed text-mid">
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2.5 font-mono text-[13px] leading-relaxed text-mid">
           {text || "(empty)"}
         </pre>
       ) : (
-        <p className="truncate rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-[11px] text-faint">
+        <p className="truncate rounded-md border border-line bg-bg px-2.5 py-1.5 tabular-nums text-[13px] text-faint">
           {text.slice(0, 120)}…
         </p>
       )}
@@ -63,19 +63,19 @@ function KillCard({ kill }: { kill: K8sEvent }) {
       >
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span
-            className="flex h-5 items-center rounded-[3px] px-1.5 font-mono text-[9.5px] tracking-wide"
+            className="flex h-5 items-center rounded-[3px] px-1.5 tabular-nums text-[12px] tracking-wide"
             style={{ color: layerColor.infra, background: `color-mix(in srgb, ${layerColor.infra} 12%, transparent)` }}
           >
             {layerLabel.infra}
           </span>
-          <span className="font-mono text-[13px] font-medium" style={{ color: "var(--color-err)" }}>
+          <span className="tabular-nums text-[14px] font-medium" style={{ color: "var(--color-err)" }}>
             out of memory
           </span>
-          <span className="ml-auto font-mono text-[10.5px] text-faint">
+          <span className="ml-auto tabular-nums text-[12px] text-faint">
             {fmtOffset(kill.atMs)} · {kill.pod}
           </span>
         </div>
-        <p className="mt-2 font-mono text-[11px] leading-snug text-mid [overflow-wrap:anywhere]">{kill.label}</p>
+        <p className="mt-2 tabular-nums text-[13px] leading-snug text-mid [overflow-wrap:anywhere]">{kill.label}</p>
       </div>
     </div>
   );
@@ -101,14 +101,14 @@ function StepCard({ span, active, index, more }: { span: Span; active: boolean; 
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span
-          className="flex h-5 items-center rounded-[3px] px-1.5 font-mono text-[9.5px] tracking-wide"
+          className="flex h-5 items-center rounded-[3px] px-1.5 tabular-nums text-[12px] tracking-wide"
           style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}
         >
           {layerLabel[span.layer]}
         </span>
-        <span className="font-mono text-[13px] font-medium text-ink">{span.name}</span>
+        <span className="tabular-nums text-[14px] font-medium text-ink">{span.name}</span>
         <StatusPill status={span.status} />
-        <span className="ml-auto font-mono text-[10.5px] text-faint">
+        <span className="ml-auto tabular-nums text-[12px] text-faint">
           {fmtOffset(span.startMs)} · {fmtMs(span.durationMs)}
           {span.pod ? ` · ${span.pod}` : ""}
         </span>
@@ -116,7 +116,7 @@ function StepCard({ span, active, index, more }: { span: Span; active: boolean; 
 
       {span.statusMessage && (
         <p
-          className="mt-2 rounded-md border px-2.5 py-1.5 font-mono text-[11px] leading-snug"
+          className="mt-2 rounded-md border px-2.5 py-1.5 tabular-nums text-[13px] leading-snug"
           style={{
             color: err ? "var(--color-err)" : "var(--color-mid)",
             borderColor: err ? "color-mix(in srgb, var(--color-err) 35%, transparent)" : "var(--color-line)",
@@ -129,11 +129,11 @@ function StepCard({ span, active, index, more }: { span: Span; active: boolean; 
 
       {span.llm && (
         <>
-          <p className="mt-2 font-mono text-[10.5px] text-faint">
+          <p className="mt-2 tabular-nums text-[12px] text-faint">
             {[span.llm.model, tokensInOut(span.llm), span.llm.finishReason].filter(Boolean).join(" · ")}
           </p>
           {hasNoTexts(span.llm) ? (
-            <p className="mt-2 text-[12px] leading-snug text-mid">{NO_TEXTS}</p>
+            <p className="mt-2 text-[13px] leading-snug text-mid">{NO_TEXTS}</p>
           ) : (
             <>
               <PromptBlock label="prompt" text={span.llm.prompt} />
@@ -146,7 +146,7 @@ function StepCard({ span, active, index, more }: { span: Span; active: boolean; 
       {!span.llm && Object.keys(span.attrs).length > 0 && (
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5">
           {Object.entries(span.attrs).map(([k, v]) => (
-            <span key={k} className="font-mono text-[10.5px] text-faint">
+            <span key={k} className="tabular-nums text-[12px] text-faint">
               {k}=<span className="text-mid">{String(v)}</span>
             </span>
           ))}
@@ -187,7 +187,7 @@ export function AgentReplay({ trace }: { trace: Trace }) {
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
-        <p className="font-mono text-[11px] text-faint">
+        <p className="tabular-nums text-[13px] text-faint">
           step {current + 1} of {steps.length} · ↑↓ or j/k to walk the run
         </p>
         <div className="flex items-center gap-1">
@@ -233,7 +233,7 @@ export function AgentReplay({ trace }: { trace: Trace }) {
         ))}
       </div>
       {others > 0 && (
-        <p className="mt-3 font-mono text-[11px] text-faint">
+        <p className="mt-3 tabular-nums text-[13px] text-faint">
           {others === 1 ? "1 other span of this trace is" : `${others} other spans of this trace are`} in the waterfall.
         </p>
       )}

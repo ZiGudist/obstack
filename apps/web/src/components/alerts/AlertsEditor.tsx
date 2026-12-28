@@ -67,14 +67,14 @@ const NO_WORKSPACE = "alerts belong to a workspace, and this session has none";
 const UNREACHABLE = "that change could not be confirmed — reload to see what the store holds";
 
 const FIELD =
-  "rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 const BUTTON =
-  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
+  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
 const QUIET =
-  "rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink disabled:opacity-40";
+  "rounded-md border border-line px-3 py-1.5 tabular-nums text-[13px] text-faint hover:text-ink disabled:opacity-40";
 const ICON_BUTTON =
   "rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink disabled:opacity-40";
-const LABEL = "flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint";
+const LABEL = "flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint";
 
 const SEVERITIES: readonly AlertSeverity[] = ["critical", "warning", "info"];
 const CHANNEL_KINDS: readonly NotificationChannelKind[] = ["webhook", "slack_webhook"];
@@ -108,7 +108,7 @@ function useAlertMutation() {
 function Notice({ text }: { text: string | null }) {
   if (!text) return null;
   return (
-    <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--color-warn)" }} role="status">
+    <p className="mt-2 tabular-nums text-[13px]" style={{ color: "var(--color-warn)" }} role="status">
       {text}
     </p>
   );
@@ -153,7 +153,7 @@ const TYPED = "typed";
 /** The way back from there. */
 function BackToList({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="self-start font-mono text-[11px] text-mid underline hover:text-ink" onClick={onClick}>
+    <button type="button" className="self-start tabular-nums text-[13px] text-mid underline hover:text-ink" onClick={onClick}>
       pick from the list
     </button>
   );
@@ -186,7 +186,7 @@ function MetricField({
       <>
         <div className="flex flex-col gap-1 sm:col-span-2">
           <label className={LABEL}>
-            metric name
+            Metric name
             <input
               className={FIELD}
               value={metric}
@@ -199,7 +199,7 @@ function MetricField({
           {!nothingToPick && <BackToList onClick={() => setTyping(false)} />}
         </div>
         <label className={LABEL}>
-          type
+          Type
           <select
             className={FIELD}
             value={metricType}
@@ -226,7 +226,7 @@ function MetricField({
   const pair = (m: { name: string; type: string }) => JSON.stringify([m.name, m.type]);
   return (
     <label className={`${LABEL} sm:col-span-2`}>
-      metric
+      Metric
       <select
         className={`${FIELD} w-full`}
         value={metric.trim() === "" ? "" : pair({ name: metric.trim(), type: metricType })}
@@ -271,7 +271,7 @@ function GroupsField({
   return (
     <>
       <label className={LABEL}>
-        watch
+        Watch
         <select
           className={`${FIELD} w-full`}
           value={JSON.stringify(draft.groupBy)}
@@ -284,7 +284,7 @@ function GroupsField({
           ))}
         </select>
       </label>
-      <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+      <p className="self-end pb-1.5 text-[13px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
         {groupHint(draft, catalog)}
       </p>
     </>
@@ -309,7 +309,7 @@ function FiltersField({
 
   return (
     <fieldset className="mt-3">
-      <legend className="font-mono text-[10px] uppercase tracking-wide text-faint">filters (optional)</legend>
+      <legend className="text-[12px] first-letter:uppercase text-faint">filters (optional)</legend>
       {filters.map((filter, i) => (
         <div key={i} className="mt-1.5 flex items-start gap-2">
           <select
@@ -326,7 +326,7 @@ function FiltersField({
               </option>
             ))}
           </select>
-          <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
+          <span className="py-1.5 tabular-nums text-[13px] text-faint">=</span>
           <FilterValue
             key={filter.key}
             url={
@@ -362,7 +362,7 @@ function FiltersField({
         >
           add filter
         </button>
-        <p className="min-w-0 break-words text-[11.5px] leading-relaxed text-mid" aria-live="polite">
+        <p className="min-w-0 break-words text-[13px] leading-relaxed text-mid" aria-live="polite">
           {filterHint(draft, catalog, failed)}
         </p>
       </div>
@@ -442,9 +442,9 @@ function FilterValue({
         <option value={TYPED}>another value…</option>
       </select>
       {data?.more && (
-        <p className="text-[11px] leading-relaxed text-faint">The 200 that sent data last.</p>
+        <p className="text-[13px] leading-relaxed text-faint">The 200 that sent data last.</p>
       )}
-      {failed && <p className="text-[11px] leading-relaxed text-faint">The values could not be read.</p>}
+      {failed && <p className="text-[13px] leading-relaxed text-faint">The values could not be read.</p>}
     </div>
   );
 }
@@ -457,7 +457,7 @@ function LogFields({ draft, onChange }: { draft: ConditionDraft; onChange: (part
   return (
     <>
       <label className={LABEL}>
-        service (blank = all)
+        Service (blank = all)
         <input
           className={FIELD}
           value={draft.service}
@@ -472,7 +472,7 @@ function LogFields({ draft, onChange }: { draft: ConditionDraft; onChange: (part
         </datalist>
       </label>
       <label className={LABEL}>
-        lowest severity
+        Lowest severity
         <select
           className={FIELD}
           value={draft.minSeverity}
@@ -486,7 +486,7 @@ function LogFields({ draft, onChange }: { draft: ConditionDraft; onChange: (part
         </select>
       </label>
       <label className={`${LABEL} sm:col-span-2`}>
-        text in the line (optional)
+        Text in the line (optional)
         <input
           className={FIELD}
           value={draft.text}
@@ -495,7 +495,7 @@ function LogFields({ draft, onChange }: { draft: ConditionDraft; onChange: (part
           maxLength={MAX_LOG_TEXT}
         />
       </label>
-      <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid">
+      <p className="self-end pb-1.5 text-[13px] leading-relaxed text-mid">
         Every word has to be in the line, in any order. It can be part of a longer word.
       </p>
     </>
@@ -509,7 +509,7 @@ function LogCount({ draft }: { draft: ConditionDraft }) {
   const { data, failed } = useRead<LogLinesNow>(settled === null ? null : `${LOG_LINES_PATH}?${settled}`);
   const current = settled === query;
   return (
-    <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid" aria-live="polite">
+    <p className="self-end pb-1.5 text-[13px] leading-relaxed text-mid" aria-live="polite">
       {logLinesHint(draft, current ? data : null, current && failed)}
     </p>
   );
@@ -562,7 +562,7 @@ function RuleForm({
     options: readonly string[],
     label: string,
   ): ReactNode => (
-    <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
+    <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
       {label}
       <select className={FIELD} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
@@ -577,8 +577,8 @@ function RuleForm({
   return (
     <form onSubmit={submit} className="mt-2 rounded-lg border border-line bg-raised p-3.5">
       <div className="grid gap-2.5 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-          name
+        <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+          Name
           <input
             className={FIELD}
             value={name}
@@ -587,9 +587,9 @@ function RuleForm({
             required
           />
         </label>
-        {select(severity, (v) => setSeverity(v as AlertSeverity), SEVERITIES, "severity")}
-        <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-          channel
+        {select(severity, (v) => setSeverity(v as AlertSeverity), SEVERITIES, "Severity")}
+        <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+          Channel
           <select className={FIELD} value={channelId} onChange={(e) => setPickedChannel(e.target.value)}>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
@@ -598,8 +598,8 @@ function RuleForm({
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-          runbook url (optional)
+        <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+          Runbook URL (optional)
           <input
             className={FIELD}
             value={runbook}
@@ -611,7 +611,7 @@ function RuleForm({
 
       <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
         <label className={LABEL}>
-          source
+          Source
           <select
             className={FIELD}
             value={draft.source}
@@ -644,13 +644,13 @@ function RuleForm({
               catalog={catalog}
               onChange={(groupBy) => setDraft((d) => withGroups(d, groupBy))}
             />
-            {select(draft.agg, (v) => set("agg", v), aggsOf(draft), "agg")}
+            {select(draft.agg, (v) => set("agg", v), aggsOf(draft), "Agg")}
           </>
         ) : (
           <>
             {select(draft.signal, (v) => set("signal", v as ConditionDraft["signal"]), TRACE_SIGNALS, "signal")}
-            <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-              service (blank = all)
+            <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+              Service (blank = all)
               <input
                 className={FIELD}
                 value={draft.service}
@@ -660,11 +660,11 @@ function RuleForm({
             </label>
           </>
         )}
-        {measured && select(draft.window, (v) => set("window", v as ConditionDraft["window"]), ALERT_WINDOWS, "window")}
-        {measured && draft.source !== "log" && select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "op")}
+        {measured && select(draft.window, (v) => set("window", v as ConditionDraft["window"]), ALERT_WINDOWS, "Window")}
+        {measured && draft.source !== "log" && select(draft.op, (v) => set("op", v as ConditionDraft["op"]), ALERT_OPS, "Op")}
         {measured && (
-          <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-            {draft.source === "log" ? "alert at more than" : "threshold"}
+          <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+            {draft.source === "log" ? "Alert at more than" : "Threshold"}
             <input
               className={FIELD}
               value={draft.threshold}
@@ -683,9 +683,9 @@ function RuleForm({
               draft.onNoData,
               (v) => set("onNoData", v as ConditionDraft["onNoData"]),
               noDataChoices(draft),
-              "if no data arrives",
+              "If no data arrives",
             )}
-            <p className="self-end pb-1.5 text-[11.5px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
+            <p className="self-end pb-1.5 text-[13px] leading-relaxed text-mid sm:col-span-2" aria-live="polite">
               {noDataHint(draft)}
             </p>
           </>
@@ -708,7 +708,7 @@ function RuleForm({
           cancel
         </button>
         {channels.length === 0 && (
-          <span className="font-mono text-[11px] text-faint">
+          <span className="tabular-nums text-[13px] text-faint">
             a rule needs a channel — create one below first
           </span>
         )}
@@ -759,7 +759,7 @@ export function RuleControls({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-medium text-ink">{rule.name}</p>
+        <p className="text-[14px] font-medium text-ink">{rule.name}</p>
         <span className="flex items-center gap-1.5">
           <button
             type="button"
@@ -830,7 +830,7 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
   return (
     <section className="min-w-0">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">channels</h2>
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">channels</h2>
         <button type="button" className={QUIET} onClick={() => setOpen((o) => !o)}>
           {open ? "close" : "add channel"}
         </button>
@@ -839,8 +839,8 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
       {open && (
         <form onSubmit={submit} className="mb-2 rounded-lg border border-line bg-raised p-3.5">
           <div className="grid gap-2.5 sm:grid-cols-3">
-            <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-              name
+            <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+              Name
               <input
                 className={FIELD}
                 value={name}
@@ -849,8 +849,8 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
                 required
               />
             </label>
-            <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-              kind
+            <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+              Kind
               <select
                 className={FIELD}
                 value={kind}
@@ -863,8 +863,8 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
-              target url
+            <label className="flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint">
+              Target url
               <input
                 className={FIELD}
                 value={target}
@@ -884,7 +884,7 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
 
       {channels.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-5 text-center">
-          <p className="font-mono text-[12.5px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             no channels yet — a rule needs somewhere to deliver
           </p>
         </div>
@@ -893,7 +893,7 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
           {channels.map((c) => (
             <div key={c.id} className="border-b border-line/50 px-3.5 py-2.5 last:border-0">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-ink">{c.name}</p>
+                <p className="text-[14px] font-medium text-ink">{c.name}</p>
                 <span className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -934,7 +934,7 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
                   </button>
                 </span>
               </div>
-              <p className="mt-0.5 font-mono text-[10.5px] text-faint">
+              <p className="mt-0.5 tabular-nums text-[12px] text-faint">
                 {c.kind} · {c.targetMasked}
               </p>
             </div>

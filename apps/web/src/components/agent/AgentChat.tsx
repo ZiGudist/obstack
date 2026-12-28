@@ -11,6 +11,7 @@ import { AgentText } from "./AgentText";
 import { Evidence } from "./Evidence";
 import { ProposalCard } from "./ProposalCard";
 import type { AgentConversation } from "./useAgent";
+import { shortMinute } from "@/lib/format";
 
 /** Moves the conversation only. `scrollIntoView` would also move the page around it. */
 function scrollWithin(target: Element | null | undefined, edge: "start" | "end") {
@@ -73,9 +74,9 @@ function Question({ turn, fromAlert }: { turn: AgentTurn; fromAlert: boolean }) 
     const read = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(turn.question)?.[1] ?? "";
     return (
       <header className="border-l-2 border-warn pl-3.5">
-        <p className="text-[12.5px] text-mid">An alert fired {read("Fired at").slice(0, 16).replace("T", " ")} UTC, and the agent looked into it</p>
+        <p className="text-[14px] text-mid">An alert fired <span title={read("Fired at")}>{shortMinute(read("Fired at"))}</span>, and the agent looked into it</p>
         <h2 className="mt-0.5 text-[17px] font-semibold text-ink">{read("Alert")}</h2>
-        <p className="mt-0.5 text-[13px] text-mid">{read("Detail") || read("Measured")}</p>
+        <p className="mt-0.5 text-[14px] text-mid">{read("Detail") || read("Measured")}</p>
       </header>
     );
   }
@@ -94,7 +95,7 @@ function Answer({ turn, chat, mode, compact }: { turn: AgentTurn; chat: AgentCon
       </span>
       <div className="min-w-0 flex-1 space-y-4">
         {turn.steps.length > 0 && <Steps steps={turn.steps} open={running} />}
-        {running && !turn.answer && !reading && <p className="pulse-dot text-[13.5px] text-mid">Thinking</p>}
+        {running && !turn.answer && !reading && <p className="pulse-dot text-[14px] text-mid">Thinking</p>}
         {turn.answer && (turn.outcome === "failed" || turn.outcome === "refused" ? <p className="text-[14px] leading-relaxed whitespace-pre-line text-warn">{turn.answer}</p> : <AgentText text={turn.answer} live={!running} />)}
         {turn.outcome === "stopped" && <p className="text-[13px] text-faint">You stopped this answer.</p>}
         {turn.proposals.map((proposal) => (
@@ -113,7 +114,7 @@ function Answer({ turn, chat, mode, compact }: { turn: AgentTurn; chat: AgentCon
 /** The reads, hung on a stem like the bells of the mark. Folded away once the answer is there. */
 function Steps({ steps, open }: { steps: AgentStep[]; open: boolean }) {
   return (
-    <details open={open} className="group text-[13px]">
+    <details open={open} className="group text-[14px]">
       <summary className="w-fit cursor-pointer list-none rounded text-mid hover:text-ink [&::-webkit-details-marker]:hidden">
         <span className="underline decoration-line-strong decoration-dotted underline-offset-4">
           {open ? "Reading" : `Read ${steps.length} ${steps.length === 1 ? "thing" : "things"}`}
@@ -198,7 +199,7 @@ export function ModeNotice({ mode }: { mode: AgentMode }) {
     none: "No AI model is connected for this workspace.",
   }[mode];
   return (
-    <p className={`text-[12.5px] leading-relaxed ${mode === "none" ? "text-warn" : "text-mid"}`}>
+    <p className={`text-[14px] leading-relaxed ${mode === "none" ? "text-warn" : "text-mid"}`}>
       {words}
       {mode === "none" && (
         <>

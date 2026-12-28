@@ -1,4 +1,5 @@
 import { MapPicture, statusColor } from "@/components/map/MapPicture";
+import { HowToRead } from "@/components/ui/HowToRead";
 import { fmtMs, fmtPerMin } from "@/lib/format";
 import { layerColor, layerLabel, layerOrder } from "@/lib/layers";
 import { TRACES_PATH } from "@/lib/traces-filter";
@@ -44,7 +45,7 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
     <div className="px-5 py-4">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-[19px] font-semibold text-ink">Service map</h1>
-        <div className="flex items-center gap-4 font-mono text-[10.5px] text-faint">
+        <div className="flex items-center gap-4 tabular-nums text-[12px] text-faint">
           {(["ok", "warn", "err"] as const).map((s) => (
             <span key={s} className="flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusColor[s] }} />
@@ -55,14 +56,14 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
         </div>
       </div>
 
-      <p className="mb-3 max-w-prose text-[12.5px] leading-relaxed text-mid">
+      <p className="mb-3 max-w-prose text-[14px] leading-relaxed text-mid">
         Every service that sent a span in the last {WINDOW_HOURS}h: callers on the left, what they
         call to the right. An edge is a parent span in one service with a child span in another, in
         the same trace; it carries the child&apos;s error rate. Rates are counts over the{" "}
         {WINDOW_HOURS}h window; error % is error spans ÷ spans; p95 is over the same window.
       </p>
       {peers.length > 0 && (
-        <p className="mb-3 max-w-prose text-[12.5px] leading-relaxed text-mid">
+        <p className="mb-3 max-w-prose text-[14px] leading-relaxed text-mid">
           A dashed box is what they call that sends no spans: a database, a queue, an outside API or
           a model provider. Its calls, errors and p95 are measured by the services that call it.
         </p>
@@ -70,7 +71,7 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
 
       {totalServices > nodeCap && (
         <div className="mb-3 rounded-lg border border-line-strong bg-overlay px-3.5 py-2.5">
-          <p className="font-mono text-[11.5px] text-ink">
+          <p className="tabular-nums text-[13px] text-ink">
             showing {nodeCap} of {totalServices} services by span volume — the edges drawn are those
             between the services shown.
           </p>
@@ -79,14 +80,14 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
 
       {totalPeers > peers.length && (
         <div className="mb-3 rounded-lg border border-line-strong bg-overlay px-3.5 py-2.5">
-          <p className="font-mono text-[11.5px] text-ink">
+          <p className="tabular-nums text-[13px] text-ink">
             showing {peers.length} of {totalPeers} databases, queues, APIs and model providers by calls.
           </p>
         </div>
       )}
 
       {layers.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-3 font-mono text-[10px] text-faint">
+        <div className="mb-2 flex flex-wrap items-center gap-3 tabular-nums text-[12px] text-faint">
           {layers.map((layer) => (
             <span key={layer} className="flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-[1px]" style={{ background: layerColor[layer] }} />
@@ -105,7 +106,7 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
 
       <div className="@container max-h-[85dvh] overflow-auto rounded-lg border border-line bg-surface" data-tour="map">
         {nodes.length === 0 ? (
-          <p className="px-3.5 py-5 text-[13px] text-ink">
+          <p className="px-3.5 py-5 text-[14px] text-ink">
             No service has sent a span in the last {WINDOW_HOURS}h.
           </p>
         ) : (
@@ -146,12 +147,14 @@ export function ServiceMapLive({ topology }: { topology: Topology }) {
         )}
       </div>
 
-      <p className="mt-2 max-w-prose font-mono text-[10.5px] leading-relaxed text-faint">
+      <HowToRead className="mt-2">
+        <p>
         Built from the traces this workspace sent — no manual config. An edge is drawn only when
         BOTH spans are stored, so a service that sends no telemetry between two of these draws
         nothing at all; when the call names its address, that address is a dashed box. &ldquo;entry&rdquo; = a trace starts in this service, as far as its spans
         arrived. A node links to its traces.
       </p>
+      </HowToRead>
     </div>
   );
 }

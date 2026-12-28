@@ -37,9 +37,6 @@ export const statusColor: Record<TopologyStatus, string> = {
   err: "var(--color-err)",
 };
 
-/** A map that fits its frame at this scale is drawn smaller; a wider one keeps its size and scrolls. */
-const SMALLEST = 0.8;
-
 /** SVG text neither wraps nor truncates; the title has the full name. */
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
@@ -72,11 +69,11 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
       viewBox={`0 0 ${layout.width} ${layout.height}`}
       width={layout.width}
       height={layout.height}
-      className="map-picture mx-auto block max-w-none font-mono"
+      className="map-picture mx-auto block max-w-none tabular-nums"
       role="group"
       aria-label="Service topology map"
     >
-      <style>{`${fade.join(",")}{opacity:.2} @container (min-width:${layout.width * SMALLEST}px){.map-picture{width:100%;height:auto;max-width:${layout.width}px}}`}</style>
+      <style>{`${fade.join(",")}{opacity:.2} @container (min-width:${layout.width}px){.map-picture{width:100%;height:auto;max-width:${layout.width}px}}`}</style>
 
       {layout.calls.map(({ from, to, points, label }) => {
         const { rate, errors, status } = callOf.get(`${from}\n${to}`)!;
@@ -105,10 +102,10 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
                 stroke="var(--color-line)"
                 strokeWidth={0.5}
               />
-              <text y={-1} fill={status === "err" ? color : "var(--color-mid)"} fontSize={9}>
+              <text y={-2} fill={status === "err" ? color : "var(--color-mid)"} fontSize={12}>
                 {rate}
               </text>
-              <text y={8} fill={color} fontSize={8}>
+              <text y={12} fill={color} fontSize={12}>
                 {errors}
               </text>
             </g>
@@ -119,9 +116,9 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
       {nodes.map((n, i) => {
         const { x, y } = layout.boxes.get(n.id)!;
         const color = n.status === "ok" ? "var(--color-faint)" : statusColor[n.status];
-        const top = n.lines.length > 1 ? 20 : 26;
+        const top = n.lines.length > 1 ? 21 : 28;
         const box = (
-          <g transform={`translate(${x}, ${y})`} fontSize={9}>
+          <g transform={`translate(${x}, ${y})`} fontSize={12}>
             <title>{n.title}</title>
             {/* The focus ring is the box's own border: Safari draws no outline inside an SVG. */}
             <rect
@@ -136,12 +133,12 @@ export function MapPicture(props: { nodes: PictureNode[]; calls: PictureCall[] }
             />
             {n.layer && <rect y={8} width={3} height={NODE_H - 16} rx={1.5} fill={layerColor[n.layer]} />}
             <circle cx={NODE_W - 12} cy={12} r={3} fill={statusColor[n.status]} />
-            <text x={12} y={top} fill="var(--color-ink)" fontSize={11.5} fontWeight={600}>
-              {clip(n.label ?? n.id, 22)}
+            <text x={12} y={top} fill="var(--color-ink)" fontSize={13} fontWeight={600}>
+              {clip(n.label ?? n.id, 20)}
             </text>
             {n.lines.map((line, row) => (
-              <text key={row} x={12} y={top + 14 + row * 12} fill={row === n.lines.length - 1 ? color : "var(--color-faint)"}>
-                {clip(line, 30)}
+              <text key={row} x={12} y={top + 17 + row * 15} fill={row === n.lines.length - 1 ? color : "var(--color-faint)"}>
+                {clip(line, 26)}
               </text>
             ))}
           </g>

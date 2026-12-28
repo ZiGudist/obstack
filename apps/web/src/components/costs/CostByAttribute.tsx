@@ -23,7 +23,7 @@ const NOUNS = new Map([
   ["customer.id", "customer"],
 ]);
 
-const NOTE = "border-t border-line px-3.5 py-2 text-[11.5px] leading-relaxed text-mid [overflow-wrap:anywhere]";
+const NOTE = "border-t border-line px-3.5 py-2 text-[13px] leading-relaxed text-mid [overflow-wrap:anywhere]";
 const LINK = "underline decoration-line underline-offset-2 hover:text-ink";
 
 /**
@@ -42,7 +42,7 @@ export function CostByAttribute({
   return (
     <section className="min-w-0 rounded-lg border border-line bg-surface xl:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3.5 py-2.5">
-        <h2 className="min-w-0 font-mono text-[11px] uppercase tracking-widest text-faint">
+        <h2 className="min-w-0 text-[14px] first-letter:uppercase font-medium text-mid">
           cost by{" "}
           {/* An attribute's name is written as it is: upper case would be another name. */}
           {NOUNS.get(attribute) ?? <span className="normal-case tracking-normal break-all">{attribute}</span>}
@@ -61,11 +61,11 @@ export function CostByAttribute({
             maxLength={MAX_FILTER_KEY_CHARS}
             autoCapitalize="none"
             spellCheck={false}
-            className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none sm:w-56 sm:flex-none"
+            className="min-w-0 flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none sm:w-56 sm:flex-none"
           />
           <button
             type="submit"
-            className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+            className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
           >
             split
           </button>
@@ -77,7 +77,7 @@ export function CostByAttribute({
 }
 
 export function AddingUp() {
-  return <p className="flex min-h-40 items-center justify-center font-mono text-[11px] text-faint">adding it up…</p>;
+  return <p className="flex min-h-40 items-center justify-center tabular-nums text-[13px] text-faint">adding it up…</p>;
 }
 
 /** `split` is null when the store stopped the read, and "failed" when it could not be read at all. */
@@ -92,7 +92,7 @@ export function AttributeTable({
 }) {
   if (split === null || split === "failed") {
     return (
-      <p className="px-3.5 py-4 text-[12.5px] text-mid">
+      <p className="px-3.5 py-4 text-[14px] text-mid">
         {split === "failed"
           ? "This part could not be read. The rest of the page is complete."
           : `This is too much data for one read.${range === "24h" ? "" : " Try a shorter range."}`}
@@ -103,7 +103,7 @@ export function AttributeTable({
   const names = [attribute, ...costsNames(attribute).filter((name) => name !== attribute)].join(" or ");
   if (split.values.length === 0) {
     return (
-      <p className="px-3.5 py-4 text-[12.5px] text-mid [overflow-wrap:anywhere]">
+      <p className="px-3.5 py-4 text-[14px] text-mid [overflow-wrap:anywhere]">
         {`No trace with a model call in the last ${RANGE_LABEL[range]} carries ${names}. `}
         <Link href="/app/docs/guides/find-traces-by-user" className={LINK}>
           How to send it
@@ -119,13 +119,13 @@ export function AttributeTable({
     <>
       <div className="overflow-x-auto">
         {more > 0 && (
-          <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+          <p className="border-b border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
             {`showing ${COSTS_GROUP_CAP} of ${split.totalValues.toLocaleString("en-US")} ${noun ?? "value"}s`}
           </p>
         )}
         <table className="w-full border-collapse">
           <thead>
-            <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+            <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
               <th className="py-2 pl-3.5 font-medium">{noun ?? "value"}</th>
               <th className="py-2 pl-4 text-right font-medium">cost</th>
               <th className="py-2 pl-4 text-right font-medium">calls</th>
@@ -169,13 +169,13 @@ function Row({
   const count = cost.traces.toLocaleString("en-US");
   return (
     <tr className="border-b border-line/50 last:border-0">
-      <td className={`py-2.5 pl-3.5 font-mono text-[12px] ${aside ? "text-faint" : "text-ink"}`}>{children}</td>
+      <td className={`py-2.5 pl-3.5 tabular-nums text-[13px] ${aside ? "text-faint" : "text-ink"}`}>{children}</td>
       {/* On a phone "(2 unknown)" goes under the cost, or it would push the traces out of view. */}
-      <td className="py-2.5 pl-4 text-right font-mono text-[12px] text-mid sm:whitespace-nowrap">
+      <td className="py-2.5 pl-4 text-right tabular-nums text-[13px] text-mid sm:whitespace-nowrap">
         {costCell(cost.costUsd, missing(cost), cost.calls)}
       </td>
-      <td className="py-2.5 pl-4 text-right font-mono text-[11.5px] text-mid">{cost.calls.toLocaleString("en-US")}</td>
-      <td className="py-2.5 pr-3.5 pl-4 text-right font-mono text-[11.5px] text-faint">
+      <td className="py-2.5 pl-4 text-right tabular-nums text-[13px] text-mid">{cost.calls.toLocaleString("en-US")}</td>
+      <td className="py-2.5 pr-3.5 pl-4 text-right tabular-nums text-[13px] text-faint">
         {traces ? (
           <Link href={traces} prefetch={false} className={LINK}>
             {count}

@@ -117,7 +117,7 @@ export function IncidentRcaPanel({
         <button
           type="button"
           onClick={start}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border py-3 text-[13.5px] font-medium transition-colors"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border py-3 text-[14px] font-medium transition-colors"
           style={{
             color: "var(--color-llm)",
             borderColor: "color-mix(in srgb, var(--color-llm) 40%, var(--color-line))",
@@ -126,9 +126,9 @@ export function IncidentRcaPanel({
         >
           <Sparkles className="h-4 w-4" />
           Generate root-cause analysis
-          <span className="font-mono text-[10px] uppercase tracking-widest opacity-[var(--dimmed,0.7)]">one Explain run</span>
+          <span className="text-[12px] inline-block first-letter:uppercase opacity-[var(--dimmed,0.7)]">one Explain run</span>
         </button>
-        <p className="text-center font-mono text-[10px] text-faint">{explainCounterLine(used, quota)}</p>
+        <p className="text-center tabular-nums text-[12px] text-faint">{explainCounterLine(used, quota)}</p>
       </div>
     );
   }
@@ -140,11 +140,11 @@ export function IncidentRcaPanel({
     >
       <div className="flex items-center justify-between border-b border-line px-3.5 py-2">
         <span
-          className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest"
+          className="flex items-center gap-2 text-[13px] first-letter:uppercase"
           style={{ color: "var(--color-llm)" }}
         >
           <Sparkles className="h-3.5 w-3.5" />
-          root-cause analysis
+          Root-cause analysis
           {running && <span className="pulse-dot text-faint">reading the timeline…</span>}
         </span>
       </div>
@@ -157,9 +157,9 @@ export function IncidentRcaPanel({
         ) : run?.phase === "streaming" ? (
           // The model's own chunks, as they land — the labelled document reads
           // as text the whole way through, which is why the stream is shown.
-          <p className="whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-mid">{run.text}</p>
+          <p className="whitespace-pre-wrap tabular-nums text-[13px] leading-relaxed text-mid">{run.text}</p>
         ) : (
-          <p className="text-[12.5px] leading-relaxed text-mid">
+          <p className="text-[14px] leading-relaxed text-mid">
             {run?.phase === "refused"
               ? run.detail
               : run?.phase === "truncated"
@@ -170,7 +170,7 @@ export function IncidentRcaPanel({
       </div>
 
       {(prepared || run?.phase !== "streaming") && (
-        <div className="border-t border-line px-4 py-2 font-mono text-[10px] leading-relaxed text-faint">
+        <div className="border-t border-line px-4 py-2 tabular-nums text-[12px] leading-relaxed text-faint">
           {explainCounterLine(used, quota)} · generated from this incident&apos;s timeline — review before
           publishing; this is a draft, not a verdict.
         </div>
@@ -182,26 +182,26 @@ export function IncidentRcaPanel({
 function Field({ label, text }: { label: string; text: string }) {
   return (
     <div>
-      <p className="mb-0.5 font-mono text-[9.5px] uppercase tracking-widest text-faint">{label}</p>
-      <p className="text-[13px] leading-relaxed text-mid">{text}</p>
+      <p className="mb-0.5 text-[12px] first-letter:uppercase text-faint">{label}</p>
+      <p className="text-[14px] leading-relaxed text-mid">{text}</p>
     </div>
   );
 }
 
 function Summary({ explanation }: { explanation: Explanation }) {
   const linkClass =
-    "mt-0.5 block font-mono text-[10px] text-faint underline decoration-dotted underline-offset-2 hover:text-ink";
+    "mt-0.5 block tabular-nums text-[12px] text-faint underline decoration-dotted underline-offset-2 hover:text-ink";
   return (
     <>
-      <p className="text-[13.5px] font-medium leading-snug text-ink">{explanation.headline}</p>
+      <p className="text-[14px] font-medium leading-snug text-ink">{explanation.headline}</p>
       <Field label="WHERE" text={explanation.failedWhere} />
       <Field label="ROOT CAUSE" text={explanation.rootCause} />
       {explanation.evidence.map((item, i) => (
         <div key={i}>
-          <p className="mb-0.5 font-mono text-[9.5px] uppercase tracking-widest text-faint">
+          <p className="mb-0.5 text-[12px] first-letter:uppercase text-faint">
             EVIDENCE · {item.label}
           </p>
-          <p className="text-[13px] leading-relaxed text-mid">{item.detail}</p>
+          <p className="text-[14px] leading-relaxed text-mid">{item.detail}</p>
           {item.eventRef ? (
             <a href={`#${item.eventRef}`} className={linkClass}>
               show this row on the timeline

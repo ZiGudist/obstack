@@ -102,7 +102,7 @@ export function CommandPalette({ live, fixes }: { live: boolean; fixes: boolean 
             placeholder="Jump to a page, trace, or view…"
             className="flex-1 bg-transparent text-[14px] text-ink placeholder:text-faint focus:outline-none"
           />
-          <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[10px] text-faint">
+          <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[12px] text-faint">
             esc
           </kbd>
         </form>
@@ -119,8 +119,8 @@ export function CommandPalette({ live, fixes }: { live: boolean; fixes: boolean 
                 i === 0 ? "bg-raised/60" : ""
               }`}
             >
-              <span className="truncate font-mono text-[12.5px] text-ink">{r.label}</span>
-              <span className="ml-3 shrink-0 font-mono text-[10px] text-faint">{r.hint}</span>
+              <span className="truncate tabular-nums text-[14px] text-ink">{r.label}</span>
+              <span className="ml-3 shrink-0 tabular-nums text-[12px] text-faint">{r.hint}</span>
             </button>
           ))}
         </div>

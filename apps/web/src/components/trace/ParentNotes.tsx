@@ -20,7 +20,7 @@ export function ParentNotes({ rows, className }: { rows: readonly { top?: TopRea
   return parentNotes(rows).map(({ top, text }) => {
     const Icon = icon[top];
     return (
-      <p key={top} className={`flex gap-1.5 text-[11.5px] leading-snug text-faint ${className}`}>
+      <p key={top} className={`flex gap-1.5 text-[13px] leading-snug text-faint ${className}`}>
         <Icon aria-hidden className="mt-[3px] h-2.5 w-2.5 shrink-0" />
         {text}
       </p>

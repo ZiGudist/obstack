@@ -39,19 +39,19 @@ import { LeaveOrganization } from "./LeaveOrganization";
  */
 
 const FIELD =
-  "w-full rounded-md border border-line bg-raised px-3 py-1.5 text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
-const LABEL = "block font-mono text-[10.5px] uppercase tracking-widest text-faint";
+  "w-full rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+const LABEL = "block text-[12px] first-letter:uppercase text-faint";
 const PRIMARY =
-  "rounded-md px-3 py-1.5 text-[12.5px] font-medium text-bg hover:opacity-90 disabled:opacity-60";
+  "rounded-md px-3 py-1.5 text-[14px] font-medium text-bg hover:opacity-90 disabled:opacity-60";
 const SECONDARY =
-  "rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink";
-const QUIET = "font-mono text-[10.5px] text-faint hover:text-err";
+  "rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink";
+const QUIET = "tabular-nums text-[12px] text-faint hover:text-err";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mb-5 rounded-lg border border-line bg-surface">
       <div className="border-b border-line px-4 py-2.5">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">{title}</h2>
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">{title}</h2>
       </div>
       <div className="px-4 py-3.5">{children}</div>
     </section>
@@ -69,7 +69,7 @@ function Note({ feedback, section }: { feedback: AccountFeedback | null; section
   return (
     <p
       role={error ? "alert" : "status"}
-      className="mb-3 text-[12.5px] leading-relaxed"
+      className="mb-3 text-[14px] leading-relaxed"
       style={{ color: error ? "var(--color-err)" : "var(--color-ok)" }}
     >
       {feedback.message}
@@ -104,7 +104,7 @@ function ProfileSection({
           )}
         </div>
       </div>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-2 text-[14px] leading-relaxed text-mid">
         Shown beside your name in the top bar, and on the members roster to the people who share an
         organization with you.
       </p>
@@ -130,7 +130,7 @@ function ProfileSection({
           Save name
         </button>
       </form>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-2 text-[14px] leading-relaxed text-mid">
         Shown in the top bar and on the members roster of every organization you belong to.
       </p>
       </div>
@@ -140,8 +140,8 @@ function ProfileSection({
         {account.company ? (
           <>
             <p className={LABEL}>email</p>
-            <p className="mt-1.5 text-[13px] break-all text-ink">{account.email}</p>
-            <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+            <p className="mt-1.5 text-[14px] break-all text-ink">{account.email}</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-mid">
               You sign in with your company, so the address is changed there.{!account.password && " You have no password here."}
             </p>
           </>
@@ -170,7 +170,7 @@ function ProfileSection({
             no email is sent anywhere in obstack (U4), the change applies on
             the redirect, and an invitation is matched against the signed-in
             address case-insensitively (`invites.ts`). */}
-        <p className="mt-2 text-[12.5px] leading-relaxed text-mid">
+        <p className="mt-2 text-[14px] leading-relaxed text-mid">
           You sign in with this address, and invitations are matched against it — an invite sent to
           your old address stops working for this account once you change it. No confirmation
           email is sent: the change applies at once.
@@ -180,8 +180,8 @@ function ProfileSection({
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-line/60 pt-3">
-        <span className="font-mono text-[11px] uppercase tracking-widest text-faint">member since</span>
-        <span className="font-mono text-[12.5px] text-mid">{account.memberSince}</span>
+        <span className="text-[13px] inline-block first-letter:uppercase text-faint">member since</span>
+        <span className="tabular-nums text-[14px] text-mid">{account.memberSince}</span>
       </div>
     </Section>
   );
@@ -237,7 +237,7 @@ function PasswordSection({ feedback }: { feedback: AccountFeedback | null }) {
             />
           </div>
         </div>
-        <label className="flex items-center gap-2 text-[12.5px] text-mid">
+        <label className="flex items-center gap-2 text-[14px] text-mid">
           <input type="checkbox" name="revokeOthers" value="1" className="accent-[var(--color-api)]" />
           Also sign out every other session
         </label>
@@ -245,7 +245,7 @@ function PasswordSection({ feedback }: { feedback: AccountFeedback | null }) {
           <button type="submit" className={PRIMARY} style={{ background: "var(--color-ink)" }}>
             Change password
           </button>
-          <span className="font-mono text-[10.5px] text-faint">
+          <span className="tabular-nums text-[12px] text-faint">
             {PASSWORD_MIN} to {PASSWORD_MAX} characters
           </span>
         </div>
@@ -253,7 +253,7 @@ function PasswordSection({ feedback }: { feedback: AccountFeedback | null }) {
       {/* The absence, on the surface that would otherwise imply the feature:
           obstack sends no email, so a forgotten password has no reset link,
           and the page says so rather than leaving a reader to look for one. */}
-      <p className="mt-3 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-3 text-[14px] leading-relaxed text-mid">
         A password you still know is changed here. obstack sends no email, so there is no reset
         link for one you have forgotten.
       </p>
@@ -279,10 +279,10 @@ function SessionsSection({
         >
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
-              <span className="truncate text-[13px] text-ink">{session.client}</span>
+              <span className="truncate text-[14px] text-ink">{session.client}</span>
               {session.current && (
                 <span
-                  className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+                  className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
                   style={{
                     color: "var(--color-ok)",
                     background: "color-mix(in srgb, var(--color-ok) 12%, transparent)",
@@ -292,13 +292,13 @@ function SessionsSection({
                 </span>
               )}
             </span>
-            <span className="block font-mono text-[10.5px] text-faint">
+            <span className="block tabular-nums text-[12px] text-faint">
               {session.ip ?? "no address recorded"} · signed in {session.signedIn} · expires{" "}
               {session.expires}
             </span>
           </span>
           {session.current ? (
-            <span className="font-mono text-[10.5px] text-faint">sign out from the top bar</span>
+            <span className="tabular-nums text-[12px] text-faint">sign out from the top bar</span>
           ) : (
             <form action={revokeSession}>
               <input type="hidden" name="sessionId" value={session.id} />
@@ -319,14 +319,14 @@ function SessionsSection({
           </button>
         </form>
       ) : (
-        <p className="mt-3 text-[12.5px] text-faint">This is the only session signed in to your account.</p>
+        <p className="mt-3 text-[13px] text-faint">This is the only session signed in to your account.</p>
       )}
       {/* Both clauses are properties of this config: the store is the one
           session authority (no cookie cache, no secondary storage — `server/
           account.ts`), so a deleted row ends on the next request; and the
           address is whatever the proxy forwarded (D359), which is nothing on a
           direct connection. */}
-      <p className="mt-3 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-3 text-[14px] leading-relaxed text-mid">
         A session you sign out ends on its next request. The address is the one the request
         arrived from as obstack saw it, which may be a proxy&rsquo;s, or none.
       </p>
@@ -352,10 +352,10 @@ function MembershipsSection({
           className="flex flex-wrap items-center gap-3 border-b border-line/60 py-2.5 last:border-0"
         >
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] text-ink">{membership.orgName}</span>
-            <span className="block font-mono text-[10.5px] text-faint">joined {membership.joined}</span>
+            <span className="block truncate text-[14px] text-ink">{membership.orgName}</span>
+            <span className="block tabular-nums text-[12px] text-faint">joined {membership.joined}</span>
           </span>
-          <span className="font-mono text-[11px] text-mid">{membership.role}</span>
+          <span className="tabular-nums text-[13px] text-mid">{membership.role}</span>
           {/* Not for an owner, and not for somebody with no password: `server/members.ts` says why. */}
           {canLeave && membership.role !== "owner" && (
             <LeaveOrganization orgId={membership.orgId} orgName={membership.orgName} />
@@ -365,7 +365,7 @@ function MembershipsSection({
       {/* D120/D717, said where a second row would otherwise raise the question:
           the session reads one workspace at a time — the owned org's by
           default — and every row here is somewhere the sidebar can switch to. */}
-      <p className="mt-3 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-3 text-[14px] leading-relaxed text-mid">
         Your session reads one workspace at a time: by default the one belonging to the
         organization you own. Every organization listed here is one you can switch to from the
         workspace switcher; accepting an invitation adds a row and changes nothing until you do.
@@ -388,7 +388,7 @@ export function AccountLive({
   return (
     <div className="mx-auto max-w-3xl px-5 py-6" data-tour="account">
       <h1 className="font-display text-[19px] font-semibold text-ink">Account</h1>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-mid">
+      <p className="mt-1 text-[14px] leading-relaxed text-mid">
         You, not the workspace. The organization&rsquo;s members, API keys and plan are under{" "}
         <Link href="/app/settings" className="text-ink underline underline-offset-2">
           Settings

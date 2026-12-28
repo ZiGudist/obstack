@@ -45,7 +45,7 @@ export function AttributeFilters({
                 autoFocus={key === "" && value === ""}
                 className={`${FIELD} flex-1`}
               />
-              <span className="py-1.5 font-mono text-[12px] text-faint">=</span>
+              <span className="py-1.5 tabular-nums text-[13px] text-faint">=</span>
               <input
                 aria-label={`value of ${key || "the attribute"}`}
                 value={value}
@@ -80,7 +80,7 @@ export function AddAttributeFilter({ count, onAdd }: { count: number; onAdd: () 
     <button
       type="button"
       onClick={onAdd}
-      className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+      className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
     >
       <Plus className="h-3 w-3" />
       add attribute filter

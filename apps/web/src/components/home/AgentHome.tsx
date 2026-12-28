@@ -101,7 +101,7 @@ function Home({ first }: { first: HomeHealth | null }) {
               <div className="mt-6 pl-10">
                 <ModeNotice mode={mode} />
                 {chat.runsLeft !== null && (
-                  <p className="text-[12.5px] text-mid">
+                  <p className="text-[14px] text-mid">
                     {chat.runsLeft} AI {chat.runsLeft === 1 ? "run" : "runs"} left this month
                   </p>
                 )}

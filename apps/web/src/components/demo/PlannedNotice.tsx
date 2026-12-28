@@ -13,7 +13,7 @@ export function PlannedNotice({ children }: { children: React.ReactNode }) {
   return (
     <p
       role="note"
-      className="mb-4 rounded-lg border border-dashed px-3.5 py-2.5 text-[12.5px] leading-relaxed text-mid"
+      className="mb-4 rounded-lg border border-dashed px-3.5 py-2.5 text-[14px] leading-relaxed text-mid"
       style={{
         borderColor: "color-mix(in srgb, var(--color-warn) 45%, var(--color-line))",
         background: "color-mix(in srgb, var(--color-warn) 5%, transparent)",

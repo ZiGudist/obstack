@@ -18,7 +18,7 @@ import { TIME_AXIS } from "@/lib/time-axis";
 import { exploreSeries, metricCatalog, type ExploreQuery } from "@/mock/explore";
 
 /* tick/grid styling copied from src/components/dash/Charts.tsx for visual consistency */
-const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 10, fontFamily: "var(--font-mono)" };
+const TICK_STYLE = { fill: "var(--color-faint)", fontSize: 12, fontFamily: "var(--font-sans)" };
 const GRID_COLOR = "var(--chart-grid)";
 
 function fmtVal(v: number): string {
@@ -38,9 +38,9 @@ function MiniTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass glass-panel rounded-xl px-2.5 py-1.5">
-      <p className="mb-1 font-mono text-[10px] text-faint">{label}</p>
+      <p className="mb-1 tabular-nums text-[12px] text-faint">{label}</p>
       {payload.map((p) => (
-        <p key={p.name} className="flex items-center gap-1.5 font-mono text-[11px] text-ink">
+        <p key={p.name} className="flex items-center gap-1.5 tabular-nums text-[13px] text-ink">
           <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
           <span className="text-mid">{p.name}</span>
           <span className="ml-auto pl-3">{fmtVal(p.value ?? 0)}</span>
@@ -94,8 +94,8 @@ export function ExploreChart({
               angle: -90,
               position: "insideLeft",
               fill: "var(--color-faint)",
-              fontSize: 10,
-              fontFamily: "var(--font-mono)",
+              fontSize: 12,
+              fontFamily: "var(--font-sans)",
             }}
           />
           <Tooltip
@@ -141,7 +141,7 @@ export function ExploreChart({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-3 border-t border-line pt-2.5">
         {series.map((s) => (
-          <span key={s.name} className="flex items-center gap-1.5 font-mono text-[10.5px] text-mid">
+          <span key={s.name} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid">
             <span className="h-2 w-2 rounded-[2px]" style={{ background: s.color }} />
             {s.name}
           </span>

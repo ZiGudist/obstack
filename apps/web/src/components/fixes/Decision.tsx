@@ -9,7 +9,7 @@ import { approveFix, connectGitHub, declineFix, listRepositories, openPullReques
 import { CopyButton, FIELD, LINK, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 import { agentCanWork, endingOf, fixerInWords, suspectsInWords, webHref } from "./words";
 
-const TEXT = "text-[13px] leading-relaxed text-mid";
+const TEXT = "text-[14px] leading-relaxed text-mid";
 
 /** Who can say yes, for everybody who cannot. */
 function OnlyAnOwner({ children }: { children: string }) {
@@ -68,7 +68,7 @@ const No = ({ pending, say }: { pending: boolean; say: () => void }) => (
   </button>
 );
 
-const AfterNo = () => <p className="mt-2.5 text-[12.5px] leading-relaxed text-faint">After a no, Horus does not ask about this problem for 7 days.</p>;
+const AfterNo = () => <p className="mt-2.5 text-[13px] leading-relaxed text-faint">After a no, Horus does not ask about this problem for 7 days.</p>;
 
 type Choices = { state: "loading" } | { state: "failed"; problem: string } | { state: "here"; repositories: Repository[] };
 
@@ -124,7 +124,7 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
             >
               Try again
             </button>
-            <Link href="/app/horus#github" className={`text-[13px] text-mid ${LINK}`}>
+            <Link href="/app/horus#github" className={`text-[14px] text-mid ${LINK}`}>
               See the connection to GitHub
             </Link>
           </div>
@@ -133,7 +133,7 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
       {choices.state === "here" && list.length === 0 && <Connect demo={demo} />}
       {list.length > 0 && (
         <>
-          <label htmlFor={selectId} className="block text-[13px] text-ink">
+          <label htmlFor={selectId} className="block text-[14px] text-ink">
             The repository with the code of {request.service || "this service"}
           </label>
           <select id={selectId} required value={chosen ? keyOf(chosen) : ""} onChange={({ target }) => setPicked(target.value)} className={`${FIELD} mt-1.5`}>
@@ -145,20 +145,20 @@ function Agree({ request, scripted, demo, repositories }: { request: FixRequest;
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-faint">
+          <p className="mt-1.5 text-[13px] leading-relaxed text-faint">
             {request.suggestedRepository &&
               (suggested ? `Horus suggests ${suggested.name}. Check that it is the right one. ` : `The evidence points to ${request.suggestedRepository}, which is not in this list. `)}
             {!scripted && "The list has the repositories that the obstack app may use on GitHub and that the person who connected it can write to."}
           </p>
 
           <div id={agreedId} className="mt-3.5 border-t border-line pt-3">
-            <p className="text-[13px] text-ink">With a yes you agree to this:</p>
+            <p className="text-[14px] text-ink">With a yes you agree to this:</p>
             <ul className={`mt-1.5 list-disc space-y-1.5 pl-4 ${TEXT} marker:text-faint`}>
               {scripted ? (
                 <li>A stand-in for Horus plays the steps. It reads no code, sends nothing anywhere and changes nothing on GitHub.</li>
               ) : (
                 <>
-                  <li>Horus may read {chosen ? <span className="font-mono text-[12px] wrap-anywhere text-ink">{chosen.name}</span> : "this one repository"} and no other, for this request only.</li>
+                  <li>Horus may read {chosen ? <span className="tabular-nums text-[13px] wrap-anywhere text-ink">{chosen.name}</span> : "this one repository"} and no other, for this request only.</li>
                   <li>The evidence on this page and the code go to Anthropic, which runs Horus. Anthropic keeps what the model reads for up to 30 days, or longer if its checks for misuse flag it. It also keeps a cached copy of the repository, and does not say for how long.</li>
                   <li>Nothing is written to the repository until you have read the change.</li>
                   <li>Stop ends it at any time.</li>
@@ -207,7 +207,7 @@ export function Working({ request, demo }: { request: FixRequest; demo: boolean 
     <Panel title="Horus is working">
       <p className={TEXT}>
         Its steps appear on this page as it takes them. When it is done, you read the change before anything is written to{" "}
-        <span className="font-mono text-[12px] wrap-anywhere text-ink">{request.repository ?? "the repository"}</span>.
+        <span className="tabular-nums text-[13px] wrap-anywhere text-ink">{request.repository ?? "the repository"}</span>.
       </p>
       <Cost usd={request.costUsd} label="Cost so far" />
       <button type="button" disabled={pending} onClick={() => run(() => stopFix(request.id))} className={`${SECONDARY} mt-3.5`}>
@@ -221,8 +221,8 @@ export function Working({ request, demo }: { request: FixRequest; demo: boolean 
 
 function Cost({ usd, label = "Cost" }: { usd: number; label?: string }) {
   return (
-    <p className="mt-3 flex items-baseline justify-between gap-3 border-t border-line pt-3 text-[13px] text-mid">
-      {label} <span className="font-mono text-[13px] text-ink">{dollars(usd)}</span>
+    <p className="mt-3 flex items-baseline justify-between gap-3 border-t border-line pt-3 text-[14px] text-mid">
+      {label} <span className="tabular-nums text-[14px] text-ink">{dollars(usd)}</span>
     </p>
   );
 }
@@ -279,7 +279,7 @@ export function Ending({ request, demo }: { request: FixRequest; demo: boolean }
         </a>
       )}
       {href && demo && (
-        <p className="mt-2.5 text-[13px] text-ink">
+        <p className="mt-2.5 text-[14px] text-ink">
           {name} in {request.repository}
         </p>
       )}

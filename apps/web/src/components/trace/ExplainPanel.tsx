@@ -203,11 +203,11 @@ export function ExplainPanel({
     >
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
         <span
-          className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest"
+          className="flex items-center gap-2 text-[13px] first-letter:uppercase"
           style={{ color: "var(--color-llm)" }}
         >
           <Sparkles className="h-3.5 w-3.5" />
-          explain this trace
+          Explain this trace
           {running && <span className="pulse-dot text-faint">analyzing…</span>}
         </span>
         <button
@@ -232,11 +232,11 @@ export function ExplainPanel({
           // The model's own chunks, as they land. The labelled document is what
           // the model writes (`server/explain/validate.ts`) and it reads as text
           // the whole way through — which is why the stream is shown at all.
-          <p className="whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-mid">
+          <p className="whitespace-pre-wrap tabular-nums text-[13px] leading-relaxed text-mid">
             {run.text}
           </p>
         ) : (
-          <p className="text-[12.5px] leading-relaxed text-mid">
+          <p className="text-[14px] leading-relaxed text-mid">
             {run.phase === "refused"
               ? run.detail
               : run.phase === "truncated"
@@ -247,7 +247,7 @@ export function ExplainPanel({
       </div>
 
       {(prepared || run.phase !== "streaming") && (
-        <div className="border-t border-line px-3.5 py-2 font-mono text-[10px] text-faint">
+        <div className="border-t border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
           {explainCounterLine(used, quota)}
         </div>
       )}
@@ -258,8 +258,8 @@ export function ExplainPanel({
 function Field({ label, text }: { label: string; text: string }) {
   return (
     <div>
-      <p className="mb-0.5 font-mono text-[9.5px] uppercase tracking-widest text-faint">{label}</p>
-      <p className="text-[12.5px] leading-relaxed text-mid">{text}</p>
+      <p className="mb-0.5 text-[12px] first-letter:uppercase text-faint">{label}</p>
+      <p className="text-[14px] leading-relaxed text-mid">{text}</p>
     </div>
   );
 }
@@ -274,18 +274,18 @@ function Summary({
   onSelectSpan: (spanId: string) => void;
 }) {
   const linkClass =
-    "mt-0.5 font-mono text-[10px] underline decoration-dotted underline-offset-2 hover:text-ink";
+    "mt-0.5 tabular-nums text-[12px] underline decoration-dotted underline-offset-2 hover:text-ink";
   return (
     <>
-      <p className="text-[13.5px] font-medium leading-snug text-ink">{explanation.headline}</p>
+      <p className="text-[14px] font-medium leading-snug text-ink">{explanation.headline}</p>
       <Field label="WHAT FAILED" text={explanation.failedWhere} />
       <Field label="ROOT CAUSE" text={explanation.rootCause} />
       {explanation.evidence.map((item, i) => (
         <div key={i}>
-          <p className="mb-0.5 font-mono text-[9.5px] uppercase tracking-widest text-faint">
+          <p className="mb-0.5 text-[12px] first-letter:uppercase text-faint">
             EVIDENCE · {item.label}
           </p>
-          <p className="text-[12.5px] leading-relaxed text-mid">{item.detail}</p>
+          <p className="text-[14px] leading-relaxed text-mid">{item.detail}</p>
           {item.spanId ? (
             <button
               type="button"

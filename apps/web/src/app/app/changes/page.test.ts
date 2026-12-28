@@ -55,6 +55,7 @@ test("ChangesMock is master's page body, byte for byte, modulo the export line (
   // Diff a failure:
   //   diff <(git show master:apps/web/src/app/app/changes/page.tsx) \
   //        src/components/changes/ChangesMock.tsx
+  // It moved on 28 December 2026, on purpose: larger text, and explanations behind "How to read this".
   const moved = "export function ChangesMock() {";
   const original = "export default function ChangesPage() {";
 
@@ -65,7 +66,7 @@ test("ChangesMock is master's page body, byte for byte, modulo the export line (
   const digest = createHash("sha256").update(MOCK.replace(moved, original)).digest("hex");
   assert.equal(
     digest,
-    "1d0e828f7344919844ab2baefdbf44ce24c478a3e3b4f2eeb4e6e19791098798",
+    "0c30c8e573ab2646dab990efd49c6863cafd7be5588e456c92eac147b09f17de",
     "ChangesMock is no longer master's page body modulo the export line (D438)",
   );
 });

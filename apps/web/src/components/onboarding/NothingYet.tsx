@@ -41,7 +41,7 @@ export function NothingYet({ elsewhere = false }: { elsewhere?: boolean }) {
   return (
     <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
       <h2 className="text-[15px] font-semibold text-ink">{elsewhere ? "No requests and no servers this week" : "Nothing has arrived yet"}</h2>
-      <p className="mt-1 text-[13px] text-mid">
+      <p className="mt-1 text-[14px] text-mid">
         {elsewhere && (
           <>
             Look in <Link href="/app/logs" className={LINK}>Logs</Link> and in <Link href="/app/explore" className={LINK}>Explore</Link> for
@@ -57,16 +57,16 @@ export function NothingYet({ elsewhere = false }: { elsewhere?: boolean }) {
               href={way.href}
               className="group flex h-full flex-col rounded-md border border-line bg-raised p-3.5 transition-colors hover:border-line-strong"
             >
-              <span className="text-[13.5px] font-medium text-ink">{way.title}</span>
-              <span className="mt-1 mb-3 text-[12.5px] leading-relaxed text-mid">{way.text}</span>
-              <span className="mt-auto flex items-center gap-1.5 text-[12.5px] text-ink">
+              <span className="text-[14px] font-medium text-ink">{way.title}</span>
+              <span className="mt-1 mb-3 text-[14px] leading-relaxed text-mid">{way.text}</span>
+              <span className="mt-auto flex items-center gap-1.5 text-[14px] text-ink">
                 {way.label} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
               </span>
             </Link>
           </li>
         ))}
       </ul>
-      <p className="mt-3.5 text-[12.5px] leading-relaxed text-faint">
+      <p className="mt-3.5 text-[13px] leading-relaxed text-faint">
         Everything else that can send is under{" "}
         <Link href="/app/connections" className={LINK}>
           Connections

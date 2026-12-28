@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ServiceDeployRow } from "@/lib/change-types";
-import { fmtMs, fmtPerMin } from "@/lib/format";
+import { asMinute, fmtMs, fmtPerMin, shortMinute } from "@/lib/format";
 import { costCell } from "@/lib/llm-labels";
 import {
   RECENT_ERROR_TRACE_CAP,
@@ -29,13 +29,13 @@ import { LayerChip } from "@/components/ui/LayerChip";
  */
 
 /** ISO UTC → `YYYY-MM-DD HH:MM UTC`, the feeds' idiom. */
-const clock = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const clock = shortMinute;
 
 function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
     <div>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
-      <p className="mt-0.5 font-mono text-[13px]" style={{ color: color ?? "var(--color-ink)" }}>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
+      <p className="mt-0.5 tabular-nums text-[14px]" style={{ color: color ?? "var(--color-ink)" }}>
         {value}
       </p>
     </div>
@@ -55,12 +55,12 @@ export function ServiceDetailLive({
     return (
       <div className="px-5 py-4">
         <div className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="font-mono text-[13px] text-mid">
+          <p className="tabular-nums text-[14px] text-mid">
             No spans from &ldquo;{name}&rdquo; in the last {WINDOW_HOURS}h.
           </p>
           <Link
             href="/app/services"
-            className="mt-3 inline-block font-mono text-[12px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[13px] text-faint hover:text-ink"
           >
             ← back to service catalog
           </Link>
@@ -89,11 +89,11 @@ export function ServiceDetailLive({
           <h1 className="font-display text-[19px] font-semibold text-ink">{detail.name}</h1>
           <LayerChip layer={detail.layer} />
         </div>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           last {WINDOW_HOURS}h · last span {detail.lastSeenAt}
         </span>
       </div>
-      <p className="mb-4 font-mono text-[10.5px] text-faint">
+      <p className="mb-4 tabular-nums text-[12px] text-faint">
         scored from this service&rsquo;s spans in the last {WINDOW_HOURS}h — error rate, latency
         and cost. Nothing here is configured.
       </p>
@@ -113,7 +113,7 @@ export function ServiceDetailLive({
             <Stat label="p95" value={fmtMs(detail.p95Ms)} />
             <Stat label="cost" value={costCell(detail.costUsd, detail)} />
           </div>
-          <p className="mt-2.5 border-t border-line pt-2 font-mono text-[10.5px] text-faint">
+          <p className="mt-2.5 border-t border-line pt-2 tabular-nums text-[12px] text-faint">
             spans/min = spans ÷ {WINDOW_HOURS * 60} minutes · error % = error spans ÷ spans ·
             p50/p95 over span duration ·{" "}
             {detail.models.length === 0
@@ -124,17 +124,17 @@ export function ServiceDetailLive({
 
         {/* top span names */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Top span names
           </h2>
           {detail.totalSpanNames > TOP_SPAN_NAME_CAP && (
-            <p className="mb-2 font-mono text-[10.5px] text-faint">
+            <p className="mb-2 tabular-nums text-[12px] text-faint">
               showing {TOP_SPAN_NAME_CAP} of {detail.totalSpanNames} span names by count
             </p>
           )}
           <div className="space-y-1.5">
             {detail.topSpanNames.map((row) => (
-              <div key={row.name} className="flex items-center gap-3 font-mono text-[11.5px]">
+              <div key={row.name} className="flex items-center gap-3 tabular-nums text-[13px]">
                 <span className="min-w-0 flex-1 truncate text-mid">{row.name}</span>
                 <span className="text-faint">{row.count.toLocaleString("en-US")}</span>
                 <span
@@ -148,7 +148,7 @@ export function ServiceDetailLive({
           </div>
           <Link
             href={serviceTraces}
-            className="mt-3 inline-block font-mono text-[10.5px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[12px] text-faint hover:text-ink"
           >
             View this service&rsquo;s traces →
           </Link>
@@ -156,17 +156,17 @@ export function ServiceDetailLive({
 
         {/* recent error traces */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Recent error traces
           </h2>
           {detail.recentErrorTraces.length === 0 ? (
-            <p className="font-mono text-[11.5px] text-faint">
+            <p className="tabular-nums text-[13px] text-faint">
               no trace carrying this service ended in an error in the last {WINDOW_HOURS}h
             </p>
           ) : (
             <div className="space-y-1.5">
               {detail.recentErrorTraces.map((t) => (
-                <div key={t.traceId} className="flex items-center gap-3 font-mono text-[11.5px]">
+                <div key={t.traceId} className="flex items-center gap-3 tabular-nums text-[13px]">
                   <Link
                     href={`/app/traces/${t.traceId}`}
                     className="min-w-0 flex-1 truncate text-ink hover:underline"
@@ -178,7 +178,7 @@ export function ServiceDetailLive({
               ))}
             </div>
           )}
-          <p className="mt-2.5 border-t border-line pt-2 font-mono text-[10.5px] text-faint">
+          <p className="mt-2.5 border-t border-line pt-2 tabular-nums text-[12px] text-faint">
             up to {RECENT_ERROR_TRACE_CAP} most recent traces this service took part in that carry
             an error span — the error may belong to another service of the same trace.{" "}
             <Link href={errorTraces} className="hover:text-ink">
@@ -189,16 +189,16 @@ export function ServiceDetailLive({
 
         {/* dependencies — one derivation, and it is the map's (D393) */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Dependencies
           </h2>
-          <p className="font-mono text-[11.5px] text-faint">
+          <p className="tabular-nums text-[13px] text-faint">
             what this service calls is derived from parent/child spans across services, on the
             service map.
           </p>
           <Link
             href="/app/map"
-            className="mt-3 inline-block font-mono text-[10.5px] text-faint hover:text-ink"
+            className="mt-3 inline-block tabular-nums text-[12px] text-faint hover:text-ink"
           >
             View on map →
           </Link>
@@ -206,11 +206,11 @@ export function ServiceDetailLive({
 
         {/* recent deploys — D503: this service's own deploy events from the changes feed */}
         <section className="rounded-lg border border-line bg-surface p-3.5">
-          <h2 className="mb-2.5 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2.5 text-[14px] first-letter:uppercase font-medium text-mid">
             Recent deploys
           </h2>
           {deploys.length === 0 ? (
-            <p className="font-mono text-[11.5px] text-faint">
+            <p className="tabular-nums text-[13px] text-faint">
               no deploys recorded for this service — wire the deploy hook (
               <Link href="/app/docs/connectors/github-actions" className="hover:text-ink">
                 recipe
@@ -220,16 +220,16 @@ export function ServiceDetailLive({
           ) : (
             <div className="space-y-1.5">
               {deploys.map((d) => (
-                <div key={d.id} className="flex items-center gap-3 font-mono text-[11.5px]">
+                <div key={d.id} className="flex items-center gap-3 tabular-nums text-[13px]">
                   <span className="text-ink">{d.ref ?? d.title}</span>
-                  <span className="text-faint">{clock(d.at)}</span>
+                  <span title={asMinute(new Date(d.at))} className="text-faint">{clock(d.at)}</span>
                   {d.who && <span className="text-mid">{d.who}</span>}
                   {d.link && (
                     <a
                       href={d.link.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ml-auto text-[10.5px] text-faint hover:text-ink"
+                      className="ml-auto text-[12px] text-faint hover:text-ink"
                     >
                       {d.link.label} ↗
                     </a>

@@ -7,7 +7,7 @@ import type { LinearConnection, LinearTeam } from "@/lib/linear-types";
 import { chooseLinearTeam, connectLinear, disconnectLinear, listLinearTeams, setLinearMessages } from "./actions";
 import { FIELD, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 
-const TEXT = "text-[13px] leading-relaxed text-mid";
+const TEXT = "text-[14px] leading-relaxed text-mid";
 
 type Channel = FixesPage["channels"][number];
 
@@ -19,7 +19,7 @@ export function Linear({ connection, channel, isOwner, demo, notice }: { connect
   return (
     <Panel title="Linear" id="linear">
       {notice && (
-        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[13px] leading-relaxed text-ink">
+        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[14px] leading-relaxed text-ink">
           {notice}
         </p>
       )}
@@ -32,8 +32,8 @@ export function Linear({ connection, channel, isOwner, demo, notice }: { connect
       {connection ? (
         <>
           <div className="mt-3 flex items-center gap-3 border-y border-line py-2">
-            <p className="min-w-0 flex-1 text-[13px] wrap-anywhere text-ink">
-              {connection.workspace} <span className="block text-[12px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
+            <p className="min-w-0 flex-1 text-[14px] wrap-anywhere text-ink">
+              {connection.workspace} <span className="block text-[13px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
             </p>
             {isOwner && (
               <button
@@ -48,7 +48,7 @@ export function Linear({ connection, channel, isOwner, demo, notice }: { connect
               </button>
             )}
           </div>
-          {connection.problem && <p className="mt-2.5 text-[13px] leading-relaxed text-warn">{connection.problem}</p>}
+          {connection.problem && <p className="mt-2.5 text-[14px] leading-relaxed text-warn">{connection.problem}</p>}
           {connection.isBroken
             ? isOwner && (
                 <button type="button" disabled={pending} onClick={connect} className={`${PRIMARY} mt-3`}>
@@ -77,7 +77,7 @@ export function Linear({ connection, channel, isOwner, demo, notice }: { connect
               Connect Linear
             </button>
           ) : (
-            <p className="mt-2 text-[13px] text-ink">Not connected.</p>
+            <p className="mt-2 text-[14px] text-ink">Not connected.</p>
           )}
         </>
       )}
@@ -100,7 +100,7 @@ function Team({ team, isOwner, demo }: { team: LinearTeam | null; isOwner: boole
         router.refresh();
       },
     );
-  if (!isOwner) return team ? null : <p className="mt-2.5 text-[13px] text-ink">An owner of this workspace has to choose the team.</p>;
+  if (!isOwner) return team ? null : <p className="mt-2.5 text-[14px] text-ink">An owner of this workspace has to choose the team.</p>;
   return (
     <div className="mt-3">
       {teams === null ? (
@@ -108,7 +108,7 @@ function Team({ team, isOwner, demo }: { team: LinearTeam | null; isOwner: boole
           {team ? "Choose another team" : "Choose a team"}
         </button>
       ) : teams.length === 0 ? (
-        <p className="text-[13px] leading-relaxed text-ink">obstack sees no team in Linear. In Linear, give the app access to one.</p>
+        <p className="text-[14px] leading-relaxed text-ink">obstack sees no team in Linear. In Linear, give the app access to one.</p>
       ) : (
         <>
           <label htmlFor={id} className={`block ${TEXT}`}>

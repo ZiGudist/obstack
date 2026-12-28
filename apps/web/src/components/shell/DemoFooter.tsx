@@ -50,12 +50,12 @@ export function DemoFooter() {
         background: "color-mix(in srgb, var(--color-warn) 6%, transparent)",
       }}
     >
-      <span className="font-mono text-[11px] tracking-wide" style={{ color: "var(--color-warn)" }}>
+      <span className="tabular-nums text-[13px] tracking-wide" style={{ color: "var(--color-warn)" }}>
         DEMO WORKSPACE
       </span>
       {/* On a phone the sentence took three rows, and the agent's button covered its end. */}
-      <span className="font-mono text-[11px] text-faint sm:hidden">sample data</span>
-      <span className="font-mono text-[11px] text-faint max-sm:hidden">
+      <span className="tabular-nums text-[13px] text-faint sm:hidden">sample data</span>
+      <span className="tabular-nums text-[13px] text-faint max-sm:hidden">
         every screen here is {SAMPLE_COPY} — nothing is being ingested
       </span>
     </div>

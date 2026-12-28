@@ -15,6 +15,7 @@ import {
 import { count, countLine, minuteUtc } from "@/lib/infra-words";
 import { MISSING, STACK, UtilBar } from "./parts";
 import { Servers } from "./Servers";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 /**
  * The infrastructure surface, live (D367/D459): a SERVER component — every
@@ -91,15 +92,15 @@ function NodeMeter({
       : null;
   return (
     <div className="flex items-center gap-2">
-      <span className="w-7 font-mono text-[9.5px] text-faint">{label}</span>
+      <span className="w-14 tabular-nums text-[12px] text-faint">{label}</span>
       {pct === null ? (
-        <span className="flex-1 font-mono text-[10px] text-mid">
+        <span className="flex-1 tabular-nums text-[12px] text-mid">
           {used === null ? MISSING : fmt(used)}
         </span>
       ) : (
         <>
           <UtilBar pct={pct} />
-          <span className="w-8 text-right font-mono text-[10px] text-mid">{`${pct}%`}</span>
+          <span className="w-8 text-right tabular-nums text-[12px] text-mid">{`${pct}%`}</span>
         </>
       )}
     </div>
@@ -140,6 +141,14 @@ function recSentence(r: RightsizingRec): string {
   return `${target} peaked at ${pct}% of its ${fmtBytes(r.limit)} memory limit over the last ${span} — ${verdict}`;
 }
 
+/** The same in few words. The card names the container above them, and its pod and the time below. */
+function recShort(r: RightsizingRec): string {
+  const pct = Math.round(r.ratio * 100);
+  const limit = r.kind === "cpu-near-limit" ? `${fmtCores(r.limit)} CPU` : `${fmtBytes(r.limit)} memory`;
+  const verdict = r.kind === "memory-limit-oversized" ? "Oversized" : pct > 100 ? "Above its limit" : "Near its limit";
+  return `${verdict}: peaked at ${pct}% of ${limit}`;
+}
+
 export function InfraLive({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate }) {
   const { hasKubeletMetrics, hasClusterMetrics, clusterQuietSince } = snapshot;
   const hasServers = snapshot.totalServers > 0 || snapshot.hasUnnamedServers;
@@ -150,12 +159,12 @@ export function InfraLive({ snapshot, late }: { snapshot: InfraSnapshot; late?: 
       <div className="px-5 py-4">
         <h1 className="mb-4 font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
         <section className="rounded-lg border border-line bg-surface p-6 text-center">
-          <p className="mx-auto max-w-[620px] text-[13px] leading-relaxed text-mid">
+          <p className="mx-auto max-w-[620px] text-[14px] leading-relaxed text-mid">
             {NO_METRICS_SENTENCE}
           </p>
           <p className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-2">
             {GUIDES.map((guide) => (
-              <Link key={guide.href} href={guide.href} className="font-mono text-[12px] text-faint hover:text-ink">
+              <Link key={guide.href} href={guide.href} className="tabular-nums text-[13px] text-faint hover:text-ink">
                 {guide.label}
               </Link>
             ))}
@@ -169,19 +178,19 @@ export function InfraLive({ snapshot, late }: { snapshot: InfraSnapshot; late?: 
     <div className="@container px-5 py-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="font-display text-[19px] font-semibold text-ink">Infrastructure</h1>
-        <span className="font-mono text-[11px] text-faint">{countLine(snapshot)}</span>
+        <span className="tabular-nums text-[13px] text-faint">{countLine(snapshot)}</span>
       </div>
 
       {hasServers && <Servers snapshot={snapshot} late={late?.restarts} />}
 
       {clusterQuietSince !== null && (
-        <p className="mb-4 max-w-[880px] text-[12px] leading-relaxed text-mid">
+        <p className="mb-4 max-w-[880px] text-[13px] leading-relaxed text-mid">
           {`No metrics from the cluster in the last ${INFRA_STALE_MINUTES} minutes. The last ones came at ${minuteUtc(clusterQuietSince)}.`}
         </p>
       )}
 
       {hasCluster && hasServers && (
-        <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">kubernetes</h2>
+        <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">kubernetes</h2>
       )}
       {hasCluster && <Cluster snapshot={snapshot} late={late?.rightsizing} />}
     </div>
@@ -189,7 +198,7 @@ export function InfraLive({ snapshot, late }: { snapshot: InfraSnapshot; late?: 
 }
 
 function Recommendations({ recs, totalRecs }: Rightsizing) {
-  if (recs.length === 0) return <p className="text-[12px] leading-relaxed text-mid">{RECS_EMPTY}</p>;
+  if (recs.length === 0) return <p className="text-[13px] leading-relaxed text-mid">{RECS_EMPTY}</p>;
   return (
     <>
       {recs.map((r) => (
@@ -197,11 +206,17 @@ function Recommendations({ recs, totalRecs }: Rightsizing) {
           key={`${r.namespace}/${r.pod}/${r.container}/${r.kind}`}
           className="rounded-lg border border-line bg-surface p-3.5"
         >
-          <p className="font-mono text-[11px] leading-relaxed text-mid">{recSentence(r)}</p>
+          <p title={recSentence(r)} className="text-[14px] font-medium wrap-anywhere text-ink">
+            {r.container}
+          </p>
+          <p className="mt-0.5 tabular-nums text-[13px] leading-relaxed text-mid">{recShort(r)}</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed wrap-anywhere text-faint">
+            {`${r.namespace}/${r.pod}, last ${observedSpan(r.observedHours)}`}
+          </p>
         </div>
       ))}
       {totalRecs > INFRA_RECS_CAP && (
-        <p className="font-mono text-[10.5px] text-faint">
+        <p className="tabular-nums text-[12px] text-faint">
           {`showing ${INFRA_RECS_CAP} of ${totalRecs} recommendations`}
         </p>
       )}
@@ -212,7 +227,7 @@ function Recommendations({ recs, totalRecs }: Rightsizing) {
 async function LateRecommendations({ late }: { late: InfraLate["rightsizing"] }) {
   const read = await late;
   if (read) return <Recommendations {...read} />;
-  return <p className="text-[12px] leading-relaxed text-mid">{RECS_NOT_READ}</p>;
+  return <p className="text-[13px] leading-relaxed text-mid">{RECS_NOT_READ}</p>;
 }
 
 function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate["rightsizing"] }) {
@@ -222,7 +237,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
   return (
     <>
       {note !== null && (
-        <p className="mb-4 max-w-[880px] font-mono text-[10.5px] leading-relaxed text-faint">
+        <p className="mb-4 max-w-[880px] tabular-nums text-[12px] leading-relaxed text-faint">
           {note}
         </p>
       )}
@@ -230,7 +245,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
       {/* nodes — D402: the truncation statement is part of the answer, so it
           renders only when the cap actually cut something. */}
       {totalNodes > INFRA_NODE_CAP && (
-        <p className="mb-2 font-mono text-[10.5px] text-faint">
+        <p className="mb-2 tabular-nums text-[12px] text-faint">
           {`showing ${INFRA_NODE_CAP} of ${totalNodes} nodes`}
         </p>
       )}
@@ -238,7 +253,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
         {nodes.map((n) => (
           <div key={n.name} id={n.name} className={`rounded-lg border border-line bg-surface p-3.5 ${LED_TO}`}>
             <div className="flex items-center justify-between">
-              <p className={`truncate font-mono text-[12px] text-ink ${STACK.whole}`}>{n.name}</p>
+              <p className={`truncate tabular-nums text-[13px] text-ink ${STACK.whole}`}>{n.name}</p>
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{
@@ -251,16 +266,16 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                 }}
               />
             </div>
-            <p className="mt-0.5 font-mono text-[10px] text-faint">{count(n.podCount, "pod")}</p>
+            <p className="mt-0.5 tabular-nums text-[12px] text-faint">{count(n.podCount, "pod")}</p>
             <div className="mt-2.5 space-y-1.5">
               <NodeMeter
-                label="cpu"
+                label="CPU"
                 used={n.cpuUsageCores}
                 allocatable={n.cpuAllocatableCores}
                 fmt={fmtCores}
               />
               <NodeMeter
-                label="mem"
+                label="Memory"
                 used={n.memWorkingSetBytes}
                 allocatable={n.memAllocatableBytes}
                 fmt={fmtBytes}
@@ -276,19 +291,19 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
             their line, and what does not fit is scrolled to. */}
         <section className="min-w-0 overflow-x-auto rounded-lg border border-line bg-surface">
           {totalPods > INFRA_POD_CAP && (
-            <p className="border-b border-line px-3.5 py-2 font-mono text-[10.5px] text-faint">
+            <p className="border-b border-line px-3.5 py-2 tabular-nums text-[12px] text-faint">
               {`showing ${INFRA_POD_CAP} of ${totalPods} pods`}
             </p>
           )}
           <table className={`w-full border-collapse whitespace-nowrap ${STACK.table}`}>
             <thead className={STACK.head}>
-              <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+              <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                 <th className="w-full min-w-[190px] py-2 pr-4 pl-3.5 font-medium">pod</th>
                 <th className="py-2 pr-4 font-medium">node</th>
                 <th className="py-2 pr-4 font-medium">phase</th>
                 <th className="py-2 pr-4 text-right font-medium">restarts</th>
                 <th className="py-2 pr-4 font-medium">memory</th>
-                <th className="py-2 pr-4 font-medium">cpu</th>
+                <th className="py-2 pr-4 font-medium">CPU</th>
                 <th className="py-2 pr-3.5 text-right font-medium">logs</th>
               </tr>
             </thead>
@@ -301,26 +316,26 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                 >
                   <td className={`max-w-0 py-2.5 pr-4 pl-3.5 ${STACK.name}`}>
                     <span
-                      className={`block truncate font-mono text-[11.5px] text-ink ${STACK.whole}`}
+                      className={`block truncate tabular-nums text-[13px] text-ink ${STACK.whole}`}
                       title={`${p.namespace}/${p.name}`}
                     >
                       {`${p.namespace}/${p.name}`}
                     </span>
                   </td>
-                  <td data-name="node" className={`py-2.5 pr-4 font-mono text-[10.5px] ${STACK.cell} ${STACK.wide}`}>
+                  <td data-name="node" className={`py-2.5 pr-4 tabular-nums text-[12px] ${STACK.cell} ${STACK.wide}`}>
                     <span
-                      className={`block max-w-[130px] truncate font-mono text-[10px] text-faint ${STACK.whole}`}
+                      className={`block max-w-[130px] truncate tabular-nums text-[12px] text-faint ${STACK.whole}`}
                       title={p.node ?? undefined}
                     >
                       {p.node ?? MISSING}
                     </span>
                   </td>
-                  <td data-name="phase" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell}`}>
+                  <td data-name="phase" className={`py-2.5 pr-4 tabular-nums text-[12px] text-mid ${STACK.cell}`}>
                     {p.phase ?? MISSING}
                   </td>
                   <td
                     data-name="restarts"
-                    className={`py-2.5 pr-4 text-right font-mono text-[11.5px] max-md:text-[10.5px] ${STACK.cell}`}
+                    className={`py-2.5 pr-4 text-right tabular-nums text-[13px] max-md:text-[12px] ${STACK.cell}`}
                     style={{
                       color:
                         p.restarts === null || p.restarts === 0
@@ -332,10 +347,10 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                   >
                     {p.restarts === null ? MISSING : p.restarts}
                   </td>
-                  <td data-name="memory" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell} ${STACK.wide}`}>
+                  <td data-name="memory" className={`py-2.5 pr-4 tabular-nums text-[12px] text-mid ${STACK.cell} ${STACK.wide}`}>
                     {usageCell(p.memWorkingSetBytes, p.memLimitBytes, fmtBytes)}
                   </td>
-                  <td data-name="cpu" className={`py-2.5 pr-4 font-mono text-[10.5px] text-mid ${STACK.cell} ${STACK.wide}`}>
+                  <td data-name="CPU" className={`py-2.5 pr-4 tabular-nums text-[12px] text-mid ${STACK.cell} ${STACK.wide}`}>
                     {usageCell(p.cpuUsageCores, p.cpuLimitCores, fmtCores)}
                   </td>
                   <td className={`py-2.5 pr-3.5 text-right ${STACK.logs}`}>
@@ -344,7 +359,7 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
                         only (D51(e)). */}
                     <Link
                       href={`/app/logs?${new URLSearchParams({ namespace: p.namespace, pod: p.name })}`}
-                      className="inline-flex items-center gap-0.5 font-mono text-[10px] hover:underline"
+                      className="inline-flex items-center gap-0.5 tabular-nums text-[12px] hover:underline"
                       style={{ color: "var(--color-api)" }}
                     >
                       logs <ArrowUpRight className="h-2.5 w-2.5" />
@@ -358,22 +373,22 @@ function Cluster({ snapshot, late }: { snapshot: InfraSnapshot; late?: InfraLate
 
         {/* right-sizing */}
         <section className="min-w-0">
-          <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-faint">
+          <h2 className="mb-2 text-[14px] first-letter:uppercase font-medium text-mid">
             right-sizing recommendations
           </h2>
           <div className="space-y-2">
             {!hasClusterMetrics ? (
-              <p className="text-[12px] leading-relaxed text-mid">{RECS_NEEDS_LIMITS}</p>
+              <p className="text-[13px] leading-relaxed text-mid">{RECS_NEEDS_LIMITS}</p>
             ) : !hasKubeletMetrics ? (
-              <p className="text-[12px] leading-relaxed text-mid">{RECS_NEEDS_USAGE}</p>
+              <p className="text-[13px] leading-relaxed text-mid">{RECS_NEEDS_USAGE}</p>
             ) : late ? (
-              <Suspense fallback={<p className="text-[12px] leading-relaxed text-mid">{RECS_READING}</p>}>
+              <Suspense fallback={<p className="text-[13px] leading-relaxed text-mid">{RECS_READING}</p>}>
                 <LateRecommendations late={late} />
               </Suspense>
             ) : (
               <Recommendations {...snapshot} />
             )}
-            <p className="pt-1 font-mono text-[10px] leading-relaxed text-faint">{RECS_BASIS}</p>
+            <HowToRead className="pt-1">{RECS_BASIS}</HowToRead>
           </div>
         </section>
       </div>

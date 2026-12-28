@@ -50,14 +50,14 @@ function ChipGroup<T extends string | number>({
 }) {
   return (
     <div>
-      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+      <p className="mb-1.5 text-[12px] first-letter:uppercase text-faint">{label}</p>
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
           <button
             key={o.value}
             type="button"
             onClick={() => onChange(o.value)}
-            className={`rounded-md border px-2.5 py-1 font-mono text-[10.5px] ${
+            className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
               value === o.value
                 ? "border-line-strong bg-raised text-ink"
                 : "border-line text-faint hover:text-ink"
@@ -132,13 +132,13 @@ function SampleMetrics() {
   return (
     <div className="flex h-full flex-col md:flex-row">
       <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line px-3 py-4 md:max-h-none md:w-60 md:border-r md:border-b-0">
-        <h2 className="mb-2 px-1 font-mono text-[11px] uppercase tracking-widest text-faint">Metrics</h2>
+        <h2 className="mb-2 px-1 text-[14px] first-letter:uppercase font-medium text-mid">Metrics</h2>
         {layerOrder.map((layer) => {
           const metrics = metricCatalog.filter((m) => m.layer === layer);
           if (metrics.length === 0) return null;
           return (
             <div key={layer} className="mb-3">
-              <p className="mb-1 px-1 font-mono text-[9.5px] uppercase tracking-widest text-faint">
+              <p className="mb-1 px-1 text-[12px] first-letter:uppercase text-faint">
                 {layerLabel[layer]}
               </p>
               <div className="space-y-0.5">
@@ -147,12 +147,12 @@ function SampleMetrics() {
                     key={m.id}
                     type="button"
                     onClick={() => set("metricId", m.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11.5px] ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left tabular-nums text-[13px] ${
                       m.id === query.metricId ? "bg-raised text-ink" : "text-mid hover:bg-raised hover:text-ink"
                     }`}
                   >
                     <span className="truncate">{m.name}</span>
-                    <span className="shrink-0 font-mono text-[9.5px] text-faint">{m.unit}</span>
+                    <span className="shrink-0 tabular-nums text-[12px] text-faint">{m.unit}</span>
                   </button>
                 ))}
               </div>
@@ -165,12 +165,12 @@ function SampleMetrics() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="font-display text-[19px] font-semibold text-ink [overflow-wrap:anywhere]">{metric.name}</h1>
-            <p className="mt-0.5 font-mono text-[11px] text-faint">{metric.unit}</p>
+            <p className="mt-0.5 tabular-nums text-[13px] text-faint">{metric.unit}</p>
           </div>
           <button
             type="button"
             onClick={() => setShowSave(true)}
-            className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay"
+            className="flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay"
           >
             <Plus className="h-3.5 w-3.5" />
             Save to dashboard
@@ -212,12 +212,12 @@ function SampleMetrics() {
 
       {toast && (
         <div className="glass glass-panel fixed right-4 bottom-4 z-50 flex items-center gap-3 rounded-2xl px-4 py-3">
-          <p className="font-mono text-[11.5px] text-ink">
+          <p className="tabular-nums text-[13px] text-ink">
             Added to {toast.dashboardName} until you reload. The demo saves nothing.
           </p>
           <Link
             href={`/app/dashboards/${toast.dashboardId}`}
-            className="font-mono text-[11.5px] text-faint underline hover:text-ink"
+            className="tabular-nums text-[13px] text-faint underline hover:text-ink"
           >
             View
           </Link>

@@ -123,7 +123,7 @@ export function SaveToDashboardLive({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-mono text-[12px] uppercase tracking-widest text-faint">Save to dashboard</h2>
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">Save to dashboard</h2>
           <button
             type="button"
             onClick={onClose}
@@ -136,19 +136,19 @@ export function SaveToDashboardLive({
 
         {refused && (
           <div className="border-b border-line bg-overlay px-4 py-2.5">
-            <p className="font-mono text-[11.5px] text-ink">{refused}</p>
+            <p className="tabular-nums text-[13px] text-ink">{refused}</p>
           </div>
         )}
 
         {filters.length > 0 && (
           <div className="border-b border-line px-4 py-2.5">
-            <p className="break-words text-[12px] leading-relaxed text-mid">Only data with {filters.join(" and ")}.</p>
+            <p className="break-words text-[13px] leading-relaxed text-mid">Only data with {filters.join(" and ")}.</p>
           </div>
         )}
 
         <div className="max-h-[360px] overflow-y-auto py-1.5">
           {dashboards.length === 0 && (
-            <p className="px-4 py-2 font-mono text-[11.5px] text-faint">
+            <p className="px-4 py-2 tabular-nums text-[13px] text-faint">
               no dashboards yet — name one below
             </p>
           )}
@@ -162,8 +162,8 @@ export function SaveToDashboardLive({
                 onClick={() => void save(d.id)}
                 className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span className="font-mono text-[12.5px] text-ink">{d.name}</span>
-                <span className="font-mono text-[10.5px] text-faint">
+                <span className="tabular-nums text-[14px] text-ink">{d.name}</span>
+                <span className="tabular-nums text-[12px] text-faint">
                   {full ? "full" : `${d.widgets.length} widget${d.widgets.length === 1 ? "" : "s"}`}
                 </span>
               </button>
@@ -180,12 +180,12 @@ export function SaveToDashboardLive({
                 onChange={(e) => setName(e.target.value)}
                 placeholder="dashboard name"
                 disabled={pending}
-                className="flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink outline-none focus:border-line-strong"
+                className="flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink outline-none focus:border-line-strong"
               />
               <button
                 type="submit"
                 disabled={pending}
-                className="rounded-md border border-line-strong bg-raised px-2.5 py-1.5 font-mono text-[11.5px] text-ink hover:bg-overlay disabled:opacity-50"
+                className="rounded-md border border-line-strong bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-50"
               >
                 create
               </button>
@@ -194,7 +194,7 @@ export function SaveToDashboardLive({
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="flex items-center gap-1.5 font-mono text-[11.5px] text-faint hover:text-ink"
+              className="flex items-center gap-1.5 tabular-nums text-[13px] text-faint hover:text-ink"
             >
               <Plus className="h-3.5 w-3.5" />
               new dashboard…

@@ -31,8 +31,8 @@ import { addWidget } from "./actions";
 
 const OVERLAY = "fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[10vh]";
 const FIELD =
-  "w-full rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
-const LABEL = "mb-1.5 block font-mono text-[10px] uppercase tracking-widest text-faint";
+  "w-full rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+const LABEL = "mb-1.5 block text-[12px] first-letter:uppercase text-faint";
 
 export function AddWidgetLive({
   dashboardId,
@@ -109,7 +109,7 @@ export function AddWidgetLive({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-mono text-[12px] uppercase tracking-widest text-faint">Add widget</h2>
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">Add widget</h2>
           <button
             type="button"
             onClick={onClose}
@@ -122,7 +122,7 @@ export function AddWidgetLive({
 
         {!metric ? (
           <div className="px-4 py-6 text-center">
-            <p className="font-mono text-[12.5px] text-faint">
+            <p className="tabular-nums text-[13px] text-faint">
               {catalog ? "no metrics in this workspace yet — send some and they appear here" : `${LIST_TOO_LATE} Reload the page to try again.`}
             </p>
           </div>
@@ -159,7 +159,7 @@ export function AddWidgetLive({
                     // The chosen kind is a border colour to a sighted reader and
                     // nothing at all without it — this is what says "selected".
                     aria-pressed={kind === k}
-                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] ${
+                    className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
                       kind === k ? "border-line-strong bg-raised text-ink" : "border-line text-faint hover:text-ink"
                     }`}
                   >
@@ -225,10 +225,10 @@ export function AddWidgetLive({
                 ))}
               </select>
               {kind === "stat" && (
-                <p className="mt-1 font-mono text-[10.5px] text-faint">a stat has no group-by</p>
+                <p className="mt-1 tabular-nums text-[12px] text-faint">a stat has no group-by</p>
               )}
               {needsGroup && (
-                <p className="mt-1 font-mono text-[10.5px] text-warn">top-n and table need a group-by</p>
+                <p className="mt-1 tabular-nums text-[12px] text-warn">top-n and table need a group-by</p>
               )}
             </div>
 
@@ -254,7 +254,7 @@ export function AddWidgetLive({
                     <button
                       type="button"
                       onClick={() => setDrafts([...filters, { key: "", value: null }])}
-                      className="flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 font-mono text-[11px] text-faint hover:text-ink"
+                      className="flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 tabular-nums text-[13px] text-faint hover:text-ink"
                     >
                       <Plus className="h-3 w-3" />
                       add filter
@@ -277,24 +277,24 @@ export function AddWidgetLive({
               />
             </div>
 
-            <label className="flex items-center gap-2 font-mono text-[11.5px] text-mid">
+            <label className="flex items-center gap-2 tabular-nums text-[13px] text-mid">
               <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
               pin to the overview
             </label>
 
             {/* D402/D430: the cap speaks in the sentence the store refuses with. */}
             {full && (
-              <p className="font-mono text-[11px] text-warn">
+              <p className="tabular-nums text-[13px] text-warn">
                 this dashboard is full ({MAX_WIDGETS_PER_DASHBOARD} widgets)
               </p>
             )}
-            {notice && <p className="font-mono text-[11px] text-warn">{notice}</p>}
+            {notice && <p className="tabular-nums text-[13px] text-warn">{notice}</p>}
 
             <button
               type="button"
               onClick={add}
               disabled={pending || full || needsGroup || openFilter}
-              className="w-full rounded-md border border-line-strong bg-raised px-3 py-2 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised"
+              className="w-full rounded-md border border-line-strong bg-raised px-3 py-2 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised"
             >
               Add widget
             </button>

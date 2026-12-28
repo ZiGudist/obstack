@@ -63,7 +63,7 @@ export function AgentPrompt({
         <Icon aria-hidden className="mr-1.5 inline h-3.5 w-3.5 align-[-0.15em]" />
         {status === "copied" ? "Copied" : "Copy the prompt"}
       </button>
-      <span role="status" className={status === "selected" ? "ml-3 text-[12px]" : "sr-only"}>
+      <span role="status" className={status === "selected" ? "ml-3 text-[13px]" : "sr-only"}>
         {status === "copied" && "The prompt is copied."}
         {status === "selected" && "Selected. Copy it with your keyboard."}
       </span>

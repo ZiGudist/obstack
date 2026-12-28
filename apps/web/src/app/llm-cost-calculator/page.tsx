@@ -59,9 +59,9 @@ function WorkedExample() {
   ];
   const costs = fmtCosts([...lines.map(([, tokens, price]) => (tokens * price) / 1_000_000), costOfCall(model, { input: usage.input, cached, output: usage.output })]);
   return (
-    <table className="mt-4 w-full max-w-xl border-collapse text-[13px] sm:text-[14px]">
+    <table className="mt-4 w-full max-w-xl border-collapse text-[14px] sm:text-[14px]">
       <caption className="pb-2 text-left">
-        One call of the agent in the examples, with <span className="font-mono text-[12.5px] text-ink">{model.name}</span>:
+        One call of the agent in the examples, with <span className="tabular-nums text-[14px] text-ink">{model.name}</span>:
       </caption>
       <thead>
         <tr className="border-b border-line-strong text-right text-ink">
@@ -122,7 +122,7 @@ export default function LlmCostCalculatorPage() {
             .
           </p>
           <LlmPriceTable providers={PRICED_MODELS} />
-          <div className="mt-4 max-w-[70ch] text-[13.5px] leading-relaxed text-mid [&>p]:mt-2">
+          <div className="mt-4 max-w-[70ch] text-[14px] leading-relaxed text-mid [&>p]:mt-2">
             <p>
               A name stands for the model and its dated versions. A version that costs something else has a line of its own,
               or none if we have no price for it. The list also has older models with their last known price, and some of

@@ -1,6 +1,7 @@
 import type { EnvironmentKind } from "@/lib/environments";
 import { UNSEEN } from "@/lib/fix-text";
 import type { FixAllowance, FixerState, FixFile, FixProblem, FixRequest, FixRequestSummary, FixStatus, FixVerdict } from "@/lib/fix-types";
+import { shortMinute } from "@/lib/format";
 
 /** What the pages about fixes say, in one place and without a component, so that it can be tested. */
 
@@ -86,8 +87,8 @@ export function agoInWords(iso: string, nowMs: number): string {
   return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 }
 
-/** "2026-08-09 13:22 UTC": the same text on the server and in every browser. */
-export const minuteOf = (iso: string): string => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+/** "9 Aug 13:22 UTC": the same text on the server and in every browser. */
+export const minuteOf = shortMinute;
 
 /** How often and since when. The number is of one day, the last one it was seen in. An alert or a missed target counts as one, and goes on. */
 export function howOften({ occurrences, firstSeenAt, lastSeenAt }: Pick<FixRequestSummary, "occurrences" | "firstSeenAt" | "lastSeenAt">): string {

@@ -46,13 +46,16 @@ export function stateLine({ lastSeen, quiet, history }: ServerPage): string {
   return parts.join(" · ");
 }
 
-/** What the charts show and how, once for all of them. */
+/** How to read the charts, once for all of them. The time they show stands beside it (`windowTime`). */
 export function windowLine(window: ServerWindow): string {
   const point = window.bucketMinutes === 60 ? "an hour" : window.bucketMinutes === 1 ? "a minute" : `${window.bucketMinutes} minutes`;
   const kept =
     window.bucketMinutes > SERVER_RANGES[window.range].bucketMinutes ? `, because that is what is kept after ${METRIC_MINUTES_KEPT_DAYS} days` : "";
-  return `${spanLabel(windowSpan(window))}. Each point is the average of ${point}${kept}. The highest is a single reading, and for traffic the highest point.`;
+  return `Each point is the average of ${point}${kept}. The highest is a single reading, and for traffic the highest point.`;
 }
+
+/** From when to when the charts go. */
+export const windowTime = (window: ServerWindow): string => spanLabel(windowSpan(window));
 
 /** What happened to the containers, before their charts. */
 export function containerLines({ stopped, restarted, quietSinceS }: ContainerHistory): string[] {

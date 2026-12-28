@@ -45,14 +45,14 @@ const NO_WORKSPACE = "incidents belong to a workspace, and this session has none
 const UNREACHABLE = "that change could not be confirmed — reload to see what the store holds";
 
 const FIELD =
-  "rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono text-[12px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
+  "rounded-md border border-line bg-surface px-2.5 py-1.5 tabular-nums text-[13px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
 const BUTTON =
-  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 font-mono text-[12px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
+  "flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-3 py-1.5 tabular-nums text-[13px] text-ink hover:bg-overlay disabled:opacity-40 disabled:hover:bg-raised";
 const QUIET =
-  "rounded-md border border-line px-3 py-1.5 font-mono text-[12px] text-faint hover:text-ink disabled:opacity-40";
+  "rounded-md border border-line px-3 py-1.5 tabular-nums text-[13px] text-faint hover:text-ink disabled:opacity-40";
 const ICON_BUTTON =
   "rounded border border-line p-1 text-faint hover:border-line-strong hover:text-ink disabled:opacity-40";
-const LABEL = "flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint";
+const LABEL = "flex flex-col gap-1 text-[12px] first-letter:uppercase text-faint";
 
 /** One runner for every action: the store's sentence, or a refresh (D429). */
 function useIncidentMutation() {
@@ -83,7 +83,7 @@ function useIncidentMutation() {
 function Notice({ text }: { text: string | null }) {
   if (!text) return null;
   return (
-    <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--color-warn)" }} role="status">
+    <p className="mt-2 tabular-nums text-[13px]" style={{ color: "var(--color-warn)" }} role="status">
       {text}
     </p>
   );
@@ -195,7 +195,7 @@ function IncidentForm({ incident, onDone }: { incident: IncidentRow | null; onDo
     <form onSubmit={submit} className="mt-2 rounded-lg border border-line bg-raised p-3.5">
       <div className="grid gap-2.5 sm:grid-cols-3">
         <label className={`${LABEL} sm:col-span-2`}>
-          title
+          Title
           <input
             className={FIELD}
             value={draft.title}
@@ -205,7 +205,7 @@ function IncidentForm({ incident, onDone }: { incident: IncidentRow | null; onDo
           />
         </label>
         <label className={LABEL}>
-          severity
+          Severity
           <select
             className={FIELD}
             value={draft.severity}
@@ -219,7 +219,7 @@ function IncidentForm({ incident, onDone }: { incident: IncidentRow | null; onDo
           </select>
         </label>
         <label className={`${LABEL} sm:col-span-3`}>
-          summary (optional)
+          Summary (optional)
           <textarea
             className={`${FIELD} min-h-[64px]`}
             value={draft.summary}
@@ -228,7 +228,7 @@ function IncidentForm({ incident, onDone }: { incident: IncidentRow | null; onDo
           />
         </label>
         <label className={`${LABEL} sm:col-span-2`}>
-          impact (optional — only what was measured)
+          Impact (optional — only what was measured)
           <input
             className={FIELD}
             value={draft.impact}
@@ -237,7 +237,7 @@ function IncidentForm({ incident, onDone }: { incident: IncidentRow | null; onDo
           />
         </label>
         <label className={LABEL}>
-          {incident ? "started at (UTC)" : "started at (UTC, blank = now)"}
+          {incident ? "Started at (UTC)" : "Started at (UTC, blank = now)"}
           <input
             className={FIELD}
             value={draft.startedAt}
@@ -275,10 +275,10 @@ function PromoteForm({ promotable, onDone }: { promotable: PromotableAlertEvent[
   return (
     <form onSubmit={submit} className="mt-2 rounded-lg border border-line bg-raised p-3.5">
       {promotable.length === 0 ? (
-        <p className="font-mono text-[11.5px] text-mid">no alert events to promote</p>
+        <p className="tabular-nums text-[13px] text-mid">no alert events to promote</p>
       ) : (
         <label className={LABEL}>
-          alert event
+          Alert event
           <select className={FIELD} value={eventId} onChange={(e) => setEventId(e.target.value)}>
             {promotable.map((e) => (
               <option key={e.id} value={e.id}>
@@ -289,7 +289,7 @@ function PromoteForm({ promotable, onDone }: { promotable: PromotableAlertEvent[
           </select>
         </label>
       )}
-      <p className="mt-2 font-mono text-[10.5px] text-faint">
+      <p className="mt-2 tabular-nums text-[12px] text-faint">
         the incident takes the event&apos;s title, severity, detail and time; impact stays empty until someone
         measures it
       </p>
@@ -314,7 +314,7 @@ function NewIncidentForm({ promotable, onDone }: { promotable: PromotableAlertEv
   const tab = (value: NewMode, label: string) => (
     <button
       type="button"
-      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] ${
+      className={`rounded-md border px-2.5 py-1 tabular-nums text-[13px] ${
         mode === value ? "border-line-strong bg-raised text-ink" : "border-line text-faint hover:text-ink"
       }`}
       aria-pressed={mode === value}
@@ -439,7 +439,7 @@ export function IncidentControls({ incident }: { incident: IncidentRow }) {
       {resolving && (
         <form onSubmit={resolve} className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-line bg-raised p-3">
           <label className={LABEL}>
-            ended at (UTC, blank = now, stamped by the server)
+            Ended at (UTC, blank = now, stamped by the server)
             <input
               className={FIELD}
               value={endedAt}

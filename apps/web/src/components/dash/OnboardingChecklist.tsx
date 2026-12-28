@@ -114,7 +114,7 @@ export function OnboardingChecklist({ flags }: { flags: ChecklistFlags }) {
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-line bg-surface px-4 py-2.5">
-      <span className="font-mono text-[10.5px] uppercase tracking-widest text-faint">
+      <span className="text-[12px] inline-block first-letter:uppercase text-faint">
         setup · {done}/{steps.length}
       </span>
       <div className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -122,7 +122,7 @@ export function OnboardingChecklist({ flags }: { flags: ChecklistFlags }) {
           <Link
             key={s.label}
             href={s.href}
-            className="group flex items-center gap-1.5 text-[12px]"
+            className="group flex items-center gap-1.5 text-[13px]"
             style={{ color: s.done ? "var(--color-faint)" : "var(--color-mid)" }}
           >
             {s.done ? (
@@ -138,12 +138,12 @@ export function OnboardingChecklist({ flags }: { flags: ChecklistFlags }) {
         ))}
         {/* The seam: past this label nothing is a step, so nothing carries a
             box to leave unticked (see `tryNext`). */}
-        <span className="font-mono text-[10.5px] uppercase tracking-widest text-faint">try next</span>
+        <span className="text-[12px] inline-block first-letter:uppercase text-faint">try next</span>
         {tryNext(flags).map((s) => (
           <Link
             key={s.label}
             href={s.href}
-            className="group flex items-center gap-1.5 text-[12px] text-mid hover:text-ink"
+            className="group flex items-center gap-1.5 text-[13px] text-mid hover:text-ink"
           >
             <span>{s.label}</span>
             <ArrowRight className="h-3 w-3 opacity-40 transition-opacity group-hover:opacity-100" />

@@ -3,6 +3,7 @@ import { ArrowUpRight, BellRing, CheckCircle2, GitCommitHorizontal, ListTree } f
 import type { IncidentTimelineKind } from "@/lib/incident-types";
 import { incidents } from "@/mock/incident";
 import { IncidentRca } from "@/components/incidents/IncidentRca";
+import { HowToRead } from "@/components/ui/HowToRead";
 
 const kindStyle: Record<IncidentTimelineKind, { icon: typeof BellRing; color: string; label: string }> = {
   change: { icon: GitCommitHorizontal, color: "var(--color-agent)", label: "change" },
@@ -17,7 +18,7 @@ export function IncidentsMock() {
     <div className="mx-auto max-w-3xl px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Incidents</h1>
-        <span className="font-mono text-[11px] text-faint">1 in the last 7 days</span>
+        <span className="tabular-nums text-[13px] text-faint">1 in the last 7 days</span>
       </div>
 
       <section className="rounded-lg border border-line bg-surface">
@@ -26,7 +27,7 @@ export function IncidentsMock() {
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono text-[12px] text-faint">{inc.id}</span>
             <span
-              className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+              className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
               style={{
                 color: "var(--color-ok)",
                 background: "color-mix(in srgb, var(--color-ok) 12%, transparent)",
@@ -34,14 +35,14 @@ export function IncidentsMock() {
             >
               RESOLVED
             </span>
-            <span className="font-mono text-[11px] text-faint">
+            <span className="tabular-nums text-[13px] text-faint">
               {inc.started} → {inc.ended} · {inc.duration}
             </span>
           </div>
           <h2 className="mt-1.5 text-[16px] font-semibold text-ink">{inc.title}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-mid">{inc.summary}</p>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-mid">{inc.summary}</p>
           <p
-            className="mt-2.5 rounded-md border px-3 py-2 font-mono text-[11.5px] leading-relaxed"
+            className="mt-2.5 rounded-md border px-3 py-2 tabular-nums text-[13px] leading-relaxed"
             style={{
               color: "var(--color-warn)",
               borderColor: "color-mix(in srgb, var(--color-warn) 30%, var(--color-line))",
@@ -68,19 +69,19 @@ export function IncidentsMock() {
                     <Icon className="h-2.5 w-2.5" style={{ color: s.color }} />
                   </span>
                   <div className="flex flex-wrap items-baseline gap-x-2.5">
-                    <span className="font-mono text-[11px] text-faint">{e.at}</span>
-                    <span className="font-mono text-[9px] uppercase tracking-widest" style={{ color: s.color }}>
+                    <span className="tabular-nums text-[13px] text-faint">{e.at}</span>
+                    <span className="text-[12px] inline-block first-letter:uppercase" style={{ color: s.color }}>
                       {s.label}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[13.5px] font-medium text-ink">{e.title}</p>
+                  <p className="mt-0.5 text-[14px] font-medium text-ink">{e.title}</p>
                   {e.detail && (
-                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-mid">{e.detail}</p>
+                    <p className="mt-0.5 text-[14px] leading-relaxed text-mid">{e.detail}</p>
                   )}
                   {e.link && (
                     <Link
                       href={e.link.href}
-                      className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                      className="mt-1 inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                       style={{ color: "var(--color-api)" }}
                     >
                       {e.link.label} <ArrowUpRight className="h-3 w-3" />
@@ -99,11 +100,13 @@ export function IncidentsMock() {
           `mock/generate.ts` and by no adapter in `server/adapters.ts`, so they
           are not in the list (S4.4 R3 coordinator ruling). The three that are
           named are the three legs `server/incident-timeline.ts` reads. */}
-      <p className="mt-3 font-mono text-[10.5px] leading-relaxed text-faint">
+      <HowToRead className="mt-3">
+        <p>
         built from the alerts, changes and failed traces inside the incident&apos;s window — the
         same data you&apos;ve seen on every other screen, in one order. The notes between them are
         what a person added.
       </p>
+      </HowToRead>
     </div>
   );
 }

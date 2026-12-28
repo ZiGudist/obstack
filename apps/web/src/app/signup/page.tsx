@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Sign up — obstack" };
 const PAGE = "doorway";
 const FIELD =
   "w-full rounded-md border border-line bg-raised px-3 py-2 text-[14.5px] text-ink placeholder:text-faint focus:border-line-strong focus:outline-none";
-const LABEL = "block text-[13.5px] font-medium text-mid";
+const LABEL = "block text-[14px] font-medium text-mid";
 const POINTER =
   "rounded-md border border-line bg-raised px-3 py-2.5 text-[14.5px] font-medium text-ink hover:border-line-strong";
 
@@ -154,7 +154,7 @@ export default async function SignupPage({
           </div>
 
           {message && (
-            <p role="alert" className="text-[13.5px] leading-relaxed" style={{ color: "var(--color-err)" }}>
+            <p role="alert" className="text-[14px] leading-relaxed" style={{ color: "var(--color-err)" }}>
               {message}
             </p>
           )}
@@ -169,7 +169,7 @@ export default async function SignupPage({
 
         {/* A new tab, because the browser would drop what is typed above. */}
         {legalPagesLive() && (
-          <p className="mt-4 text-[13.5px] leading-relaxed text-mid">
+          <p className="mt-4 text-[14px] leading-relaxed text-mid">
             By creating a workspace you agree to the{" "}
             <Link href="/terms" target="_blank" className="text-ink underline underline-offset-2">
               Terms
@@ -182,7 +182,7 @@ export default async function SignupPage({
           </p>
         )}
 
-        <p className="mt-6 text-[13.5px] text-mid">
+        <p className="mt-6 text-[14px] text-mid">
           Already have an account?{" "}
           <Link href={withNext("/login", next)} className="text-ink underline underline-offset-2">
             Sign in

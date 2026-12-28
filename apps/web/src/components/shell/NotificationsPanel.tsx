@@ -80,8 +80,8 @@ function LiveBell() {
           <div className="glass glass-panel fade-up absolute top-full right-0 z-50 mt-2.5 flex w-[min(360px,calc(100vw-2rem))] items-start gap-3 rounded-3xl p-4">
             <Badge item={news} />
             <Link href={hrefOf(news)} onClick={() => setNews(null)} className="min-w-0 flex-1">
-              <span className="block text-[13.5px] leading-snug font-medium text-ink">{news.title}</span>
-              <span className="mt-1 block text-[13px] leading-snug text-mid">{said(news, "on")}</span>
+              <span className="block text-[14px] leading-snug font-medium text-ink">{news.title}</span>
+              <span className="mt-1 block text-[14px] leading-snug text-mid">{said(news, "on")}</span>
             </Link>
             <button type="button" onClick={() => setNews(null)} aria-label="Dismiss" className="shrink-0 rounded-full p-1 text-mid hover:bg-overlay hover:text-ink">
               <X className="h-3.5 w-3.5" />
@@ -96,15 +96,15 @@ function LiveBell() {
               <Link key={item.id} href={hrefOf(item)} onClick={() => setOpen(false)} className="flex items-start gap-3 border-b border-line/50 px-4 py-3 last:border-0 hover:bg-raised">
                 <Badge item={item} />
                 <span className="min-w-0 flex-1">
-                  <span className={`block text-[13.5px] leading-snug ${item.isNew ? "font-medium text-ink" : "text-mid"}`}>{item.title}</span>
-                  <span className="mt-1 block text-[13px] leading-snug text-mid">{said(item, inbox.watch)}</span>
-                  <span className="mt-1 block text-[12px] text-faint">{timeAgo(item.at, readAt)}</span>
+                  <span className={`block text-[14px] leading-snug ${item.isNew ? "font-medium text-ink" : "text-mid"}`}>{item.title}</span>
+                  <span className="mt-1 block text-[14px] leading-snug text-mid">{said(item, inbox.watch)}</span>
+                  <span className="mt-1 block text-[13px] text-faint">{timeAgo(item.at, readAt)}</span>
                 </span>
                 {item.isNew && <span role="img" aria-label="New" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-api" />}
               </Link>
             ))
           ) : (
-            <p className="px-4 py-5 text-[13.5px] leading-relaxed text-mid">
+            <p className="px-4 py-5 text-[14px] leading-relaxed text-mid">
               {inbox ? "No alert has fired. When one does, it shows up here with what the agent found." : "Loading your alerts"}
             </p>
           )}
@@ -145,7 +145,7 @@ function DemoBell() {
         <Panel
           onClose={() => setOpen(false)}
           action={
-            <button type="button" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, unread: false })))} className="text-[12.5px] text-mid hover:text-ink">
+            <button type="button" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, unread: false })))} className="text-[14px] text-mid hover:text-ink">
               Mark all read
             </button>
           }
@@ -158,8 +158,8 @@ function DemoBell() {
                   {Icon ? <Icon className="h-3.5 w-3.5" style={{ color: demoColor[n.kind] }} /> : <Mark height={17} />}
                 </span>
                 <span className="min-w-0">
-                  <span className={`block text-[13.5px] leading-snug ${n.unread ? "text-ink" : "text-mid"}`}>{n.title}</span>
-                  <span className="mt-1 block text-[12px] text-faint">{n.time}</span>
+                  <span className={`block text-[14px] leading-snug ${n.unread ? "text-ink" : "text-mid"}`}>{n.title}</span>
+                  <span className="mt-1 block text-[13px] text-faint">{n.time}</span>
                 </span>
                 {n.unread && <span role="img" aria-label="Unread" className="mt-1.5 ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-api" />}
               </Link>
@@ -182,7 +182,7 @@ function BellButton({ count, open, onClick }: { count: number; open: boolean; on
     >
       <Bell className="h-4 w-4" />
       {count > 0 && (
-        <span className="absolute top-0 right-0 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warn px-0.5 text-[10px] leading-none font-semibold text-bg">{count > 9 ? "9+" : count}</span>
+        <span className="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-0.5 text-[12px] leading-none font-semibold text-bg">{count > 9 ? "9+" : count}</span>
       )}
     </button>
   );

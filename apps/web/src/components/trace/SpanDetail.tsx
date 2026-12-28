@@ -19,7 +19,7 @@ import type { Span } from "@/lib/types";
 export function KV({ k, v, fit = "cut", action }: { k: string; v: ReactNode; fit?: "cut" | "wrap" | "below"; action?: ReactNode }) {
   if (fit === "below") {
     return (
-      <div className="border-b border-line/60 py-1 font-mono text-[11px] [overflow-wrap:anywhere] last:border-0">
+      <div className="border-b border-line/60 py-1 font-mono text-[12px] [overflow-wrap:anywhere] last:border-0">
         <div className="flex items-baseline justify-between gap-3 text-faint">
           {k}
           {action}
@@ -30,8 +30,8 @@ export function KV({ k, v, fit = "cut", action }: { k: string; v: ReactNode; fit
   }
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1 last:border-0">
-      <span className="font-mono text-[11px] text-faint">{k}</span>
-      <span className={`${fit === "cut" ? "truncate" : "min-w-0 [overflow-wrap:anywhere]"} ml-auto text-right font-mono text-[11px] text-mid`}>
+      <span className="font-mono text-[12px] text-faint">{k}</span>
+      <span className={`${fit === "cut" ? "truncate" : "min-w-0 [overflow-wrap:anywhere]"} ml-auto text-right font-mono text-[12px] text-mid`}>
         {v}
       </span>
       {action}
@@ -43,7 +43,7 @@ export function KVBox({ label, note, children }: { label: string; note?: ReactNo
   return (
     <div className="mt-3">
       <div className="mb-1 flex items-baseline justify-between gap-3">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{label}</p>
+        <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
         {note}
       </div>
       <div className="rounded-md border border-line bg-raised px-2.5 py-1">{children}</div>
@@ -67,7 +67,7 @@ export function Attributes({ label, values, findIn }: { label: string; values: R
       label={label}
       note={
         entries.some((e) => e.href) && (
-          <span className="flex items-center gap-1 font-mono text-[10px] text-faint">
+          <span className="flex items-center gap-1 tabular-nums text-[12px] text-faint">
             <Search aria-hidden className="h-2.5 w-2.5" />
             find traces with this
           </span>
@@ -152,11 +152,11 @@ export function LongText({ text }: { text: string }) {
 export function PromptBlock({ label, text, truncated }: { label: string; text: string; truncated?: boolean }) {
   return (
     <div className="mt-3">
-      <p className="mb-1 flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-faint">
+      <p className="mb-1 flex items-center gap-2 text-[12px] first-letter:uppercase text-faint">
         {label}
         {truncated && (
           <span
-            className="rounded-[3px] px-1 py-px text-[9px] tracking-wide"
+            className="rounded-[3px] px-1 py-px text-[12px] tracking-wide"
             style={{
               color: "var(--color-err)",
               background: "color-mix(in srgb, var(--color-err) 12%, transparent)",
@@ -166,7 +166,7 @@ export function PromptBlock({ label, text, truncated }: { label: string; text: s
           </span>
         )}
       </p>
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2.5 font-mono text-[11px] leading-relaxed text-mid">
+      <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2.5 font-mono text-[13px] leading-relaxed text-mid">
         {text || "(empty)"}
       </pre>
     </div>
@@ -178,16 +178,16 @@ export function SpanDetail({ span, range }: { span: Span; range: LookBack }) {
   return (
     <div className="p-3">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="min-w-0 truncate font-mono text-[13px] text-ink">{span.name}</h3>
+        <h3 className="min-w-0 truncate tabular-nums text-[14px] text-ink">{span.name}</h3>
         <LayerChip layer={span.layer} />
       </div>
       <div className="mt-1 flex items-center gap-2">
         <StatusPill status={span.status} />
-        <span className="font-mono text-[11px] text-faint">{span.service}</span>
-        <span className="font-mono text-[11px] text-mid">{fmtMs(span.durationMs)}</span>
+        <span className="tabular-nums text-[13px] text-faint">{span.service}</span>
+        <span className="tabular-nums text-[13px] text-mid">{fmtMs(span.durationMs)}</span>
       </div>
       {span.pod && (
-        <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[10.5px] text-faint">
+        <p className="mt-1.5 flex items-center gap-1.5 tabular-nums text-[12px] text-faint">
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-infra)" }} />
           {span.pod}
           {span.node && <span className="text-faint/70">· {span.node}</span>}
@@ -195,7 +195,7 @@ export function SpanDetail({ span, range }: { span: Span; range: LookBack }) {
       )}
       {span.statusMessage && (
         <p
-          className="mt-2 rounded-md border px-2.5 py-1.5 font-mono text-[11px] leading-snug"
+          className="mt-2 rounded-md border px-2.5 py-1.5 tabular-nums text-[13px] leading-snug"
           style={{
             color: span.status === "error" ? "var(--color-err)" : "var(--color-mid)",
             borderColor:
@@ -223,7 +223,7 @@ export function SpanDetail({ span, range }: { span: Span; range: LookBack }) {
             {span.llm.finishReason && <KV k="finish" v={span.llm.finishReason} />}
           </div>
           {hasNoTexts(span.llm) ? (
-            <p className="mt-3 text-[12px] leading-snug text-mid">{NO_TEXTS}</p>
+            <p className="mt-3 text-[13px] leading-snug text-mid">{NO_TEXTS}</p>
           ) : (
             <>
               <PromptBlock label="prompt" text={span.llm.prompt} />

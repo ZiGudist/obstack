@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { NOW } from "@/mock/generate";
-import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, seriesUnit, timeAgo, unitLabel } from "./format";
+import { fmtByteRate, fmtBytes, fmtCores, fmtCost, fmtPerMin, fmtTick, seriesUnit, shortMinute, timeAgo, unitLabel } from "./format";
 
 test("fmtCost never renders a real cost as zero", () => {
   // the smoke trace: a few hundred-thousandths of a dollar
@@ -196,4 +196,10 @@ test("traffic keeps a decimal where a whole number would hide a third of it", ()
   assert.deepEqual([0, 312, 1536, 491_520, 1_468_006, 6_389_760, 3 * 1024 ** 3].map(fmtByteRate), [
     "0 B/s", "312 B/s", "1.5 KiB/s", "480 KiB/s", "1.4 MiB/s", "6.1 MiB/s", "3.0 GiB/s",
   ]);
+});
+
+test("a short date has the day and the minute in UTC, and words that are no date stay as they are", () => {
+  assert.equal(shortMinute("2026-12-25T09:58:12.000Z"), "25 Dec 09:58 UTC");
+  assert.equal(shortMinute("2026-12-28T00:10Z"), "28 Dec 00:10 UTC");
+  assert.equal(shortMinute(""), "");
 });

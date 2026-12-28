@@ -36,15 +36,15 @@ export function Evidence({ panels, folded = false }: { panels: AgentPanel[]; fol
                 className="flex min-w-0 flex-1 items-center gap-2 px-3.5 py-2.5 text-left hover:bg-raised"
               >
                 <ChevronDown aria-hidden className={`h-3.5 w-3.5 shrink-0 text-faint transition-transform ${open ? "" : "-rotate-90"}`} />
-                <span className="truncate text-[13px] font-medium text-ink">{panel.title}</span>
-                <span className="ml-auto shrink-0 pl-2 text-[12px] text-faint">{summary(panel)}</span>
+                <span className="truncate text-[14px] font-medium text-ink">{panel.title}</span>
+                <span className="ml-auto shrink-0 pl-2 text-[13px] text-faint">{summary(panel)}</span>
               </button>
             </h3>
             {open && (
               <div className="border-t border-line">
                 <Body panel={panel} />
                 {panel.href && (
-                  <Link href={panel.href} className="block border-t border-line px-3.5 py-2 text-[12.5px] text-api hover:bg-raised">
+                  <Link href={panel.href} className="block border-t border-line px-3.5 py-2 text-[14px] text-api hover:bg-raised">
                     {panel.kind === "trace" ? "Open the full trace" : "Open this page"}
                   </Link>
                 )}
@@ -76,7 +76,7 @@ function Body({ panel }: { panel: AgentPanel }) {
   }
 }
 
-const Nothing = ({ children }: { children: string }) => <p className="px-3.5 py-3 text-[13px] text-mid">{children}</p>;
+const Nothing = ({ children }: { children: string }) => <p className="px-3.5 py-3 text-[14px] text-mid">{children}</p>;
 
 function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> }) {
   const scale = timeSpan(panel.durationMs, panel.spans);
@@ -89,7 +89,7 @@ function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> })
           return (
             <li key={i} className="px-3.5 py-[5px]">
               <div className="flex items-center gap-3">
-                <span className="flex w-[46%] shrink-0 items-center gap-1.5 text-[12.5px]" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }}>
+                <span className="flex w-[46%] shrink-0 items-center gap-1.5 text-[14px]" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }}>
                   <span className={`truncate ${failed ? "text-ink" : "text-mid"}`} title={`${span.service}, ${span.name}`}>
                     {span.name}
                   </span>
@@ -105,10 +105,10 @@ function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> })
                     }}
                   />
                 </span>
-                <span className="w-14 shrink-0 text-right font-mono text-[11px] text-faint">{fmtMs(span.durationMs)}</span>
+                <span className="w-14 shrink-0 text-right tabular-nums text-[13px] text-faint">{fmtMs(span.durationMs)}</span>
               </div>
               {failed && span.statusMessage && (
-                <p className="mt-0.5 text-[12px] leading-snug text-err" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }}>
+                <p className="mt-0.5 text-[13px] leading-snug text-err" style={{ paddingLeft: Math.min(span.depth, 8) * 10 }}>
                   {span.statusMessage}
                 </p>
               )}
@@ -118,7 +118,7 @@ function TraceBody({ panel }: { panel: Extract<AgentPanel, { kind: "trace" }> })
       </ol>
       <ParentNotes rows={panel.spans} className="px-3.5 pt-2" />
       {panel.spans.length < panel.spanCount && (
-        <p className="px-3.5 pt-2 text-[12px] text-faint">
+        <p className="px-3.5 pt-2 text-[13px] text-faint">
           {panel.spans.length} of {panel.spanCount} spans, with every failed one that fits.
         </p>
       )}
@@ -131,7 +131,7 @@ const severityColor = (severity: string) => (/err|fatal|crit/i.test(severity) ? 
 function LogsBody({ panel }: { panel: Extract<AgentPanel, { kind: "logs" }> }) {
   if (panel.rows.length === 0) return <Nothing>No log line matched.</Nothing>;
   return (
-    <ol className="max-h-80 overflow-y-auto py-1.5 font-mono text-[11.5px] leading-relaxed">
+    <ol className="max-h-80 overflow-y-auto py-1.5 tabular-nums text-[13px] leading-relaxed">
       {panel.rows.map((row, i) => (
         <li key={i} className="flex gap-2.5 px-3.5 py-1">
           <time className="shrink-0 text-faint">{fmtClock(new Date(row.ts).toISOString())}</time>
@@ -163,8 +163,8 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
       <ResponsiveContainer width="100%" height={180}>
         <LineChart data={rows} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="var(--color-line)" vertical={false} />
-          <XAxis dataKey="t" tick={{ fill: "var(--color-faint)", fontSize: 11 }} tickLine={false} axisLine={false} minTickGap={40} />
-          <YAxis tick={{ fill: "var(--color-faint)", fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={fmtVal} />
+          <XAxis dataKey="t" tick={{ fill: "var(--color-faint)", fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={40} />
+          <YAxis tick={{ fill: "var(--color-faint)", fontSize: 12 }} tickLine={false} axisLine={false} width={48} tickFormatter={fmtVal} />
           <Tooltip
             cursor={{ stroke: "var(--color-line-strong)" }}
             contentStyle={{ background: "var(--color-overlay)", border: "1px solid var(--color-line-strong)", borderRadius: 10, fontSize: 12 }}
@@ -185,7 +185,7 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
         </LineChart>
       </ResponsiveContainer>
       {panel.series.length > 1 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 px-2 pt-2 text-[12px] text-mid">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 px-2 pt-2 text-[13px] text-mid">
           {panel.series.map((series, i) => (
             <li key={series.name} className="flex items-center gap-1.5">
               <span aria-hidden className="h-0.5 w-3 rounded" style={{ background: LINES[i % LINES.length] }} />
@@ -195,7 +195,7 @@ function MetricBody({ panel }: { panel: Extract<AgentPanel, { kind: "metric" }> 
         </ul>
       )}
       {panel.notes?.map((note) => (
-        <p key={note} className="px-2 pt-2 text-[12px] leading-snug text-mid">
+        <p key={note} className="px-2 pt-2 text-[13px] leading-snug text-mid">
           {note}
         </p>
       ))}
@@ -207,9 +207,9 @@ function TableBody({ panel }: { panel: Extract<AgentPanel, { kind: "table" }> })
   if (panel.rows.length === 0) return <Nothing>Nothing here.</Nothing>;
   return (
     <div className="max-h-80 overflow-auto">
-      <table className="w-full border-collapse text-[12.5px]">
+      <table className="w-full border-collapse text-[14px]">
         <thead>
-          <tr className="text-left text-[12px] text-faint">
+          <tr className="text-left text-[13px] text-faint">
             {panel.columns.map((column, i) => (
               <th key={column} scope="col" className={`px-2 py-2 font-normal whitespace-nowrap ${i === 0 ? "pl-3.5" : ""}`}>
                 {column}

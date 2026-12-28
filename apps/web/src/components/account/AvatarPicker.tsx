@@ -75,7 +75,7 @@ export function AvatarPicker() {
 
   return (
     <form ref={formRef} action={uploadAvatar} encType="multipart/form-data" className="flex flex-wrap items-center gap-2">
-      <label className="cursor-pointer rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink">
+      <label className="cursor-pointer rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink">
         {busy ? "Preparing…" : "Choose a picture"}
         <input
           ref={inputRef}
@@ -88,11 +88,11 @@ export function AvatarPicker() {
       </label>
       <button
         type="submit"
-        className="rounded-md border border-line bg-raised px-3 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+        className="rounded-md border border-line bg-raised px-3 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
       >
         Upload
       </button>
-      <span className="font-mono text-[10.5px] text-faint">
+      <span className="tabular-nums text-[12px] text-faint">
         PNG, JPEG or WebP · shrunk to {AVATAR_EDGE_PX}px · under {Math.floor(AVATAR_MAX_BYTES / 1024)} KB
       </span>
     </form>

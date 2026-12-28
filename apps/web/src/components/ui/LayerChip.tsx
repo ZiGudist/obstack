@@ -4,7 +4,7 @@ import type { Layer } from "@/lib/types";
 export function LayerChip({ layer }: { layer: Layer }) {
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-[3px] border px-1 py-px font-mono text-[10px] leading-4 tracking-wide"
+      className="inline-flex items-center gap-1 rounded-[3px] border px-1 py-px tabular-nums text-[12px] leading-4 tracking-wide"
       style={{
         color: layerColor[layer],
         borderColor: `color-mix(in srgb, ${layerColor[layer]} 35%, transparent)`,

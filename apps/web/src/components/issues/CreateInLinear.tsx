@@ -9,7 +9,7 @@ export function CreateInLinear({ issue }: { issue: LinearIssue }) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`Create in Linear: ${issue.title}`}
-      className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 text-[12px] text-ink hover:bg-overlay max-sm:py-1.5"
+      className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 py-1 text-[13px] text-ink hover:bg-overlay max-sm:py-1.5"
     >
       Create in Linear
       <ArrowUpRight aria-hidden className="h-3 w-3" />

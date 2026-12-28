@@ -43,7 +43,7 @@ function Spark({ keys, colors }: { keys: string[]; colors: string[] }) {
         <Tooltip
           content={({ active, payload }) =>
             active && payload?.length ? (
-              <div className="rounded-md border border-line-strong bg-overlay px-2 py-1 font-mono text-[10.5px] text-ink">
+              <div className="rounded-md border border-line-strong bg-overlay px-2 py-1 tabular-nums text-[12px] text-ink">
                 {payload.map((p, i) => (
                   <span key={i} className="mr-2" style={{ color: colors[i] }}>
                     {Math.round(p.value as number)}
@@ -86,16 +86,16 @@ function WidgetCard({ config, onRemove }: { config: WidgetConfig; onRemove: () =
       >
         <X className="h-3.5 w-3.5" />
       </button>
-      <p className="font-mono text-[10px] uppercase tracking-widest text-faint">{meta.label}</p>
-      <p className="mt-0.5 truncate font-mono text-[13px] text-ink">{widgetTitle(config)}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{meta.label}</p>
+      <p className="mt-0.5 truncate tabular-nums text-[14px] text-ink">{widgetTitle(config)}</p>
       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
         {stats.map((s) => (
           <span key={s.label} className="flex items-baseline gap-1.5">
-            <span className="max-w-[110px] truncate font-mono text-[9.5px] uppercase tracking-wider text-faint">
+            <span className="max-w-[110px] truncate text-[12px] inline-block first-letter:uppercase text-faint">
               {s.label}
             </span>
             <span
-              className="font-mono text-[12.5px]"
+              className="tabular-nums text-[14px]"
               style={{ color: s.tone ? toneColor[s.tone] : "var(--color-ink)" }}
             >
               {s.value}
@@ -109,7 +109,7 @@ function WidgetCard({ config, onRemove }: { config: WidgetConfig; onRemove: () =
       {compare && (
         <div className="mt-1 flex gap-3">
           {[config.a, config.b].map((name, i) => (
-            <span key={name} className="flex items-center gap-1.5 font-mono text-[9.5px] text-mid">
+            <span key={name} className="flex items-center gap-1.5 tabular-nums text-[12px] text-mid">
               <span className="h-1.5 w-1.5 rounded-[1px]" style={{ background: [C.blue, C.amber][i] }} />
               {name}
             </span>
@@ -157,7 +157,7 @@ function AddWidgetModal({
           </button>
         </div>
         <div className="px-4 py-4">
-          <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-faint">
+          <p className="mb-2 text-[12px] first-letter:uppercase text-faint">
             what do you want to watch?
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -175,8 +175,8 @@ function AddWidgetModal({
                   background: type === t ? "color-mix(in srgb, var(--color-api) 6%, transparent)" : "var(--color-raised)",
                 }}
               >
-                <span className="block text-[12.5px] font-medium text-ink">{widgetMeta[t].label}</span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-mid">
+                <span className="block text-[14px] font-medium text-ink">{widgetMeta[t].label}</span>
+                <span className="mt-0.5 block text-[13px] leading-snug text-mid">
                   {widgetMeta[t].description}
                 </span>
               </button>
@@ -188,7 +188,7 @@ function AddWidgetModal({
               value={a}
               onChange={(e) => setA(e.target.value)}
               aria-label="Watch target"
-              className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink focus:border-line-strong focus:outline-none"
+              className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink focus:border-line-strong focus:outline-none"
             >
               {meta.options.map((o) => (
                 <option key={o} value={o}>
@@ -198,12 +198,12 @@ function AddWidgetModal({
             </select>
             {meta.needsB && (
               <>
-                <span className="font-mono text-[11px] text-faint">vs</span>
+                <span className="tabular-nums text-[13px] text-faint">vs</span>
                 <select
                   value={b}
                   onChange={(e) => setB(e.target.value)}
                   aria-label="Comparison target"
-                  className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 font-mono text-[12px] text-ink focus:border-line-strong focus:outline-none"
+                  className="min-w-[200px] flex-1 rounded-md border border-line bg-raised px-2.5 py-1.5 tabular-nums text-[13px] text-ink focus:border-line-strong focus:outline-none"
                 >
                   {meta.options
                     .filter((o) => o !== a)
@@ -223,7 +223,7 @@ function AddWidgetModal({
               onAdd({ type, a, b: meta.needsB ? b : undefined });
               onClose();
             }}
-            className="mt-4 w-full rounded-md py-2 text-[13px] font-medium text-bg"
+            className="mt-4 w-full rounded-md py-2 text-[14px] font-medium text-bg"
             style={{ background: "var(--color-ink)" }}
           >
             Add to Overview
@@ -281,13 +281,13 @@ export function WatchWidgets() {
   return (
     <div data-tour="watches">
       <div className="mt-4 mb-2 flex items-center justify-between">
-        <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">
+        <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">
           your watches · {widgets.length}
         </h2>
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-mid hover:border-line-strong hover:text-ink"
+          className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[14px] text-mid hover:border-line-strong hover:text-ink"
         >
           <Plus className="h-3.5 w-3.5" /> Add widget
         </button>

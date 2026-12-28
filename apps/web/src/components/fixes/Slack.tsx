@@ -6,7 +6,7 @@ import type { SlackPanel } from "@/lib/slack-types";
 import { connectSlack, disconnectSlack, linkSlack, trySlackAgain, unlinkSlack } from "./actions";
 import { Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 
-const TEXT = "text-[13px] leading-relaxed text-mid";
+const TEXT = "text-[14px] leading-relaxed text-mid";
 const LATER = "The buttons for an answer are there when Horus can prepare fixes here.";
 const away = ({ url }: { url: string }) => window.location.assign(url);
 
@@ -34,7 +34,7 @@ export function Slack({
   return (
     <Panel title="Slack" id="slack">
       {notice && (
-        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[13px] leading-relaxed text-ink">
+        <p role="status" className="mb-3 rounded-md border border-line-strong bg-raised px-3 py-2 text-[14px] leading-relaxed text-ink">
           {notice}
         </p>
       )}
@@ -47,8 +47,8 @@ export function Slack({
       {connection ? (
         <>
           <div className="mt-3 flex items-center gap-3 border-y border-line py-2">
-            <p className="min-w-0 flex-1 text-[13px] wrap-anywhere text-ink">
-              {connection.channel} in {connection.team} <span className="block text-[12px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
+            <p className="min-w-0 flex-1 text-[14px] wrap-anywhere text-ink">
+              {connection.channel} in {connection.team} <span className="block text-[13px] text-faint">connected {connection.connectedAt.slice(0, 10)}</span>
             </p>
             {isOwner && (
               <button
@@ -63,7 +63,7 @@ export function Slack({
               </button>
             )}
           </div>
-          {connection.problem && <p className="mt-2.5 text-[13px] leading-relaxed text-warn">{connection.problem}</p>}
+          {connection.problem && <p className="mt-2.5 text-[14px] leading-relaxed text-warn">{connection.problem}</p>}
           {isOwner && (
             <div className="mt-3 flex flex-wrap gap-2">
               {connection.isBroken ? (
@@ -103,7 +103,7 @@ export function Slack({
               Connect Slack
             </button>
           ) : (
-            <p className="mt-2 text-[13px] text-ink">Not connected.</p>
+            <p className="mt-2 text-[14px] text-ink">Not connected.</p>
           )}
         </>
       )}
@@ -127,7 +127,7 @@ function Account({ isLinked, linkedOwners, canAnswer, isOwner, demo }: { isLinke
       {isLinked ? (
         // Also for somebody who was an owner and is not any more: the account is theirs to take back.
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="min-w-0 flex-1 basis-40 text-[13px] text-ink">Your Slack account is linked{isOwner ? "." : ", but only an owner can answer."}</p>
+          <p className="min-w-0 flex-1 basis-40 text-[14px] text-ink">Your Slack account is linked{isOwner ? "." : ", but only an owner can answer."}</p>
           <button type="button" disabled={pending} aria-label="Unlink your Slack account" onClick={() => run(unlinkSlack)} className={SECONDARY}>
             Unlink
           </button>

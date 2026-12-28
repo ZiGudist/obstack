@@ -72,9 +72,9 @@ test("ages and counts read as sentences", () => {
   assert.equal(agoInWords("2026-08-09T12:59:00.000Z", now), "1 minute ago");
   assert.equal(agoInWords("2026-08-09T11:59:00.000Z", now), "1 hour ago");
   assert.equal(agoInWords("2026-08-06T12:00:00.000Z", now), "3 days ago");
-  assert.equal(howOften(request("a", { occurrences: 1204 })), "1,204 times in 24 hours, first seen 2026-08-09 12:00 UTC");
-  assert.equal(howOften(request("a", { occurrences: 1 })), "since 2026-08-09 12:00 UTC");
-  assert.equal(howOften(request("a", { occurrences: 1, lastSeenAt: "2026-08-09T12:00:00.000Z" })), "once, at 2026-08-09 12:00 UTC");
+  assert.equal(howOften(request("a", { occurrences: 1204 })), "1,204 times in 24 hours, first seen 9 Aug 12:00 UTC");
+  assert.equal(howOften(request("a", { occurrences: 1 })), "since 9 Aug 12:00 UTC");
+  assert.equal(howOften(request("a", { occurrences: 1, lastSeenAt: "2026-08-09T12:00:00.000Z" })), "once, at 9 Aug 12:00 UTC");
 });
 
 test("what Horus can do here is said as it is", () => {

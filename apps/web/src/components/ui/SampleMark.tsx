@@ -8,7 +8,7 @@ export function SampleMark({ title }: { title: string }) {
   return (
     <span
       title={title}
-      className="rounded border px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+      className="rounded border px-1.5 py-px tabular-nums text-[12px] tracking-wide"
       style={{
         borderColor: "color-mix(in srgb, var(--color-warn) 30%, var(--color-line))",
         background: "color-mix(in srgb, var(--color-warn) 6%, transparent)",

@@ -33,7 +33,7 @@ export default function PipelinesPage() {
       </PlannedNotice>
       <div className="mb-4 flex items-center justify-between">
         <h1 className="font-display text-[19px] font-semibold text-ink">Pipelines</h1>
-        <span className="font-mono text-[11px] text-faint">
+        <span className="tabular-nums text-[13px] text-faint">
           {pipelines.length} flows · crons, consumers & backfills
         </span>
       </div>
@@ -50,9 +50,9 @@ export default function PipelinesPage() {
           >
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="pulse-dot h-2 w-2 rounded-full" style={{ background: "var(--color-api)" }} />
-              <h2 className="font-mono text-[14px] font-medium text-ink">{p.name}</h2>
+              <h2 className="tabular-nums text-[14px] font-medium text-ink">{p.name}</h2>
               <span
-                className="rounded-[3px] px-1.5 py-px font-mono text-[9.5px] tracking-wide"
+                className="rounded-[3px] px-1.5 py-px tabular-nums text-[12px] tracking-wide"
                 style={{
                   color: "var(--color-api)",
                   background: "color-mix(in srgb, var(--color-api) 12%, transparent)",
@@ -60,10 +60,10 @@ export default function PipelinesPage() {
               >
                 RUNNING
               </span>
-              <span className="font-mono text-[11px] text-faint">
+              <span className="tabular-nums text-[13px] text-faint">
                 started {c.startedAt} · {c.eta}
               </span>
-              <span className="ml-auto font-mono text-[12px] text-ink">{c.progressPct}%</span>
+              <span className="ml-auto tabular-nums text-[13px] text-ink">{c.progressPct}%</span>
             </div>
             <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-overlay">
               <div
@@ -72,17 +72,17 @@ export default function PipelinesPage() {
               />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
-              <span className="font-mono text-[11.5px] text-mid">
+              <span className="tabular-nums text-[13px] text-mid">
                 {c.processed.toLocaleString()} / {c.total.toLocaleString()} processed
               </span>
-              <span className="font-mono text-[11.5px]" style={{ color: c.failed ? "var(--color-warn)" : "var(--color-mid)" }}>
+              <span className="tabular-nums text-[13px]" style={{ color: c.failed ? "var(--color-warn)" : "var(--color-mid)" }}>
                 {c.failed} failed
               </span>
-              <span className="font-mono text-[11px] text-faint">{p.description}</span>
+              <span className="tabular-nums text-[13px] text-faint">{p.description}</span>
               {c.failLink && (
                 <Link
                   href={c.failLink}
-                  className="ml-auto inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                  className="ml-auto inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                   style={{ color: "var(--color-warn)" }}
                 >
                   view failing traces <ArrowUpRight className="h-3 w-3" />
@@ -101,12 +101,12 @@ export default function PipelinesPage() {
           return (
             <section key={p.slug} className="rounded-lg border border-line bg-surface p-3.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <h2 className="font-mono text-[13.5px] font-medium text-ink">{p.name}</h2>
-                <span className="flex items-center gap-1.5 rounded-[4px] border border-line bg-raised px-1.5 py-0.5 font-mono text-[10px] text-mid">
+                <h2 className="tabular-nums text-[14px] font-medium text-ink">{p.name}</h2>
+                <span className="flex items-center gap-1.5 rounded-[4px] border border-line bg-raised px-1.5 py-0.5 tabular-nums text-[12px] text-mid">
                   <Icon className="h-3 w-3 text-faint" />
                   {p.trigger}
                 </span>
-                <span className="font-mono text-[10.5px] text-faint">{p.service}</span>
+                <span className="tabular-nums text-[12px] text-faint">{p.service}</span>
 
                 {/* run history dots */}
                 <span className="ml-auto flex items-center gap-1" aria-label="recent runs">
@@ -121,30 +121,30 @@ export default function PipelinesPage() {
                 </span>
               </div>
 
-              <p className="mt-1 text-[12.5px] text-mid">{p.description}</p>
+              <p className="mt-1 text-[14px] text-mid">{p.description}</p>
 
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
                 <span className="flex items-baseline gap-1.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-faint">last run</span>
-                  <span className="font-mono text-[11.5px]" style={{ color: statusColor[latest.status] }}>
+                  <span className="text-[12px] inline-block first-letter:uppercase text-faint">last run</span>
+                  <span className="tabular-nums text-[13px]" style={{ color: statusColor[latest.status] }}>
                     {latest.status}
                   </span>
-                  <span className="font-mono text-[11.5px] text-mid">
+                  <span className="tabular-nums text-[13px] text-mid">
                     · {fmtDur(latest.durationS)} · {latest.at}
                   </span>
                 </span>
                 <span className="flex items-baseline gap-1.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-faint">next</span>
-                  <span className="font-mono text-[11.5px] text-mid">{p.nextRun}</span>
+                  <span className="text-[12px] inline-block first-letter:uppercase text-faint">next</span>
+                  <span className="tabular-nums text-[13px] text-mid">{p.nextRun}</span>
                 </span>
                 <span className="flex items-baseline gap-1.5">
-                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-faint">success</span>
-                  <span className="font-mono text-[11.5px] text-mid">{p.successRate}</span>
+                  <span className="text-[12px] inline-block first-letter:uppercase text-faint">success</span>
+                  <span className="tabular-nums text-[13px] text-mid">{p.successRate}</span>
                 </span>
                 {latest.traceId && (
                   <Link
                     href={`/app/traces/${latest.traceId}`}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] hover:underline"
+                    className="inline-flex items-center gap-1 tabular-nums text-[13px] hover:underline"
                     style={{ color: "var(--color-api)" }}
                   >
                     latest run trace <ArrowUpRight className="h-3 w-3" />
@@ -154,7 +154,7 @@ export default function PipelinesPage() {
 
               {latest.note && (
                 <p
-                  className="mt-2 rounded-md border px-2.5 py-1.5 font-mono text-[11px] leading-snug"
+                  className="mt-2 rounded-md border px-2.5 py-1.5 tabular-nums text-[13px] leading-snug"
                   style={{
                     color: latest.status === "degraded" || latest.status === "failed" ? "var(--color-warn)" : "var(--color-mid)",
                     borderColor: "var(--color-line)",

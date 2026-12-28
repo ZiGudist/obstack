@@ -30,7 +30,7 @@ export function LogLineDetails({ id }: { id: string }) {
 
   if (typeof found === "string") {
     return (
-      <p role="status" className="px-3 py-3 text-[12.5px] text-faint">
+      <p role="status" className="px-3 py-3 text-[13px] text-faint">
         {found === "loading"
           ? "Loading the line…"
           : found === "gone"
@@ -43,11 +43,11 @@ export function LogLineDetails({ id }: { id: string }) {
   const note = copiesNote(found.total, found.lines);
   return (
     <div className="space-y-4 px-3 pt-2.5 pb-3.5">
-      {note && <p className="text-[12.5px] text-mid">{note}</p>}
+      {note && <p className="text-[14px] text-mid">{note}</p>}
       {found.lines.map((line, i) => (
         <section key={i} aria-label={found.lines.length > 1 ? `Line ${i + 1} of ${found.lines.length}` : "Line details"}>
           {found.lines.length > 1 && (
-            <p className="font-mono text-[11px] text-ink">
+            <p className="tabular-nums text-[13px] text-ink">
               {i + 1} of {found.lines.length}
               {line.copies > 1 && ` · stored ${line.copies} times`}
             </p>

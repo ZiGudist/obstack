@@ -70,7 +70,7 @@ export function ViewSwitch({ onSwitch }: { onSwitch?: () => void }) {
             onSwitch?.();
             if (now !== view) switchTo(view);
           }}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-[12px] whitespace-nowrap transition-colors ${now === view ? "bg-ink font-medium text-bg" : "text-mid hover:text-ink"}`}
+          className={`flex flex-1 items-center justify-center gap-1 rounded-full px-1.5 py-2 text-[13px] whitespace-nowrap transition-colors ${now === view ? "bg-ink font-medium text-bg" : "text-mid hover:text-ink"}`}
         >
           <Icon aria-hidden className="h-3.5 w-3.5" />
           {label}

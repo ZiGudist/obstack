@@ -34,10 +34,10 @@ export function DemoArrival({ listening = OTLP_HTTP_ENDPOINT }: { listening?: st
     return (
       <div className="flex items-center gap-3 py-3">
         <span className="pulse-dot h-2 w-2 rounded-full" style={{ background: "var(--color-warn)" }} />
-        <span className="font-mono text-[12.5px] text-mid">
+        <span className="tabular-nums text-[14px] text-mid">
           waiting for data<span className="pulse-dot">…</span>
         </span>
-        <span className="ml-auto font-mono text-[11px] text-faint">
+        <span className="ml-auto tabular-nums text-[13px] text-faint">
           listening on {listening}
         </span>
       </div>
@@ -46,8 +46,8 @@ export function DemoArrival({ listening = OTLP_HTTP_ENDPOINT }: { listening?: st
   const trace = allTraces.find((t) => t.status === "ok" && t.totalTokens > 0)!;
   return (
     <div className="fade-up">
-      <p className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest" style={{ color: "var(--color-ok)" }}>
-        <Check className="h-3.5 w-3.5" /> first trace received
+      <p className="mb-2 flex items-center gap-2 text-[13px] first-letter:uppercase" style={{ color: "var(--color-ok)" }}>
+        <Check className="h-3.5 w-3.5" /> First trace received
       </p>
       <Link
         href={`/app/traces/${trace.id}`}
@@ -55,9 +55,9 @@ export function DemoArrival({ listening = OTLP_HTTP_ENDPOINT }: { listening?: st
       >
         <span className="flex min-w-0 items-center gap-3">
           <StatusPill status={trace.status} />
-          <span className="truncate font-mono text-[12.5px] text-ink">{trace.rootName}</span>
+          <span className="truncate tabular-nums text-[14px] text-ink">{trace.rootName}</span>
         </span>
-        <span className="flex items-center gap-3 font-mono text-[11px] text-mid">
+        <span className="flex items-center gap-3 tabular-nums text-[13px] text-mid">
           {fmtMs(trace.durationMs)} · {fmtTokens(trace.totalTokens)} tok
           <ArrowRight className="h-3.5 w-3.5" style={{ color: "var(--color-api)" }} />
         </span>

@@ -61,18 +61,18 @@ function diffHref(aId: string, bId: string): string {
 function TraceSummary({ t, label, caption }: { t: Trace; label: string; caption?: string }) {
   return (
     <div className="rounded-lg border border-line bg-surface p-3">
-      <p className="font-mono text-[9.5px] uppercase tracking-widest text-faint">{label}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[12.5px] text-ink">{t.rootName}</span>
+        <span className="tabular-nums text-[14px] text-ink">{t.rootName}</span>
         <StatusPill status={t.status} />
       </div>
-      <p className="mt-1 font-mono text-[11px] text-mid">
+      <p className="mt-1 tabular-nums text-[13px] text-mid">
         {fmtMs(t.durationMs)} · {t.spanCount} spans · {t.services.length} services
       </p>
-      {caption && <p className="mt-1 font-mono text-[10.5px] text-faint">{caption}</p>}
+      {caption && <p className="mt-1 tabular-nums text-[12px] text-faint">{caption}</p>}
       <Link
         href={`/app/traces/${t.id}`}
-        className="mt-1 inline-flex items-center gap-1 font-mono text-[10.5px] hover:underline"
+        className="mt-1 inline-flex items-center gap-1 font-mono text-[12px] hover:underline"
         style={{ color: "var(--color-api)" }}
       >
         {t.id} <ArrowUpRight className="h-2.5 w-2.5" />
@@ -84,8 +84,8 @@ function TraceSummary({ t, label, caption }: { t: Trace; label: string; caption?
 function EmptySlot({ label, note }: { label: string; note: string }) {
   return (
     <div className="rounded-lg border border-line bg-surface p-3">
-      <p className="font-mono text-[9.5px] uppercase tracking-widest text-faint">{label}</p>
-      <p className="mt-1 font-mono text-[11.5px] text-mid">{note}</p>
+      <p className="text-[12px] first-letter:uppercase text-faint">{label}</p>
+      <p className="mt-1 tabular-nums text-[13px] text-mid">{note}</p>
     </div>
   );
 }
@@ -124,17 +124,17 @@ export function TraceDiffLive({
   const header = (
     <>
       <div className="mb-1 flex items-center gap-2">
-        <Link href="/app/traces" className="flex items-center gap-1 text-[12px] text-faint hover:text-ink">
+        <Link href="/app/traces" className="flex items-center gap-1 text-[13px] text-faint hover:text-ink">
           <ArrowLeft className="h-3.5 w-3.5" /> traces
         </Link>
         <span className="text-faint">/</span>
-        <span className="font-mono text-[11px] text-faint">diff</span>
+        <span className="tabular-nums text-[13px] text-faint">diff</span>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[19px] font-semibold text-ink">Trace diff</h1>
         {totalDelta !== null && (
           <span
-            className="font-mono text-[12px]"
+            className="tabular-nums text-[13px]"
             style={{ color: totalDelta > 0 ? "var(--color-err)" : "var(--color-ok)" }}
           >
             {totalDelta > 0 ? "+" : ""}
@@ -151,7 +151,7 @@ export function TraceDiffLive({
     return (
       <div className="px-5 py-4">
         {header}
-        <p className="font-mono text-[11.5px] text-mid">
+        <p className="tabular-nums text-[13px] text-mid">
           no trace has arrived in this workspace in the last {DEFAULT_TRACE_RANGE} — nothing to compare yet
         </p>
       </div>
@@ -185,7 +185,7 @@ export function TraceDiffLive({
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
             <table className="w-full min-w-[720px] border-collapse">
               <thead>
-                <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-faint">
+                <tr className="border-b border-line text-left text-[12px] [&_th]:first-letter:uppercase text-faint">
                   <th className="py-2 pl-3 font-medium">span</th>
                   <th className="py-2 font-medium">a / b</th>
                   <th className="w-[90px] py-2 text-right font-medium">a</th>
@@ -201,10 +201,10 @@ export function TraceDiffLive({
                     <tr key={r.name} className="border-b border-line/50 last:border-0">
                       <td className="py-2 pl-3">
                         <span className="flex items-center gap-2">
-                          <span className="max-w-[260px] truncate font-mono text-[12px] text-ink">{r.name}</span>
+                          <span className="max-w-[260px] truncate tabular-nums text-[13px] text-ink">{r.name}</span>
                           <LayerChip layer={r.layer} />
                           {r.aCount > 1 || r.bCount > 1 ? (
-                            <span className="font-mono text-[9.5px] text-faint">
+                            <span className="tabular-nums text-[12px] text-faint">
                               ×{r.aCount || "–"}/{r.bCount || "–"}
                             </span>
                           ) : null}
@@ -220,13 +220,13 @@ export function TraceDiffLive({
                           ))}
                         </span>
                       </td>
-                      <td className="py-2 text-right font-mono text-[11.5px] text-mid">
+                      <td className="py-2 text-right tabular-nums text-[13px] text-mid">
                         {r.a === null ? "—" : fmtMs(r.a)}
                       </td>
-                      <td className="py-2 text-right font-mono text-[11.5px] text-mid">
+                      <td className="py-2 text-right tabular-nums text-[13px] text-mid">
                         {r.b === null ? "—" : fmtMs(r.b)}
                       </td>
-                      <td className="py-2 pr-3 text-right font-mono text-[11.5px]" style={{
+                      <td className="py-2 pr-3 text-right tabular-nums text-[13px]" style={{
                         color: onlyOne
                           ? "var(--color-faint)"
                           : delta! > 50
@@ -243,7 +243,7 @@ export function TraceDiffLive({
               </tbody>
             </table>
           </div>
-          <p className="mt-2 font-mono text-[10.5px] text-faint">
+          <p className="mt-2 tabular-nums text-[12px] text-faint">
             spans matched by name; repeated spans (retries) are summed — ×a/×b shows occurrence counts
           </p>
         </>
@@ -252,8 +252,8 @@ export function TraceDiffLive({
       {/* the picker: the workspace's own recent traces, as links (D392) */}
       <div className="mt-4 rounded-lg border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line px-3 py-2">
-          <h2 className="font-mono text-[11px] uppercase tracking-widest text-faint">pick a trace</h2>
-          <span className="font-mono text-[10.5px] text-faint">
+          <h2 className="text-[14px] first-letter:uppercase font-medium text-mid">pick a trace</h2>
+          <span className="tabular-nums text-[12px] text-faint">
             last {DEFAULT_TRACE_RANGE} · {recent.length} most recent
           </span>
         </div>
@@ -264,22 +264,22 @@ export function TraceDiffLive({
               className="flex items-center justify-between gap-3 border-b border-line/50 px-3 py-1.5 last:border-0"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <span className="max-w-[280px] truncate font-mono text-[12px] text-ink">{t.rootName}</span>
+                <span className="max-w-[280px] truncate tabular-nums text-[13px] text-ink">{t.rootName}</span>
                 <StatusPill status={t.status} />
-                <span className="font-mono text-[10.5px] text-faint">
+                <span className="tabular-nums text-[12px] text-faint">
                   {fmtMs(t.durationMs)} · {t.spanCount} spans · {t.id.slice(0, 8)}
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
                 <Link
                   href={diffHref(t.id, b?.id ?? "")}
-                  className="rounded-[4px] border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-mid hover:border-line-strong hover:text-ink"
+                  className="rounded-[4px] border border-line px-1.5 py-0.5 tabular-nums text-[12px] text-mid hover:border-line-strong hover:text-ink"
                 >
                   as a
                 </Link>
                 <Link
                   href={diffHref(a?.id ?? "", t.id)}
-                  className="rounded-[4px] border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-mid hover:border-line-strong hover:text-ink"
+                  className="rounded-[4px] border border-line px-1.5 py-0.5 tabular-nums text-[12px] text-mid hover:border-line-strong hover:text-ink"
                 >
                   as b
                 </Link>

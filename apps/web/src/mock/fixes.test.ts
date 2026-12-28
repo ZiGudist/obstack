@@ -46,6 +46,15 @@ test("one request has a ticket, the panel reads as connected, and nothing there 
   assert.equal(channels.find(({ id }) => id === settings.channelId)?.isSlack, true);
 });
 
+test("Slack reads as connected, and the yes that came from there came after that", () => {
+  const { slack } = demoFixes;
+  assert.ok(slack?.connection && !slack.connection.problem && slack.isLinked);
+  const { connectedAt } = slack.connection;
+  const answers = all.flatMap(({ steps, createdAt }) => steps.filter(({ text }) => / in Slack[,.]/.test(text)).map(({ at }) => ({ at, createdAt })));
+  assert.equal(answers.length, 1);
+  assert.ok(answers.every(({ at, createdAt }) => createdAt > connectedAt && at > createdAt));
+});
+
 test("each story runs forward, and none of it is in the future", () => {
   for (const request of all) {
     const times = request.steps.map(({ at }) => at);

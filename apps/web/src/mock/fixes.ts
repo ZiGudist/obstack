@@ -225,7 +225,7 @@ const knowledgeTimeouts = request(
     steps: record(
       ["13:34", "person", "opened", "Asked for a fix.", "", MEMBER],
       ["13:34", "obstack", "note", "Made ticket ENG-118 in Linear."],
-      ["13:36", "person", "approved", "Said yes, in loopwork/tools."],
+      ["13:36", "person", "approved", "Said yes in Slack, in loopwork/tools."],
       ["13:36", "obstack", "started", "Started Horus on loopwork/tools, from main at 9c41d07. It can read that repository and nothing else."],
       ["13:37", "agent", "read", "Read tools/search_kb.py and tools/http.py"],
       ["13:38", "agent", "note", "Every try waits the full 5 seconds, also while the knowledge base says that it is rebuilding its index."],
@@ -495,7 +495,12 @@ export const demoFixes: FixesPage = {
   linear: {
     connection: { workspace: "Loopwork", team: { id: "team-engineering", key: "ENG", name: "Engineering" }, problem: null, isBroken: false, tellChannel: true, connectedAt: at("13:31") },
   },
-  slack: null,
+  // Connected before the two newest requests, and the yes to one of them came from there.
+  slack: {
+    connection: { team: "Loopwork", channel: "#horus", problem: null, isBroken: false, connectedAt: at("13:10") },
+    isLinked: true,
+    linkedOwners: 1,
+  },
 };
 
 export const demoRepositories: Repository[] = ["agent-worker", "gateway", "tools", "web"].map((name, i) => ({

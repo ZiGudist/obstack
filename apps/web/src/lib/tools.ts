@@ -15,6 +15,8 @@ export interface Tool {
   detail: string;
   href: string;
   action: string;
+  /** A second place where it is set up, for something else. */
+  also?: { href: string; action: string };
 }
 
 export interface ToolFacts {
@@ -24,8 +26,8 @@ export interface ToolFacts {
     linear: { connection: LinearConnection | null } | null;
     /** Null where this server has no GitHub App. */
     github: { accounts: string[]; isIncluded: boolean } | null;
-    /** Where Horus posts its requests. Null where it doesn't, and where this workspace can't have that. */
-    slack: SlackConnection | null;
+    /** Where Horus posts its requests. Null where this server is not set up for it, and where this workspace can't have that. */
+    slack: { connection: SlackConnection | null; canAnswer: boolean } | null;
   } | null;
   /** The notification channels that lead to Slack. */
   slack: { name: string; enabled: boolean }[];
@@ -57,15 +59,24 @@ function githubTool({ accounts, isIncluded }: { accounts: string[]; isIncluded: 
   return { ...tool, state: "none", detail: "", action: isIncluded ? "Set up" : "Open Horus" };
 }
 
-function slackTool(channels: ToolFacts["slack"], horus: boolean, connection: SlackConnection | null): Tool {
-  const tool = { name: "Slack", mark: "SL", blurb: horus ? "Alerts and urgent requests from Horus go to a channel." : "Alerts go to a channel.", href: "/app/alerts" } as const;
+function slackTool(channels: ToolFacts["slack"], horus: boolean, requests: NonNullable<ToolFacts["horus"]>["slack"]): Tool {
+  const alerts = { name: "Slack", mark: "SL", blurb: horus ? "Alerts and urgent requests from Horus go to a channel." : "Alerts go to a channel.", href: "/app/alerts" } as const;
   const on = channels.filter(({ enabled }) => enabled);
+  const names = on.map(({ name }) => name);
+  const connection = requests?.connection;
   if (connection) {
-    const here = { ...tool, blurb: "Requests from Horus go to a channel, where an owner can answer them. Alerts can go to one too.", href: "/app/horus#slack", action: "Open settings" };
+    const here = {
+      ...alerts,
+      blurb: `Requests from Horus go to a channel${requests.canAnswer ? ", where an owner can answer them" : ""}. Alerts can go to one too.`,
+      href: "/app/horus#slack",
+      action: "Open settings",
+      also: { href: "/app/alerts", action: "Channels for alerts" },
+    };
     if (connection.problem) return { ...here, state: "attention", detail: connection.problem };
-    return { ...here, state: "connected", detail: listed([...new Set([connection.channel, ...on.map(({ name }) => name)])]) };
+    return { ...here, state: "connected", detail: listed([...new Set([connection.channel, ...names])]) };
   }
-  if (on.length > 0) return { ...tool, state: "connected", detail: listed(on.map(({ name }) => name)), action: "Open settings" };
+  const tool = requests ? { ...alerts, blurb: "Alerts go to a channel, and so can every request from Horus.", also: { href: "/app/horus#slack", action: "Connect Horus to Slack" } } : alerts;
+  if (on.length > 0) return { ...tool, state: "connected", detail: listed(names), action: "Open settings" };
   if (channels.length > 0) return { ...tool, state: "attention", detail: `${listed(channels.map(({ name }) => name))}, turned off`, action: "Open settings" };
-  return { ...tool, state: "none", detail: "", action: "Set up" };
+  return { ...tool, state: "none", detail: "", action: requests ? "Set up alerts" : "Set up" };
 }

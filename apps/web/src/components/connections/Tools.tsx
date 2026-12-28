@@ -15,7 +15,7 @@ export function Tools({ tools }: { tools: Tool[] }) {
         tools obstack works with
       </h2>
       <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        {tools.map(({ name, mark, blurb, state, detail, href, action }) => (
+        {tools.map(({ name, mark, blurb, state, detail, href, action, also }) => (
           <li key={name} className="flex items-start gap-3 rounded-lg border border-line bg-surface p-3">
             <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised font-mono text-[13px] font-semibold text-mid">
               {mark}
@@ -30,9 +30,13 @@ export function Tools({ tools }: { tools: Tool[] }) {
               </p>
               {detail && <p className="mt-0.5 text-[12.5px] leading-snug wrap-anywhere text-ink">{detail}</p>}
               <p className="mt-0.5 text-[12px] leading-snug text-mid">{blurb}</p>
-              <Link href={href} aria-label={`${action}: ${name}`} className="mt-1.5 inline-block text-[12px] text-ink underline underline-offset-2">
-                {action}
-              </Link>
+              <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
+                {[{ href, action }, ...(also ? [also] : [])].map((one) => (
+                  <Link key={one.href} href={one.href} aria-label={`${one.action}: ${name}`} className="text-[12px] text-ink underline underline-offset-2">
+                    {one.action}
+                  </Link>
+                ))}
+              </p>
             </div>
           </li>
         ))}

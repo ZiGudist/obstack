@@ -7,6 +7,7 @@ import { connectSlack, disconnectSlack, linkSlack, trySlackAgain, unlinkSlack } 
 import { Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
 
 const TEXT = "text-[13px] leading-relaxed text-mid";
+const LATER = "The buttons for an answer are there when Horus can prepare fixes here.";
 const away = ({ url }: { url: string }) => window.location.assign(url);
 
 /** Whether Horus posts its requests in Slack, and who can answer there. Only drawn where the workspace can have that. `urgent` is the channel for urgent requests. */
@@ -27,6 +28,8 @@ export function Slack({
 }) {
   const { run, pending, problem } = useFixAction(demo);
   const router = useRouter();
+  // Without somebody who can prepare a fix there is nothing to say yes to, and no message has the buttons.
+  const canAnswer = fixer === "ready" || fixer === "scripted";
   const connect = () => run(connectSlack, away);
   return (
     <Panel title="Slack" id="slack">
@@ -38,7 +41,7 @@ export function Slack({
       <p className={TEXT}>
         {connection
           ? `Every new request is posted in ${connection.channel}, and what becomes of it follows in the thread.`
-          : "Every new request can be posted in a Slack channel that you choose. What becomes of it follows in the thread, and an owner can say yes or no there."}
+          : `Every new request can be posted in a Slack channel that you choose. What becomes of it follows in the thread${canAnswer ? ", and an owner can say yes or no there" : ""}.`}
       </p>
 
       {connection ? (
@@ -82,7 +85,7 @@ export function Slack({
             </div>
           )}
           {urgent?.isSlack && <p className={`${TEXT} mt-3`}>Urgent ones are announced in {urgent.name} too, because it is the channel under “Urgent requests”.</p>}
-          {!connection.isBroken && <Account isLinked={isLinked} linkedOwners={linkedOwners} fixer={fixer} isOwner={isOwner} demo={demo} />}
+          {!connection.isBroken && <Account isLinked={isLinked} linkedOwners={linkedOwners} canAnswer={canAnswer} isOwner={isOwner} demo={demo} />}
         </>
       ) : (
         <>
@@ -92,7 +95,8 @@ export function Slack({
             sees what Horus posts.
           </p>
           <p className={`${TEXT} mt-2`}>
-            Only an owner who has linked their Slack account can answer there. Reading the change and opening the pull request stay here. Slack may ask one of your admins to approve this.
+            {canAnswer ? "Only an owner who has linked their Slack account can answer there. Reading the change and opening the pull request stay here." : LATER} Slack may ask one of your admins to approve
+            this.
           </p>
           {isOwner ? (
             <button type="button" disabled={pending} onClick={connect} className={`${PRIMARY} mt-3`}>
@@ -109,14 +113,16 @@ export function Slack({
 }
 
 /** Whose press counts. Who has linked an account is nobody else's business, so the others are a number. */
-function Account({ isLinked, linkedOwners, fixer, isOwner, demo }: { isLinked: boolean; linkedOwners: number; fixer: FixerState; isOwner: boolean; demo: boolean }) {
+function Account({ isLinked, linkedOwners, canAnswer, isOwner, demo }: { isLinked: boolean; linkedOwners: number; canAnswer: boolean; isOwner: boolean; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
-  const canAnswer = fixer === "ready" || fixer === "scripted";
   return (
     <div className="mt-3 border-t border-line pt-3">
       <p className={TEXT}>
-        {linkedOwners === 0 ? "No owner has linked their Slack account yet, so nobody can answer in Slack." : `${linkedOwners} ${linkedOwners === 1 ? "owner has linked their Slack account" : "owners have linked their Slack accounts"}.`}
-        {!canAnswer && " The buttons for an answer are there when Horus can prepare fixes here."}
+        {!canAnswer
+          ? LATER
+          : linkedOwners === 0
+            ? "No owner has linked their Slack account yet, so nobody can answer in Slack."
+            : `${linkedOwners} ${linkedOwners === 1 ? "owner has linked their Slack account" : "owners have linked their Slack accounts"}.`}
       </p>
       {isLinked ? (
         // Also for somebody who was an owner and is not any more: the account is theirs to take back.
@@ -127,7 +133,7 @@ function Account({ isLinked, linkedOwners, fixer, isOwner, demo }: { isLinked: b
           </button>
         </div>
       ) : (
-        isOwner && (
+        isOwner && canAnswer && (
           <button type="button" disabled={pending} onClick={() => run(linkSlack, away)} className={`${PRIMARY} mt-2.5`}>
             Link my Slack account
           </button>

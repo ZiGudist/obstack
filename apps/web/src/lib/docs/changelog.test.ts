@@ -65,6 +65,7 @@ const RENDER_ORDER = [
   "2026-12-28-start-with-n8n",
   "2026-12-28-several-n8n",
   "2026-12-28-n8n-in-the-demo",
+  "2026-12-28-horus-slack",
   "2026-12-27-whats-new",
   "2026-12-27-terms-and-privacy",
   "2026-12-27-stack-traces",

@@ -151,6 +151,10 @@ services:
       # Tickets in Linear for the requests of Horus. Your own application there, see /docs/horus.
       OBSTACK_LINEAR_CLIENT_ID: ${OBSTACK_LINEAR_CLIENT_ID:-}
       OBSTACK_LINEAR_CLIENT_SECRET: ${OBSTACK_LINEAR_CLIENT_SECRET:-}
+      # The requests of Horus in a Slack channel. Your own app there, see /docs/horus.
+      OBSTACK_SLACK_CLIENT_ID: ${OBSTACK_SLACK_CLIENT_ID:-}
+      OBSTACK_SLACK_CLIENT_SECRET: ${OBSTACK_SLACK_CLIENT_SECRET:-}
+      OBSTACK_SLACK_SIGNING_SECRET: ${OBSTACK_SLACK_SIGNING_SECRET:-}
     ports:
       - ${OBSTACK_BIND:-127.0.0.1}:${OBSTACK_WEB_PORT:-3000}:3000
     healthcheck:

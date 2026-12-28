@@ -9,7 +9,7 @@ import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-27";
+const LAST_CHANGED = "2026-12-28";
 
 const { free, pro } = HOSTED_PLANS;
 
@@ -165,9 +165,11 @@ export default function PrivacyPage() {
           <li>
             <strong>Before a yes,</strong> nothing goes to an AI. The evidence is made of data you sent us: error messages, the
             steps of failed runs, log lines, and recent changes with the names of the people who made them. It stays in our
-            database, with two exceptions. If an owner chose a channel, messages there name the problem, the service and the
+            database, with three exceptions. If an owner chose a channel, messages there name the problem, the service and the
             environment, and can say how often it was seen. If an owner connected Linear, a ticket there names them too, with
-            how often the problem was seen and since when. Messages about a ticket also have its number and link.
+            how often the problem was seen and since when. Messages about a ticket also have its number and link. If an owner
+            connected Horus to Slack, a message there names the problem, the service and the environment, with how often the
+            problem was seen and since when.
           </li>
           <li>
             <strong>After a yes,</strong> the evidence and the code of the one repository that the owner chose go to Anthropic,
@@ -213,6 +215,15 @@ export default function PrivacyPage() {
             the status of these tickets. The access that Linear gives us would let us read more than that, but we don&apos;t. We
             keep the names of your Linear workspace and team, that access, and the number, link and status of each ticket. When
             an owner disconnects Linear, we delete the access. The numbers and links of the tickets stay with the requests.
+          </li>
+          <li>
+            <strong>Slack:</strong> when an owner connects it, Horus posts each new request in the channel they chose, also before
+            a yes. What becomes of the request follows in the thread, with the names of the repository and the ticket, a link to the
+            pull request, and the Slack account that answered. Everybody in the channel can read this. We can&apos;t read your
+            messages. We keep the names of your Slack workspace and channel, the access that Slack gives us, which message belongs
+            to which request, and the Slack account number of each owner who links theirs. When an owner disconnects Slack, we
+            delete the access and these links, and ask Slack to end the access. The number of the account that answered a request
+            stays with that request, and the messages stay in Slack.
           </li>
         </ul>
       </LegalPart>

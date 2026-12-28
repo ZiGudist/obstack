@@ -43,11 +43,24 @@ test("a long list of channels is cut and counted", () => {
 
 test("Slack is connected through Horus as well as through a channel for alerts", () => {
   const connection: SlackConnection = { team: "Loopwork", channel: "#horus", problem: null, isBroken: false, connectedAt: "2026-03-01T10:00:00Z" };
-  const slack = (over: Partial<SlackConnection> = {}, channels: ToolFacts["slack"] = []) => toolsOf(facts({ slack: { ...connection, ...over } }, channels))[2];
+  const slack = (over: Partial<SlackConnection> = {}, channels: ToolFacts["slack"] = []) => toolsOf(facts({ slack: { connection: { ...connection, ...over }, canAnswer: true } }, channels))[2];
   const { state, detail, href, action } = slack();
   assert.deepEqual([state, detail, href, action], ["connected", "#horus", "/app/horus#slack", "Open settings"]);
   assert.equal(slack({}, [{ name: "#incidents", enabled: true }, { name: "#horus", enabled: true }, { name: "#old", enabled: false }]).detail, "#horus, #incidents");
   // What needs somebody says so, whatever the other channels do.
   const broken = slack({ problem: "Connect Slack again.", isBroken: true }, [{ name: "#incidents", enabled: true }]);
   assert.deepEqual([broken.state, broken.detail, broken.href], ["attention", "Connect Slack again.", "/app/horus#slack"]);
+  assert.match(slack().blurb, /an owner can answer/);
+  assert.doesNotMatch(toolsOf(facts({ slack: { connection, canAnswer: false } }))[2].blurb, /answer/);
+});
+
+test("where Horus could post in Slack and doesn't yet, the card leads there beside the channels for alerts", () => {
+  const slack = (requests: NonNullable<ToolFacts["horus"]>["slack"], channels: ToolFacts["slack"] = []) => toolsOf(facts({ slack: requests }, channels))[2];
+  const open = { connection: null, canAnswer: false };
+  const places = ({ href, action, also }: ReturnType<typeof slack>) => [[href, action], [also?.href, also?.action]];
+  assert.deepEqual(places(slack(open)), [["/app/alerts", "Set up alerts"], ["/app/horus#slack", "Connect Horus to Slack"]]);
+  assert.equal(slack(open).state, "none");
+  const alerts = slack(open, [{ name: "#incidents", enabled: true }]);
+  assert.deepEqual([alerts.state, alerts.detail, ...places(alerts)], ["connected", "#incidents", ["/app/alerts", "Open settings"], ["/app/horus#slack", "Connect Horus to Slack"]]);
+  assert.equal(slack(null).also, undefined);
 });

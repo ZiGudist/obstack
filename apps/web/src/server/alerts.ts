@@ -115,6 +115,8 @@ type RuleRow = {
   last_triggered_at: Date | null;
   unchecked_since: Date | null;
   unchecked_because: string | null;
+  last_run_at: Date | null;
+  looked: boolean;
 };
 
 const toRule = (row: RuleRow): AlertRuleRow => ({
@@ -129,6 +131,7 @@ const toRule = (row: RuleRow): AlertRuleRow => ({
   state: row.state,
   lastTriggeredAt: row.last_triggered_at ? row.last_triggered_at.toISOString() : null,
   ...(row.unchecked_since && { unchecked: { since: row.unchecked_since.toISOString(), why: uncheckedText(row.unchecked_because) } }),
+  ...(row.condition.source === "job" && (row.last_run_at || row.looked) && { lastRunAt: row.last_run_at?.toISOString() ?? null }),
 });
 
 type ChannelRow = {
@@ -179,7 +182,8 @@ const toEvent = (row: EventRow): AlertEventRow => ({
 
 const LIST_RULES_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because,
+         r.last_run_at, r.next_eval_at > r.updated_at AS looked
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1
@@ -187,7 +191,8 @@ const LIST_RULES_SQL = `
 
 const GET_RULE_SQL = `
   SELECT r.id, r.name, r.condition, r.severity, r.channel_id, c.name AS channel_name,
-         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because
+         r.enabled, r.runbook, r.state, r.last_triggered_at, r.unchecked_since, r.unchecked_because,
+         r.last_run_at, r.next_eval_at > r.updated_at AS looked
     FROM alert_rules r
     JOIN notification_channels c ON c.id = r.channel_id
    WHERE r.workspace_id = $1 AND r.id = $2`;
@@ -213,6 +218,12 @@ const FORGET_GROUPS_SQL = `
   )
   DELETE FROM alert_rule_groups g USING rule WHERE g.rule_id = rule.id`;
 
+/** The same after an edit to or from a job, or to another one: what is known of the runs is about the one before
+ *  (services/ingest/internal/alerting/job.go). Due at once, so that the list soon says when the new one ran. */
+const FORGET_JOB_SQL = `
+  UPDATE alert_rules SET state = 'ok', last_run_at = NULL, runs_unknown_until = NULL, next_eval_at = now()
+   WHERE workspace_id = $1 AND id = $2`;
+
 /** How many of a rule's firing groups the list of rules names. */
 const FIRING_NAMES = 5;
 
@@ -228,9 +239,12 @@ const LIST_FIRING_GROUPS_SQL = `
    ) g
    WHERE r.workspace_id = $1 AND r.state = 'firing' AND g.firing > 0`;
 
+/** A rule on a job is due from now on. One that has been off for days would otherwise look as if nothing had been
+ *  evaluated since, and a job that stopped meanwhile would be put down to that (`pausedSQL`, silence.go). */
 const SET_RULE_ENABLED_SQL = `
   UPDATE alert_rules
-     SET enabled = $3, updated_at = now(), unchecked_since = NULL, unchecked_because = NULL
+     SET enabled = $3, updated_at = now(), unchecked_since = NULL, unchecked_because = NULL,
+         next_eval_at = CASE WHEN condition ->> 'source' = 'job' THEN greatest(next_eval_at, now()) ELSE next_eval_at END
    WHERE workspace_id = $1 AND id = $2`;
 
 const DELETE_RULE_SQL = `
@@ -619,6 +633,12 @@ function watchesOtherGroups(before: AlertCondition, after: AlertCondition): bool
   return JSON.stringify(about(before)) !== JSON.stringify(about(after));
 }
 
+/** Whether an edit makes a rule about another job, or about one at all. Another interval does not. */
+function watchesAnotherJob(before: AlertCondition, after: AlertCondition): boolean {
+  const about = (c: AlertCondition) => (c.source === "job" ? [c.job, c.service] : null);
+  return JSON.stringify(about(before)) !== JSON.stringify(about(after));
+}
+
 /** Update a rule's editable content. Never touches `enabled`, `state`,
  *  `last_triggered_at` or `next_eval_at` — those are `setAlertRuleEnabled`'s
  *  and the evaluator's alone. The workspace cannot be changed: it is not part
@@ -646,6 +666,7 @@ export async function updateAlertRule(
     ]),
   );
   if (watchesOtherGroups(before.condition, checked.condition)) await query(FORGET_GROUPS_SQL, [workspaceId, id]);
+  if (watchesAnotherJob(before.condition, checked.condition)) await query(FORGET_JOB_SQL, [workspaceId, id]);
   return readBackRule(workspaceId, id, query);
 }
 

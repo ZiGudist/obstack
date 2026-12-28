@@ -6,6 +6,7 @@ import {
   TRACE_SIGNALS,
   validateAlertCondition,
   type AlertCondition,
+  type JobInterval,
 } from "@/lib/alert-types";
 import { alertAggs, eachOf, groupsOf, runLabelOf } from "@/lib/alert-groups";
 import { HOST_ATTR, VALID_AGGS, type MetricCatalogEntry } from "@/lib/metrics-types";
@@ -33,8 +34,10 @@ export type ConditionDraft = {
   /** The labels that tell apart what a metric rule watches each on its own; none is everything together. */
   groupBy: string[];
   signal: (typeof TRACE_SIGNALS)[number];
-  /** of a trace rule and of a log rule */
+  /** of a trace rule, of a log rule and of one on a job */
   service: string;
+  job: string;
+  every: JobInterval;
   minSeverity: (typeof LOG_SEVERITY_CHOICES)[number];
   text: string;
   window: (typeof ALERT_WINDOWS)[number];
@@ -52,6 +55,8 @@ export const EMPTY_DRAFT: ConditionDraft = {
   groupBy: [],
   signal: "error_rate_pct",
   service: "",
+  job: "",
+  every: "25h",
   minSeverity: "any",
   text: "",
   window: "5m",
@@ -71,6 +76,9 @@ export function draftFrom(condition: AlertCondition): ConditionDraft {
       window: condition.window,
       threshold: String(condition.threshold),
     };
+  }
+  if (condition.source === "job") {
+    return { ...EMPTY_DRAFT, source: "job", job: condition.job, service: condition.service ?? "", every: condition.every };
   }
   const onNoData = condition.onNoData === ON_NO_DATA_ALERT ? "alert me" : "do nothing";
   if (condition.source === "metric") {
@@ -122,6 +130,13 @@ export interface RuleStart {
   channelId?: string | null;
   draft: ConditionDraft;
 }
+
+/** The rule that `/app/alerts?job=<name>&service=<service>` starts, or null when the address names no job. */
+export const startForJob = (job: string, service: string): RuleStart | null =>
+  job.trim() === "" ? null : { name: job, draft: { ...EMPTY_DRAFT, source: "job", job, service } };
+
+export const jobAlertHref = (job: string, service: string): string =>
+  `/app/alerts?${new URLSearchParams({ job, ...(service && { service }) })}`;
 
 export const startForSlo = (slo: SloRow): RuleStart => ({ name: slo.name, channelId: slo.channelId, draft: draftForSlo(slo) });
 
@@ -211,6 +226,8 @@ export function chosenFilters(filters: FilterDraft[]): Record<string, string> {
 /** The structured condition the draft states. The store re-validates (D483's
  *  web half) — this builds, it never judges. */
 export function conditionFrom(draft: ConditionDraft): unknown {
+  // Neither name is trimmed: they are what the runs have, exactly.
+  if (draft.source === "job") return { source: "job", job: draft.job, service: draft.service || null, every: draft.every };
   const threshold = Number(draft.threshold);
   if (draft.source === "log") {
     return {

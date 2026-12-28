@@ -223,6 +223,33 @@ test("a proposed alert rule keeps its filters and what it does when the data sto
   assert.equal(text, "a log condition needs a service, a severity or a text");
 });
 
+test("a rule on a job is only proposed for one that has run, and names its service", async () => {
+  const channel = { id: "chn_1", name: "ops", kind: "webhook", target: "https://example.test/x", enabled: true, created_at: new Date(0) };
+  const ran = (name: string, service: string, request = 0) => ({ name, service, request, last_run_ms: String(ctx.nowMs - 3_600_000) });
+  const names = [ran("Nightly backup", "cron"), ran("Sync", "n8n-a"), ran("Sync", "n8n-b"), ran("GET /health", "web", 1)];
+  const asked = (queryRows: () => Promise<unknown>) => async (job: string, service: string | null = null) => {
+    const store = { ...ctx, query: async () => [channel], ch: { queryRows } } as unknown as AgentContext;
+    return runTool("propose_alert_rule", { name: "Backup", severity: "critical", condition: { source: "job", job, service, every: "25h" } }, store);
+  };
+  const propose = asked(async () => names);
+  const { proposal, text } = await propose("Nightly backup");
+  assert.ok(proposal?.kind === "alert_rule", text);
+  assert.deepEqual(proposal.input.condition, { source: "job", job: "Nightly backup", service: "cron", every: "25h" });
+
+  const misspelled = await propose("nightly-backup");
+  assert.equal(misspelled.proposal, undefined);
+  assert.match(misspelled.text, /has seen no run of "nightly-backup".*These have run: "Nightly backup" of cron, "Sync" of n8n-a/);
+  assert.doesNotMatch(misspelled.text, /health/);
+  assert.match((await propose("Sync")).text, /Pass one of them: n8n-a, n8n-b/);
+  assert.equal((await propose("Sync", "n8n-b")).refused, false);
+  assert.match((await asked(async () => [])("Nightly backup")).text, /Nothing has reported a run yet/);
+  // Names that take too long to read are no reason to say no.
+  const slow = asked(async () => {
+    throw new ReadTimeout(null);
+  });
+  assert.equal((await slow("Nightly backup")).refused, false);
+});
+
 test("an objective whose traces stopped is not just healthy, for the model or on the page", async () => {
   const objective = {
     id: "slo_1", name: "Checkout", indicator: { kind: "availability", service: "checkout" }, target: "99", eval_window: "7d", channel_id: null,

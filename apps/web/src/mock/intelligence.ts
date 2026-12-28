@@ -8,7 +8,7 @@ export const alertChannels: NotificationChannelRow[] = [
 
 /**
  * Every rule is one the evaluator accepts: a threshold on a trace signal, on a
- * metric the app sends or on a number of its log lines. `corpus-honesty.test.ts` runs the product's own
+ * metric the app sends or on a number of its log lines, or a job that has to run. `corpus-honesty.test.ts` runs the product's own
  * validator over them, so the demo cannot offer a rule nobody can write.
  */
 export const alertRules: AlertRuleRow[] = [
@@ -111,6 +111,19 @@ export const alertRules: AlertRuleRow[] = [
     runbook: null,
     state: "firing",
     lastTriggeredAt: "2026-08-09T11:50:10.000Z",
+  },
+  {
+    id: "rule-refunds-run",
+    name: "Refund workflow runs",
+    condition: { source: "job", job: "Refund requests", service: "n8n", every: "12h" },
+    severity: "warning",
+    channelId: "ch-ops",
+    channelName: "ops webhook",
+    enabled: true,
+    runbook: null,
+    state: "ok",
+    lastTriggeredAt: null,
+    lastRunAt: "2026-08-09T12:14:15.412Z",
   },
   {
     id: "rule-agent-steps",

@@ -37,7 +37,7 @@ test("each surface that an address can open forgets it once it is closed", () =>
   const alerts = component("alerts/AlertsEditor.tsx");
   const button = alerts.slice(alerts.indexOf("export function NewRuleButton"), alerts.indexOf("export function RuleControls"));
   // One way to close, for "close", "cancel" and a rule that was made.
-  assert.match(button, /const close = \(\) => \{[^}]*forgetOpener\(router, "slo", "host", "metric"\)/);
+  assert.match(button, /const close = \(\) => \{[^}]*forgetOpener\(router, "slo", "host", "metric", "job", "service"\)/);
   assert.match(button, /onClick=\{form \? close : /);
   assert.match(button, /onDone=\{close\}/);
 

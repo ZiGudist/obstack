@@ -485,6 +485,40 @@ test("a rule that is not checked says since when and why, until it is changed or
   });
 });
 
+test("a rule on a job keeps what is known about its runs while it is about the same job", { skip }, async () => {
+  await withWorkspacePair(async (a) => {
+    const channel = await withTransaction((q) => createNotificationChannel(a, channelInput("https://hooks.example.test/x"), q));
+    const job: AlertCondition = { source: "job", job: "Nightly backup", service: "cron", every: "25h" };
+    const input = { ...ruleInput(channel.id), condition: job };
+    const rule = await withTransaction((q) => createAlertRule(a, input, q));
+    assert.equal("lastRunAt" in rule, false, "nobody has looked yet, and the rule says that it never ran");
+
+    const row = async () => (await listAlertRules(a, queryRows))[0];
+    const evaluated = (lastRun: string | null, state = "ok") =>
+      queryRows(
+        `UPDATE alert_rules SET last_run_at = $2, state = $3, runs_unknown_until = $2, next_eval_at = now() + interval '1 minute' WHERE id = $1`,
+        [rule.id, lastRun, state],
+      );
+    await evaluated(null);
+    assert.equal((await row()).lastRunAt, null);
+    await evaluated("2026-12-27T02:00:00Z", "firing");
+    assert.equal((await row()).lastRunAt, "2026-12-27T02:00:00.000Z");
+
+    const edit = async (condition: AlertCondition) => {
+      const saved = await withTransaction((q) => updateAlertRule(a, rule.id, { ...input, condition }, q));
+      return [saved.state, saved.lastRunAt];
+    };
+    assert.deepEqual(await edit({ ...job, every: "8d" }), ["firing", "2026-12-27T02:00:00.000Z"], "how often is for the evaluator to judge");
+    assert.deepEqual(await edit({ ...job, service: null }), ["ok", undefined], "the last run was of another job");
+    await evaluated("2026-12-27T02:00:00Z", "firing");
+    assert.deepEqual(await edit({ ...job, job: "Weekly backup" }), ["ok", undefined]);
+    await evaluated("2026-12-27T02:00:00Z", "firing");
+    assert.deepEqual(await edit(CONDITION), ["ok", undefined]);
+    const [stored] = await queryRows<{ n: number }>(`SELECT num_nonnulls(last_run_at, runs_unknown_until) AS n FROM alert_rules WHERE id = $1`, [rule.id]);
+    assert.equal(stored.n, 0);
+  });
+});
+
 test("the alerts leg reads FORWARD, breaks ties on id, and its limit keeps the OLDEST rows", { skip }, async () => {
   await withWorkspacePair(async (a) => {
     const tag = randomBytes(4).toString("hex");

@@ -4,7 +4,7 @@ package alerting
 // Postgres half (OBSTACK_TELEMETRY_STORE=postgres). The ClickHouse half stays in
 // eval_metric.go, eval_trace.go, eval_slo.go and silence.go, with what each number
 // means; the statements here have to return the same ones. Both halves of the read
-// of the logs are in eval_log.go.
+// of the logs are in eval_log.go, and those of the read of a job's runs in job.go.
 
 import (
 	"context"
@@ -38,6 +38,9 @@ type telemetryStore interface {
 	metricArrivals(ctx context.Context, workspaceID string, c Condition, filterKeys []string, lookback uint32) ([]int64, error)
 	traceArrivals(ctx context.Context, workspaceID string, service *string, lookback uint32) ([]int64, error)
 	slo(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCountRow, error)
+	// lastRun reads the run of a job that ended last, of those that began in the last so
+	// many seconds. A nil service means any.
+	lastRun(ctx context.Context, workspaceID, job string, service *string, back int64) (jobRun, error)
 	// logLines counts the lines of a window that match a log condition.
 	logLines(ctx context.Context, workspaceID string, c Condition, window uint32) (logRow, error)
 }

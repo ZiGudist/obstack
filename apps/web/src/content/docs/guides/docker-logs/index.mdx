@@ -147,7 +147,8 @@ leaving out.
 - **It is not live.** Lines arrive in batches, seconds after they were written, and
   you reload to see them.
 - **No alert when a container goes quiet.** A rule on log lines alerts when there are
-  many, not when there are none.
+  many, not when there are none. For something that runs on a schedule there is
+  [a rule of its own](/docs/guides/cron-jobs).
 - **No old lines.** It starts with what is written after you install it.
 - **No joined stack traces.** Each line is one log line, so a stack trace is many.
 - **No processor or memory of each container.** That is

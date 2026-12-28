@@ -153,6 +153,10 @@ type Evaluator struct {
 	// is evaluated by exactly the read above. readArrivals is the real one.
 	arrivals func(ctx context.Context, workspaceID string, c Condition) (minutesAgo []int64, err error)
 
+	// lastRun finds the last run of a job among the traces that began in the last so long
+	// (job.go). readLastRun is the real one.
+	lastRun func(ctx context.Context, workspaceID string, c Condition, back time.Duration) (jobRun, error)
+
 	// settlesAt is when, in Unix nanoseconds, an empty window may again be called
 	// silence after an outage of our own (silence.go).
 	settlesAt atomic.Int64
@@ -179,6 +183,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 		e.evalGroups = e.evaluateGroups
 		e.missed = e.readMissed
 		e.arrivals = e.readArrivals
+		e.lastRun = e.readLastRun
 		e.evalSLO = e.evaluateSLOCounts
 		return e, nil
 	}
@@ -206,6 +211,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	e.evalGroups = e.evaluateGroups
 	e.missed = e.readMissed
 	e.arrivals = e.readArrivals
+	e.lastRun = e.readLastRun
 	e.evalSLO = e.evaluateSLOCounts
 	return e, nil
 }
@@ -285,9 +291,9 @@ const claimSQL = `
 // channel the rule pointed at when it fired, so a later rule edit never
 // retargets an alert that already happened.
 //
-// link is a path within the app, and only a rule on log lines has one: the Logs
-// screen can show exactly the window that was counted (logsLink). For the other
-// two it is NULL. The alert window vocabulary (D482: 5m/15m/30m/1h) has no
+// link is a path within the app. A rule on log lines has one, because the Logs
+// screen can show exactly the window that was counted (logsLink), and one on a job
+// has the page of its last run. For the other two it is NULL. The alert window vocabulary (D482: 5m/15m/30m/1h) has no
 // counterpart in /app/explore's `range` param (1h/6h/24h), so a link would be a
 // guess at the time range, and an honest absence beats a URL that lands somewhere
 // else.
@@ -399,6 +405,9 @@ func (e *Evaluator) evaluateDue(ctx context.Context, claimSQL string, budget tic
 	// heavy rules, and those must not hold back what the others say.
 	if unread > 0 && unread == evaluated {
 		e.settle()
+		if err := excuseJobs(ctx, tx); err != nil {
+			return unread, err
+		}
 	}
 	return unread, tx.Commit(ctx)
 }
@@ -442,6 +451,9 @@ func (e *Evaluator) evaluateRule(ctx context.Context, tx pgx.Tx, r claimedRule) 
 	}
 	if cond.GroupBy != nil {
 		return e.evaluateEach(ctx, tx, r, cond)
+	}
+	if cond.Source == SourceJob {
+		return e.evaluateJob(ctx, tx, r, cond)
 	}
 
 	obs, err := e.eval(ctx, r.workspaceID, cond)
@@ -569,8 +581,8 @@ func (e *Evaluator) evaluateCondition(ctx context.Context, workspaceID string, c
 	case SourceLog:
 		return e.evalLog(ctx, workspaceID, c)
 	default:
-		// Unreachable: ParseCondition admits exactly three sources. An error
-		// rather than a panic keeps the D480 posture even here.
+		// Unreachable: ParseCondition admits these and a job, which evaluateRule has
+		// taken before. An error rather than a panic keeps the D480 posture even here.
 		return observation{}, fmt.Errorf("%w: unknown source %q", ErrInvalidCondition, c.Source)
 	}
 }

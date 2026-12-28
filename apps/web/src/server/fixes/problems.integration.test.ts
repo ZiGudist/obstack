@@ -317,6 +317,17 @@ live("after a merge: still there, gone, or nothing sent", async (t) => {
   assert.deepEqual(await look(`rule:${queue}`, HOUR), { problem: false, traffic: true });
   assert.deepEqual(await look(`rule:${queue}`, 2 * MINUTE), { problem: false, traffic: false });
 
+  // A job of every hour that is still not there has not been mended. Of one that runs once a day nobody knows yet.
+  const job = (every: string) => ({ source: "job", job: "backup", service: "cron", every });
+  const ran = (ago: number) => `state = 'ok', last_run_at = '${new Date(NOW - ago).toISOString()}'`;
+  const stopped = await rule("hourly, stopped", job("1h"));
+  const daily = await rule("daily, stopped", job("25h"));
+  const again = await rule("daily, ran again", job("25h"), ran(3 * HOUR));
+  assert.deepEqual(await look(`rule:${stopped}`, 12 * HOUR), { problem: true, traffic: true });
+  assert.deepEqual(await look(`rule:${daily}`, 12 * HOUR), { problem: false, traffic: false });
+  assert.deepEqual(await look(`rule:${again}`, 12 * HOUR), { problem: false, traffic: true });
+  assert.deepEqual(await look(`rule:${again}`, 2 * HOUR), { problem: false, traffic: false });
+
   // A target over 30 days stays missed. What counts is whether the traces since then miss it.
   const fails = await slo("fails", { kind: "availability", service: "shop" });
   const slow = await slo("slow", { kind: "latency", service: "calm", thresholdMs: 500 });

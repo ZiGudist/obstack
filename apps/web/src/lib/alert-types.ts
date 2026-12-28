@@ -137,8 +137,40 @@ export interface LogAlertCondition {
   threshold: number;
 }
 
+/** The longest time between two runs that a job rule can ask for. Two of them are "every day" and
+ *  "every week" with some time to spare: a run that starts on the minute does not end on it. */
+export const JOB_INTERVALS = ["15m", "1h", "2h", "6h", "12h", "25h", "8d"] as const;
+export type JobInterval = (typeof JOB_INTERVALS)[number];
+
+/** How long one of them is (`jobTimes` in job.go), and how it reads behind "every". */
+const JOB_TIMES: Record<JobInterval, { minutes: number; text: string }> = {
+  "15m": { minutes: 15, text: "15 minutes" },
+  "1h": { minutes: 60, text: "hour" },
+  "2h": { minutes: 120, text: "2 hours" },
+  "6h": { minutes: 360, text: "6 hours" },
+  "12h": { minutes: 720, text: "12 hours" },
+  "25h": { minutes: 1500, text: "25 hours" },
+  "8d": { minutes: 11_520, text: "8 days" },
+};
+export const jobIntervalMs = (every: JobInterval): number => JOB_TIMES[every].minutes * 60_000;
+export const jobIntervalText = (every: JobInterval): string => JOB_TIMES[every].text;
+
+/**
+ * An alert on something that runs on a schedule and stopped: a cron job, an import, an n8n
+ * workflow. A run is a trace whose root has the name `job`, whether it failed or not, and the
+ * alert fires when none has ended for `every`. There is no window and no threshold.
+ */
+export interface JobAlertCondition {
+  source: "job";
+  /** The name of the root span, exactly. */
+  job: string;
+  /** The service of the root span. Null = any, for a name that only one of them has. */
+  service: string | null;
+  every: JobInterval;
+}
+
 /** The stored shape of `alert_rules.condition` (JSONB), discriminated on `source`. */
-export type AlertCondition = MetricAlertCondition | TraceAlertCondition | LogAlertCondition;
+export type AlertCondition = MetricAlertCondition | TraceAlertCondition | LogAlertCondition | JobAlertCondition;
 
 /** What `validateAlertCondition` answers: the narrowed condition, or the reason it is unwritable. */
 export type AlertConditionValidation =
@@ -149,6 +181,7 @@ export type AlertConditionValidation =
 const METRIC_KEYS = ["source", "metric", "type", "agg", "window", "op", "threshold", "filters"] as const;
 const TRACE_KEYS = ["source", "signal", "service", "window", "op", "threshold"] as const;
 const LOG_KEYS = ["source", "service", "minSeverity", "text", "window", "op", "threshold"] as const;
+const JOB_KEYS = ["source", "job", "service", "every"] as const;
 /** The key that a metric and a trace condition may leave out, and the one that only a metric one can have. */
 const OPTIONAL_KEY = "onNoData";
 const GROUP_KEY = "groupBy";
@@ -186,19 +219,22 @@ export function validateAlertCondition(value: unknown): AlertConditionValidation
   if (!isPlainObject(value)) return { ok: false, error: "condition must be a JSON object" };
 
   const source = value.source;
-  if (source !== "metric" && source !== "trace" && source !== "log") {
-    return { ok: false, error: `source must be "metric", "trace" or "log"` };
+  if (source !== "metric" && source !== "trace" && source !== "log" && source !== "job") {
+    return { ok: false, error: `source must be "metric", "trace", "log" or "job"` };
   }
 
   const keyError =
-    source === "log"
-      ? keySetError(value, LOG_KEYS, [])
-      : source === "metric"
-        ? keySetError(value, METRIC_KEYS, [OPTIONAL_KEY, GROUP_KEY])
-        : keySetError(value, TRACE_KEYS, [OPTIONAL_KEY]);
+    source === "job"
+      ? keySetError(value, JOB_KEYS, [])
+      : source === "log"
+        ? keySetError(value, LOG_KEYS, [])
+        : source === "metric"
+          ? keySetError(value, METRIC_KEYS, [OPTIONAL_KEY, GROUP_KEY])
+          : keySetError(value, TRACE_KEYS, [OPTIONAL_KEY]);
   if (keyError) return { ok: false, error: `${keyError} for a ${source} condition` };
+  if (source === "job") return validateJob(value);
 
-  // Shared across the variants.
+  // Shared across the other variants.
   const window = value.window;
   if (!ALERT_WINDOWS.includes(window as AlertWindow)) {
     return { ok: false, error: `window must be one of ${ALERT_WINDOWS.join(", ")}` };
@@ -298,6 +334,24 @@ function groupByError(groupBy: unknown, type: MetricCatalogEntry["type"], agg: M
   return run === undefined ? null : `onNoData cannot be combined with groupBy ${run}, which every release changes`;
 }
 
+/** A job condition (`parseJob` in condition.go). */
+function validateJob(value: Record<string, unknown>): AlertConditionValidation {
+  const { job, service, every } = value;
+  const error =
+    nameError(job, "job") ??
+    (service === null ? null : nameError(service, "service")) ??
+    (JOB_INTERVALS.includes(every as JobInterval) ? null : `every must be one of ${JOB_INTERVALS.join(", ")}`);
+  if (error) return { ok: false, error };
+  return {
+    ok: true,
+    condition: { source: "job", job: job as string, service: service as string | null, every: every as JobInterval },
+  };
+}
+
+function nameError(value: unknown, field: string): string | null {
+  return nonEmpty(value, field) ?? ((value as string).includes("\0") ? `${field} must not contain a NUL character` : null);
+}
+
 /** What only a log condition has (`parseLog` in condition.go). */
 function validateLog(value: Record<string, unknown>, window: AlertWindow, op: AlertOp, threshold: number): AlertConditionValidation {
   const refused = (error: string): AlertConditionValidation => ({ ok: false, error });
@@ -349,11 +403,15 @@ function validateLog(value: Record<string, unknown>, window: AlertWindow, op: Al
  *   `gauge(max) queue.depth > 100 over 5m · or no data`
  *   `gauge(max) system.filesystem.utilization > 0.9 over 15m · type=ext4 · each server`
  *   `log lines > 5 over 5m · service nginx · error+ · words: out of memory`
+ *   `Nightly backup has to run at least every 25 hours · service cron`
  *
  * Filters render sorted by key so the same condition always renders the same
  * string regardless of JSON key order.
  */
 export function formatAlertCondition(c: AlertCondition): string {
+  if (c.source === "job") {
+    return `${c.job} has to run at least every ${jobIntervalText(c.every)}${c.service === null ? "" : ` · service ${c.service}`}`;
+  }
   if (c.source === "log") {
     const filters = [
       c.service !== null && `service ${c.service}`,
@@ -406,6 +464,9 @@ export interface AlertRuleRow {
   /** Set while the rule's evaluations fail: since when, in ISO UTC, and why. It keeps its
    *  state and sends nothing meanwhile (services/ingest/internal/alerting/unchecked.go). */
   unchecked?: { since: string; why: string };
+  /** Only of a rule on a job: when it last ended a run, as far as the evaluator has seen, in ISO UTC.
+   *  Null is never, and such a rule does not alert. Left out until the evaluator has looked. */
+  lastRunAt?: string | null;
 }
 
 /** Why a rule is not checked, from the word that the evaluation left. */

@@ -378,7 +378,7 @@ test("every shape refusal is judged before Postgres and costs no statement", asy
     [
       "unknown condition source",
       (q) => createAlertRule("ws_a", ruleInput({ condition: { source: "bogus" } }), q),
-      `source must be "metric", "trace" or "log"`,
+      `source must be "metric", "trace", "log" or "job"`,
     ],
     [
       "condition window outside vocabulary",

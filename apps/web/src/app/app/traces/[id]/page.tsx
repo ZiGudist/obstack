@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { dataForSession, dataMode, referenceNowMs } from "@/server/data";
+import { jobAlertHref } from "@/components/alerts/condition-draft";
 import { TraceExplorer } from "@/components/trace/TraceExplorer";
 import { allTraces } from "@/mock/traces";
 import { usage } from "@/mock/workspace";
@@ -67,6 +68,18 @@ function sessionLink(trace: Trace, nowMs: number): { name: string; href: string 
   return { name: shownId(session, 80), href: sessionHref(session, recent ? "7d" : "30d") };
 }
 
+/**
+ * The form of an alert on this name when it stops running, filled in. Not for a web request, of which nobody
+ * expects the next one, and not for a trace whose root is not here: its name is that of some span, and the
+ * evaluator goes by the root's.
+ */
+function whenItStops(trace: Trace): string | null {
+  const root = trace.spans.find((span) => span.parentId === null);
+  if (dataMode !== "live" || !root || root.name !== trace.rootName) return null;
+  const isRequest = root.layer === "api" && trace.method !== "—";
+  return isRequest ? null : jobAlertHref(root.name, root.service);
+}
+
 /** One read for the page and its title: `cache` lasts as long as the request. */
 const getTrace = cache(async (id: string) => (await dataForSession()).getTrace(id));
 
@@ -102,6 +115,7 @@ export default async function TracePage({
       session={sessionLink(trace, nowMs)}
       openAt={typeof span === "string" ? span : null}
       compare={compareLink(trace)}
+      whenItStops={whenItStops(trace)}
       explain={await explainLeg()}
     />
   );

@@ -157,6 +157,7 @@ func (e *Evaluator) settleAfterPause(ctx context.Context, tx pgx.Tx) error {
 	}
 	if paused {
 		e.settle()
+		return excuseJobs(ctx, tx)
 	}
 	return nil
 }

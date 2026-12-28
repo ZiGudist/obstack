@@ -1,5 +1,5 @@
 import "server-only";
-import { validateAlertCondition, type AlertCondition, type MetricAlertCondition } from "@/lib/alert-types";
+import { jobIntervalMs, validateAlertCondition, type AlertCondition, type MetricAlertCondition } from "@/lib/alert-types";
 import { environmentKind, WORST_FIRST, type NamedKind } from "@/lib/environments";
 import { RECENT_HOURS, WINDOW_HOURS } from "@/lib/issues-types";
 import { sloBudget, validateSloIndicator, type SloIndicator, type SloWindow } from "@/lib/slo-types";
@@ -385,13 +385,19 @@ export async function stillHappening(ctx: FixContext, key: string, sinceMs: numb
 }
 
 async function lookAtRule(ctx: FixContext, id: string, sinceMs: number): Promise<Look | null> {
-  const [row] = await ctx.query<{ state: string; condition: unknown }>(
-    `SELECT state, condition FROM alert_rules WHERE workspace_id = $1 AND id = $2 AND enabled AND unchecked_since IS NULL`,
+  const [row] = await ctx.query<{ state: string; condition: unknown; last_run_at: Date | null }>(
+    `SELECT state, condition, last_run_at FROM alert_rules WHERE workspace_id = $1 AND id = $2 AND enabled AND unchecked_since IS NULL`,
     [ctx.workspaceId, id],
   );
   if (!row) return null;
-  if (row.state === "firing") return { problem: true, traffic: true };
   const read = validateAlertCondition(row.condition);
+  if (read.ok && read.condition.source === "job") {
+    // A job of every night says nothing by day: before its next run is due, there is nothing to see it in.
+    const ran = row.last_run_at !== null && row.last_run_at.getTime() >= sinceMs;
+    const due = ctx.nowMs - sinceMs >= jobIntervalMs(read.condition.every);
+    return { problem: row.state === "firing" && due, traffic: ran || due };
+  }
+  if (row.state === "firing") return { problem: true, traffic: true };
   if (!read.ok) return null;
   const { condition } = read;
   // A rule keeps its state while its data is missing, so "ok" alone does not say that anybody looked.

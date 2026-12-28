@@ -1,0 +1,206 @@
+export const frontmatter = {
+  title: "Know when a cron job didn't run",
+  searchTitle: "How to get an alert when a cron job doesn't run",
+  description: "A backup that stops running makes no error, so nobody hears of it. Report each run from the crontab, and get an alert when one stays away.",
+};
+
+# How to get an alert when a cron job doesn't run
+
+A job that fails can say so. A job that never starts says nothing: the server was off, the
+crontab was replaced, the disk was full. Here each run is reported to obstack, and a rule
+says how often there has to be one: **"Nightly backup" has to run at least every 25 hours**.
+
+You put a small script on the server and its name into the crontab. There is no agent and no
+collector to install.
+
+**Status.** Tested with cron on Debian 13, where `/bin/sh` is dash, and on Alpine 3.21, where it
+is BusyBox, with curl 8.14. We have not tried a systemd timer.
+
+## What you need
+
+- A Linux server with cron and `curl`.
+- An obstack API key and the HTTP address of your ingest. The in-app quickstart shows both.
+
+## 1. Put the script on the server
+
+The first file has your address and key. Only its owner can read it, because of the key:
+
+```sh
+sudo install -m 600 /dev/null /etc/obstack-job.conf
+sudo tee /etc/obstack-job.conf > /dev/null <<'CONF'
+url = "<the HTTP address of your ingest>/v1/traces"
+header = "Authorization: Bearer <your obstack API key>"
+header = "Content-Type: application/json"
+max-time = 10
+retry = 5
+retry-connrefused
+CONF
+```
+
+The second one runs a job and reports it:
+
+```sh
+sudo tee /usr/local/bin/obstack-job > /dev/null <<'SCRIPT'
+#!/bin/sh
+# obstack-job "name of the job" command [arguments]
+# Runs the command, then tells obstack when that was, how long it took and whether it failed.
+name=$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')
+shift
+id() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+start=$(date +%s)000000000
+"$@"
+code=$?
+end=$(date +%s)000000000
+
+status='{}'
+[ "$code" -eq 0 ] || status='{"code":2,"message":"exit code '$code'"}'
+
+curl -fsS -K /etc/obstack-job.conf -o /dev/null --data-binary @- <<JSON
+{"resourceSpans":[{
+  "resource":{"attributes":[
+    {"key":"service.name","value":{"stringValue":"cron@$(uname -n)"}}]},
+  "scopeSpans":[{"spans":[{
+    "traceId":"$(id 16)","spanId":"$(id 8)","name":"$name","kind":1,
+    "startTimeUnixNano":"$start","endTimeUnixNano":"$end",
+    "status":$status}]}]}]}
+JSON
+exit "$code"
+SCRIPT
+sudo chmod 755 /usr/local/bin/obstack-job
+```
+
+Try it:
+
+```sh
+sudo /usr/local/bin/obstack-job "Hello from cron" sleep 2
+```
+
+Open **Traces**. There is one called `Hello from cron`, of 2 seconds.
+
+## 2. Change the crontab
+
+Run `sudo crontab -e`, and put the script and a name in front of the command:
+
+```sh
+# before
+0 2 * * * /usr/local/bin/backup.sh
+# after
+0 2 * * * /usr/local/bin/obstack-job "Nightly backup" /usr/local/bin/backup.sh
+```
+
+The job runs as before. Its output goes where it went, and the line still ends with the job's own
+exit code. Write the whole path of the script, because cron does not look in `/usr/local/bin`.
+
+A line can do more than start one command:
+
+```sh
+# another folder and a log file stay where they are
+0 * * * * cd /srv/shop && /usr/local/bin/obstack-job "Hourly import" ./import.sh >> import.log 2>&1
+# a pipe needs a shell of its own
+30 1 * * * /usr/local/bin/obstack-job "Database dump" bash -c 'set -o pipefail; pg_dump shop | gzip > /backup/shop.gz'
+```
+
+Without `pipefail`, a pipe counts as failed only when its last command failed. A `pg_dump` that
+breaks off would then look like a good run.
+
+**If the job is not root's**, that user has to be able to read the file with the key:
+`sudo chown backup /etc/obstack-job.conf`.
+
+**With a systemd timer**, the script goes into the service:
+`ExecStart=/usr/local/bin/obstack-job "Nightly backup" /usr/local/bin/backup.sh`.
+
+## 3. Make the alert
+
+The job has to have run once, so that you can pick it. In **Alerts**:
+
+1. Choose **add channel** and enter a Slack webhook, or any other address that takes a webhook.
+2. Choose **New rule**, then `scheduled job (cron, n8n)`.
+3. Choose the job, and how often it has to run.
+
+You can also open one of its runs in **Traces** and choose **Alert me when this stops running**.
+
+| The job runs | Has to run at least every |
+|---|---|
+| every 5 or 10 minutes | 15 minutes |
+| every half hour | 1 hour |
+| every hour | 2 hours |
+| every day | 25 hours |
+| every week | 8 days |
+
+**The time has to be longer than the schedule**, because no two runs take equally long. It counts
+from the end of one run to the end of the next.
+
+The message says which job it is, when it last ran and how often it has to. When the job runs again,
+a second message says so. In between there are no others.
+
+```text
+Nightly backup: no run since 2026-12-27 02:04 UTC
+Nightly backup (service cron@web-1) last ran at 2026-12-27 02:04 UTC. It has to run at least every 25 hours.
+```
+
+**Two servers with a job of the same name are two jobs.** The service is `cron@` and the name of the
+server. Leave the service out, and the rule is content when either of them runs.
+
+## When a run fails
+
+A failed run counts as a run, so this rule stays silent. The run is red in **Traces**, with
+the exit code, and it is in **Issues**. For a message, make a second rule:
+
+| | |
+|---|---|
+| Source | `trace` |
+| Signal | `error_rate_pct` |
+| Service | `cron@web-1` |
+| Window | `1h` |
+| Threshold | `>` and `0` |
+
+It covers all jobs of that server, and is resolved after a run that went well. It looks at runs that
+began in the last hour, so it does not see one that fails after a longer time.
+
+For such a job, or if one message is enough for you, report only the good runs. Then a failed
+one is a missing one:
+
+```sh
+0 2 * * * /usr/local/bin/backup.sh && /usr/local/bin/obstack-job "Nightly backup" true
+```
+
+What a job wrote is not sent. If it writes to the journal or to a container's output, obstack can
+[collect that](/docs/guides/systemd-journal) too.
+
+## If nothing arrives
+
+Run the line by hand, with `sudo`. `curl` says what is wrong, and cron mails the same to the owner
+of the crontab, if the server can send mail:
+
+| It says | What to fix |
+|---|---|
+| `error: 401` | the API key |
+| `error: 404` | the address. It ends with `/v1/traces` |
+| `Could not resolve host` or `Failed to connect` | the address, or the way from the server to the internet |
+| `option -K: error encountered when reading a file` | the user of the job cannot read `/etc/obstack-job.conf` |
+
+## What it cannot know
+
+- **A server without internet cannot report.** The job runs, `curl` tries for half a minute to a minute
+  and a half and gives up, and the alert comes although the job ran. Nothing in obstack can tell these
+  two apart.
+- **A job that hangs never ends**, so it is never reported, and the alert comes. That it started is
+  not seen.
+- **Nothing before the first run.** A rule on a job that never ran does not alert. The list of rules
+  says "no run seen yet".
+- **8 days is the longest.** A job of every month is out of reach. A job of Monday to Friday
+  needs 8 days too, or it alerts every Saturday.
+- **The night the clock goes back has an hour more.** On a server that is not on UTC, a daily job is then
+  25 hours apart. If it also takes a few minutes longer than the night before, the alert comes, and is
+  resolved when the run ends.
+- **Over your plan's events, runs are left out.** obstack then keeps
+  [one trace in ten](/docs/billing-and-plans). It cannot say whether the job ran, so the
+  rule waits until nothing has been left out for a whole interval.
+- **Each run is one event.** A job of every minute makes 43,200 a month, most of the free plan.
+
+## Next
+
+- [The same for n8n workflows](/docs/guides/n8n#when-a-scheduled-workflow-stops)
+- [Collect the systemd journal](/docs/guides/systemd-journal)
+- [Monitor a Linux server](/docs/guides/linux-server), with an alert when the whole server goes quiet

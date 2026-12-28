@@ -9,6 +9,12 @@ const WAYS: readonly { title: string; text: string; href: string; label: string 
     label: "Open the Quickstart",
   },
   {
+    title: "n8n workflows",
+    text: "Every run of an n8n that you host yourself, with its steps, its errors and what its model calls cost.",
+    href: "/app/onboarding?with=n8n",
+    label: "Connect n8n",
+  },
+  {
     title: "A server",
     text: "Processor, memory, disks and network, from one collector on it. Its containers come after that.",
     href: "/app/docs/guides/linux-server",
@@ -44,7 +50,7 @@ export function NothingYet({ elsewhere = false }: { elsewhere?: boolean }) {
         )}
         What do you want to see here first?
       </p>
-      <ul className="mt-3.5 grid gap-2.5 md:grid-cols-3">
+      <ul className="mt-3.5 grid gap-2.5 md:grid-cols-2">
         {WAYS.map((way) => (
           <li key={way.href}>
             <Link

@@ -203,9 +203,14 @@ export function ModeNotice({ mode }: { mode: AgentMode }) {
       {mode === "none" && (
         <>
           {" "}
-          <Link href="/app/docs/agent#connecting-a-model-on-a-self-hosted-deployment" className="underline underline-offset-2">
-            Read about connecting one
+          <Link href="/app/mcp" className="underline underline-offset-2">
+            Let your own Claude or Cursor read it
           </Link>
+          , or{" "}
+          <Link href="/app/docs/agent#connecting-a-model-on-a-self-hosted-deployment" className="underline underline-offset-2">
+            read about connecting a model
+          </Link>
+          .
         </>
       )}
     </p>

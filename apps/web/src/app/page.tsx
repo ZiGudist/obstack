@@ -261,6 +261,24 @@ export default function Landing() {
                   completions that spent them.
                 </p>
               </div>
+              <div>
+                <h3>Let Horus prepare the fix</h3>
+                <p>
+                  Horus is an agent that watches for new errors, once you turn it on, and asks before it does
+                  anything. After a yes it prepares the change in a copy of your repository. You read it, and
+                  one more yes makes it a draft pull request. It never merges or deploys. Preparing fixes is
+                  part of a <Link href="/pricing#company">plan for companies</Link>.{" "}
+                  <Link href="/docs/horus">Read how Horus works</Link>
+                </p>
+              </div>
+              <div>
+                <h3>Hear of it in Slack and Linear</h3>
+                <p>
+                  Each request from Horus can be a message in Slack and a ticket in Linear, on every plan. Both
+                  say what broke, where and how often, and follow it up to the pull request.{" "}
+                  <Link href="/docs/horus#horus-in-slack">Connect them</Link>
+                </p>
+              </div>
             </div>
           </section>
 

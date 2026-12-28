@@ -162,7 +162,7 @@ export function SideNav({
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-[13px] transition-colors ${
+              className={`flex items-center gap-1 rounded-md px-1 py-1.5 text-[13px] transition-colors ${
                 active ? "bg-overlay font-medium text-ink" : "text-mid hover:bg-raised hover:text-ink"
               }`}
             >

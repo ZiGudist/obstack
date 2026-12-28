@@ -751,6 +751,13 @@
   }
 }
 
+/* Belongs to the steps: as near to them as they are to their heading. */
+.ground .setup-offer {
+  max-width: 40rem;
+  margin: -1.75rem 0 4.5rem;
+  text-wrap: pretty;
+}
+
 .plans {
   display: grid;
   border-top: 2px solid #3b4389;

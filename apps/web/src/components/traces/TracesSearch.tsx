@@ -274,7 +274,17 @@ export function TracesSearch({
                       <span title={t.rootName} className="block truncate font-mono text-[12px] text-ink">
                         {t.rootName}
                       </span>
-                      <span className="block font-mono text-[10px] text-faint">{t.id}</span>
+                      <span className="flex gap-1.5 font-mono text-[10px] text-faint">
+                        {t.service && (
+                          <>
+                            <span title={t.service} className="min-w-0 truncate text-mid">
+                              {t.service}
+                            </span>
+                            <span aria-hidden>·</span>
+                          </>
+                        )}
+                        <span className="shrink-0">{t.id}</span>
+                      </span>
                     </span>
                   </Link>
                 </td>

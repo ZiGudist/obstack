@@ -26,7 +26,11 @@ export const metadata: Metadata = { title: "Quickstart — obstack" };
  * data), so it holds for a real request (D27a) and everything below is scoped by
  * `session.workspaceId`.
  */
-export default async function OnboardingPage() {
+export default async function OnboardingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ with?: string | string[] }>;
+}) {
   // The demo's arrival panel is passed in, not imported by `Quickstart` (D217):
   // the mock rows are reached from this branch alone, so the live render below
   // has no path to `@/mock/*` — in the bundle, not only in the JSX.
@@ -48,6 +52,8 @@ export default async function OnboardingPage() {
   // below it renders: this page resolves its own session rather than reading a
   // workspace off a null.
   if (!session) redirect("/login");
+
+  const startsWithN8n = (await searchParams).with === "n8n";
 
   // The poll route answers with this same function (D209), so the first paint
   // and every update after it are the one status.
@@ -75,6 +81,7 @@ export default async function OnboardingPage() {
       initialStatus={status}
       issueKey={issueQuickstartKey}
       endpoints={resolveIngestEndpoints()}
+      startsWithN8n={startsWithN8n}
     />
   );
 }

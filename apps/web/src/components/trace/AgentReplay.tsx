@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { fmtMs } from "@/lib/format";
-import { tokensInOut } from "@/lib/llm-labels";
+import { hasNoTexts, NO_TEXTS, tokensInOut } from "@/lib/llm-labels";
 import { layerColor, layerLabel } from "@/lib/layers";
 import { memoryKills } from "@/lib/memory-kills";
 import { agentSteps } from "@/lib/span-tree";
@@ -132,8 +132,14 @@ function StepCard({ span, active, index, more }: { span: Span; active: boolean; 
           <p className="mt-2 font-mono text-[10.5px] text-faint">
             {[span.llm.model, tokensInOut(span.llm), span.llm.finishReason].filter(Boolean).join(" · ")}
           </p>
-          <PromptBlock label="prompt" text={span.llm.prompt} />
-          <PromptBlock label="completion" text={span.llm.completion} defaultOpen />
+          {hasNoTexts(span.llm) ? (
+            <p className="mt-2 text-[12px] leading-snug text-mid">{NO_TEXTS}</p>
+          ) : (
+            <>
+              <PromptBlock label="prompt" text={span.llm.prompt} />
+              <PromptBlock label="completion" text={span.llm.completion} defaultOpen />
+            </>
+          )}
         </>
       )}
 

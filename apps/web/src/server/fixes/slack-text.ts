@@ -288,7 +288,8 @@ export function yesForm(
         element: { type: "static_select", action_id: FORM.menu, placeholder: plain("choose a repository"), options, ...(initial && { initial_option: initial }), show_search_input: true },
       },
       ...(about ? [section("about", plain(about))] : []),
-      section("agreed", plain(["With a yes you agree to this:", ...agreed.map((one) => `• ${one}`)].join("\n"))),
+      // Marked, because Slack shows plain text in a form without its line breaks.
+      section("agreed", marked(["With a yes you agree to this:", ...agreed.map((one) => `• ${escaped(one)}`)].join("\n"))),
     ],
     "Yes, prepare a fix",
   );

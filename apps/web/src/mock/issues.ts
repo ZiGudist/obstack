@@ -55,6 +55,18 @@ export const issues: Issue[] = [
     exampleLink: "/app/traces?q=deadlock",
   },
   {
+    fingerprint: "n8n save refund statement timeout",
+    title: "NodeOperationError: canceling statement due to statement timeout",
+    layer: "tool",
+    service: "n8n",
+    count7d: 5,
+    spark: [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 2, 1],
+    firstSeen: "Aug 6",
+    lastSeen: "1h ago",
+    status: "ongoing",
+    exampleTraceId: "5e1f7c3a90d2b864",
+  },
+  {
     fingerprint: "OOMKilled agent-worker 512Mi",
     title: "OOMKilled: agent-worker exceeded 512Mi during streaming",
     layer: "infra",

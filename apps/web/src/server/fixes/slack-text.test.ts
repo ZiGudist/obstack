@@ -250,6 +250,9 @@ test("a yes in Slack agrees to what a yes on the page agrees to", () => {
   assert.match(strings(formOf({ repositories: [repository(1), repository(2, { isPublic: true })] })), /\(public\), everyone can read the pull request and what it says about the problem\./);
   const scripted = strings(formOf({ scripted: true }));
   assert.ok(scripted.includes("A stand-in for Horus plays the steps.") && !scripted.includes("Anthropic"));
+  // Slack drops the line breaks of plain text in a form, and the points would run together.
+  const { text } = formOf().blocks.find(({ block_id }) => block_id === "agreed") as { text: { type: string; text: string } };
+  assert.deepEqual([text.type, text.text.split("\n").length], ["mrkdwn", 1 + AGREED.real.length]);
 });
 
 test("the first message names the workspace, and nothing else", () => {

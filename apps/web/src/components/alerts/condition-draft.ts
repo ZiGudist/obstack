@@ -141,6 +141,13 @@ export const jobAlertHref = (job: string, service: string): string =>
 export const startForSlo = (slo: SloRow): RuleStart => ({ name: slo.name, channelId: slo.channelId, draft: draftForSlo(slo) });
 
 /**
+ * The channel a rule is saved with: the one that was picked, or the first there is.
+ * That is the one the list shows, also when the first channel was made while the form was open.
+ */
+export const channelFor = (picked: string, channels: readonly { id: string }[]): string =>
+  channels.some((channel) => channel.id === picked) ? picked : (channels[0]?.id ?? "");
+
+/**
  * The rules a server's page offers, by the metric they watch: the state, the
  * aggregation and the direction in which the metric says something. Without its
  * state a share is the mean of all of them, which never changes. The limit stays

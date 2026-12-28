@@ -29,6 +29,7 @@ import {
 } from "./actions";
 import {
   aggsOf,
+  channelFor,
   chosenFilters,
   conditionFrom,
   draftFrom,
@@ -529,7 +530,8 @@ function RuleForm({
   const { notice, pending, call } = useAlertMutation();
   const [name, setName] = useState(rule?.name ?? start?.name ?? "");
   const [severity, setSeverity] = useState<AlertSeverity>(rule?.severity ?? "warning");
-  const [channelId, setChannelId] = useState(rule?.channelId ?? start?.channelId ?? channels[0]?.id ?? "");
+  const [pickedChannel, setPickedChannel] = useState(rule?.channelId ?? start?.channelId ?? "");
+  const channelId = channelFor(pickedChannel, channels);
   const [runbook, setRunbook] = useState(rule?.runbook ?? "");
   const [draft, setDraft] = useState<ConditionDraft>(
     rule ? draftFrom(rule.condition) : (start?.draft ?? EMPTY_DRAFT),
@@ -588,7 +590,7 @@ function RuleForm({
         {select(severity, (v) => setSeverity(v as AlertSeverity), SEVERITIES, "severity")}
         <label className="flex flex-col gap-1 font-mono text-[10px] uppercase tracking-wide text-faint">
           channel
-          <select className={FIELD} value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+          <select className={FIELD} value={channelId} onChange={(e) => setPickedChannel(e.target.value)}>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

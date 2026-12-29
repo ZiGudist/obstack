@@ -13,6 +13,10 @@ import (
 // one has none. Counts of one shape can be added up and those of two cannot. So a series
 // that changed its shape within the interval keeps the counts of one, by the same order
 // that a chart has for them, and all its samples in h_sum and h_count.
+//
+// Postgres refuses to add up two numbers near the largest one there is, which some programs
+// send for "no limit". One such series would end the batch of every workspace, in every
+// pass, so here a number goes no further than 1e300. An infinite one is no such case.
 const rollup = `
 SELECT DISTINCT ON (workspace_id, series_hash, start)
        workspace_id, series_hash, start, sum(sum_delta) OVER one, sum(points) OVER one,
@@ -22,9 +26,9 @@ SELECT DISTINCT ON (workspace_id, series_hash, start)
        min(first_minute) OVER one, max(last_minute) OVER one, sum(minutes) OVER one, bounds, hist_counts
   FROM (
 	SELECT workspace_id, series_hash, telemetry.interval_start(bucket, {step}) AS start, cardinality(hist_counts) AS size,
-	       sum(sum_delta) AS sum_delta, sum(points) AS points, min(gauge_min) AS gauge_min, max(gauge_max) AS gauge_max,
+	       sum({sum_delta}) AS sum_delta, sum(points) AS points, min(gauge_min) AS gauge_min, max(gauge_max) AS gauge_max,
 	       (array_agg(gauge_last ORDER BY gauge_last_at DESC, bucket DESC))[1] AS gauge_last, max(gauge_last_at) AS gauge_last_at,
-	       sum(h_sum) AS h_sum, sum(h_count) AS h_count,
+	       sum({h_sum}) AS h_sum, sum(h_count) AS h_count,
 	       min(bucket) AS first_minute, max(bucket) AS last_minute, count(*) AS minutes,
 	       max(bounds) AS bounds, telemetry.sum_counts(hist_counts) AS hist_counts
 	  FROM {minutes}
@@ -60,7 +64,14 @@ func sql(text string, step int64, replace ...string) string {
 	return strings.NewReplacer(append(replace, "{step}", strconv.FormatInt(step, 10))...).Replace(text)
 }
 
-func rollupOf(step int64, minutes string) string { return sql(rollup, step, "{minutes}", minutes) }
+func rollupOf(step int64, minutes string) string {
+	return sql(rollup, step, "{minutes}", minutes, "{sum_delta}", addable("sum_delta"), "{h_sum}", addable("h_sum"))
+}
+
+// addable is a column as a number of which any few thousand can be added up.
+func addable(column string) string {
+	return "CASE WHEN abs(" + column + ") BETWEEN 1e300 AND 1.7976931348623157e308 THEN sign(" + column + ") * 1e300 ELSE " + column + " END"
+}
 
 // fillSeries fills the intervals from $3 to $4 for the next $5 series after ($1, $2), and
 // says how many it found and which was the last.

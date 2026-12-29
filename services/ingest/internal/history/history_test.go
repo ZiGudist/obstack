@@ -290,6 +290,47 @@ func TestHistoryHasTheNumbersOfItsMinutes(t *testing.T) {
 	}
 }
 
+// One batch has the series of every workspace, so the numbers of one of them must not be
+// able to end it. Postgres refuses to add up two that are near the largest there is.
+func TestTheLargestNumbersOfAWorkspaceDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	now := dbNow(ctx, t, db)
+	from := now.Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	numbers := map[string][2]float64{
+		"largest":  {math.MaxFloat64, math.MaxFloat64},
+		"smallest": {-math.MaxFloat64, -math.MaxFloat64},
+		"infinite": {math.Inf(1), 1},
+		"usual":    {1, 2},
+	}
+	var rows []mapping.MetricRow
+	for i, name := range []string{"largest", "smallest", "infinite", "usual"} {
+		for m := range 2 {
+			value := numbers[name][m]
+			rows = append(rows, mapping.MetricRow{
+				WorkspaceID: "ws_" + name, Name: "limit", Service: "svc", SeriesHash: uint64(i + 1),
+				Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, Value: value, HSum: value, HCount: 1,
+			})
+		}
+	}
+	if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+		t.Fatalf("store points: %v", err)
+	}
+	fill(ctx, t, New(db))
+
+	want := map[string]float64{"largest": 2e300, "smallest": -2e300, "infinite": math.Inf(1), "usual": 3}
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		got := readRows(ctx, t, db, table, "first_minute, last_minute, minutes::bigint")
+		if len(got) != len(want) {
+			t.Fatalf("%s has %d rows, want one of each of %d workspaces", table, len(got), len(want))
+		}
+		for _, r := range got {
+			if sum := want[strings.TrimPrefix(r.WorkspaceID, "ws_")]; r.Sum != sum || r.HSum != sum {
+				t.Errorf("%s, %s: sums %g and %g, want %g", table, r.WorkspaceID, r.Sum, r.HSum, sum)
+			}
+		}
+	}
+}
+
 // Whatever a pass leaves behind when it is cut short, what is before filled_until is whole.
 func TestFillGoesOnWhereItWasCutShort(t *testing.T) {
 	ctx, db := open(t)

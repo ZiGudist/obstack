@@ -183,10 +183,13 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 // 169.254.169.254 that nearly all of them have.
 var cloudMetadata = []netip.Addr{
 	netip.MustParseAddr("fd00:ec2::254"),      // AWS
+	netip.MustParseAddr("fd00:ec2::23"),       // AWS, for a pod of EKS
 	netip.MustParseAddr("fd20:ce::254"),       // Google Cloud
 	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud
 	netip.MustParseAddr("fd00:42::42"),        // Scaleway
 	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Linode
+	netip.MustParseAddr("168.63.129.16"),      // Azure
 }
 
 // lookup resolves a name, through the injected resolver in tests and the system

@@ -34,7 +34,7 @@ Both are required; the function refuses to run without them.
 
 | variable | value |
 |---|---|
-| `OBSTACK_INGEST_URL` | full route URL: `https://ingest.obstack.dev/v1/integrations/cloudwatch`, or the same path on your own ingest |
+| `OBSTACK_INGEST_URL` | full route URL on your own ingest, such as `https://ingest.example.com/v1/integrations/cloudwatch` |
 | `OBSTACK_API_KEY` | an obstack ingest key (`ok_…`) for the workspace these logs belong to |
 
 ## Deploy
@@ -65,7 +65,7 @@ aws lambda create-function \
   --runtime nodejs24.x \
   --timeout 60 \
   --memory-size 256 \
-  --environment "Variables={OBSTACK_INGEST_URL=https://ingest.obstack.dev/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
+  --environment "Variables={OBSTACK_INGEST_URL=https://ingest.example.com/v1/integrations/cloudwatch,OBSTACK_API_KEY=$OBSTACK_API_KEY}"
 
 # 3. let CloudWatch Logs invoke it for one log group
 aws lambda add-permission \

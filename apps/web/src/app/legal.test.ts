@@ -74,21 +74,22 @@ const footer = async () => look((await import("@/components/marketing/FooterLink
 
 test("only our own website and app show them, and only with an address", async () => {
   const { legalPagesLive } = await import("@/lib/legal");
-  const website = { OBSTACK_DATA_MODE: "mock", OBSTACK_APP_ORIGIN: OURS };
+  const website = { OBSTACK_DATA_MODE: "mock", OBSTACK_SITE_ORIGIN: "https://obstack.dev" };
   const app = { OBSTACK_DATA_MODE: "live", BETTER_AUTH_URL: OURS };
   const cases: [string, Record<string, string | undefined>, boolean][] = [
     ["our website", website, true],
-    ["our website, written with a slash", { ...website, OBSTACK_APP_ORIGIN: ` ${OURS}/ ` }, true],
+    ["our website, written with a slash", { ...website, OBSTACK_SITE_ORIGIN: " https://obstack.dev/ " }, true],
     ["our hosted app", app, true],
     ["the container image while it is built", { ...app, OBSTACK_APP_ONLY: "1" }, false],
     // The setting is gone when the image runs, so its own address has to be enough.
     ["the container image while it runs", { ...app, BETTER_AUTH_URL: "http://localhost:3000" }, false],
     ["somebody's app on Vercel", { ...app, BETTER_AUTH_URL: "https://obstack.example.test" }, false],
-    ["somebody's website and app", { ...website, OBSTACK_APP_ORIGIN: "https://app.example.test" }, false],
+    ["somebody's website", { ...website, OBSTACK_SITE_ORIGIN: "https://obstack.example.test" }, false],
+    ["somebody's demo beside our app", { OBSTACK_DATA_MODE: "mock", OBSTACK_APP_ORIGIN: OURS }, false],
     ["an address that only looks like ours", { ...app, BETTER_AUTH_URL: "https://app.obstack.dev.example.test" }, false],
     ["a live build that says nothing", { OBSTACK_DATA_MODE: "live" }, false],
-    // The website's setting says nothing about a live build.
-    ["a live build with the website's setting", { OBSTACK_DATA_MODE: "live", OBSTACK_APP_ORIGIN: OURS }, false],
+    // The website's settings say nothing about a live build.
+    ["a live build with the website's settings", { ...website, OBSTACK_DATA_MODE: "live", OBSTACK_APP_ORIGIN: OURS }, false],
     ["the demo on one's own computer", {}, false],
     ["a broken setting", { ...app, BETTER_AUTH_URL: "app.obstack.dev" }, false],
   ];
@@ -106,7 +107,6 @@ test("without an address, or on somebody's own install, nothing names them", asy
     await assert.rejects(privacy, notFound);
     assert.deepEqual((await footer()).links, ["/pricing", "/llm-cost-calculator", "/contact"]);
     for (const page of [await pricing(), await signup()]) {
-      // Not a bare "agree": `/pricing` says that we agree a company's limits with it.
       assert.doesNotMatch(page.words, /\bterms\b|privacy|refund|you agree/i);
       assert.ok(!page.links.some((href) => /^\/(terms|privacy)/.test(href)));
     }
@@ -125,18 +125,10 @@ test("with an address, on our own app, everything leads to them", async () => {
   assert.match(form.words, /By creating a workspace you agree to the Terms\. The Privacy page says what we store\./);
   assert.ok(form.links.includes("/terms") && form.links.includes("/privacy"));
 
-  const price = await pricing();
-  assert.ok(price.links.includes(`mailto:${ADDRESS}?subject=obstack%20for%20our%20company`));
-  assert.match(price.words, /from \$499 a month/);
-  // What a buyer of a plan this size also looks for, and it does not exist.
-  assert.match(price.words, /Not ready yet: an uptime guarantee and fixed support times/);
-  assert.match(price.words, /within 14 days of your first payment, you get all of it back\. Later payments are not refunded/);
-  assert.ok(price.links.includes("/terms#refunds"));
-  assert.match(price.words, /then Billing & usage, and press Upgrade to Pro or Pay yearly\./);
-  assert.match(price.words, /then Billing & usage, and press Upgrade to Scale or Pay yearly\./);
-  assert.match(price.words, /\$490 a year, two months free/);
-  assert.match(price.words, /\$1,990 a year, two months free/);
-  assert.match(price.words, /A yearly plan renews each year\. Cancel any time and it stays until the end of the year you paid for\./);
+  // Whoever has a workspace with us keeps both pages, and both say that nobody new gets one.
+  for (const page of [await terms(), await privacy()]) {
+    assert.match(page.words, /closed to new accounts since 29 December 2026\. This page still counts for every account that exists\./);
+  }
 
   const { publicPaths } = await import("@/lib/public-pages");
   const { llmsTxt } = await import("@/lib/llms-txt");
@@ -151,7 +143,7 @@ test("both pages are complete, and every heading and every link inside them has 
     assert.match(page.words, /Ziad Ahmed Ahmed Abdelsalam, an individual in Egypt/);
     assert.ok(page.links.includes(`mailto:${ADDRESS}`));
     assert.equal(new Set(page.ids).size, page.ids.length, "two parts share an id");
-    // Each part has one, and `/pricing` leads to #refunds.
+    // Each part has one.
     assert.equal(page.ids.length, page.headings.length);
     for (const href of page.links.filter((h) => h.startsWith("#"))) assert.ok(page.ids.includes(href.slice(1)), href);
     // A blank of the draft, or a setting that was not there.
@@ -179,10 +171,8 @@ test("the privacy page counts what the website counts", async () => {
   assert.match(words, /we count that name/, "the page no longer says that our own links are counted");
 });
 
-test("both pages say there is no AI model for as long as the docs do", async () => {
+test("both pages say there is no AI model for the workspaces that we host", async () => {
   given(OURS, ADDRESS);
-  const docs = readFileSync(path.join(process.cwd(), "src/content/docs/explain/index.mdx"), "utf8");
-  assert.match(docs, /On the hosted obstack no model is connected for\s+customers yet/, "a model is connected: change /terms and /privacy too");
   assert.match((await terms()).words, /Explain and the agent have no AI model connected for customers in the hosted app\. Explain restates what/);
   assert.match((await privacy()).words, /Explain and the agent have no AI model connected for customers in the hosted app, so they send no customer data to one\./);
 });

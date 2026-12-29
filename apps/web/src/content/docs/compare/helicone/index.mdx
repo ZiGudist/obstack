@@ -31,14 +31,8 @@ the pods in one trace. Both are open source, and you can run both yourself.
 | Alerts | on [errors, cost, latency, tokens and the number of requests](https://docs.helicone.ai/features/alerts), by email or in Slack, from the Pro plan on | on errors, latency, any metric, log lines and [jobs that didn't run](/docs/guides/cron-jobs), in Slack or by webhook. Not on cost |
 | MCP server | [yes](https://docs.helicone.ai/integrations/tools/mcp), to query your data | [reads only](/docs/mcp), except for creating an ingest key |
 | Self-hosting | [with Docker or Kubernetes](https://docs.helicone.ai/getting-started/self-host/overview). The gateway [runs beside it](https://docs.helicone.ai/getting-started/self-host/docker) | [free, with no usage limit](/docs/self-hosting/install) |
-| Hosted, free | [10,000 requests a month, 1 GB, 7 days, 1 seat](https://www.helicone.ai/pricing) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
-| Hosted, first paid plan | [$79 a month, then by use, 1 month](https://www.helicone.ai/pricing) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
-
-The two hosted plans count different things. Helicone counts requests, and the space they
-take. obstack counts spans and log lines. An agent run with three model calls and four tool
-calls is three requests through Helicone's gateway. In obstack it is nine spans or more,
-because the libraries in your app can add their own, and its log lines. Count what one run of
-yours sends before you compare the prices.
+| Hosted, free | [10,000 requests a month, 1 GB, 7 days, 1 seat](https://www.helicone.ai/pricing) | [no, you run it yourself](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$79 a month, then by use, 1 month](https://www.helicone.ai/pricing) | none |
 
 ## Choose Helicone when
 

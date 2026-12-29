@@ -194,10 +194,10 @@ of the crontab, if the server can send mail:
 - **The night the clock goes back has an hour more.** On a server that is not on UTC, a daily job is then
   25 hours apart. If it also takes a few minutes longer than the night before, the alert comes, and is
   resolved when the run ends.
-- **Over your plan's events, runs are left out.** obstack then keeps
+- **In a workspace that we host, runs over your plan's events are left out.** obstack then keeps
   [one trace in ten](/docs/billing-and-plans). It cannot say whether the job ran, so the
   rule waits until nothing has been left out for a whole interval.
-- **Each run is one event.** A job of every minute makes 43,200 a month, most of the free plan.
+- **Each run is one event.** A job of every minute makes 43,200 a month.
 
 ## Next
 

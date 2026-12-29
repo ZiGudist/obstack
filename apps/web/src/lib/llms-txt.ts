@@ -4,7 +4,6 @@ import { INTEGRATE_PATH } from "./agent-prompt";
 import { DISCORD_URL, GITHUB_URL } from "./community";
 import { legalPagesLive } from "./legal";
 import { PRICED_MODELS } from "./llm-prices";
-import { COMPANY_FROM_USD, HOSTED_PLANS, yearlyPrice } from "./plans";
 import { siteOrigin } from "./site";
 
 /** A docs section, with what `llms.txt` says about each page. */
@@ -28,9 +27,8 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
   const site = siteOrigin() ?? "";
   const link = (page: { title: string; description?: string; path: string }) =>
     `- [${page.title}](${site}${page.path})${page.description ? `: ${page.description}` : ""}`;
-  const host = appHost();
-  // The running app serves the guide, and only it knows the address telemetry goes to.
-  const guide = host ? appHref(INTEGRATE_PATH) : `${site}${INTEGRATE_PATH}`;
+  // Where people sign in to an app of ours, that app serves the guide: it knows its own addresses.
+  const guide = appHost() ? appHref(INTEGRATE_PATH) : `${site}${INTEGRATE_PATH}`;
 
   return [
     "# obstack",
@@ -48,7 +46,6 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
       "ran on and that request's container logs.",
     "- It serves an MCP endpoint, so a coding agent can read the traces.",
     "- The core is MIT and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
-    ...(host ? [`- There is a hosted version at ${host}, with a free plan.`] : []),
     `- The SDKs install from a release on GitHub, not by name from PyPI or npm. Python: \`${SDK_INSTALL.python}\`. ` +
       `Node.js: \`${SDK_INSTALL.typescript}\`. The package called obstack on PyPI is somebody else's.`,
     "",
@@ -63,7 +60,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
     "",
     link({
       title: "Pricing",
-      description: `The hosted version costs $${HOSTED_PLANS.free.priceUsd} on Free, $${HOSTED_PLANS.pro.priceUsd} a month on Pro and $${HOSTED_PLANS.scale.priceUsd} on Scale. Paid for a whole year it is $${yearlyPrice(HOSTED_PLANS.pro.priceUsd).toLocaleString("en-US")} and $${yearlyPrice(HOSTED_PLANS.scale.priceUsd).toLocaleString("en-US")}. A company that needs more than Scale agrees it with us, from $${COMPANY_FROM_USD} a month. What each includes, and what happens at a limit.`,
+      description: "obstack is free and open source, and you run it yourself. There is no plan to buy.",
       path: "/pricing",
     }),
     link({

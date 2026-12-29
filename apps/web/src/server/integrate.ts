@@ -1,15 +1,26 @@
 import "server-only";
 
-import { demoGuide, integrateGuide } from "@/lib/integrate-guide";
+import { demoGuide, integrateGuide, websiteGuide } from "@/lib/integrate-guide";
+import { OTLP_GRPC_ENDPOINT, OTLP_HTTP_ENDPOINT } from "@/lib/ingest-endpoint";
+import { siteOrigin } from "@/lib/site";
 import type { DataMode } from "@/server/data";
 import { resolveIngestEndpoints } from "@/server/ingest-endpoint";
 
+/** Where `deploy/self-host/install.sh` puts the web app. */
+const OWN_APP = "http://localhost:3000";
+
 /** The answer of `/integrate.md`: the guide with this deployment's addresses in it. */
 export function integrateResponse(mode: DataMode): Response {
-  const guide = mode === "live" ? integrateGuide({ ...resolveIngestEndpoints(), app: appAddress() }) : demoGuide();
-  return new Response(guide, {
+  return new Response(guide(mode), {
     headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-store" },
   });
+}
+
+function guide(mode: DataMode): string {
+  if (mode === "live") return integrateGuide({ ...resolveIngestEndpoints(), app: appAddress() });
+  const site = siteOrigin();
+  // Somebody's own demo has no installs behind it to speak of. The website does.
+  return site ? websiteGuide({ http: OTLP_HTTP_ENDPOINT, grpc: OTLP_GRPC_ENDPOINT, app: OWN_APP }, site) : demoGuide();
 }
 
 /**

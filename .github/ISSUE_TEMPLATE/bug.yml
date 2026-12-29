@@ -47,7 +47,6 @@ body:
     attributes:
       label: Where are you running obstack?
       options:
-        - Cloud (app.obstack.dev)
         - Docker Compose
         - Kubernetes (Helm)
         - Another way of hosting it myself

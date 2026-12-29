@@ -6,24 +6,22 @@ export const frontmatter = {
 
 # Retention
 
-Your plan's `retention_days` is what obstack keeps. A sweep runs **every 24
-hours**, reads each workspace's current plan from Postgres, and deletes that
-workspace's rows past the cutoff from spans, logs, trace summaries, the
+obstack keeps each workspace's data for `OBSTACK_RETENTION_DAYS`, 30 unless you set it. In the
+[Helm chart](/docs/self-hosting/helm-chart) that is `retentionDays`. A sweep runs **every 24
+hours** and deletes the rows past the cutoff from spans, logs, trace summaries, the
 metrics rollups and the series catalog, and from the alert events obstack
 raised for it and the change events its systems posted.
 
-[Your own install](/docs/self-hosting/install) has no plans. There every workspace keeps
-its data for `OBSTACK_RETENTION_DAYS`, 30 unless you set it. In the
-[Helm chart](/docs/self-hosting/helm-chart) that is `retentionDays`.
+A workspace that we host has [a plan](/docs/billing-and-plans), and its number of days counts there.
 
 ## How far back you can look
 
 **Traces** and **Logs** open with the last 6 hours. The time in the row of filters goes up
-to all that your workspace keeps: 7 days, 30 days, or what your own install is set to. A
+to all that your workspace keeps. A
 link or a saved view with a longer time shows what there is, and says so.
 
-One search covers less. With free text, **Traces** looks at the last 7 days at most on the
-hosted obstack, and on your own install with telemetry in Postgres, because a longer one
+One search covers less. With free text, **Traces** looks at the last 7 days at most
+with telemetry in Postgres, because a longer one
 takes too long there. The page says it when it does. The other filters, and text in
 **Logs**, cover the whole time. A search that is still running after 30 seconds is
 stopped, and the list says that too.
@@ -32,10 +30,10 @@ stopped, and the list says that too.
 
 Behind the sweep, the ClickHouse tables carry a **90-day TTL** as an outer bound. That
 ordering matters: a sweep that stops running degrades to keeping telemetry
-*longer* than the plan says — the benign direction — never to unbounded growth.
+*longer* than you set — the benign direction — never to unbounded growth.
 What is kept in Postgres has no outer bound of its own: alert events and change
-events always, and traces, logs and metrics too where they are in Postgres, as on
-the hosted obstack. There a stopped sweep keeps rows until it runs again.
+events always, and traces, logs and metrics too where they are in Postgres.
+There a stopped sweep keeps rows until it runs again.
 
 A span, log line or data point that is older than 90 days when it arrives, or more
 than 7 days ahead, is not stored and does not count towards your usage. The answer to
@@ -45,13 +43,11 @@ OpenTelemetry has nanoseconds.
 
 ## Metrics by the minute, for 7 days
 
-obstack stores metrics as one value a minute. On the hosted obstack, and on your own
-install with [telemetry in Postgres](/docs/self-hosting/install#where-the-data-is), those
+obstack stores metrics as one value a minute. With [telemetry in Postgres](/docs/self-hosting/install#where-the-data-is), those
 are kept for **7 days**. After that, one value for every 15 minutes remains, for the rest
 of your retention. The sum, the average, the highest and the lowest of those 15 minutes
 are still right. In which of the minutes something happened can no longer be seen.
 
-- The free plan keeps 7 days in all, so there every metric is by the minute.
 - Explore and dashboards show up to 24 hours, so nothing changes in them.
 - A server that went quiet more than 7 days ago keeps its page. Its charts then have a
   point for every 15 minutes, also over an hour or 6 hours.

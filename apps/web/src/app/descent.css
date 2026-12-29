@@ -758,69 +758,11 @@
   text-wrap: pretty;
 }
 
-.plans {
-  display: grid;
-  border-top: 2px solid #3b4389;
-}
-.plans > div {
-  padding: 1.75rem 0;
-  border-bottom: 1px solid #252b63;
-}
-.plans .plan-price {
-  margin: 0.4rem 0 0.2rem;
-  font-family: var(--font-display);
-  font-variation-settings: "wdth" 120;
-  font-size: 2.6rem;
-  font-weight: 800;
-  line-height: 1.1;
-  color: #fff;
-}
-.plans .plan-price span {
-  font-family: var(--font-sans);
-  font-size: 1rem;
-  font-weight: 400;
-  color: #d6d8f3;
-}
-.plans > div[data-hot] h3 {
-  color: #ffd34d;
-}
-.plan-note {
-  font-size: 0.9375rem;
-}
-.plans ul {
-  margin-top: 1rem;
-  display: grid;
-  gap: 0.55rem;
-}
-.plans li {
-  display: grid;
-  grid-template-columns: 1.1rem 1fr;
-  gap: 0.6rem;
-  overflow-wrap: anywhere;
-}
-.plans li svg {
-  width: 1.1rem;
-  margin-top: 0.2rem;
-  color: #3de6a0;
-}
-.plans .descent-button {
+/* Below the button: how to ask us for hosting. */
+.hosting-note {
+  max-width: 40rem;
   margin-top: 1.5rem;
-}
-@media (min-width: 900px) {
-  .plans {
-    grid-template-columns: repeat(4, 1fr);
-    border-bottom: 1px solid #252b63;
-  }
-  .plans > div {
-    padding: 1.9rem 1.6rem 2.2rem;
-    border-bottom: 0;
-  }
-  .plans > div + div {
-    border-left: 1px solid #252b63;
-  }
-  .plans > div:first-child {
-    padding-left: 0;
-  }
+  text-wrap: pretty;
 }
 
 /* ── the way back up */

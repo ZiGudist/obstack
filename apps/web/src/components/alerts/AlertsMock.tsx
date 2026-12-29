@@ -19,7 +19,7 @@ export function AlertsMock() {
       rules={alertRules}
       events={alertEvents}
       channels={alertChannels}
-      readOnlyAction={<DemoSignUpLink>Sign up to add rules</DemoSignUpLink>}
+      readOnlyAction={<DemoSignUpLink>Run your own to add rules</DemoSignUpLink>}
       intro={
         <>
           The error rate went over its limit at 13:06.{" "}

@@ -256,7 +256,6 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "lib/change-types.ts": "the GitHub Actions deploy step (D671), which that connector's card shows — `lib/change-types.test.ts` guards it",
   "components/shell/StructuredData.tsx": "the schema.org script tag, which the landing page renders too",
   "lib/structured-data.ts": "what that tag says — `app/search.test.ts` guards it",
-  "lib/plans.ts": "what the free plan takes, for the step below a guide — `app/landing-fence.test.ts` guards it",
   "lib/site.ts": "the website's address, for canonical links and previews — `lib/site.test.ts` guards it",
   "lib/website-events.ts": "what the public website counts when a prompt is copied or a look is chosen — `lib/website-events.test.ts` guards it",
   "lib/website-analytics.ts": "which build is the public website, which decides that address",

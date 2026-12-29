@@ -147,48 +147,13 @@ test("appHost: a malformed value is refused the same way appHref refuses it", ()
   reset();
 });
 
-// R2 should-fix 4/5: both docblocks that state this helper's scope said "two"
-// while the page rendered three — the hero grew a CTA and the prose stayed
-// where it was. A number written in two files and checked in neither is a
-// number that drifts, so the page is the source and the two prose copies are
-// mirrored against it (the D206 shape).
-test("the scope the docblocks claim is the scope the page gives this helper", () => {
-  const HERE = import.meta.dirname;
-  const page = readFileSync(path.join(HERE, "../app/page.tsx"), "utf8");
-
+test("only the sign-in leaves the front page, and every button that starts something leads to the install page", () => {
+  const page = readFileSync(path.join(import.meta.dirname, "../app/page.tsx"), "utf8");
   const links = [...page.matchAll(/href=\{appHref\("([^"]+)"\)\}/g)].map((m) => m[1]);
-  // The sign-in is there twice, in the bar and for phones beside the first buttons.
-  assert.deepEqual(links, ["/login", "/signup", "/signup", "/login", "/signup"], "the set of cross-host links on / changed");
-  const wrapped = links.filter((to) => to === "/signup");
-  // The plans' buttons are one link in a loop, and each plan names its own.
-  assert.match(page, /href=\{appHref\(t\.to\)\}/, "a plan's button stays on the website, which has no accounts");
-  const plans = [...page.matchAll(/button: "([^"]+)",\s+to: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(plans, [
-    ["Create your workspace", "/signup"],
-    ["Sign up, then upgrade", "/signup?next=billing"],
-    ["Sign up, then upgrade", "/signup?next=billing"],
-  ]);
-  const buttons = wrapped.length + 1;
-  assert.equal(
-    page.split("Create your workspace").length - 1,
-    buttons,
-    "a `Create your workspace` button is not wrapped in appHref, or a wrapped link is not that button",
-  );
-
-  const WORDS = ["no", "one", "two", "three", "four", "five"];
-  const spelled = WORDS[buttons];
-  assert.ok(spelled, `${buttons} buttons — spell it in WORDS above and update both docblocks`);
-  for (const [name, file] of [
-    ["lib/app-href.ts", path.join(HERE, "app-href.ts")],
-    ["apps/web/Dockerfile", path.join(HERE, "../../Dockerfile")],
-  ]) {
-    const src = readFileSync(file, "utf8");
-    assert.match(
-      src,
-      new RegExp(`${spelled} "Create your workspace" buttons`),
-      `${name} does not say there are ${spelled} "Create your workspace" buttons, and the page renders ${spelled}`,
-    );
-  }
+  // It is there twice, in the bar and for phones beside the first buttons.
+  assert.deepEqual(links, ["/login", "/login"], "the set of cross-host links on / changed");
+  assert.equal(page.match(/href="\/docs\/self-hosting\/install"/g)?.length, 5, "the bar, the first buttons and their text, the price and the end");
+  assert.doesNotMatch(page, /href=[^>]*\/signup/);
 });
 
 test("every public page has a sign-in link, and only where there are accounts", () => {

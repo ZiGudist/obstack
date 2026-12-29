@@ -9,7 +9,7 @@ import { HOSTED_PLANS } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-28";
+const LAST_CHANGED = "2026-12-29";
 
 const { free, pro } = HOSTED_PLANS;
 
@@ -28,6 +28,10 @@ export default function PrivacyPage() {
   const email = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
   return (
     <LegalPage title="Privacy" lastChanged={LAST_CHANGED}>
+      <p>
+        <strong>The hosted version has been closed to new accounts since 29 December 2026.</strong> This page still counts
+        for every account that exists.
+      </p>
       <p>
         This page is about obstack.dev and app.obstack.dev, the version of obstack that we host. If you run obstack
         yourself, your copy sends us nothing.

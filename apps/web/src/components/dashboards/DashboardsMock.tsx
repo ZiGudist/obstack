@@ -28,7 +28,7 @@ export function DashboardsMock() {
           New dashboard
         </button>
       </div>
-      <DemoSignUp className="mb-4" label="Create a workspace to keep them">
+      <DemoSignUp className="mb-4" label="Run your own to keep them">
         Build and rearrange boards as you like. The demo saves nothing, so your changes last until
         you reload.
       </DemoSignUp>

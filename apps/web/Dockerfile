@@ -45,10 +45,9 @@ ENV OBSTACK_DATA_MODE=${OBSTACK_DATA_MODE}
 # prerendered, so `lib/app-href.ts` reads this while `next build` renders the
 # landing page and the origin is BAKED into the static HTML — there is no
 # runtime override here either. Unset, which is the default and every
-# deployment before S5, leaves the four "Create your workspace" buttons as
-# same-host paths; the D262 marketing image sets it to the live app's origin so
-# that button leaves the demo host instead of landing on a page that says there
-# is no workspace to create.
+# website without an app of its own, leaves "Sign in" out; a website beside an app
+# sets it to that app's origin, so that the link leaves the demo host instead of
+# landing on a page that says there is nothing to sign in to.
 ARG OBSTACK_APP_ORIGIN=
 ENV OBSTACK_APP_ORIGIN=${OBSTACK_APP_ORIGIN}
 # `OBSTACK_STATUS_MONITOR_URL` is the same build-time shape (D342): `/status`

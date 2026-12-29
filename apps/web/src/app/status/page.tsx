@@ -129,8 +129,8 @@ export default async function StatusPage() {
                 Sign in
               </Link>
             )}
-            <Link href={appHref("/signup")} className="whitespace-nowrap px-2 text-[14px] font-medium text-mid hover:text-ink">
-              Sign up
+            <Link href="/docs/self-hosting/install" className="whitespace-nowrap px-2 text-[14px] font-medium text-mid hover:text-ink">
+              Install
             </Link>
             <Link
               href="/app"

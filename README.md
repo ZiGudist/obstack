@@ -10,15 +10,14 @@ joins your API calls, agent steps, tool calls, LLM calls and pods into one trace
 When something fails, you can follow it from the request to the prompt to the pod
 in one place, instead of matching timestamps across tools.
 
-**Try it:** [open the demo](https://obstack.dev/app), which needs no account,
-[create a free account](https://app.obstack.dev/signup), or run it on your own
-machine with Git and Docker:
+**Try it:** [open the demo](https://obstack.dev/app), which needs no account, or run it
+on your own machine with Git and Docker:
 
 ```bash
 git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
 ```
 
-The [quick start](#quick-start) has the next steps for both.
+The [quick start](#quick-start) has the next steps.
 
 You can use either half without the other:
 
@@ -51,25 +50,7 @@ you can point it at obstack without changing your code.
 
 ## Quick start
 
-### Use obstack cloud
-
-1. Create an account at [app.obstack.dev/signup](https://app.obstack.dev/signup).
-2. Open **Settings → API keys** and issue a key. It is shown once, so copy it.
-3. Send a trace. If your app already uses OpenTelemetry, set these and restart it:
-
-   ```bash
-   export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.obstack.dev
-   export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-   export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20YOUR_KEY
-   ```
-
-   Keep the `%20`. OpenTelemetry drops a header that contains a plain space. The
-   cloud accepts OTLP over HTTP, not gRPC.
-
-   If it doesn't use OpenTelemetry yet, add [an SDK](#add-an-sdk).
-4. Open **Traces** and pick the newest one.
-
-### Host it yourself
+### Install it
 
 You need only Git and Docker:
 

@@ -82,8 +82,7 @@ timeline with its omissions named. Of a log line with more than 20,000 character
 gets the start; the Logs page opens the whole line.
 
 A search for traces goes back from now, at most 30 days. With free text it goes back
-at most 7 days on the hosted obstack, and on your own install with telemetry in
-Postgres, because a longer one takes too long there. When that is less than the agent
+at most 7 days with telemetry in Postgres, because a longer one takes too long there. When that is less than the agent
 asked for, the answer says from when to when the text was searched. Without free text,
 and with telemetry in ClickHouse, the whole range is searched.
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { docsStaticParams } from "@/lib/docs/docs";
 import { LOOKS } from "@/lib/look";
-import { HOSTED_PLANS, shortNumber, yearlyPrice } from "@/lib/plans";
+import { HOSTED_PLANS, shortNumber } from "@/lib/plans";
 import { servers } from "@/mock/servers";
 import { sessions } from "@/mock/sessions";
 
@@ -128,15 +128,6 @@ function seedPlans(): Record<keyof typeof HOSTED_PLANS, PlanNumbers> {
   };
 }
 
-/** The tier object literal in the page's pricing array, as raw text. */
-function tierBlock(name: string): string {
-  const start = PAGE.indexOf(`name: "${name}",`);
-  assert.ok(start > 0, `the pricing block no longer has a ${name} tier`);
-  const end = PAGE.indexOf("},\n", start);
-  assert.ok(end > start, `the ${name} tier object never closes`);
-  return PAGE.slice(start, end);
-}
-
 test("(a) lib/plans.ts restates the plans seed, number for number", () => {
   const seed = seedPlans();
   assert.deepEqual(HOSTED_PLANS, seed, "lib/plans.ts no longer matches the plans seed");
@@ -148,68 +139,53 @@ test("(a) lib/plans.ts restates the plans seed, number for number", () => {
   assert.equal(seed.scale.retentionDays, seed.pro.retentionDays);
 });
 
-test("(a) the three hosted tiers of the front page take their numbers from lib/plans.ts", () => {
-  for (const [name, id] of [["Free", "free"], ["Pro", "pro"], ["Scale", "scale"]]) {
-    // Comments stripped first: a decision ledger reference is not a quoted figure.
-    const block = tierBlock(name).replace(/\/\/[^\n]*/g, "");
-    assert.ok(block.includes(`price: \`$\${${id}.priceUsd}\``), `the ${name} tier's price isn't its plan's`);
-    assert.ok(block.includes(`items: included(${id})`), `the ${name} tier doesn't list its plan`);
-    assert.doesNotMatch(block, /\d/, `the ${name} tier types a number by hand`);
-    // Explain runs are the one number a card leaves out: no AI model is behind Explain
-    // on the hosted version yet (`/docs/explain`), so they are nothing to sell.
-    assert.doesNotMatch(block, /explain/i, `the ${name} tier sells Explain`);
+test("(a) nothing on the website sells a plan or leads to a sign-up, because nobody can get one", () => {
+  const words = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  for (const [name, src] of [
+    ["/", PAGE],
+    ["/pricing", PRICING],
+    ["/contact", CONTACT],
+    ["/llm-cost-calculator", CALCULATOR],
+    ["the header", read(path.join(MARKETING, "WebsitePage.tsx"))],
+  ]) {
+    assert.doesNotMatch(words(src), /\/signup|HOSTED_PLANS|yearlyPrice|\$(49|199|490|499|1,990)\b|free plan|sign up/i, name);
   }
-  const included = /const included = [\s\S]*?\n\];/.exec(PAGE)?.[0] ?? "";
-  for (const column of ["events", "series", "retentionDays"]) assert.ok(included.includes(`plan.${column}`), column);
-  assert.doesNotMatch(included, /explain|\d/i);
-
+  assert.match(PRICING, /obstack is free\. You run it yourself: \$0/);
+  for (const [name, src] of [["/", PAGE], ["/pricing", PRICING]]) {
+    assert.match(src, /<HostingOnRequest\b/, `${name} doesn't say how to ask for hosting`);
+  }
   assert.deepEqual([20, 200, 1_000, 3_000, 50_000, 1_000_000, 2_500_000].map(shortNumber), ["20", "200", "1k", "3k", "50k", "1M", "2.5M"]);
 });
 
-test("(a) the pricing page and the docs page say the same numbers as the plans seed", () => {
+test("(a) the docs page says the same limits as the plans seed", () => {
   const seed = seedPlans();
-
-  // The page types none of them itself. Comments and class names are not what a visitor reads.
-  const words = PRICING.replace(/\/\*[\s\S]*?\*\//g, "").replace(/className=("[^"]*"|\{[^}]*\})/g, "");
-  for (const plan of Object.values(HOSTED_PLANS)) {
-    for (const value of [...Object.values(plan), yearlyPrice(plan.priceUsd)].filter((number) => number > 0)) {
-      // An install of your own keeps 30 days too, which is another number (`server/plan-limits.ts`).
-      const own = words.replace("30 days of data, or as many as you set", "");
-      for (const typed of new Set([String(value), value.toLocaleString("en-US")])) {
-        assert.doesNotMatch(own, new RegExp(`\\b${typed}\\b`), `app/pricing/page.tsx types ${typed} by hand`);
-      }
-    }
-  }
-
-  // Both lists that name Explain runs say what Explain is on the hosted version, for as
-  // long as its own page does. When that sentence goes, so do these.
   const docs = read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"));
-  const explain = read(path.join(WEB, "src/content/docs/explain/index.mdx"));
-  assert.match(explain, /On the hosted obstack no model is connected for\s+customers yet/);
-  for (const list of [docs, words.replaceAll("&apos;", "'")]) assert.match(list, /isn't connected to\s+an AI model yet/);
+  assert.doesNotMatch(docs, /\$\d/, "a price that nobody can pay");
 
   const row = (label: string) => {
     const cells = new RegExp(`^\\| ${label} \\| ([^|]+) \\| ([^|]+) \\| ([^|]+) \\|$`, "m").exec(docs);
     assert.ok(cells, `the docs' plan table has no row "${label}"`);
-    return cells.slice(1).map((cell) => Number(cell.replace(/[$,]|( \/ month| days)$/g, "")));
+    return cells.slice(1).map((cell) => Number(cell.replace(/,| days$/g, "")));
   };
   const table = {
-    priceUsd: row("Price"),
     events: row("Events per month"),
     series: row("Active metric series"),
     retentionDays: row("Retention"),
     explainRuns: row("Explain runs per month"),
   };
   for (const [column, plan] of [seed.free, seed.pro, seed.scale].entries()) {
-    assert.deepEqual(Object.fromEntries(Object.entries(table).map(([name, cells]) => [name, cells[column]])), plan);
+    const { events, series, retentionDays, explainRuns } = plan;
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(table).map(([name, cells]) => [name, cells[column]])),
+      { events, series, retentionDays, explainRuns },
+    );
   }
 });
 
 test("(a) no page says that Scale has what no plan has", () => {
   // Single sign-on, an uptime figure and support with a promise: the usual contents of a
-  // third plan. Companies get the first by agreement, in a list of its own, and nobody the rest.
-  const block = tierBlock("Scale");
-  for (const file of [block, PRICING.replace(/const COMPANY = \[[^\]]*\];/, ""), read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
+  // third plan. A company gets the first by agreement, and nobody the rest.
+  for (const file of [PAGE, PRICING, read(path.join(WEB, "src/content/docs/billing-and-plans/index.mdx"))]) {
     for (const sentence of file.replace(/\s+/g, " ").split(/(?<=[.?!]) /).filter((s) => /\bscale\b/i.test(s))) {
       assert.doesNotMatch(sentence, /\bsso\b|single sign-on|uptime|priority|support/i);
     }
@@ -427,13 +403,13 @@ const claimsOn = (surface: SurfaceId) => BANNED_CLAIMS.filter((c) => c.surfaces.
  * of the environment this process happens to carry: `npm test` is a separate
  * run from `next build` and the env that decided the HTML is long gone by
  * then (D329 — the value is baked at prerender, so the HTML is the only
- * witness). `appHref` writes an ABSOLUTE "Create your workspace" href when
- * `OBSTACK_APP_ORIGIN` was set and a same-host path when it was not, so the
- * CTA the build wrote says which arm every hosting sentence on it is in.
+ * witness). `appHref` writes an ABSOLUTE "Sign in" href when `OBSTACK_APP_ORIGIN`
+ * was set and none when it was not, so the link the build wrote says which arm
+ * every hosting sentence on it is in.
  * Returns the host, or `null` for a single-host build.
  */
 function hostedArm(indexHtml: string): string | null {
-  const m = /href="(https?:\/\/[^"]*)\/signup"/.exec(indexHtml);
+  const m = /href="(https?:\/\/[^"]*)\/login"/.exec(indexHtml);
   return m ? new URL(m[1]).host : null;
 }
 
@@ -796,18 +772,19 @@ test("(b') no public surface renders one either", (t) => {
   // And the hosting arm is not vacuous in EITHER direction, which is the only
   // thing standing between the sweep above and a green run over a page that
   // says the wrong one (D340).
+  const auth = decodeEntities(SURFACES.auth.pages().map((page) => read(path.join(PRERENDER, page))).join(" "));
   if (host === null) {
     // Unhosted: the sentence the claim would ban is the TRUE one here, and it
     // has to actually be on the page — otherwise a deletion passes as a flip.
     assert.deepEqual(
-      foldedHits(index, [HOSTING_ARM_CLAIM]),
+      foldedHits(auth, [HOSTING_ARM_CLAIM]),
       [HOSTING_ARM_CLAIM.needle],
-      "the single-host landing no longer says whose obstack a signup lands on",
+      "the demo's sign-in pages no longer say whose obstack has accounts",
     );
   } else {
-    // Hosted: the prose names the same host the CTA points at, so the ban had
+    // Hosted: the prose names the same host the link points at, so the ban had
     // a live sentence to be about rather than an absent one.
-    assert.ok(index.toLowerCase().includes(`on ${host.toLowerCase()}`), `\`/\` renders no hosting sentence for ${host}, the origin its own CTA points at`);
+    assert.ok(auth.toLowerCase().includes(`on ${host.toLowerCase()}`), `no sign-in page has a hosting sentence for ${host}, the origin that "Sign in" on \`/\` points at`);
   }
   // The re-scoping itself, proven on planted text both ways — the real page
   // must never carry the needle, so the proof cannot be found on it.
@@ -1162,7 +1139,6 @@ test("(e) every link on these public pages leads somewhere that exists", () => {
     ["app/signup/page.tsx", SIGNUP],
     ["app/pricing/page.tsx", PRICING],
     ["app/llm-cost-calculator/page.tsx", CALCULATOR],
-    ["app/contact/page.tsx", CONTACT],
     ["app/terms/page.tsx", TERMS],
     ["app/privacy/page.tsx", PRIVACY],
   ];
@@ -1352,13 +1328,6 @@ test("(g) a link to /app is called a demo only where the mode is known", () => {
     /const appLink = demo \? demo\.link : "Open the app";/,
     "the live image's label is no longer the neutral one",
   );
-  // The live image takes signups itself, whoever runs it, so it never sends the
-  // reader to an obstack of their own. It did, on app.obstack.dev.
-  assert.match(
-    landing,
-    /const hostingClause = dataMode === "live" \? "here" : elsewhere;/,
-    "the live image no longer says that a signup lands on it",
-  );
   // Nowhere else: with the gate and the names that read it taken out, no
   // rendered text or string on the page says the word.
   const ungated = landing
@@ -1422,7 +1391,6 @@ test("(g') the built landing page calls /app what this build's /app is", (t) => 
     .replace("screenshots of the demo", "");
   if (!mock) {
     const text = visible.replace(/\s+/g, " ");
-    assert.equal(text.match(/creates your (own )?workspace here/g)?.length, 2, "the live page does not say a signup lands here");
     assert.deepEqual(foldedHits(text, [HOSTING_ARM_CLAIM]), [], "the live page sends the reader to an obstack of their own");
   }
   if (mock) assert.match(visible, /The demo needs no sign-up/, "the demo is linked and the page never says it needs no account");

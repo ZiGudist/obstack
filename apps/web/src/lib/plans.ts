@@ -27,8 +27,3 @@ export const yearlyPrice = (monthUsd: number) => 10 * monthUsd;
 /** 50,000 as "50k" and 5,000,000 as "5M", where the whole number has no room. */
 export const shortNumber = (value: number) =>
   value >= 1_000_000 ? `${value / 1_000_000}M` : value >= 1_000 ? `${value / 1_000}k` : String(value);
-
-/** Where the price of a company's own agreement starts. Its limits are agreed one by one, so they are in no table. */
-export const COMPANY_FROM_USD = 499;
-/** How many fixes Horus prepares for a company in a month. It is the number to pass to `deploy/vercel/company-plan.sql`. */
-export const COMPANY_FIXES = 20;

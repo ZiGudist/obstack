@@ -191,7 +191,7 @@ function Line({ line: { kind, before, after, text } }: { line: DiffLine }) {
   if (kind === "place" || kind === "note") {
     return (
       <tr className="bg-overlay/50">
-        <td colSpan={4} className="px-2.5 py-0.5 text-[13px] whitespace-pre text-faint">
+        <td colSpan={4} className="px-2.5 py-0.5 text-[13px] whitespace-pre-wrap wrap-anywhere text-faint">
           {showHidden(text)}
         </td>
       </tr>
@@ -206,7 +206,8 @@ function Line({ line: { kind, before, after, text } }: { line: DiffLine }) {
         <span aria-hidden>{sign}</span>
         <span className="sr-only">{said}</span>
       </td>
-      <td className="pr-4 whitespace-pre text-ink">{showHidden(text)}</td>
+      {/* It wraps: what stands far to the right of a long line has to be seen before a yes. */}
+      <td className="pr-4 whitespace-pre-wrap wrap-anywhere text-ink">{showHidden(text)}</td>
     </tr>
   );
 }

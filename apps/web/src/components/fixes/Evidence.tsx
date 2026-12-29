@@ -172,10 +172,10 @@ function Beside({ problems }: { problems: FixProblem[] }) {
   );
 }
 
-/** Text of somebody else's making, as it was written, in a box that scrolls. */
+/** Text of somebody else's making, as it was written, in a box that scrolls down and not to the side. */
 export function Quoted({ label, children }: { label: string; children: string }) {
   return (
-    <pre tabIndex={0} role="region" aria-label={label} data-scroll className="max-h-80 overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[13px] leading-relaxed text-mid -outline-offset-2">
+    <pre tabIndex={0} role="region" aria-label={label} data-scroll className="max-h-80 overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-mid -outline-offset-2">
       {children}
     </pre>
   );

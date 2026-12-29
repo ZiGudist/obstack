@@ -185,6 +185,7 @@ const RUNS = [
   /(^|\/)(package(-lock)?|composer|deno|jsr|npm-shrinkwrap)\.json$/,
   /(^|\/)(pnpm-(lock|workspace)\.yaml|(yarn|bun|deno|cargo|poetry|uv|pipfile|gemfile|composer|flake|mix)\.lock|bun\.lockb|go\.(mod|sum|work))$/,
   /(^|\/)(\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.cjs|bunfig\.toml|pip\.conf|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|pipfile|gemfile|cargo\.toml|build\.rs|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|pom\.xml)$/,
+  /(^|\/)(gradlew|mvnw)(\.bat|\.cmd)?$|(^|\/)podfile(\.lock)?$|(^|\/)[^/]+\.config\.[cm]?[jt]s$|(^|\/)\.[^/]+rc\.[cm]?[jt]s$/,
   /(^|\/)(\.husky|\.githooks|\.lefthook|\.yarn|\.devcontainer|\.vscode|\.idea|gradle\/wrapper)\//,
   /(^|\/)(lefthook|\.lefthook)\.ya?ml$|(^|\/)(makefile|justfile|rakefile|procfile|taskfile\.ya?ml|\.envrc|vercel\.json|netlify\.toml|fly\.toml)$/,
   /(^|\/)([^/]*\.)?(docker|container)file(\.[^/]*)?$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/,

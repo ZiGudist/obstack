@@ -7,7 +7,7 @@ import { evidenceText } from "@/lib/fix-text";
 import type { FixPage, FixRequest, Repository } from "@/lib/fix-types";
 import { approveFix, connectGitHub, declineFix, listRepositories, openPullRequest, stopFix } from "./actions";
 import { CopyButton, FIELD, LINK, Panel, PRIMARY, Problem, SECONDARY, useFixAction } from "./parts";
-import { agentCanWork, endingOf, fixerInWords, suspectsInWords, webHref } from "./words";
+import { agentCanWork, endingOf, fixerInWords, placesInWords, suspectsInWords, webHref } from "./words";
 
 const TEXT = "text-[14px] leading-relaxed text-mid";
 
@@ -232,13 +232,19 @@ function Cost({ usd, label = "Cost" }: { usd: number; label?: string }) {
 export function Reading({ page: { request, fixer, isOwner }, demo }: { page: FixPage; demo: boolean }) {
   const { run, pending, problem } = useFixAction(demo);
   const aboutId = useId();
-  const suspects = suspectsInWords(request.result?.files ?? []);
+  const files = request.result?.files ?? [];
+  const suspects = suspectsInWords(files);
   return (
     <Panel title="Read the change first">
       <ul id={aboutId} className={`list-disc space-y-1.5 pl-4 ${TEXT} marker:text-faint`}>
         <li>Opening the pull request can start your own tests and preview copies of your app, and those run this code.</li>
         <li>It opens as a draft, on a branch of its own. obstack never merges.</li>
         {suspects && <li className="wrap-anywhere text-warn">{suspects}</li>}
+        {placesInWords(files).map((words) => (
+          <li key={words} className="wrap-anywhere text-warn">
+            {words}
+          </li>
+        ))}
         {request.repositoryPublic && <li className="text-warn">{request.repository} is public, so everyone can read the pull request.</li>}
         {fixer === "scripted" && <li>The stand-in for Horus changes nothing on GitHub, so no real pull request is opened.</li>}
       </ul>

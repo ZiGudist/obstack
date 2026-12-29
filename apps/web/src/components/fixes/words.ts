@@ -180,6 +180,31 @@ export function suspectsInWords(files: FixFile[]): string | null {
   return found.length === 0 ? null : `Some added lines look like they could be private: ${found.join("; ")}. Check that they hold nothing real.`;
 }
 
+/** Files that say what else runs: whoever installs, builds or commits runs it, and the app has no part in that. */
+const RUNS = [
+  /(^|\/)(package(-lock)?|composer|deno|jsr|npm-shrinkwrap)\.json$/,
+  /(^|\/)(pnpm-(lock|workspace)\.yaml|(yarn|bun|deno|cargo|poetry|uv|pipfile|gemfile|composer|flake|mix)\.lock|bun\.lockb|go\.(mod|sum|work))$/,
+  /(^|\/)(\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.cjs|bunfig\.toml|pip\.conf|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|pipfile|gemfile|cargo\.toml|build\.rs|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|pom\.xml)$/,
+  /(^|\/)(\.husky|\.githooks|\.lefthook|\.yarn|\.devcontainer|\.vscode|\.idea|gradle\/wrapper)\//,
+  /(^|\/)(lefthook|\.lefthook)\.ya?ml$|(^|\/)(makefile|justfile|rakefile|procfile|taskfile\.ya?ml|\.envrc|vercel\.json|netlify\.toml|fly\.toml)$/,
+  /(^|\/)([^/]*\.)?(docker|container)file(\.[^/]*)?$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/,
+];
+/** Files that a coding agent takes its instructions from. Horus does so too, from AGENTS.md, CLAUDE.md and .claude/skills. */
+const INSTRUCTS = [
+  /(^|\/)(agents|claude|gemini|copilot-instructions)(\.local)?\.md$/,
+  /(^|\/)(\.claude|\.cursor|\.codex|\.gemini|\.windsurf)\/|(^|\/)(\.cursorrules|\.windsurfrules|\.mcp\.json)$/,
+];
+
+/** What a person should know about where the change is, or none. What the file says is in the change itself. */
+export function placesInWords(files: FixFile[]): string[] {
+  const matching = (kinds: RegExp[]) => files.map(({ path }) => path).filter((path) => kinds.some((kind) => kind.test(path.toLowerCase())));
+  const [runs, instructs] = [matching(RUNS), matching(INSTRUCTS)];
+  return [
+    ...(runs.length > 0 ? [`Read these closely, because they decide what else runs when somebody installs, builds or commits: ${runs.join(", ")}.`] : []),
+    ...(instructs.length > 0 ? [`Read these closely, because coding agents take instructions from them: ${instructs.join(", ")}.`] : []),
+  ];
+}
+
 const AGAIN = "If the problem goes on, Horus can ask about it again after 24 hours.";
 
 /** What happened, in one or two sentences. `outcome` is the server's own sentence and wins where there is one. */

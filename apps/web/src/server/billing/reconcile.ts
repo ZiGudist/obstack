@@ -110,11 +110,17 @@ export function whyNoPlan(workspaceId: string, { planId, productId, subscription
  * Converge a workspace's plan row onto the rail's PRESENT subscription state
  * (D195). This is the one write both triggers reach: read what the customer's
  * subscription is right now, and make the row equal it — active ⇒ the plan of its
- * product with the subscription's ids, nothing active ⇒ `free` with both ids nulled.
+ * product with the subscription's ids, that one over ⇒ `free` with both ids nulled.
  *
- * Null means that a live subscription is no plan here, and the row is as it was. That
- * is a line in the log and not an exception: a webhook that answers 500 to it would
- * answer 500 every time, and ten in a row switch the endpoint off for every customer.
+ * NO PLAN IS TAKEN AWAY BECAUSE A SUBSCRIPTION WASN'T FOUND, or the next clean-up would
+ * delete the customer's older data. A token of the wrong Polar account finds nothing and
+ * reports no error, and the stand-in forgets everything when it starts again. So Polar has
+ * to know the very subscription in the row, and say that it is over. It follows that a plan
+ * given by hand, which has no subscription, is never touched.
+ *
+ * Null means that nothing was written: a live subscription is no plan here, or there was
+ * none to end. That is a line in the log and not an exception: a webhook that answers 500 to
+ * it would answer 500 every time, and ten in a row switch the endpoint off for every customer.
  *
  * Nothing is read from the trigger. A returning checkout id and a re-delivered
  * lifecycle event are DOORBELLS: they say "look again", and looking again reads
@@ -138,6 +144,14 @@ export async function syncPlanFromRail(
 ): Promise<string | null> {
   await lockWorkspace(query, workspaceId);
   const now = await billing.getSubscriptionState(workspaceId);
+  if (!now.active) {
+    const paidBy = (await storedPlan(workspaceId, query))?.polar_subscription_id;
+    if (!paidBy) return null;
+    if (!(await billing.hasEnded(paidBy))) {
+      console.error(`[billing] the plan of ${quoteId(workspaceId)} stays: ${quoteId(paidBy)} is not live, and the rail doesn't say that it ended`);
+      return null;
+    }
+  }
   const planId = await setWorkspacePlan(workspaceId, now, query);
   if (now.active && planId === null) {
     console.error(`[billing] a live subscription changed no plan: ${whyNoPlan(workspaceId, now)}`);
@@ -308,6 +322,9 @@ export const STORED_PLAN_SQL = `
     FROM workspaces w
     LEFT JOIN workspace_plans p ON p.workspace_id = w.id`;
 
+const storedPlan = async (workspaceId: string, query: QueryRows): Promise<StoredPlan | undefined> =>
+  (await query<StoredPlan>(`${STORED_PLAN_SQL} WHERE w.id = $1`, [workspaceId]))[0];
+
 /** Does the row say what this live subscription says, its plan included? Then writing it again would change nothing. */
 export function holds(stored: StoredPlan, live: SubscriptionState): boolean {
   const at = (date: Date | null | undefined) => date?.getTime() ?? null;
@@ -328,20 +345,14 @@ export type Recheck = "right" | "unclear" | { noPlan: string } | { from: string;
 
 /**
  * Converge one workspace that nobody rang a bell for (`plan-check.ts`). The same read
- * and the same write under the same lock as `syncPlanFromRail`, and one rule more:
- *
- * NO PLAN IS TAKEN AWAY BECAUSE A SUBSCRIPTION WASN'T FOUND. A bell is about one
- * workspace that Polar itself named. This runs by the clock and over all of them, so
- * a token of the wrong Polar account, which finds nothing and reports no error, would
- * put every customer on Free, and the next clean-up would delete their older data. So
- * Polar has to know the very subscription in the row, and say that it is over.
- *
- * It follows that a plan given by hand, which has no subscription, is never touched.
+ * and the same write under the same lock as `syncPlanFromRail`, and the same rule about
+ * taking a plan away. It says more about what it found, because it runs by the clock and
+ * over all workspaces.
  */
 export async function recheckPlan(workspaceId: string, billing: BillingClient = getBilling()): Promise<Recheck> {
   return withTransaction(async (query) => {
     await lockWorkspace(query, workspaceId);
-    const [stored] = await query<StoredPlan>(`${STORED_PLAN_SQL} WHERE w.id = $1`, [workspaceId]);
+    const stored = await storedPlan(workspaceId, query);
     if (!stored) return "right"; // Deleted a moment ago: there is no plan to be wrong.
 
     const now = await billing.getSubscriptionState(workspaceId);

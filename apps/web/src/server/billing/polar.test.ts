@@ -70,9 +70,11 @@ const subscription = (status: string, workspace: string | null, customerExternal
   customer: { id: "cus_1", external_id: customerExternalId },
 });
 
-/** A Polar organisation holding these subscriptions, filtered the way its list is. */
+/** A Polar organisation holding these subscriptions, filtered the way its list is, and each by its id. */
 const organisation = (subscriptions: ReturnType<typeof subscription>[]) =>
   polar(({ url }) => {
+    const asked = url.pathname.match(/\/subscriptions\/([^/]+)$/)?.[1];
+    if (asked) return Response.json(subscriptions.find((one) => one.id === asked) ?? {}, { status: subscriptions.some((one) => one.id === asked) ? 200 : 404 });
     const byMetadata = url.searchParams.get("metadata[workspace_id]");
     const byCustomer = url.searchParams.get("external_customer_id");
     return list(
@@ -84,7 +86,7 @@ const organisation = (subscriptions: ReturnType<typeof subscription>[]) =>
     );
   });
 
-/** Every plan row written, its two dates apart, and no database. */
+/** Every plan row written, its two dates apart, and no database: the row it had is paid by `sub_ws_a`. */
 function plans() {
   const written: unknown[][] = [];
   const dates: unknown[][] = [];
@@ -94,7 +96,7 @@ function plans() {
       dates.push(params.slice(4));
       return [{ plan_id: params[1] }];
     }
-    return [];
+    return sql.includes("LEFT JOIN workspace_plans") ? [{ id: params[0], polar_subscription_id: "sub_ws_a" }] : [];
   };
   return { written, dates, query: query as never };
 }

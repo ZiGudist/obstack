@@ -167,9 +167,9 @@ const claimPendingSQL = `
 	                  FROM alert_events
 	                 WHERE delivery = 'pending' AND attempts < $1 AND NOT (id = ANY($3::text[]))) by_channel) queue
 	  JOIN alert_events e ON e.id = queue.id
-	  LEFT JOIN notification_channels c ON c.id = e.channel_id
-	  LEFT JOIN alert_rules r ON r.id = e.rule_id
-	  LEFT JOIN slos s ON s.id = e.slo_id
+	  LEFT JOIN notification_channels c ON c.id = e.channel_id AND c.workspace_id = e.workspace_id
+	  LEFT JOIN alert_rules r ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
+	  LEFT JOIN slos s ON s.id = e.slo_id AND s.workspace_id = e.workspace_id
 	 WHERE e.delivery = 'pending' AND e.attempts < $1
 	 ORDER BY queue.turn, random()
 	 LIMIT $2

@@ -27,6 +27,25 @@ func (f *fixture) anotherWorkspace(ctx context.Context, t *testing.T, name strin
 	return &other
 }
 
+// Whatever an event says, it goes to a channel of its own workspace or to none.
+func TestAnEventReachesNoChannelOfAnotherWorkspace(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	f := newFixture(ctx, t)
+	other := f.anotherWorkspace(ctx, t, "other")
+	f.seedEvent(ctx, t, nil, &other.channelID, "not theirs")
+	d := NewDeliverer(f.pool, notifierFunc(func(_ context.Context, d notify.Delivery) error {
+		t.Errorf("sent to %s", d.Target)
+		return nil
+	}), "")
+	if err := d.DeliverPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e := f.events(ctx, t)[0]; e.delivery != "failed" {
+		t.Errorf("delivery = %q, want failed (no channel of its own)", e.delivery)
+	}
+}
+
 // notifierFunc is a notifier that a test writes in place.
 type notifierFunc func(ctx context.Context, d notify.Delivery) error
 

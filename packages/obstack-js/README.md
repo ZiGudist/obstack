@@ -127,8 +127,8 @@ print a warning.
 - **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
   first moment after `init()`.
 - **A second copy of a client in ES modules**, nested in another package. `init()`
-  finds the one that your entry point, the working directory or the TypeScript SDK itself
-  would import.
+  finds the one that your entry point or the TypeScript SDK itself would import, and in a
+  monorepo the one of the folder you start your app in.
 
 `wrap()` is for these two clients only. In ES modules, a request you make with
 `import { get } from "node:http"` has no client span. With

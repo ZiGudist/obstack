@@ -133,7 +133,7 @@ after(async () => {
 
 async function start(
   files: Record<string, string>,
-  { installed = CLIENTS, args = [] as string[], entry = "app.mjs", more = {} as NodeJS.ProcessEnv } = {},
+  { installed = CLIENTS, args = [] as string[], entry = "app.mjs", more = {} as NodeJS.ProcessEnv, cwd = "" } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   const home = path.join(root, `app-${(applications += 1)}`);
   mkdirSync(home);
@@ -146,7 +146,7 @@ async function start(
   cpSync(path.join(__dirname, "testing", "client-calls.mjs"), path.join(home, "client-calls.mjs"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(home, name), source);
   writeFileSync(path.join(home, "exporter.cjs"), EXPORTER);
-  return run(process.execPath, ["--require", "./exporter.cjs", ...args, entry], { cwd: home, env: { ...env, ...more } });
+  return run(process.execPath, ["--require", path.join(home, "exporter.cjs"), ...args, path.join(home, entry)], { cwd: cwd || home, env: { ...env, ...more } });
 }
 
 /** What an application was answered, and what obstack recorded. */
@@ -475,6 +475,30 @@ test("an ES module without the clients runs as before", async () => {
   const { answers, spans } = await record({ "app.mjs": app }, { installed: {} });
   assert.deepEqual(answers, ["done"]);
   assert.deepEqual(spans.map((span) => span.name), ["agent.answer"]);
+});
+
+/** A folder with an `openai` of its own, which says so when it is run. */
+function folderWithClient(name: string): string {
+  for (const file of ["resources/chat/completions/completions.mjs", "resources/chat/completions.mjs", "resources/responses/responses.mjs"]) {
+    const place = path.join(name, "node_modules", "openai", file);
+    mkdirSync(path.dirname(place), { recursive: true });
+    writeFileSync(place, `console.log("the client of this folder ran");`);
+  }
+  writeFileSync(path.join(name, "node_modules", "openai", "package.json"), JSON.stringify({ name: "openai", version: "6.0.1" }));
+  return name;
+}
+
+test("a client in the folder where the program is started is run in the program's own project, and nowhere else", async () => {
+  const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), "obstack-js-elsewhere-")));
+  try {
+    const app = { "app.mjs": `${TELEMETRY} console.log("done");` };
+    const foreign = await start(app, { installed: {}, cwd: folderWithClient(elsewhere) });
+    assert.equal(foreign.stdout, "done\n");
+    const own = await start(app, { installed: {}, cwd: folderWithClient(path.join(root, "a-package-of-the-project")) });
+    assert.match(own.stdout, /the client of this folder ran/);
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
 });
 
 test("an ES module gets the span of a request it serves", async () => {

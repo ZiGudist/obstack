@@ -61,8 +61,11 @@ var (
 	loopClaimSLOSQL  = dueWithMargin(claimSLOSQL)
 )
 
+// loopMargin is how long before its time the loop takes a row.
+const loopMargin = 10 * time.Second
+
 func dueWithMargin(claim string) string {
-	return dueBy(claim, "<= "+sinceTick+" + interval '10 seconds'")
+	return dueBy(claim, fmt.Sprintf("<= %s + interval '%d seconds'", sinceTick, loopMargin/time.Second))
 }
 
 // dueBy is a claim with another test for what is due.

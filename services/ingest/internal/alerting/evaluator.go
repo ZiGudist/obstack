@@ -49,13 +49,10 @@ const (
 	// billing revisit rather than smuggled in as a constant here.
 	EvalInterval = 60 * time.Second
 
-	// claimBatch caps one tick's claimed set. It bounds a tick rather than the
-	// product: claiming is ORDERED by next_eval_at, so the longest-overdue
-	// rules go first and a workspace past the cap waits one cadence instead of
-	// starving. The pathological tick — every evaluation timing out — is
-	// claimBatch × evalTimeout long; the loop is one goroutine, so a slow tick
-	// delays the next rather than overlapping it (time.Ticker drops the ones
-	// it cannot deliver).
+	// claimBatch caps one claim, and with it how many rules are locked at the same
+	// time. It does not cap a tick, which claims again while there is time (turns.go).
+	// The loop is one goroutine, so a slow tick delays the next rather than
+	// overlapping it (time.Ticker drops the ones it cannot deliver).
 	claimBatch = 100
 
 	// evalTimeout is the per-eval statement timeout D480 names. Small on
@@ -271,19 +268,29 @@ func (e *Evaluator) evaluateOnce(ctx context.Context) {
 // workspace_id = …` here would mean one loop per workspace and would not make
 // a single customer's data one inch safer.
 //
-// ORDER BY next_eval_at with SKIP LOCKED means the longest-overdue rules are
-// claimed first, so the claimBatch cap delays rather than starves. The partial
-// index `(next_eval_at) WHERE enabled` (migration 0010) is this exact shape.
-//
 // Rules on log lines have a claim of their own (claimLogsSQL), so that a slow one
 // takes neither the time nor the place of these.
-const claimSQL = `
-	SELECT id, workspace_id, name, severity, channel_id, state, condition, unchecked_since IS NOT NULL
-	  FROM alert_rules
-	 WHERE enabled AND next_eval_at <= now() AND condition ->> 'source' IS DISTINCT FROM 'log'
-	 ORDER BY next_eval_at
+var claimSQL = claimInTurns("IS DISTINCT FROM 'log'")
+
+// claimInTurns is the claim of the rules that are due and have such a source: $1 of them,
+// the first of each workspace, then the second of each. Of a turn the longest overdue go
+// first, so the cap delays rather than starves. $2 is the workspaces that come after all
+// others, and $3 how long ago the tick began (turns.go).
+//
+// The two conditions on r repeat the ones inside, because it is r that is locked: a rule
+// that another replica has just evaluated is looked at again there.
+func claimInTurns(source string) string {
+	return `
+	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition, r.unchecked_since IS NOT NULL
+	  FROM alert_rules r
+	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
+	          FROM alert_rules
+	         WHERE enabled AND next_eval_at <= ` + sinceTick + ` AND condition ->> 'source' ` + source + `) due USING (id)
+	 WHERE r.enabled AND r.next_eval_at <= ` + sinceTick + `
+	 ORDER BY r.workspace_id = ANY($2::text[]), due.turn, r.next_eval_at
 	 LIMIT $1
-	   FOR UPDATE SKIP LOCKED`
+	   FOR UPDATE OF r SKIP LOCKED`
+}
 
 // insertEventSQL writes one transition as a pending event.
 //
@@ -345,75 +352,78 @@ type claimedRule struct {
 	unchecked   bool // its last evaluation failed
 }
 
-// EvaluateDue runs one tick: claim, evaluate, write, commit — all of it in ONE
-// transaction, which is what makes the claim a claim. The row locks are held
-// until the transitions they justify are durable, so a crash anywhere in here
-// leaves the rules exactly as they were and the next tick redoes the work.
+// EvaluateDue runs one tick over the rules that are not on log lines.
 //
 // Exported because D477 says the drive and the Go tests exercise the tick
 // directly rather than waiting a minute for a ticker.
 func (e *Evaluator) EvaluateDue(ctx context.Context) error {
-	_, err := e.evaluateDue(ctx, claimSQL, noBudget)
+	_, err := e.evaluateDue(ctx, claimSQL, cronBudget)
 	return err
 }
 
-// evaluateDue is EvaluateDue with the two things a cron tick varies: which claim
-// it runs and when it stops starting new evaluations. A rule it did not get to
-// is not rescheduled, so it is still due once this commits. unread is how many
-// evaluations ClickHouse did not answer.
+// evaluateDue is EvaluateDue with the two things that vary: which claim it runs
+// and when it stops starting new evaluations. A rule it did not get to is not
+// rescheduled, so it is still due once this is done. unread is how many
+// evaluations the telemetry store did not answer.
 func (e *Evaluator) evaluateDue(ctx context.Context, claimSQL string, budget tickBudget) (unread int, err error) {
+	t := newTick(budget)
+	for more := true; more; {
+		if more, err = e.evaluateBatch(ctx, claimSQL, t); err != nil {
+			return 0, err
+		}
+	}
+	return t.unread, nil
+}
+
+// evaluateBatch claims, evaluates, writes and commits — all of it in ONE
+// transaction, which is what makes the claim a claim. The row locks are held
+// until the transitions they justify are durable, so a crash anywhere in here
+// leaves the rules exactly as they were and the next tick redoes the work. more
+// is whether the tick has another batch to do.
+func (e *Evaluator) evaluateBatch(ctx context.Context, claimSQL string, t *tick) (more bool, err error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("begin alert evaluation: %w", err)
+		return false, fmt.Errorf("begin alert evaluation: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a rollback after commit is a no-op
 
-	claimed, err := claim(ctx, tx, claimSQL)
+	claimed, err := claim(ctx, tx, claimSQL, t)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	if len(claimed) > 0 && e.wake != nil {
-		if err := e.wake(ctx); err != nil {
-			return 0, err
+	if len(claimed) > 0 && t.evaluated == 0 {
+		if e.wake != nil {
+			if err := e.wake(ctx); err != nil {
+				return false, err
+			}
+		}
+		if err := e.settleAfterPause(ctx, tx); err != nil {
+			return false, err
 		}
 	}
 	if len(claimed) > 0 {
-		if err := e.settleAfterPause(ctx, tx); err != nil {
-			return 0, err
-		}
-	}
-	stop := budget.start()
-	evaluated := 0
-	for _, r := range claimed {
-		if stop() {
-			break
-		}
-		evaluated++
-		read, err := e.evaluateRule(ctx, tx, r)
+		// A Postgres failure aborts the whole transaction anyway, so there is
+		// nothing to salvage by continuing: roll back, count nothing, and let the
+		// next tick re-claim the same set. Per-rule evaluation failures never come
+		// back as an error — they are the D480 path below.
+		more, err = inTurns(t, claimed, claimBatch, func(r claimedRule) (bool, error) { return e.evaluateRule(ctx, tx, r) })
 		if err != nil {
-			// A Postgres failure aborts the whole transaction anyway, so there
-			// is nothing to salvage by continuing: roll back, count nothing,
-			// and let the next tick re-claim the same set. Per-rule evaluation
-			// failures never reach here — they are the D480 path below.
-			return 0, err
-		}
-		if !read {
-			unread++
+			return false, err
 		}
 	}
 	// Not one answer is the store being down. Some answers and some timeouts are
 	// heavy rules, and those must not hold back what the others say.
-	if unread > 0 && unread == evaluated {
+	if !more && t.unread > 0 && t.unread == t.evaluated {
 		e.settle()
 		if err := excuseJobs(ctx, tx); err != nil {
-			return unread, err
+			return false, err
 		}
 	}
-	return unread, tx.Commit(ctx)
+	return more, tx.Commit(ctx)
 }
 
-func claim(ctx context.Context, tx pgx.Tx, claimSQL string) ([]claimedRule, error) {
-	rows, err := tx.Query(ctx, claimSQL, claimBatch)
+func claim(ctx context.Context, tx pgx.Tx, claimSQL string, t *tick) ([]claimedRule, error) {
+	rows, err := tx.Query(ctx, claimSQL, t.claimArgs(claimBatch)...)
 	if err != nil {
 		return nil, fmt.Errorf("claim due alert rules: %w", err)
 	}

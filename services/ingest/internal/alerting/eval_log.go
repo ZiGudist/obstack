@@ -41,22 +41,8 @@ const logBudget = tickBudget(20 * time.Second)
 var errLogsTooMany = errors.New("counting the log lines took too long")
 
 // claimLogsSQL is claimSQL for the rules on log lines, which is what keeps a slow
-// one from taking the time or the place of any other rule. Within them the
-// workspaces take turns: the first rule of each, then the second of each. One
-// workspace with many slow rules delays its own.
-//
-// The two conditions on r repeat the ones inside, because it is r that is locked:
-// a rule that another replica has just evaluated is looked at again there.
-const claimLogsSQL = `
-	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition, r.unchecked_since IS NOT NULL
-	  FROM alert_rules r
-	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
-	          FROM alert_rules
-	         WHERE enabled AND next_eval_at <= now() AND condition ->> 'source' = 'log') due USING (id)
-	 WHERE r.enabled AND r.next_eval_at <= now()
-	 ORDER BY due.turn, r.next_eval_at
-	 LIMIT $1
-	   FOR UPDATE OF r SKIP LOCKED`
+// one from taking the time or the place of any other rule.
+var claimLogsSQL = claimInTurns("= 'log'")
 
 // EvaluateDueLogs is EvaluateDue for the rules on log lines.
 func (e *Evaluator) EvaluateDueLogs(ctx context.Context) error {

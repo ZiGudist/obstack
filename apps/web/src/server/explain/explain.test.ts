@@ -900,11 +900,13 @@ test("another Claude model is sent the effort field only when it takes one", asy
 });
 
 test("a self-hosted endpoint gets the request it always got", async () => {
-  const { url, body } = await sentTo({
+  const { url, headers, body } = await sentTo({
     OBSTACK_EXPLAIN_API_KEY: "test-value",
     OBSTACK_EXPLAIN_BASE_URL: "http://gateway.test",
     OBSTACK_EXPLAIN_MODEL: "some-served-model",
+    ANTHROPIC_AUTH_TOKEN: "for-another-address",
   });
+  assert.deepEqual([headers.get("x-api-key"), headers.get("authorization")], ["test-value", null]);
   assert.match(url, /^http:\/\/gateway\.test\//);
   assert.deepEqual(Object.keys(body).sort(), ["max_tokens", "messages", "model", "stream", "system"]);
   assert.equal(body.max_tokens, 1500);

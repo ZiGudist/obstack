@@ -113,8 +113,11 @@ function readConfig(override?: string): ExplainConfig | null {
   return { apiKey, baseURL: baseURL || undefined, model };
 }
 
-/** The SDK's own log is off, because at its lowest level it prints whole requests. */
-const connect = ({ apiKey, baseURL }: ExplainConfig) => new Anthropic({ apiKey, baseURL, timeout: TIMEOUT_MS, logLevel: "off" });
+/**
+ * The SDK's own log is off, because at its lowest level it prints whole requests. No token, or
+ * it takes the one of Anthropic from the environment and sends it to another address as well.
+ */
+const connect = ({ apiKey, baseURL }: ExplainConfig) => new Anthropic({ apiKey, authToken: null, baseURL, timeout: TIMEOUT_MS, logLevel: "off" });
 
 /** What a log may hold of a provider's error. Its text is left out: it can repeat the request. */
 const named = (error: InstanceType<typeof Anthropic.APIError>): string => `${error.name} status ${error.status ?? "none"} request ${error.requestID ?? "none"}`;

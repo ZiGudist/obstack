@@ -6,7 +6,7 @@ type Choice = { workspaceId: string; orgName: string };
 
 const Drawn = createContext<string | null>(null);
 
-/** The workspace this tab was drawn for, null in the demo. What a form makes goes only there (`sameWorkspace`). */
+/** The workspace this tab was drawn for, null in the demo. Keys, money, people and channels go only there (`sameWorkspace`), and for all else there is the cover. */
 export const useDrawnWorkspace = () => useContext(Drawn);
 
 export const DrawnFor = () => <input type="hidden" name="workspaceId" value={useDrawnWorkspace() ?? ""} />;
@@ -33,9 +33,9 @@ function Cover({ id, choices }: { id: string; choices: Choice[] }) {
     const look = async () => {
       if (document.visibilityState !== "visible") return;
       const now = await fetch("/app/workspace")
-        .then((answer) => answer.json() as Promise<{ workspaceId: string }>)
+        .then((answer) => answer.json() as Promise<{ workspaceId?: string }>)
         .catch(() => null);
-      if (now) setOpen(now.workspaceId);
+      if (now?.workspaceId) setOpen(now.workspaceId);
     };
     // The other tabs hear of a switch at once, another browser's switch shows when this tab comes to the front.
     const tabs = new BroadcastChannel("obstack-workspace");
@@ -53,6 +53,8 @@ function Cover({ id, choices }: { id: string; choices: Choice[] }) {
   return (
     <dialog
       ref={(box) => void box?.showModal()}
+      // Chrome lets the second Esc through whatever `cancel` says, and older browsers know nothing of `closedby`.
+      closedby="none"
       onCancel={(event) => event.preventDefault()}
       aria-label="Another workspace is open"
       className="m-auto w-full max-w-md rounded-lg border border-line-strong bg-surface p-5 text-ink backdrop:bg-black/60"

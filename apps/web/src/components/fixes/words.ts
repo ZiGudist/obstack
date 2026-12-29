@@ -182,13 +182,13 @@ export function suspectsInWords(files: FixFile[]): string | null {
 
 /** Files that say what else runs: whoever installs, builds or commits runs it, and the app has no part in that. */
 const RUNS = [
-  /(^|\/)(package(-lock)?|composer|jsr|npm-shrinkwrap|turbo|nx|jest\.config)\.json$|(^|\/)(deno|wrangler)\.(jsonc?|toml)$/,
+  /(^|\/)(package(-lock)?|composer|jsr|npm-shrinkwrap|nx|project|cdk|(jest|babel)\.config)\.json$|(^|\/)(deno|wrangler|turbo)\.(jsonc?|toml)$/,
   /(^|\/)(pnpm-(lock|workspace)\.yaml|(yarn|bun|deno|cargo|poetry|uv|pipfile|gemfile|composer|flake|mix)\.lock|bun\.lockb|go\.(mod|sum|work))$/,
   /(^|\/)(\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.cjs|bunfig\.toml|pip\.conf|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|pipfile|gemfile|cargo\.toml|build\.rs|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|pom\.xml)$/,
   /(^|\/)(gradlew|mvnw)(\.bat|\.cmd)?$|(^|\/)podfile(\.lock)?$|(^|\/)[^/]+\.config\.[cm]?[jt]s$|(^|\/)\.(eslint|babel|mocha|[^/]+(?=rc\.[cm]?[jt]s$))rc(\.[^/]+)?$/,
-  /(^|\/)(conftest\.py|tox\.ini|noxfile\.py|gradle\.properties|package\.swift)$/,
+  /(^|\/)(conftest\.py|tox\.ini|noxfile\.py|gradle\.properties|package\.swift|mix\.exs|flake\.nix|gulpfile\.[cm]?[jt]s|\.lintstagedrc|cmakelists\.txt|directory\.build\.(props|targets))$|\.(gemspec|csproj)$/,
   /(^|\/)(\.husky|\.githooks|\.lefthook|\.yarn|\.devcontainer|\.vscode|\.idea|gradle\/wrapper|\.mvn)\//,
-  /(^|\/)(lefthook|\.lefthook)\.ya?ml$|(^|\/)(makefile|justfile|rakefile|procfile|taskfile\.ya?ml|\.envrc|vercel\.json|netlify\.toml|fly\.toml)$/,
+  /(^|\/)\.?lefthook(-local)?\.ya?ml$|(^|\/)((gnu)?makefile|justfile|rakefile|procfile|taskfile\.ya?ml|\.envrc|vercel\.json|netlify\.toml|fly\.toml)$/,
   /(^|\/)([^/]*\.)?(docker|container)file(\.[^/]*)?$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/,
 ];
 /** Files that a coding agent takes its instructions from. Horus does so too, from AGENTS.md, CLAUDE.md and .claude/skills. */

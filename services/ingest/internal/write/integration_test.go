@@ -1100,15 +1100,25 @@ func TestExtremeValuesDoNotLoseTheExport(t *testing.T) {
 	point.SetCount(math.MaxUint64)
 	point.SetSum(math.Inf(1))
 	point.Attributes().PutStr("label", nasty)
+	// "No limit", as some programs say it, twice in a minute.
+	limits := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().AppendEmpty()
+	limits.SetName("it.limit")
+	gauge := limits.SetEmptyGauge()
+	for range 2 {
+		limit := gauge.DataPoints().AppendEmpty()
+		limit.SetTimestamp(pcommon.NewTimestampFromTime(now))
+		limit.SetDoubleValue(math.MaxFloat64)
+	}
 
 	w := newWriter(t, store)
 	w.ConsumeTraces(ctx, workspaceID, td)
 	w.ConsumeLogs(ctx, workspaceID, ld)
 	w.ConsumeMetrics(ctx, workspaceID, md)
+	w.ConsumeMetrics(ctx, workspaceID, md)
 	if err := w.Close(ctx); err != nil {
 		t.Fatalf("close writer: %v", err)
 	}
-	for table, want := range map[string]uint64{"spans": 2, "logs": 2, "metric_series": 1} {
+	for table, want := range map[string]uint64{"spans": 2, "logs": 2, "metric_series": 2} {
 		if got := store.Rows(t, table, workspaceID); got != want {
 			t.Errorf("%s holds %d rows, want %d", table, got, want)
 		}

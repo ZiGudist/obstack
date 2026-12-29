@@ -825,8 +825,8 @@ func TestDeleteOfTheReleaseBefore(t *testing.T) {
 	}
 	compare(ctx, t, db, all, 15, daysAgo(now, 90), filledUntil(ctx, t, db, 15))
 
-	// Its insert is the one of this release (metrics.sql has not changed), and what it
-	// deletes elsewhere has no guard.
+	// Its insert is the one of this release, but for the sums of the largest numbers, and what
+	// it deletes elsewhere has no guard.
 	if _, err := db.Exec(ctx, "DELETE FROM telemetry.metric_points_1m WHERE workspace_id = 'ws_1'"); err != nil {
 		t.Fatal(err)
 	}

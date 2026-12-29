@@ -11,6 +11,7 @@ import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
 import { OpenAIInstrumentation } from "./instrumentation/openai";
+import { resourceDetectors } from "./resource";
 import { limited, metricExporters } from "./shutdown";
 import { VercelAiTranslationProcessor, followVercelAiStreams } from "./vercel-ai";
 import { registerVercelAiV7Integration } from "./vercel-ai-v7";
@@ -71,6 +72,7 @@ export function init(): ObstackSDK {
     // need its setdefault — that is a real difference between the two SDKs, not
     // an inconsistency to iron out.
     const node = new NodeSDK({
+      resourceDetectors: resourceDetectors(),
       // `spanProcessors` rather than `traceExporter` because the Vercel-AI
       // translation has to be a processor, and the two options are mutually
       // exclusive in NodeSDK. The cost is that OTEL_BSP_* batch tuning has to be

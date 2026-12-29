@@ -88,6 +88,9 @@ Keep these in mind:
   guides show how to turn it off.
 - **Node says nothing when an export is refused.** A wrong key then looks the same
   as no traffic. Set `OTEL_LOG_LEVEL=error` and Node prints the reason.
+- **Node sends the whole command line of your app**, which can hold a password, and the
+  name of the user it runs as. Set `OTEL_NODE_RESOURCE_DETECTORS=env,host` and it sends
+  neither. obstack's own SDK leaves them out.
 
 ### Vercel AI SDK
 

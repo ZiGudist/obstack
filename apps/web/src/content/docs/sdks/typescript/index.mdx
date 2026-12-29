@@ -299,6 +299,13 @@ part of a write that Anthropic keeps for an hour costs more, and is sent as
 `anthropic.usage.cache_creation.ephemeral_1h_input_tokens`. The spans of `ai` 5
 and 6 keep the counts `ai` gave them.
 
+## Your machine
+
+Everything sent names the machine (`host.name`, `host.arch`), the number of the process and
+the version of Node. The command line, which can hold a password, and the user your app runs
+as stay out of it. OpenTelemetry's own `OTEL_NODE_RESOURCE_DETECTORS` decides otherwise:
+`env` sends none of it, `env,host,process` sends all of it.
+
 ## Next.js
 
 Call `init()` in `instrumentation.ts`, in the root of your project, or in `src` if you use

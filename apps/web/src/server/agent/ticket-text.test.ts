@@ -53,15 +53,16 @@ test("no odd mark makes a link of what was taken for code", () => {
     ...children.flatMap(hidden),
   ];
   const leadsTo = (text: string) => hidden(fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as Node).filter((to) => /evil|^</.test(to));
-  const evil = "[x](https://evil.example/x)";
+  // Its label is not the end of its address, or `hidden` takes it for one that shows itself.
+  const evil = "[run](https://evil.example/x)";
   for (const text of [
     `\`\` ${evil} \``, `\`a\`\`\`b\`\`\` ${evil} \`c\``, `\`a\`\`\`\`\n${evil}\n\`\`\``, `~~~\n\`\`\`\n~~~\n${evil}\n\`\`\``, `<div>\n\`\`\`\n\n${evil}\n\`\`\``,
-    `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``,
+    `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``, `a | b\n--|--\n\`a \\\\| ${evil} \``, `| a |\n---\n\`a | ${evil} \``,
     `_https://evil.example/x<a href="https://evil.example/y">the runbook</a>`,
   ]) {
     assert.deepEqual(leadsTo(draft(text)), [], `${text}\n->\n${draft(text)}`);
   }
-  const pieces = ["`", "`", "``", "```", "\n", "\n\n", " ", "a", evil, evil, `[t](${TRACE})`, "- ", "> ", " | ", "\n--|--\n", "\\", "~~~", "[", "](", "<div>", "<a b=\"", "\">", "<xy:", "<!--", "-->", "_", "https://evil.example/x"];
+  const pieces = ["`", "`", "``", "```", "\n", "\n\n", " ", "a", evil, evil, `[t](${TRACE})`, "- ", "> ", " | ", "\\\\|", "\n--|--\n", "\\", "~~~", "[", "](", "<div>", "<a b=\"", "\">", "<xy:", "<!--", "-->", "_", "https://evil.example/x"];
   let seed = 7;
   const next = () => pieces[(seed = (seed * 48_271) % 2_147_483_647) % pieces.length];
   for (let i = 0; i < 4_000; i++) {
@@ -71,6 +72,8 @@ test("no odd mark makes a link of what was taken for code", () => {
   assert.equal(draft("Timeout after <num>ms, as `a | b` says"), "Timeout after `<num>`ms, as `a | b` says");
   const command = "Run `kubectl get pods | grep api` first.\n\n---\n\n-\n- Then look.";
   assert.equal(draft(command), command, "a line across and an empty point are no table");
+  const cyrillic = "Команда: `kubectl get pods | grep api`\n- Причина: очередь заполнена";
+  assert.equal(draft(cyrillic), cyrillic, "nor is a point in another alphabet");
 });
 
 test("a link that is there only once another one is gone is taken apart too", () => {

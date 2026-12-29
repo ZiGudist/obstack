@@ -22,11 +22,13 @@ export function ticketDraft(input: { title: string; description: string }, backe
 function links(text: string, backed: ReadonlySet<string>, app: string | null): string {
   // An escaped backtick begins no code in Linear, and everything here takes it for one that does.
   text = text.replace(/\\+`/g, "`");
-  // A bar ends the cell of a table, also inside code, and what is behind it would be read.
-  const hasTable = text.split("\n").some((line) => line.includes("-") && /[|:]/.test(line) && !/[\w`]/.test(line));
+  // A bar ends the cell of a table, also inside code, and what is behind it would be read. Two backslashes before it are a pair.
+  const lines = text.split("\n");
+  const hasTable = lines.some((line, i) => line.includes("-") && /^[\s>|:-]*$/.test(line) && (/[|:]/.test(line) || lines[i - 1]?.includes("|")));
+  const cell = (code: string) => code.replace(/(\\*)\|/g, (bar, back: string) => (back.length % 2 === 1 ? bar : `${back}\\|`));
   return piecesOf(text).reduce((sent, part, i) => {
     const isBlock = i % 2 === 1 && part.startsWith("```");
-    const next = isBlock ? block(part) : i % 2 === 0 ? words(part, backed, app) : hasTable ? part.replace(/(?<!\\)\|/g, "\\|") : part;
+    const next = isBlock ? block(part) : i % 2 === 0 ? words(part, backed, app) : hasTable ? cell(part) : part;
     // The marks of a block stand on lines of their own. Elsewhere they are no block in Linear, and what is inside would be read.
     const onItsOwnLine = sent === "" || sent.endsWith("\n") || next === "" || next.startsWith("\n") || !(isBlock || sent.endsWith("```"));
     return sent + (onItsOwnLine ? "" : "\n") + next;

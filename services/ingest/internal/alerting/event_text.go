@@ -234,9 +234,11 @@ var annotation = regexp.MustCompile(`\{[^{}]*\}`)
 // "{restart}", and "/s" of "{request}/s". The app writes units the same way
 // (`unitLabel` and `seriesUnit`, apps/web/src/lib/format.ts), and
 // `testdata/unit-fixtures.json` holds the two together. It is a sender's text, like
-// a label, so it is cleaned like one, and cut.
+// a label, so it is cleaned like one, and cut. No unit has a colon or an at sign: the
+// first could end a title like noDataSuffix, and the second call people in a chat.
 func unitSuffix(unit string) string {
-	unit = strings.TrimSuffix(annotation.ReplaceAllString(clean(unit), ""), "/")
+	unit = strings.NewReplacer(":", "", "@", "").Replace(clean(unit))
+	unit = strings.TrimSuffix(annotation.ReplaceAllString(unit, ""), "/")
 	if r := []rune(unit); len(r) > maxUnitRunes {
 		unit = string(r[:maxUnitRunes]) + "…"
 	}

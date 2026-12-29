@@ -344,6 +344,20 @@ func TestAUnitThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
 	wantTitles(t, "an odd unit", titles, "Odd: 9000"+odd+" > 80"+odd, "Other: 9000ms > 500ms")
 }
 
+// What a firing rule said last is read from the end of its title, where a unit
+// stands. One that reads like "no data" would have it speak again every minute.
+func TestAUnitIsNotTakenForNoData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	rule := f.seedRule(ctx, t, "Odd", metricGaugeAvgCond, "critical", f.channelID)
+	ev := &Evaluator{pool: f.pool, eval: func(context.Context, string, Condition) (observation, error) {
+		return observation{value: 9000, unit: "@all" + noDataSuffix, hasData: true}, nil
+	}}
+	f.tick(ctx, t, ev, rule)
+	wantTitles(t, "still over", f.tick(ctx, t, ev, rule), "Odd: 9000all no data > 80all no data")
+}
+
 // ---- how many messages --------------------------------------------------------
 
 // inbox is a webhook that counts, and can be out of order.

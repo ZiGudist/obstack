@@ -97,7 +97,8 @@ var accountCounters = countersIn("", "true", `
 // stores the rows. So an export that was not stored moved nothing, and one that is
 // sent again after it was stored adds nothing.
 //
-// It takes two round trips on one connection: lock and read, then write and commit.
+// It takes two round trips on one connection: lock and read, then write and commit. Only
+// more text than maxText is written in more than one.
 func StoreTotals(ctx context.Context, pool *pgxpool.Pool, workspaceID string, rows []mapping.MetricRow, with ...func(*pgx.Batch)) error {
 	conn, counters, err := lockCounters(ctx, pool, telemetryCounters, []workspaceRows{{workspaceID, rows}})
 	if err != nil {
@@ -108,7 +109,7 @@ func StoreTotals(ctx context.Context, pool *pgxpool.Pool, workspaceID string, ro
 	defer conn.Release()
 
 	rows, moved := counters[0].Deltas(rows)
-	return StoreMetrics(ctx, conn, rows, slices.Concat(
+	return StoreMetrics(ctx, opened{conn}, rows, slices.Concat(
 		[]func(*pgx.Batch){func(b *pgx.Batch) { queueBaselines(b, telemetryCounters, workspaceID, moved) }},
 		with,
 		[]func(*pgx.Batch){queueCommit},

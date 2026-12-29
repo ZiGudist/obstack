@@ -4,10 +4,11 @@
 // ClickHouse builds its rollups in materialized views, behind every INSERT.
 // Postgres has none, so each statement here stores the rows and folds them into
 // their rollups together. What must be stored with the rows or not at all, their
-// usage counts, goes into the same batch. Either way it is one transaction and one
-// round trip, and either all of it is stored or nothing is. Running totals take a
-// second round trip in that transaction, to read what they are compared with
-// (counters.go). Only the longer steps of a metric are not made here: internal/history
+// usage counts, goes into the same batch. Either way it is one transaction, and
+// either all of it is stored or nothing is. It is one round trip too, but for running
+// totals, which need a second one to read what they are compared with (counters.go), and
+// for an export of more text than one statement takes (maxText).
+// Only the longer steps of a metric are not made here: internal/history
 // adds the minutes up once they are over. The statements are
 // files so that the web app's tests seed through these exact ones
 // (apps/web/src/server/testing) instead of a copy that could drift.
@@ -51,14 +52,24 @@ const selectActiveSeries = `
 type DB interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
+
+// opened is a connection whose transaction is open already, and ends with what is stored.
+type opened struct{ DB }
+
+// maxText is how much text the rows of one statement have. An export can hold far more
+// than was sent, because each record is stored with what its resource says, and all of a
+// statement is in memory at once, here and in Postgres.
+const maxText = 32 << 20
 
 // StoreSpans stores spans and updates their traces' summaries, and runs what with
 // queues in the same transaction, after them.
 func StoreSpans(ctx context.Context, db DB, rows []mapping.SpanRow, with ...func(*pgx.Batch)) error {
-	if len(rows) == 0 {
-		return store(ctx, db, "spans", with, "")
-	}
+	return store(ctx, db, "spans", with, insertSpans, rows, spanArgs)
+}
+
+func spanArgs(rows []mapping.SpanRow) []any {
 	n := len(rows)
 	text := newColumns(n, 22)
 	starts, durations := make([]int64, n), make([]int64, n)
@@ -76,19 +87,20 @@ func StoreSpans(ctx context.Context, db DB, rows []mapping.SpanRow, with ...func
 		inputTokens[i], outputTokens[i] = int64(r.InputTokens), int64(r.OutputTokens)
 		costs[i] = r.CostUSD
 	}
-	return store(ctx, db, "spans", with, insertSpans,
+	return []any{
 		text[0], text[1], text[2], text[3], text[4], text[5],
 		starts, durations, text[6], text[7], text[8],
 		text[9], text[10], text[11], inputTokens, outputTokens,
 		costs, text[12], text[13], text[14],
-		text[15], text[16], text[17], text[18], text[19], text[20], text[21])
+		text[15], text[16], text[17], text[18], text[19], text[20], text[21]}
 }
 
 // StoreLogs is StoreSpans for log records.
 func StoreLogs(ctx context.Context, db DB, rows []mapping.LogRow, with ...func(*pgx.Batch)) error {
-	if len(rows) == 0 {
-		return store(ctx, db, "logs", with, "")
-	}
+	return store(ctx, db, "logs", with, insertLogs, rows, logArgs)
+}
+
+func logArgs(rows []mapping.LogRow) []any {
 	n := len(rows)
 	text := newColumns(n, 13)
 	times := make([]int64, n)
@@ -101,17 +113,18 @@ func StoreLogs(ctx context.Context, db DB, rows []mapping.LogRow, with ...func(*
 		times[i] = r.Timestamp.UnixNano()
 		severities[i] = int16(r.SeverityNumber)
 	}
-	return store(ctx, db, "logs", with, insertLogs,
+	return []any{
 		text[0], times, text[1], text[2], severities, text[3],
-		text[4], text[5], text[6], text[7], text[8], text[9], text[10], text[11], text[12])
+		text[4], text[5], text[6], text[7], text[8], text[9], text[10], text[11], text[12]}
 }
 
 // StoreMetrics is StoreSpans for metric points, which it folds into the 1m rollup
 // and the series table.
 func StoreMetrics(ctx context.Context, db DB, rows []mapping.MetricRow, with ...func(*pgx.Batch)) error {
-	if len(rows) == 0 {
-		return store(ctx, db, "metric points", with, "")
-	}
+	return store(ctx, db, "metric points", with, insertMetrics, rows, metricArgs)
+}
+
+func metricArgs(rows []mapping.MetricRow) []any {
 	n := len(rows)
 	text := newColumns(n, 9)
 	hashes, times := make([]int64, n), make([]int64, n)
@@ -127,9 +140,9 @@ func StoreMetrics(ctx context.Context, db DB, rows []mapping.MetricRow, with ...
 		times[i] = r.Timestamp.UnixNano()
 		values[i], hSums[i], hCounts[i] = r.Value, r.HSum, float64(r.HCount)
 	}
-	return store(ctx, db, "metric points", with, insertMetrics,
+	return []any{
 		text[0], text[1], text[2], text[3], text[4], hashes,
-		times, values, text[5], text[6], hSums, hCounts, text[7], text[8])
+		times, values, text[5], text[6], hSums, hCounts, text[7], text[8]}
 }
 
 // ActiveSeries reads the series of one workspace that count against its cap.
@@ -149,29 +162,59 @@ func ActiveSeries(ctx context.Context, db DB, workspaceID string) ([]uint64, err
 	return out, nil
 }
 
-// store sends the rows' statement, if there is one, and what with queues as one
+// store sends the rows' statement, if there are any, and what with queues as one
 // batch. Postgres runs a batch as one transaction, and PgBouncer keeps it on one
-// server connection, because it ends in a single Sync.
+// server connection, because it ends in a single Sync. Rows with more text than
+// maxText are several statements in a transaction of their own, one after the other.
 //
 // It is sent once more if the first try never left this process: that is what a
 // pooled connection which died during a pause looks like. One that was sent is not
-// repeated, because it may have been stored.
-func store(ctx context.Context, db DB, what string, with []func(*pgx.Batch), sql string, args ...any) error {
+// repeated, because it may have been stored, and neither is one in a transaction that
+// was open before, which died with its connection.
+func store[T any, P interface {
+	*T
+	Size() int
+}](ctx context.Context, db DB, what string, with []func(*pgx.Batch), sql string, rows []T, argsOf func([]T) []any) error {
+	next := func(rows []T) (b *pgx.Batch, rest []T) {
+		b = &pgx.Batch{}
+		if len(rows) > 0 {
+			n, size := 1, P(&rows[0]).Size()
+			for ; n < len(rows); n++ {
+				if size += P(&rows[n]).Size(); size > maxText {
+					break
+				}
+			}
+			b.Queue(sql, argsOf(rows[:n])...)
+			rest = rows[n:]
+		}
+		if len(rest) == 0 {
+			for _, queue := range with {
+				queue(b)
+			}
+		}
+		return b, rest
+	}
+	_, isOpen := db.(opened)
 	send := func() error {
-		b := &pgx.Batch{}
-		if sql != "" {
-			b.Queue(sql, args...)
-		}
-		for _, queue := range with {
-			queue(b)
-		}
+		b, rest := next(rows)
 		if b.Len() == 0 {
 			return nil
 		}
-		return db.SendBatch(ctx, b).Close()
+		all := func(db DB) error {
+			for {
+				if err := db.SendBatch(ctx, b).Close(); err != nil || len(rest) == 0 {
+					return err
+				}
+				b, rest = next(rest)
+			}
+		}
+		if isOpen || len(rest) == 0 {
+			return all(db)
+		}
+		return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return all(tx) })
 	}
 	err := send()
-	if err != nil && pgconn.SafeToRetry(err) && ctx.Err() == nil {
+	if err != nil && !isOpen && pgconn.SafeToRetry(err) && ctx.Err() == nil {
 		err = send()
 	}
 	if err != nil {

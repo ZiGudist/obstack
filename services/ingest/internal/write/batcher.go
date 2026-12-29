@@ -27,6 +27,7 @@ type batcher[T any] struct {
 	maxRows     int
 	interval    time.Duration
 	workspaceOf func(T) string
+	sizeOf      func(*T) int
 	insert      func(context.Context, []T) error
 
 	stopped chan struct{}
@@ -41,7 +42,10 @@ type batcher[T any] struct {
 	shutdownCtx context.Context
 }
 
-func newBatcher[T any](table string, maxRows int, interval time.Duration, workspaceOf func(T) string, insert func(context.Context, []T) error) *batcher[T] {
+func newBatcher[T any, P interface {
+	*T
+	Size() int
+}](table string, maxRows int, interval time.Duration, workspaceOf func(T) string, insert func(context.Context, []T) error) *batcher[T] {
 	b := &batcher[T]{
 		table: table,
 		// Room for several full batches so a flush in progress does not stall
@@ -50,6 +54,7 @@ func newBatcher[T any](table string, maxRows int, interval time.Duration, worksp
 		maxRows:     maxRows,
 		interval:    interval,
 		workspaceOf: workspaceOf,
+		sizeOf:      func(row *T) int { return P(row).Size() },
 		insert:      insert,
 		stopped:     make(chan struct{}),
 		shutdown:    make(chan struct{}),
@@ -61,6 +66,10 @@ func newBatcher[T any](table string, maxRows int, interval time.Duration, worksp
 // queueBatches is how many full batches may sit in the channel behind the one
 // being written.
 const queueBatches = 4
+
+// maxBatchText is how much text a batch has at the most, and one row. In the channel the
+// rows of an export share what their resource says. In an INSERT each has a copy.
+const maxBatchText = 64 << 20
 
 // enqueue hands rows to the writer. It never blocks and never fails: a full
 // queue means ClickHouse is not keeping up, and the rows are shed and counted
@@ -86,6 +95,7 @@ func (b *batcher[T]) run() {
 	defer ticker.Stop()
 
 	buf := make([]T, 0, b.maxRows)
+	size := 0
 	for {
 		select {
 		case row, ok := <-b.rows:
@@ -98,16 +108,17 @@ func (b *batcher[T]) run() {
 				return
 			}
 			buf = append(buf, row)
-			if len(buf) >= b.maxRows {
+			size += b.sizeOf(&buf[len(buf)-1])
+			if len(buf) >= b.maxRows || size >= maxBatchText {
 				b.send(buf)
-				buf = buf[:0]
+				buf, size = buf[:0], 0
 				// A batch just went out; the next one gets a full interval.
 				ticker.Reset(b.interval)
 			}
 		case <-ticker.C:
 			if len(buf) > 0 {
 				b.send(buf)
-				buf = buf[:0]
+				buf, size = buf[:0], 0
 			}
 		}
 	}

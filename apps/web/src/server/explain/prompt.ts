@@ -69,8 +69,12 @@ const ms = (value: number): string => `${Math.round(value * 1000) / 1000}ms`;
 /** When something happened, from the start of the trace. A log can be from before it. */
 const at = (value: number): string => (value < 0 ? ms(value) : `+${ms(value)}`);
 
-/** The words of a span or a log are a sender's. On one line, they cannot pass for another span or log. */
-const oneLine = (text: string): string => text.replace(/\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g, " ");
+/**
+ * The words of a span or a log are a sender's. On one line, they cannot pass for another
+ * span or log. The space is found first and looked at then: an expression with the line
+ * break inside of it reads a long run of spaces again from each of its places.
+ */
+const oneLine = (text: string): string => text.replace(/[\s\u0085]+/g, (space) => (/[\r\n\v\f\u0085\u2028\u2029]/.test(space) ? " " : space));
 
 /** What the reader knows as this request: its method, unless the name says it, and its name. */
 const requestName = ({ method, rootName }: Trace): string =>

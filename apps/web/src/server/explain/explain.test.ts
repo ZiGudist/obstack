@@ -338,6 +338,17 @@ test("llm.prompt and llm.completion never reach the provider", () => {
   assert.ok(sent.includes(SPAN_ID) && sent.includes(LOG_ID));
 });
 
+test("a long run of spaces takes no longer than other text", () => {
+  const spaces = `a${" ".repeat(150_000)}b`;
+  const wide = structuredClone(trace);
+  wide.spans[1].attrs = { "db.statement": spaces };
+  wide.logs[0].body = spaces;
+  const start = performance.now();
+  const { user } = buildExplainPrompt(wide);
+  assert.ok(performance.now() - start < 2_000, `took ${Math.round(performance.now() - start)} ms`);
+  assert.ok(user.length < 130_000);
+});
+
 /* ---------------------------------------------------------------- */
 /* The structure: which span is under which, and what was left out  */
 /* ---------------------------------------------------------------- */

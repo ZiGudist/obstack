@@ -1,0 +1,23 @@
+{{- /* What `helm install` and `helm upgrade` print. The values compared here are the defaults of values.yaml, which are public. */ -}}
+{{- $bring := list }}
+{{- if and (not .Values.clickhouse.existingSecret) (or (eq .Values.clickhouse.ingestPassword "obstack_ingest_dev") (eq .Values.clickhouse.webPassword "obstack_web_dev")) }}
+{{- $bring = append $bring "clickhouse.existingSecret" }}
+{{- end }}
+{{- if and (not .Values.postgres.managed.enabled) (not .Values.postgres.existingSecret) (eq .Values.postgres.password "obstack_postgres_dev") }}
+{{- $bring = append $bring "postgres.existingSecret" }}
+{{- end }}
+obstack {{ .Chart.Version }} is in the namespace {{ .Release.Namespace }}.
+{{- if $bring }}
+
+WARNING: this release has database passwords that are printed in obstack's public
+repository. Every pod in the cluster can sign in with them, read everything and change it.
+That is fine for a trial on a cluster of your own and for nothing else. For a real install,
+set {{ join " and " $bring }} before the first install:
+https://obstack.dev/docs/self-hosting/helm-chart#a-real-install-in-order
+To change them later, see "Credentials and rotation" in the chart's README.
+{{- end }}
+{{- if or .Values.demo.enabled .Values.collector.nodePorts }}
+
+Ports 4317 and 4318 are open on every node and take traces and logs without a key
+({{ if .Values.demo.enabled }}demo.enabled{{ else }}collector.nodePorts{{ end }} is true). Keep them away from everybody else with a firewall.
+{{- end }}

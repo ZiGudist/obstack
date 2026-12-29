@@ -138,6 +138,17 @@ function renderChart(helmArgs: string[]): string {
   }
 }
 
+/** What `helm install` prints at its end. `helm template` leaves it out. */
+function installNotes(set: string): string {
+  const chartDir = process.env.OBSTACK_CHART_DIR || __dirname;
+  const out = execFileSync("helm", ["install", "obstack", chartDir, "--dry-run=client", "--set", `web.betterAuthSecret=render-check${set}`], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return out.split(/^NOTES:$/m)[1] ?? "";
+}
+
 /** The rendered fields the 0.7.0 checks walk — everything else is ignored. */
 interface RenderedEnv {
   name: string;
@@ -299,6 +310,13 @@ function chartRenderChecks(): void {
   const closed = JSON.stringify({ onTheNode: [], listensOn: ["127.0.0.1:4317", "127.0.0.1:4318"] });
   arm("0.14.0 with the demo off nobody sends to a node without a key", receivers(off) === closed, receivers(off));
   const asked = renderedDocs(renderChart(["--set", "demo.enabled=false,collector.nodePorts=true"]));
+  const warned = (set: string) => /printed in obstack's public\s+repository/.test(installNotes(set));
+  const chosen = ",clickhouse.ingestPassword=a,clickhouse.webPassword=b,postgres.password=c";
+  arm(
+    "0.14.0 an install warns while a database password is the public one",
+    warned("") && warned(chosen.replace(",postgres.password=c", "")) && warned(chosen.replace(",clickhouse.webPassword=b", "")) && !warned(chosen) && !warned(",clickhouse.existingSecret=x,postgres.existingSecret=x"),
+    "warned with each of the defaults, silent with passwords of one's own",
+  );
   arm("0.14.0 the demo and collector.nodePorts=true open the ports", receivers(base) === open && receivers(asked) === open, `${receivers(base)}, ${receivers(asked)}`);
 
   // 2. the collector's key

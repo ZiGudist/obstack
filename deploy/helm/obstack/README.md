@@ -109,6 +109,11 @@ What changes for an install that is running:
   let a firewall keep others away from these two ports.
 - With the demo on, everything is as before, and the node collector rolls once.
 
+**An install says when its database passwords are the public ones.** `values.yaml` has
+passwords for a trial, and every pod in the cluster can sign in with them. `helm install`
+and `helm upgrade` now end with a warning while a release uses them. "Credentials and
+rotation" below says how to bring your own, and how to change them later.
+
 ## Upgrading to 0.13.0
 
 **An AI model for some workspaces only.** `web.aiWorkspaces` is a list of workspace ids.

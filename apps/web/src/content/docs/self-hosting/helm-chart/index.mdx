@@ -49,6 +49,10 @@ helm install obstack deploy/helm/obstack --timeout 900s --wait \
   --set "web.betterAuthSecret=$(openssl rand -base64 32)"
 ```
 
+This command is for a trial on a cluster of your own. It leaves the three database
+passwords at the ones in `values.yaml`, which are public, so every pod in the cluster can
+sign in to the databases. For anything else, start at "A real install, in order" below.
+
 `900s` is the migrate Job's own deadline, which already contains a cold
 ClickHouse pull; a warm node is done in about 18 seconds.
 
@@ -156,9 +160,9 @@ the chart's fixed key names, and name them:
 
 ```bash
 kubectl create secret generic obstack-stores \
-  --from-literal=clickhouse-ingest-password="$(openssl rand -base64 24)" \
-  --from-literal=clickhouse-web-password="$(openssl rand -base64 24)" \
-  --from-literal=postgres-password="$(openssl rand -base64 24)"
+  --from-literal=clickhouse-ingest-password="$(openssl rand -hex 24)" \
+  --from-literal=clickhouse-web-password="$(openssl rand -hex 24)" \
+  --from-literal=postgres-password="$(openssl rand -hex 24)"
 kubectl create secret generic obstack-web \
   --from-literal=better-auth-secret="$(openssl rand -base64 32)" \
   --from-literal=explain-api-key="<your Anthropic key, or omit the line>"
@@ -216,6 +220,11 @@ loaded as the Secret and renewed by you, works the same with zero new
 components. A cluster with no route to the internet brings the certificate
 instead — issued off the node by a DNS challenge and loaded as the Secret; the
 air-gapped section below.
+
+obstack limits sign-ins and sign-ups by the visitor's address, the last one in
+`X-Forwarded-For`. Your Ingress controller has to write it there, and it has to see it
+itself: a load balancer with `externalTrafficPolicy: Cluster` hides it, and then all
+visitors share one limit.
 
 ### 4. Install and sign up
 

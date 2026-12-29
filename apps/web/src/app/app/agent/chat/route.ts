@@ -5,12 +5,16 @@ import { answerTurn } from "@/server/agent/turn";
 import { agentResponse, oneAgentEvent } from "@/server/agent/wire";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
+import { readBody } from "@/server/read-body";
 import { isFromThisApp } from "@/server/same-origin";
 import { getSessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
 
 /** A turn stops itself after four minutes; this leaves it time to be stored. */
 export const maxDuration = 300;
+
+/** More than the longest question takes, however JSON writes it. */
+const MOST_BYTES = 100_000;
 
 /**
  * One question to the agent, answered as a stream. The order is Explain's: mock
@@ -27,7 +31,9 @@ export async function POST(request: Request): Promise<Response> {
   const session = await getSessionContext();
   if (!session) return new Response(null, { status: 401 });
 
-  const body = (await request.json().catch(() => null)) as { question?: unknown; threadId?: unknown } | null;
+  const sent = await readBody(request, MOST_BYTES);
+  if (!sent) return new Response(null, { status: 413 });
+  const body = (await new Response(new Uint8Array(sent)).json().catch(() => null)) as { question?: unknown; threadId?: unknown } | null;
   const question = typeof body?.question === "string" ? body.question.trim() : "";
   if (!question || question.length > MAX_QUESTION) return new Response(null, { status: 400 });
 

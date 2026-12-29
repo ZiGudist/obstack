@@ -127,6 +127,7 @@ func TestASlowWorkspaceDoesNotTakeTheTimeOfTheOthers(t *testing.T) {
 			var evaluated []string
 			more, err := inTurns(tk, tc.claimed, tc.most, func(r claimedRule) (bool, error) {
 				evaluated = append(evaluated, r.workspaceID)
+				time.Sleep(50 * time.Microsecond) // or the clock may not have moved, and all are level
 				return true, nil
 			})
 			if err != nil || more != tc.more || !slices.Equal(evaluated, tc.evaluated) {

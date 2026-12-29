@@ -441,7 +441,9 @@ the chart renders its own Secret from the values; setting
 Secret already in the cluster instead.
 
 A password that you write into a values file goes in quotes: without them, Helm reads
-one of digits only as a number and can store `20261229` as `2.0261229e+07`.
+one of digits only as a number and can store `20261229` as `2.0261229e+07`. The one for
+Postgres also becomes part of an address, so take only letters, digits, `-` and `_` for it:
+with a `/`, `?` or `#` in it, the web pod cannot connect.
 
 **Those values are a NAME, never a value.** The credential itself never has to
 pass through `values.yaml`, `--set`, or the release manifest. Key names are

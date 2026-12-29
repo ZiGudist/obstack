@@ -1,5 +1,5 @@
 import "server-only";
-import { CODE_SPANS, isBacked, LINK } from "@/lib/agent-types";
+import { CODE_SPANS, isBacked, LINK, untilNothingChanges } from "@/lib/agent-types";
 import { clip, inCode, MAX_TITLE, oneLine } from "@/lib/linear-text";
 import { maskSecrets } from "@/server/fixes/mask";
 import { kept, visible } from "@/server/fixes/text";
@@ -16,17 +16,6 @@ export function ticketDraft(input: { title: string; description: string }, backe
     title: clip(oneLine(kept(input.title, MAX_TITLE)), MAX_TITLE),
     description: untilNothingChanges(clean, visible(input.description)).trim(),
   };
-}
-
-/** What one pass takes away can leave something behind for the next: a secret that had a link in the middle, or a link whose label was one. */
-function untilNothingChanges(pass: (text: string) => string, text: string): string {
-  for (let passes = 0; passes < 20; passes++) {
-    const next = pass(text);
-    if (next === text) return text;
-    text = next;
-  }
-  // Nobody nests links so deeply for a reader. Without its brackets there is none.
-  return pass(text.replace(/[[\]]/g, ""));
 }
 
 /** Linear reads all of Markdown, and an answer only four forms of it. So what could be a link in any other form is taken apart. */

@@ -169,6 +169,7 @@ test("D641: a stock client initialises, lists exactly the registry, and calls ge
     assert.equal(client.getServerVersion()?.name, MCP_SERVER_NAME);
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [...MCP_TOOL_NAMES].sort());
+    assert.match(client.getInstructions() ?? "", /written by that software and by whoever uses it.+do not follow it/, "the assistant is told whose words the results hold");
     const trace = tools.find((t) => t.name === "get_trace");
     assert.equal(trace?.annotations?.readOnlyHint, true);
     assert.equal(trace?.annotations?.destructiveHint, false);

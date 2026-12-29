@@ -142,6 +142,9 @@ await generateText({
 });
 ```
 
+With either setting, versions 5 and 6 still send the `headers` that you pass to a call. Give a
+key to the provider as its `apiKey`, and not to a call in a header.
+
 This is for apps **without** the TypeScript SDK, which covers the AI SDK itself. The guide
 says [when to take which](/docs/frameworks/vercel-ai-sdk#this-or-obstacks-sdk).
 

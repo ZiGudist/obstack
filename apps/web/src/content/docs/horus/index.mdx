@@ -110,8 +110,8 @@ in it, and where obstack is sure of one it names the file and keeps none of the 
 
 Then a person reads the change, its cause, the tests that ran, and what Horus is not
 certain of. Every added line is shown in full. Where one could be private, such as a password in
-a test, the page names the file. It also names each file that decides what else runs when
-somebody installs, builds or commits, such as `package.json`, and each that gives instructions
+a test, the page names the file. It also names the usual files that decide what else runs when
+somebody installs, builds or commits, such as `package.json`, and those that give instructions
 to coding agents, such as `AGENTS.md`. **Open pull request** makes a branch that starts with `obstack/` and a draft
 pull request on it. Opening it can start your own tests and preview copies of your app,
 and those run the new code, so read it first.
@@ -161,7 +161,8 @@ for an app, so connecting it a second time can end the first connection.
 Every request can be a message in Slack. An owner connects Slack on the **Horus** page and
 chooses the channel on Slack's own page. An admin of your Slack workspace may have to approve
 it. Slack says there that it has not reviewed the app: it is not in Slack's Marketplace.
-Requests that open after that are posted, and those from before are not.
+Requests that open after that are posted, and those from before are not. If you connect again
+with another channel, what becomes of the older requests still goes to their threads in the old one.
 
 A message says what the request is called, how often and since when the problem was seen, and in
 which service and environment. What becomes of the request follows in its thread, with the

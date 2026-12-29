@@ -193,9 +193,11 @@ alert rule tells anyone.
 
 **There are no evals, no security redaction, no pipelines, no audit log
 and no SOC 2** — the same applies: what you see on those surfaces is sample data. What you
-send is stored as it comes. obstack looks for passwords and keys in two places only, and
-takes out what it finds: in the evidence of a request from [Horus](/docs/horus), and in a
-ticket that the agent suggests. Horus also keeps a record of every step of a request.
+send is stored as it comes. obstack looks for passwords and keys only in what it sends on, and
+takes out what it finds: in the evidence of a request from [Horus](/docs/horus), in a ticket
+that the agent suggests or that you start from an error, and in a trace or an incident that
+goes to the AI provider. What the agent finds in a search or a list goes there as it is. Horus
+also keeps a record of every step of a request.
 
 **[The agent](/docs/agent) changes nothing by itself.** It reads, and it suggests
 an incident, an alert rule or a ticket in Linear that a person creates or dismisses. It does not

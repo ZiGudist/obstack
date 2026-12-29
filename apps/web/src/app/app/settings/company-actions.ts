@@ -10,7 +10,7 @@ import { dataMode } from "@/server/data";
 import { isOwner } from "@/server/fixes/access";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { checkRateLimit } from "@/server/rate-limit";
-import { getSessionContext, type SessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace, type SessionContext } from "@/server/session";
 import {
   hasCompanySignIn,
   letPasswordsIn,
@@ -36,14 +36,18 @@ export interface SetupResult {
 
 const refused = (problem: SetupProblem): SetupResult => ({ error: SETUP_PROBLEMS[problem] });
 
+/** The workspace that the page was drawn for (`sameWorkspace`). */
+type DrawnFor = string | null;
+
 /** The one gate in front of all of them: signed in, an owner, the feature, and not too often. */
-async function change(what: string, work: (session: SessionContext) => Promise<SetupProblem | { url: string } | void>): Promise<SetupResult> {
+async function change(what: string, drawnFor: unknown, work: (session: SessionContext) => Promise<SetupProblem | { url: string } | void>): Promise<SetupResult> {
   if (dataMode === "mock" || !ssoOn() || !appOrigin()) {
     console.error(`[sso] ${what} was posted, and this server has no company sign-in`);
     return refused("failed");
   }
   const session = await getSessionContext();
   if (!session) redirect("/login");
+  if (!sameWorkspace(drawnFor, session)) return refused("workspace-changed");
   let result: SetupProblem | { url: string } | void;
   try {
     if (!(await isOwner(session, queryRows))) return refused("not-owner");
@@ -63,7 +67,7 @@ async function change(what: string, work: (session: SessionContext) => Promise<S
 }
 
 export async function saveCompany(form: FormData): Promise<SetupResult> {
-  return change("saving", ({ orgId, userId }) =>
+  return change("saving", form.get("workspaceId"), ({ orgId, userId }) =>
     saveCompanySignIn(orgId, userId, {
       domain: form.get("domain"),
       issuer: form.get("issuer"),
@@ -73,8 +77,8 @@ export async function saveCompany(form: FormData): Promise<SetupResult> {
   );
 }
 
-export async function checkCompanyDomain(): Promise<SetupResult> {
-  return change("a look at the domain", async ({ orgId }) => {
+export async function checkCompanyDomain(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("a look at the domain", drawnFor, async ({ orgId }) => {
     const company = await readCompanySignIn(orgId, queryRows);
     if (!company) return "failed";
     const state = await proveDomain(company, queryRows);
@@ -84,32 +88,32 @@ export async function checkCompanyDomain(): Promise<SetupResult> {
 }
 
 /** Goes to the provider and back. While the sign-in is off, the way back signs nobody in. */
-export async function testCompany(): Promise<SetupResult> {
-  return change("a test", async ({ orgId }) => {
+export async function testCompany(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("a test", drawnFor, async ({ orgId }) => {
     const company = await readCompanySignIn(orgId, queryRows);
     if (!company?.proved || company.enabledAt) return "not-ready";
     return { url: await startCompanySignIn(getAuth(), { orgId }, "/app", await headers()) };
   });
 }
 
-export async function turnCompanyOn(): Promise<SetupResult> {
-  return change("turning on", async ({ orgId }) => ((await turnOn(orgId, queryRows)) ? undefined : "not-ready"));
+export async function turnCompanyOn(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("turning on", drawnFor, async ({ orgId }) => ((await turnOn(orgId, queryRows)) ? undefined : "not-ready"));
 }
 
-export async function turnCompanyOff(): Promise<SetupResult> {
-  return change("turning off", ({ orgId, userId }) => withTransaction((query) => turnOff(orgId, userId, query)));
+export async function turnCompanyOff(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("turning off", drawnFor, ({ orgId, userId }) => withTransaction((query) => turnOff(orgId, userId, query)));
 }
 
-export async function requireCompany(): Promise<SetupResult> {
-  return change("requiring", async ({ orgId }) =>
+export async function requireCompany(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("requiring", drawnFor, async ({ orgId }) =>
     (await withTransaction((query) => requireCompanySignIn(orgId, query))) ? undefined : "not-ready",
   );
 }
 
-export async function allowPasswords(): Promise<SetupResult> {
-  return change("allowing passwords", ({ orgId }) => letPasswordsIn(orgId, queryRows));
+export async function allowPasswords(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("allowing passwords", drawnFor, ({ orgId }) => letPasswordsIn(orgId, queryRows));
 }
 
-export async function removeCompany(): Promise<SetupResult> {
-  return change("removing", ({ orgId, userId }) => withTransaction((query) => removeCompanySignIn(orgId, userId, query)));
+export async function removeCompany(drawnFor?: DrawnFor): Promise<SetupResult> {
+  return change("removing", drawnFor, ({ orgId, userId }) => withTransaction((query) => removeCompanySignIn(orgId, userId, query)));
 }

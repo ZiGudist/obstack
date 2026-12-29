@@ -5,6 +5,7 @@ import type {
   AlertRuleRow,
   NotificationChannelRow,
 } from "@/lib/alert-types";
+import { WORKSPACE_CHANGED } from "@/lib/workspace-changed";
 import { dataMode } from "@/server/data";
 import * as store from "@/server/alerts";
 import { withTransaction, type TxQuery } from "@/server/postgres";
@@ -102,7 +103,7 @@ export async function createNotificationChannel(
 ): Promise<NotificationChannelActionResult> {
   const session = dataMode === "live" ? await getSessionContext() : null;
   if (session && !sameWorkspace(drawnFor, session)) {
-    return { refused: "You opened another workspace in another tab, so nothing was saved. Reload this page." };
+    return { refused: WORKSPACE_CHANGED };
   }
   return mutateChannel((workspaceId, query) => store.createNotificationChannel(workspaceId, input, query));
 }

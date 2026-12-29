@@ -1,3 +1,5 @@
+import { WORKSPACE_CHANGED } from "./workspace-changed";
+
 /**
  * What Settings shows about a company's sign-in, and every sentence about it. Nothing that a
  * provider wrote is ever shown: a code from this file is, and its sentence.
@@ -25,6 +27,7 @@ export type CompanySignInState =
   | { kind: "ready"; callbackUrl: string; company: CompanySignInView | null };
 
 export const SETUP_PROBLEMS = {
+  "workspace-changed": WORKSPACE_CHANGED,
   "not-owner": "Only an owner can change how the company signs in.",
   "not-included": "Company sign-in isn't part of this organization's plan.",
   "rate-limited": "Too many tries. Wait ten minutes and try again.",

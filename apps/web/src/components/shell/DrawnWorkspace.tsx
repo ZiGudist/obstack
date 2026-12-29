@@ -14,13 +14,14 @@ export const DrawnFor = () => <input type="hidden" name="workspaceId" value={use
 /**
  * The open workspace is one choice for a person, not for a tab (`server/session.ts`). A tab from before a
  * switch keeps the old name on the screen, and what is saved in it would go to the new one. So it covers
- * itself as soon as it knows, and what was typed is still there after a switch back.
+ * itself as soon as it knows, and what was typed is still there after a switch back. That is so for
+ * somebody with one workspace as well: an invitation can be accepted in another tab.
  */
 export function DrawnWorkspace({ id, choices, children }: { id: string | null; choices: Choice[]; children: ReactNode }) {
   return (
     <Drawn.Provider value={id}>
       {children}
-      {id && choices.length > 1 && <Cover key={id} id={id} choices={choices} />}
+      {id && <Cover key={id} id={id} choices={choices} />}
     </Drawn.Provider>
   );
 }

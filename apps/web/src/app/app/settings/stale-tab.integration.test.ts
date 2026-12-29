@@ -12,6 +12,8 @@ process.env.OBSTACK_DATA_MODE = "live";
 process.env.CLICKHOUSE_URL ??= "http://127.0.0.1:1";
 process.env.OBSTACK_BILLING_MODE = "polar-sandbox";
 process.env.OBSTACK_FIXES_SCRIPTED = "1";
+process.env.OBSTACK_SSO = "on";
+process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
 
 const RUN = `stale_${process.pid}`;
 const [OLD, NEW] = [`ws_${RUN}_old`, `ws_${RUN}_new`];
@@ -29,6 +31,7 @@ const requireHere = createRequire(__filename);
 const { queryRows, getPool } = requireHere("@/server/postgres") as typeof import("@/server/postgres");
 const settings = requireHere("./actions") as typeof import("./actions");
 const billing = requireHere("./billing-actions") as typeof import("./billing-actions");
+const company = requireHere("./company-actions") as typeof import("./company-actions");
 const quickstart = requireHere("../onboarding/actions") as typeof import("../onboarding/actions");
 const alerts = requireHere("@/components/alerts/actions") as typeof import("@/components/alerts/actions");
 const open = requireHere("../workspace/route") as typeof import("../workspace/route");
@@ -55,7 +58,7 @@ after(async () => {
   await getPool().end();
 });
 
-test("a page from before a switch makes no key, price, payment or channel in the other workspace", { skip }, async () => {
+test("a page from before a switch changes nothing in the other workspace", { skip }, async () => {
   const says = "/app/settings?error=workspace-changed";
   assert.equal(await sentTo(settings.issueKey(form({ name: "production", workspaceId: OLD }))), says);
   assert.equal(await sentTo(billing.startCheckout(form({ planId: "team", workspaceId: OLD }))), says);
@@ -65,6 +68,14 @@ test("a page from before a switch makes no key, price, payment or channel in the
   const channel = { name: "ops", kind: "webhook" as const, target: "https://hooks.example.com/ops" };
   assert.match(JSON.stringify(await alerts.createNotificationChannel(channel, OLD)), /another workspace/);
   assert.deepEqual([await rowsOf("api_keys"), await rowsOf("pricing_overrides"), await rowsOf("notification_channels")], [0, 0, 0]);
+  // Nobody is invited into the other company, or taken out of it, and its sign-in stays as it is.
+  assert.equal(await sentTo(settings.inviteTeammate(form({ email: "new@example.com", workspaceId: OLD }))), says);
+  assert.match((await settings.removeTeammate(`user_${RUN}_other`, OLD)).error ?? "", /another workspace/);
+  assert.match((await company.saveCompany(form({ domain: "example.com", workspaceId: OLD }))).error ?? "", /another workspace/);
+  const { checkCompanyDomain, testCompany, turnCompanyOn, turnCompanyOff, requireCompany, allowPasswords, removeCompany } = company;
+  for (const change of [checkCompanyDomain, testCompany, turnCompanyOn, turnCompanyOff, requireCompany, allowPasswords, removeCompany]) {
+    assert.match((await change(OLD)).error ?? "", /another workspace/, change.name);
+  }
 
   // The page of the open workspace goes on as before, and so does one that names none.
   assert.match((await settings.issueKey(form({ name: "production", workspaceId: NEW }))).token, /^ok_live_/);

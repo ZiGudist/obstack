@@ -327,10 +327,11 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
 function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, run] = useTransition();
+  const drawnFor = useDrawnWorkspace();
   const remove = () =>
     run(async () => {
       try {
-        setError((await removeTeammate(member.userId)).error);
+        setError((await removeTeammate(member.userId, drawnFor)).error);
       } catch (failure) {
         console.error("[settings] remove member", failure);
         setError(INGEST_UNREACHABLE);
@@ -420,6 +421,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
         )}
         {owner && (
         <form action={inviteTeammate} className="flex flex-wrap gap-2">
+          <DrawnFor />
           <input
             name="email"
             type="email"

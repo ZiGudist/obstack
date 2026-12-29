@@ -331,6 +331,42 @@ func TestTheLargestNumbersOfAWorkspaceDoNotStopTheFill(t *testing.T) {
 	}
 }
 
+// Series with very many buckets take longer together than a statement may. They are filled in
+// smaller batches, and the workspace that comes after them gets its history too.
+func TestHeavySeriesDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	from := dbNow(ctx, t, db).Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	var rows []mapping.MetricRow
+	for series := range 101 {
+		for m := range 5 {
+			rows = append(rows, mapping.MetricRow{
+				WorkspaceID: map[bool]string{true: "ws_a_heavy", false: "ws_b_usual"}[series < 100], Name: "size", Service: "svc", SeriesHash: uint64(series + 1),
+				Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, HSum: 1, HCount: 1, Bounds: []float64{1}, BucketCounts: []uint64{1, 0},
+			})
+		}
+	}
+	if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+		t.Fatalf("store points: %v", err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE telemetry.metric_points_1m SET hist_counts = array_fill(1::float8, ARRAY[40000]) WHERE workspace_id = 'ws_a_heavy'"); err != nil {
+		t.Fatalf("widen the histograms: %v", err)
+	}
+	f := New(db)
+	f.statementTime = 400 * time.Millisecond
+	fill(ctx, t, f)
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		var heavy, usual int
+		if err := db.QueryRow(ctx, fmt.Sprintf(`
+			SELECT count(*) FILTER (WHERE workspace_id = 'ws_a_heavy' AND hist_counts[40000] = 5), count(*) FILTER (WHERE workspace_id = 'ws_b_usual')
+			  FROM telemetry.%s`, table)).Scan(&heavy, &usual); err != nil {
+			t.Fatal(err)
+		}
+		if heavy != 100 || usual != 1 {
+			t.Errorf("%s has %d heavy series and %d usual ones, want 100 and 1", table, heavy, usual)
+		}
+	}
+}
+
 // Whatever a pass leaves behind when it is cut short, what is before filled_until is whole.
 func TestFillGoesOnWhereItWasCutShort(t *testing.T) {
 	ctx, db := open(t)

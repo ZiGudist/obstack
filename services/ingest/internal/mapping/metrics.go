@@ -139,6 +139,11 @@ const (
 // maxPointAttrs is the D363 §2 attribute-count guard.
 const maxPointAttrs = 64
 
+// maxBuckets is how many a histogram may have. They are added up over time for all
+// workspaces together, and a point of a few bytes can have millions. Senders have 15 by
+// default, and an exponential histogram is stored with 467.
+const maxBuckets = 1_000
+
 // MetricRow is one row of obstack.metric_points. Field order is the writer's
 // business; this struct is addressed by name.
 type MetricRow struct {
@@ -371,6 +376,10 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
 	for _, dp := range dps.All() {
+		if max(dp.BucketCounts().Len(), dp.ExplicitBounds().Len()) > maxBuckets {
+			rejected.Buckets.add(metric.Name(), 1)
+			continue
+		}
 		if row, ok := histogramRow(workspaceID, res, metric, MetricTypeHistogram, dp, cumulative, cache, rejected); ok {
 			row.Bounds = dp.ExplicitBounds().AsRaw()
 			row.BucketCounts = dp.BucketCounts().AsRaw()

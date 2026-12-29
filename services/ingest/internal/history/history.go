@@ -29,9 +29,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -55,6 +57,9 @@ const (
 
 	// writersTime is how long a pass waits for the transactions that write.
 	writersTime = 20 * time.Second
+
+	// statementTime is how long one statement of a pass may take.
+	statementTime = 60 * time.Second
 
 	// FiveMinuteDays is how long the rows by 5 minutes are kept. The charts of 6 hours
 	// read them.
@@ -83,14 +88,15 @@ var errBusy = errors.New("the metric history is being filled by another pass")
 type Filler struct {
 	pool *pgxpool.Pool
 	// The constants of the same names. The tests have others.
-	passTime    time.Duration
-	batchSeries int64
+	passTime      time.Duration
+	statementTime time.Duration
+	batchSeries   int64
 	// ahead shifts the clock, for the tests.
 	ahead time.Duration
 }
 
 func New(pool *pgxpool.Pool) *Filler {
-	return &Filler{pool: pool, passTime: passTime, batchSeries: batchSeries}
+	return &Filler{pool: pool, passTime: passTime, statementTime: statementTime, batchSeries: batchSeries}
 }
 
 // Run makes a pass a minute until ctx ends.
@@ -122,7 +128,7 @@ func (f *Filler) Fill(ctx context.Context) error {
 
 func (f *Filler) fill(ctx context.Context) error {
 	deadline := time.Now().Add(f.passTime)
-	p := &pass{Filler: f, days: map[metricDay]bool{}, filled: map[int64]int64{}}
+	p := &pass{Filler: f, days: map[metricDay]bool{}, filled: map[int64]int64{}, part: 1}
 	if err := p.begin(ctx); err != nil {
 		return err
 	}
@@ -153,7 +159,7 @@ func (f *Filler) fill(ctx context.Context) error {
 // FillLate fills again what got a point late, all of it. The retention job calls it before
 // it drops the minutes of a day.
 func (f *Filler) FillLate(ctx context.Context) error {
-	p := &pass{Filler: f, waits: true, days: map[metricDay]bool{}, filled: map[int64]int64{}}
+	p := &pass{Filler: f, waits: true, days: map[metricDay]bool{}, filled: map[int64]int64{}, part: 1}
 	if err := p.begin(ctx); err != nil {
 		return err
 	}
@@ -189,6 +195,8 @@ type pass struct {
 	days map[metricDay]bool
 	// filled is filled_until by step, as this pass last saw it.
 	filled map[int64]int64
+	// part divides the batches of the rest of the pass, after one took too long.
+	part int64
 }
 
 func (p *pass) begin(ctx context.Context) error {
@@ -235,7 +243,7 @@ func (p *pass) makeDaysAhead(ctx context.Context) (missed error) {
 // reads or stores something of no day would wait behind it.
 func (p *pass) makeDay(ctx context.Context, d metricDay) error {
 	made := false
-	err := inTx(ctx, p.pool, "2s", func(tx pgx.Tx) error {
+	err := p.inTx(ctx, "2s", func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT telemetry.make_metric_day($1, $2)", d.table, d.start).Scan(&made)
 	})
 	if err != nil {
@@ -272,6 +280,14 @@ func (p *pass) each(ctx context.Context, work func(context.Context) (bool, error
 	if errors.As(err, &missing) {
 		return true, p.makeDay(ctx, missing.metricDay)
 	}
+	// One customer's series can weigh as much as everybody's together. The same batch would take
+	// too long in every pass, and nobody's history would be filled again.
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == "57014" && p.part < batchSeries { // query_canceled
+		p.part *= 8
+		slog.Warn("a batch of the metric history took too long; smaller ones follow", "error", err, "part", p.part)
+		return true, nil
+	}
 	return more, err
 }
 
@@ -294,7 +310,7 @@ func (s state) line() int64 {
 // locked runs do as the one that fills. The states are read after the lock, in a statement
 // of their own: READ COMMITTED shows each statement what was committed when it began.
 func (p *pass) locked(ctx context.Context, do func(tx pgx.Tx, states map[int64]state) error) error {
-	return inTx(ctx, p.pool, "5s", func(tx pgx.Tx) error {
+	return p.inTx(ctx, "5s", func(tx pgx.Tx) error {
 		lock := "SELECT FROM telemetry.metric_history_job ORDER BY step_minutes FOR UPDATE"
 		if !p.waits {
 			lock += " SKIP LOCKED"
@@ -369,7 +385,7 @@ func (p *pass) fillNext(ctx context.Context, step int64) (more bool, err error) 
 		}
 		more = true
 
-		limit := min(max(batchMinutes*minute/(*s.fillingUntil-s.filledUntil), 1), p.batchSeries)
+		limit := max(min(batchMinutes*minute/(*s.fillingUntil-s.filledUntil), p.batchSeries)/p.part, 1)
 		var series int64
 		if err := tx.QueryRow(ctx, fillSeries(step), s.workspaceID, s.seriesHash, s.filledUntil, *s.fillingUntil, limit).
 			Scan(&series, &s.workspaceID, &s.seriesHash); err != nil {
@@ -415,13 +431,14 @@ func oldestMinute(ctx context.Context, tx pgx.Tx, before int64) (oldest int64, e
 // Then the minute that came late is added to the row that exists, and deleted.
 func (p *pass) fillLate(ctx context.Context) (more bool, err error) {
 	err = p.locked(ctx, func(tx pgx.Tx, states map[int64]state) error {
+		notes := max(batchNotes/int(p.part), 1)
 		var kept int64
 		if err := tx.QueryRow(ctx, "SELECT since FROM telemetry.metric_minutes_kept").Scan(&kept); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
 			DELETE FROM telemetry.metric_late WHERE ctid = ANY (ARRAY(SELECT ctid FROM telemetry.metric_late LIMIT $1))
-			RETURNING workspace_id, series_hash, bucket`, batchNotes)
+			RETURNING workspace_id, series_hash, bucket`, notes)
 		if err != nil {
 			return err
 		}
@@ -451,7 +468,7 @@ func (p *pass) fillLate(ctx context.Context) (more bool, err error) {
 				return noDay{d}
 			}
 		}
-		more = taken == batchNotes
+		more = taken == notes
 		if _, err := tx.Exec(ctx, fillQuarters(15), workspaces, series, quarters, kept, states[15].line()); err != nil {
 			return err
 		}
@@ -498,18 +515,19 @@ func waitForWriters(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
-// inTx runs do in a transaction that waits for a lock no longer than lockTimeout, and that
+// inTx runs do in a transaction that waits for a lock no longer than lockTimeout and for one
+// statement no longer than f.statementTime, and that
 // frees its own if this process is stopped meanwhile. The plans are made for the values,
 // so that they leave out the other days, and without compiling, which took four times as
 // long as the read.
-func inTx(ctx context.Context, pool *pgxpool.Pool, lockTimeout string, do func(tx pgx.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 65*time.Second)
+func (f *Filler) inTx(ctx context.Context, lockTimeout string, do func(tx pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, statementTime+5*time.Second)
 	defer cancel()
-	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	return pgx.BeginTxFunc(ctx, f.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', '60s', true),
+			SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true),
 			       set_config('idle_in_transaction_session_timeout', '10s', true),
-			       set_config('plan_cache_mode', 'force_custom_plan', true), set_config('jit', 'off', true)`, lockTimeout); err != nil {
+			       set_config('plan_cache_mode', 'force_custom_plan', true), set_config('jit', 'off', true)`, lockTimeout, strconv.FormatInt(f.statementTime.Milliseconds(), 10)); err != nil {
 			return err
 		}
 		return do(tx)

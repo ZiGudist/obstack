@@ -219,6 +219,31 @@ func TestOverAttrLimitPointIsDroppedAndCounted(t *testing.T) {
 	}
 }
 
+// The buckets are added up over time, for all workspaces together, so a point cannot have
+// as many as fit into a request.
+func TestAHistogramHasAThousandBucketsAtMost(t *testing.T) {
+	md := pmetric.NewMetrics()
+	metrics := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics()
+	for name, buckets := range map[string]int{"wide": 1_001, "usual": 1_000} {
+		metric := metrics.AppendEmpty()
+		metric.SetName(name)
+		hist := metric.SetEmptyHistogram()
+		hist.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		dp := hist.DataPoints().AppendEmpty()
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(time.Now()))
+		dp.BucketCounts().FromRaw(make([]uint64, buckets))
+		dp.ExplicitBounds().FromRaw(make([]float64, buckets-1))
+	}
+	rows, rejected := mapping.MetricRows(workspaceID, md, newTestCache(noCapPressure))
+	if len(rows) != 1 || rows[0].Name != "usual" {
+		t.Errorf("rows %+v, want the usual histogram only", rows)
+	}
+	const want = `Data points rejected. 1 (first metric: "wide"): each is a histogram with more than 1,000 buckets. Send fewer.`
+	if got := rejected.Message(); got != want {
+		t.Errorf("message %q, want %q", got, want)
+	}
+}
+
 // Two data points differing only in their own attributes are different
 // series (D363 §1) — same name, same service.
 func TestSeriesHashDistinguishesPointAttributes(t *testing.T) {

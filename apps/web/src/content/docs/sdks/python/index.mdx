@@ -192,9 +192,11 @@ the terminal as before, and `logging.basicConfig()` works before or after
 `init()`. Records are exported at the level your loggers let through, which is
 `WARNING` until you set another.
 
-If a filter of yours hides secrets in log lines, put it on the logger. obstack gets
-each record before your handlers do, so a filter or a formatter on a handler changes
-only what that handler writes.
+If you hide secrets in log lines, do it in a record factory
+([`logging.setLogRecordFactory()`](https://docs.python.org/3/library/logging.html#logging.setLogRecordFactory)):
+it sees every record before obstack and your handlers do. A filter on a logger sees only
+what that logger writes itself, so one on the root logger misses all others. And a filter
+or a formatter on a handler changes only what that handler writes, not what obstack gets.
 
 ## GenAI attributes
 

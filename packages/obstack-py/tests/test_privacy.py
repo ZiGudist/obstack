@@ -120,6 +120,26 @@ handle.shutdown()
     assert "/nothing?q=hello&key=REDACTED" in received.raw
 
 
+def test_what_a_record_factory_hides_is_hidden_from_every_logger() -> None:
+    """The way that the guide gives. A filter on the root logger does not see this line."""
+    received = _run(
+        APP
+        + """
+KEY = "-".join(["made", "up"])
+make = logging.getLogRecordFactory()
+def hiding(*args, **kwargs):
+    record = make(*args, **kwargs)
+    record.msg, record.args = record.getMessage().replace(KEY, "(hidden)"), None
+    return record
+logging.setLogRecordFactory(hiding)
+logging.getLogger("shop.payments").warning("paid with %s", KEY)
+handle.shutdown()
+"""
+    )
+    assert "paid with (hidden)" in received.logs
+    assert "made-up" not in received.raw
+
+
 def _run(source: str, *args: str) -> Received:
     env = {name: value for name, value in os.environ.items() if not name.startswith("OTEL_")}
     with receiver() as received:

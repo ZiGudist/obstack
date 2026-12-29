@@ -49,7 +49,7 @@ Then, with your own account, region and log group, and your key in the
 `OBSTACK_API_KEY` variable:
 
 ```sh
-# 1. a role that can only write the function's own logs
+# 1. a role that can only write logs, which is where the function's own go
 aws iam create-role --role-name obstack-cloudwatch-forwarder \
   --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
 aws iam attach-role-policy --role-name obstack-cloudwatch-forwarder \

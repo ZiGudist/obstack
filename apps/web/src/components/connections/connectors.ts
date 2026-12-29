@@ -318,7 +318,7 @@ export OTEL_RESOURCE_ATTRIBUTES="service.name=nginx,host.name=$(hostname)"`,
         snippet: String.raw`curl -fsSLO ${CONFIG}/nginx.yaml
 
 docker run -d --name obstack-nginx --restart unless-stopped \
-  --network host --user 0:0 \
+  --network host --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH \
   -v "$PWD/nginx.yaml:/etc/otelcol-contrib/config.yaml:ro" \
   -v /var/log/nginx:/var/log/nginx:ro \
   -v obstack-nginx:/var/lib/otelcol \

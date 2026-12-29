@@ -23,6 +23,12 @@ test("a container that sees the server's files as root doesn't get its sockets w
   for (const { file, command } of asRoot) assert.match(command, / --tmpfs \/hostfs\/run /, file);
 });
 
+test("a container that runs as root has no special right that its guide does not name", () => {
+  const asRoot = commands.filter(({ command }) => /^docker run\b/.test(command) && /--user 0\b/.test(command));
+  assert.ok(asRoot.length > 3);
+  for (const { file, command } of asRoot) assert.match(command, / --cap-drop ALL /, file);
+});
+
 test("no made-up password has a letter that ends the host of an address", () => {
   const passwords = commands.filter(({ command }) => /password="\$\(openssl/.test(command));
   assert.ok(passwords.length > 0);

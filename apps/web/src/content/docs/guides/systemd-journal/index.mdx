@@ -25,7 +25,8 @@ Docker like a server does. Other distributions have not been tried.
 
 ## What you need
 
-- A Linux server with systemd and Docker, and root on it. It works
+- A Linux server with systemd and Docker 25 or newer, and root on it. With an older Docker,
+  the container could write to disks that are mounted below `/`, such as `/boot`. It works
   [without Docker](#without-docker) too.
 - An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
   both.

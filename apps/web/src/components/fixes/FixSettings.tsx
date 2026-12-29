@@ -194,6 +194,7 @@ function GitHub({ page: { connections, fixer, isOwner }, demo, notice, choice }:
         {available
           ? "On GitHub you choose the repositories that obstack may see. Horus only ever gets a key for one of them, and only after a yes."
           : "This server has no GitHub App, so there is nothing to connect yet."}
+        {connections.length > 0 && " Disconnect ends it here. The app stays installed on GitHub until you remove it there, under Settings → Applications."}
       </p>
       {connections.length > 0 && (
         <ul className="mt-3 divide-y divide-line border-y border-line">

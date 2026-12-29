@@ -97,7 +97,10 @@ test("without a choice there is one way to connect", async () => {
   assert.match(none.text, /GitHub is connected\./);
   await none.press("Connect GitHub");
   assert.deepEqual(calls, [["connectGitHub"], ["away to", "https://github.example.test/who"]]);
-  assert.deepEqual([...show({ connections: [CONNECTED] }, null).buttons.keys()], ["Disconnect", "Connect another account"]);
+  const connected = show({ connections: [CONNECTED] }, null);
+  assert.deepEqual([...connected.buttons.keys()], ["Disconnect", "Connect another account"]);
+  assert.match(connected.text, /The app stays installed on GitHub until you remove it there/);
+  assert.doesNotMatch(none.text, /stays installed/);
 });
 
 test("each account is a button, or says why it cannot be one", async () => {

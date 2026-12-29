@@ -187,6 +187,21 @@ func filterScope(c Condition) string {
 	return " filtered to " + strings.Join(pairs, ", ")
 }
 
+// maxTitle and maxDetail are how much of a message is stored, in bytes. The name of an
+// alert, its metric and its filters can be of any length, and each message repeats them.
+const (
+	maxTitle  = 500
+	maxDetail = 2000
+)
+
+// short leaves out the middle of a text that is too long, because what was measured is at its end.
+func short(s string, most int) string {
+	if len(s) <= most {
+		return s
+	}
+	return strings.ToValidUTF8(s[:most*2/3], "") + " … " + strings.ToValidUTF8(s[len(s)-most/3:], "")
+}
+
 // conditionSummary is what a webhook receiver is told the rule watches for. See
 // the file comment: it is a restatement, not the product's rendered string.
 func conditionSummary(c Condition) string {
@@ -205,7 +220,7 @@ func conditionSummary(c Condition) string {
 	if c.OnNoData == OnNoDataAlert {
 		summary += " or when no data arrives"
 	}
-	return summary
+	return short(summary, maxDetail)
 }
 
 // formatObserved renders a number with its unit, for humans.

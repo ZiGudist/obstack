@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -232,6 +233,44 @@ const (
 func stubEval(value float64, hasData bool) func(context.Context, string, Condition) (observation, error) {
 	return func(context.Context, string, Condition) (observation, error) {
 		return observation{value: value, unit: "ms", hasData: hasData}, nil
+	}
+}
+
+// What an alert is called and what it looks for can be of any length, and each message repeats it.
+func TestAMessageRepeatsNoMegabytes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	name, long := strings.Repeat("ä", 5_000), strings.Repeat("ä", 200_000)
+	metric := fmt.Sprintf(`{"source":"metric","metric":"disk","type":"gauge","agg":"max","window":"5m","op":">","threshold":80,"filters":{"host":%q}`, long)
+	f.seedRule(ctx, t, name, metric+"}", "critical", f.channelID)
+	f.seedRule(ctx, t, "each "+name, metric+`,"groupBy":["server"]}`, "critical", f.channelID)
+	f.seedRule(ctx, t, "lines "+name, fmt.Sprintf(`{"source":"log","service":%q,"minSeverity":null,"text":null,"window":"5m","op":">","threshold":80}`, long), "critical", f.channelID)
+	f.seedSLO(ctx, t, name, fmt.Sprintf(`{"kind":"availability","service":%q}`, long), 99, "30d", &f.channelID)
+
+	servers := &standIn{}
+	servers.sends("web-1", 95)
+	ev := servers.evaluator(f.pool)
+	ev.eval, ev.evalSLO = stubEval(95, true), stubSLO(900, 1000)
+	if err := errors.Join(ev.EvaluateDue(ctx), ev.EvaluateDueLogs(ctx), ev.EvaluateDueSLOs(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	events := f.events(ctx, t)
+	if len(events) != 4 {
+		t.Fatalf("%d messages, want one of each alert and one of the SLO", len(events))
+	}
+	for _, e := range events {
+		if len(e.title) > maxTitle+len(" … ") || len(e.detail) > maxDetail+len(" … ") || e.link != nil {
+			t.Errorf("a message has a title of %d bytes, a text of %d and the link %v", len(e.title), len(e.detail), e.link != nil)
+		}
+	}
+	if !slices.ContainsFunc(events, func(e eventRow) bool {
+		return strings.HasSuffix(e.title, "ä: 95ms > 80ms") && strings.HasSuffix(e.detail, "ä measured 95ms against a threshold of 80ms.")
+	}) {
+		t.Error("no message says what was measured")
+	}
+	if cond, err := ParseCondition([]byte(metric + "}")); err != nil || len(conditionSummary(cond)) > maxDetail+len(" … ") {
+		t.Errorf("a webhook is told %d bytes of what the alert looks for, error %v", len(conditionSummary(cond)), err)
 	}
 }
 

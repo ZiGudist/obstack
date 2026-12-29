@@ -263,7 +263,7 @@ func (e *Evaluator) evaluateSLO(ctx context.Context, tx pgx.Tx, s claimedSLO) (r
 	}
 	title, detail := sloTransitionText(s.name, ind, s.target, s.window, m, m.status)
 	if _, err := tx.Exec(ctx, insertSLOEventSQL,
-		newEventID(), s.workspaceID, s.id, *s.channelID, severity, title, detail); err != nil {
+		newEventID(), s.workspaceID, s.id, *s.channelID, severity, short(title, maxTitle), short(detail, maxDetail)); err != nil {
 		return true, fmt.Errorf("insert slo event for %s: %w", s.id, err)
 	}
 	return true, nil

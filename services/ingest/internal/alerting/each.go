@@ -398,7 +398,7 @@ func tell(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition, d differen
 	}
 	title, detail := eachText(r.name, c, d, unit)
 	if _, err := tx.Exec(ctx, insertGroupsEventSQL,
-		newEventID(), r.workspaceID, r.id, r.channelID, severity, title, detail, string(groups)); err != nil {
+		newEventID(), r.workspaceID, r.id, r.channelID, severity, short(title, maxTitle), short(detail, maxDetail), string(groups)); err != nil {
 		return fmt.Errorf("insert alert event for rule %s: %w", r.id, err)
 	}
 

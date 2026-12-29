@@ -172,6 +172,14 @@ export interface JobAlertCondition {
 /** The stored shape of `alert_rules.condition` (JSONB), discriminated on `source`. */
 export type AlertCondition = MetricAlertCondition | TraceAlertCondition | LogAlertCondition | JobAlertCondition;
 
+/**
+ * How long what somebody saves may be, far above what anybody needs: the receiver reads it at each
+ * check, and repeats it in each message.
+ */
+export const MAX_ALERT_NAME = 200;
+export const MAX_ALERT_ADDRESS = 2_000;
+export const MAX_ALERT_CONDITION = 10_000;
+
 /** What `validateAlertCondition` answers: the narrowed condition, or the reason it is unwritable. */
 export type AlertConditionValidation =
   | { ok: true; condition: AlertCondition }

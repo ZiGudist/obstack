@@ -1,6 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import {
+  MAX_ALERT_ADDRESS,
+  MAX_ALERT_CONDITION,
+  MAX_ALERT_NAME,
   uncheckedText,
   validateAlertCondition,
   type AlertCondition,
@@ -411,7 +414,13 @@ async function refusingDuplicateName<T>(name: string, write: () => Promise<T>): 
 function checkedName(name: unknown): string {
   const trimmed = typeof name === "string" ? name.trim() : "";
   if (!trimmed) throw new AlertRefusal("name is required");
+  if (trimmed.length > MAX_ALERT_NAME) throw new AlertRefusal(`name must be at most ${MAX_ALERT_NAME} characters`);
   return trimmed;
+}
+
+function checkedAddress(address: string, field: string): string {
+  if (address.length > MAX_ALERT_ADDRESS) throw new AlertRefusal(`${field} must be at most ${MAX_ALERT_ADDRESS} characters`);
+  return address;
 }
 
 function checkedSeverity(severity: unknown): AlertSeverity {
@@ -425,7 +434,7 @@ function checkedRunbook(runbook: unknown): string | null {
   if (runbook === null || runbook === undefined) return null;
   if (typeof runbook !== "string") throw new AlertRefusal("runbook must be a URL or nothing at all");
   const trimmed = runbook.trim();
-  return trimmed === "" ? null : trimmed;
+  return trimmed === "" ? null : checkedAddress(trimmed, "runbook");
 }
 
 /** D483 (web half): a rule the Go evaluator cannot parse must be unwritable —
@@ -434,6 +443,7 @@ function checkedRunbook(runbook: unknown): string | null {
 function checkedCondition(condition: unknown): AlertCondition {
   const result = validateAlertCondition(condition);
   if (!result.ok) throw new AlertRefusal(result.error);
+  if (JSON.stringify(result.condition).length > MAX_ALERT_CONDITION) throw new AlertRefusal("the condition is too long: use fewer or shorter filters");
   return result.condition;
 }
 
@@ -721,7 +731,7 @@ function checkedChannelInput(input: NewNotificationChannel): { name: string; kin
   if (!CHANNEL_KINDS.includes(input.kind)) {
     throw new AlertRefusal(`kind must be one of ${CHANNEL_KINDS.join(", ")}`);
   }
-  const target = typeof input.target === "string" ? input.target.trim() : "";
+  const target = checkedAddress(typeof input.target === "string" ? input.target.trim() : "", "target");
   if (!target) throw new AlertRefusal("target is required");
   let parsed: URL;
   try {

@@ -582,8 +582,11 @@ func exec(ctx context.Context, tx pgx.Tx, sql, ruleID string, next time.Duration
 }
 
 func insertEvent(ctx context.Context, tx pgx.Tx, r claimedRule, severity, title, detail string, link *string) error {
+	if link != nil && len(*link) > maxDetail {
+		link = nil // a part of an address leads nowhere
+	}
 	if _, err := tx.Exec(ctx, insertEventSQL,
-		newEventID(), r.workspaceID, r.id, r.channelID, severity, title, detail, link); err != nil {
+		newEventID(), r.workspaceID, r.id, r.channelID, severity, short(title, maxTitle), short(detail, maxDetail), link); err != nil {
 		return fmt.Errorf("insert alert event for rule %s: %w", r.id, err)
 	}
 	return nil

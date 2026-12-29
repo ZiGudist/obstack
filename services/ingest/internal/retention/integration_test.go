@@ -109,14 +109,7 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	store := telemetrytest.Open(t)
-	pgDSN := migratedPGSchema(ctx, t)
-
-	pool, err := pgxpool.New(ctx, pgDSN)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	store, pool := openStores(ctx, t)
 
 	stamp := time.Now().UnixNano()
 	freeWS := fmt.Sprintf("ws_ret_free_%d", stamp)
@@ -131,8 +124,8 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 		t.Fatalf("seed workspaces: %v", err)
 	}
 	// Every other workspace the embedded schema seeds (ws_demo) is dropped, so
-	// the sweep sees these two and nothing else: Postgres is a throwaway schema
-	// here but ClickHouse is the shared server, and a sweep that saw ws_demo
+	// the sweep sees these two and nothing else: Postgres is a throwaway here
+	// but ClickHouse is the shared server, and a sweep that saw ws_demo
 	// would mask a local stack's demo telemetry past free's 7 days as a side
 	// effect of running the test suite.
 	if _, err := pool.Exec(ctx, "DELETE FROM workspaces WHERE id NOT IN ($1, $2)", freeWS, proWS); err != nil {
@@ -194,9 +187,10 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 	}
 }
 
-// openMetricStores opens the store under test and the accounts. In Postgres both are in a
-// database of the test's own, because it fills the history of every series there is.
-func openMetricStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, *pgxpool.Pool) {
+// openStores opens the store under test and the accounts, for a test that sweeps. In
+// Postgres both are in a database of the test's own: a sweep takes the workspaces of every
+// other test for gone, and deletes what they have from before last week.
+func openStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, *pgxpool.Pool) {
 	t.Helper()
 	if telemetrytest.Postgres() {
 		own := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
@@ -219,7 +213,7 @@ func openMetricStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, 
 func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	store, pool := openMetricStores(ctx, t)
+	store, pool := openStores(ctx, t)
 
 	// The sweep below has no plan to apply, and the seeded workspaces must not lose a
 	// local stack's data to a test.

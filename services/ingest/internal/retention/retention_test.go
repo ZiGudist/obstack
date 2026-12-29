@@ -214,7 +214,7 @@ func TestSweepEnforcesRetentionOnMetricsRollupsAndSeries(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	store, pool := openMetricStores(ctx, t)
+	store, pool := openStores(ctx, t)
 
 	ws := fmt.Sprintf("ws_ret_metrics_%d", time.Now().UnixNano())
 	store.Forget(t, ws)

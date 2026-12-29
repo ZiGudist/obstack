@@ -58,6 +58,12 @@ const MOST_SAID = 8_000_000;
 /** What each row of them counts as beside its text, so that there cannot be many small ones either. */
 const ROW_SIZE = 1_000;
 
+/**
+ * The bytes that all runs of one request are read with. Nothing limits how large a run becomes at
+ * ingest, and one turn of the schedule looks at the workspaces of everybody in one process.
+ */
+const MOST_OF_RUNS = 32_000_000;
+
 const MINUTE_MS = 60_000;
 /** CI reports a deploy when it is over, and the new version already failed before that. */
 const REPORTED_LATE_MS = 10 * MINUTE_MS;
@@ -78,8 +84,16 @@ export async function gatherEvidence(
 
   const ids = [...new Set([main.traceId, ...found.ids, ...errors.map((error) => error.traceId)])].filter((id) => id !== null).slice(0, RUN_LENGTHS.length);
   const traces: Trace[] = [];
+  const sizes = await missing.unless(UNREAD.run, null, () => readSizes(ctx, ids));
+  let room = MOST_OF_RUNS;
   // One after another: each is up to four reads, and the pages use the same few connections.
-  for (const id of ids) {
+  for (const id of sizes ? ids : []) {
+    const size = sizes?.get(id) ?? 0;
+    if (size > room) {
+      missing.unread(UNREAD.large);
+      continue;
+    }
+    room -= size;
     const trace = await missing.unless(UNREAD.run, undefined, () => ctx.data.getTrace(id));
     if (trace) traces.push(trace);
   }
@@ -157,6 +171,7 @@ const UNREAD = {
   runs: "obstack could not read in which other runs it happened.",
   errors: "obstack could not read the errors of the service.",
   run: "obstack could not read one of the runs.",
+  large: "A run was left out, because it holds more text than obstack reads for one request.",
   logs: "obstack could not read the log lines.",
   said: "The log lines and the messages of runs with a model call were left out, because obstack could not check whether they repeat what was said to the model.",
   changes: "obstack could not read what changed before it began.",
@@ -524,6 +539,38 @@ async function readModelTexts(ctx: FixContext, traceIds: string[]): Promise<{ te
   const rows = (await Promise.all([read("spans"), read("logs")])).flat();
   return { texts: rows.flatMap((row) => [row.prompt, row.completion]).filter(Boolean), isWhole: rows.every((row) => Number(row.is_cut) === 0) };
 }
+
+/** How many bytes each run holds, before any of it is read. */
+async function readSizes(ctx: FixContext, traceIds: string[]): Promise<Map<string, number>> {
+  if (traceIds.length === 0) return new Map();
+  const rows = await ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(SIZES_SQL, SIZES_SQL_PG), { trace_ids: traceIds });
+  return new Map(rows.map((row) => [row.trace_id, Number(row.size)]));
+}
+
+const SIZES_SQL = `
+SELECT trace_id, toString(sum(size)) AS size
+FROM (
+    SELECT trace_id, byteSize(name, status_message, prompt, completion, attributes) + ${ROW_SIZE} AS size
+    FROM obstack.spans
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)}
+    UNION ALL
+    SELECT trace_id, byteSize(body, prompt, completion) + ${ROW_SIZE} AS size
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)}
+)
+GROUP BY trace_id`;
+const SIZES_SQL_PG = `
+SELECT trace_id, sum(size)::text AS size
+FROM (
+    SELECT trace_id, octet_length(name)::bigint + octet_length(status_message) + octet_length(prompt) + octet_length(completion) + octet_length(attributes::text) + ${ROW_SIZE} AS size
+    FROM telemetry.spans
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> ''
+    UNION ALL
+    SELECT trace_id, octet_length(body)::bigint + octet_length(prompt) + octet_length(completion) + ${ROW_SIZE} AS size
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> ''
+) AS parts
+GROUP BY trace_id`;
 
 // ------------------------------------------------------------------- changes
 

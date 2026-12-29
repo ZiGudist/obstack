@@ -206,6 +206,27 @@ live("the store reads no more of what was said than has room, and says when ther
   }
 });
 
+live("a run with more text than one request may read is left out before it is read", async () => {
+  const text = "tell me more ".repeat(70_000);
+  const [heavy, light] = [randomBytes(16).toString("hex"), randomBytes(16).toString("hex")];
+  const rest = { workspace_id: OTHER, service: "heavy" };
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      ...Array.from({ length: 36 }, (_, i) => span(heavy, 20 * MINUTE + i, { ...rest, duration_ns: "900000000", attributes: { note: text } })),
+      span(light, 20 * MINUTE, { ...rest, duration_ns: "800000000" }),
+    ],
+  });
+  const ctx = await context(OTHER);
+  const read: string[] = [];
+  const data = { ...ctx.data, getTrace: (id: string) => (read.push(id), ctx.data.getTrace(id)) };
+  const { gatherEvidence } = await import("./evidence");
+  const { evidence } = await gatherEvidence({ ...ctx, data }, alert({ service: "heavy", traceId: heavy, firstSeenAt: new Date(NOW - 20 * MINUTE) }), [alert({ service: "heavy", traceId: light })]);
+  assert.deepEqual([read.includes(heavy), evidence.runs.some((run) => run.traceId === heavy)], [false, false]);
+  assert.ok(evidence.missing.includes("A run was left out, because it holds more text than obstack reads for one request."));
+});
+
 const alert = (rest: Partial<Problem>): Problem => ({
   key: "rule:none",
   source: "rule",

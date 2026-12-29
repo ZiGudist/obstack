@@ -56,6 +56,9 @@ const trace = (text: string): Trace => ({
 });
 
 /** Every read answers with as much as it may, and `fails` says which do not answer at all. */
+/** How much text the runs hold, which is asked before they are read. */
+const asksForSizes = (sql: string) => sql.endsWith("GROUP BY trace_id");
+
 function context(text: string, fails: RegExp = /^$/, modelTexts: object[] = []): FixContext {
   const answer = (what: string, rows: object[]) => {
     if (fails.test(what)) throw new Error(`no ${what}`);
@@ -64,6 +67,7 @@ function context(text: string, fails: RegExp = /^$/, modelTexts: object[] = []):
   const queryRows = async (sql: string) => {
     if (sql.includes("all_runs")) return answer("runs", Array.from({ length: 5 }, (_, i) => ({ trace_id: i ? `${i}`.repeat(32) : TRACE, all_runs: 38, span_name: `POST /pay ${text}`, message: text })));
     if (sql.includes("severity_rank")) return answer("logs", Array.from({ length: 40 }, (_, i) => ({ at_ms: NOW - 60_000 - i, trace_id: TRACE, severity_rank: 3, service: `shop${text}`, body: `${i} ${text}` })));
+    if (asksForSizes(sql)) return answer("sizes", []);
     return answer("model texts", modelTexts);
   };
   const query = async (sql: string) =>
@@ -164,6 +168,7 @@ const world = (runs: Record<string, Span[]>, said: Record<string, string> | null
   const queryRows = async (sql: string, params: { trace_ids?: string[] }) => {
     if (sql.includes("all_runs")) return [{ trace_id: first, all_runs: 1, span_name: "parse answer", message: QUOTES }];
     if (sql.includes("severity_rank")) return [{ at_ms: NOW - 60_000, trace_id: first, severity_rank: 3, service: "shop", body: QUOTES }];
+    if (asksForSizes(sql)) return [];
     if (said === null) throw new Error("no answer");
     return sql.includes(".logs") ? [] : (params.trace_ids ?? []).flatMap((id) => (id in said ? [{ prompt: "", completion: said[id], is_cut: 0 }] : []));
   };

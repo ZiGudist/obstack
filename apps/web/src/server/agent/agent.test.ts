@@ -173,15 +173,20 @@ test("prompts and completions never reach the model, from any tool", async () =>
 test("a recurring error that repeats what a model said is told without it, and shown as it is", async () => {
   const said = "Dear Mrs Example, your 3 parcels left the harbour on 14 May and come in 2 days";
   const titles = [`could not parse: ${said.replace(/\d+/g, "<num>")}`, "no stock for <num>"];
-  const row = (normalized: string) => ({ fingerprint: "f", normalized, span_name: "parse", service: "api", layer: "api", occurrences: 3, spark_buckets: [1], spark_counts: [3], first_seen_epoch_s: 1, last_seen_epoch_s: 2, example_trace_id: TRACE_ID, total_issues: 2 });
+  const issue = (normalized: string) => ({ fingerprint: "f", normalized, span_name: "parse", service: "api", layer: "api", occurrences: 3, spark_buckets: [1], spark_counts: [3], first_seen_epoch_s: 1, last_seen_epoch_s: 2, example_trace_id: TRACE_ID, total_issues: 2 });
   const read = async (texts: () => object[]) => {
-    const queryRows = async (sql: string) => (sql.includes("total_issues") ? titles.map(row) : sql.includes(".spans") ? texts() : []);
+    const queryRows = async (sql: string) => (sql.includes("total_issues") ? titles.map(issue) : sql.includes(".spans") ? texts() : []);
     const { text, panel } = await runTool("list_issues", {}, { ...ctx, ch: { queryRows } as unknown as AgentContext["ch"] });
     assert.deepEqual(panel?.kind === "table" && panel.rows.map(({ cells }) => cells[0]), titles);
     return JSON.parse(text).issues.map((issue: { title: string }) => issue.title);
   };
-  assert.deepEqual(await read(() => [{ prompt: "", completion: said, is_cut: 0 }]), [`could not parse: ${LEFT_OUT}`, "no stock for <num>"]);
+  const row = (completion: string, isCut = 0, traceId = TRACE_ID) => ({ trace_id: traceId, prompt: "", completion, is_cut: isCut });
+  assert.deepEqual(await read(() => [row(said)]), [`could not parse: ${LEFT_OUT}`, "no stock for <num>"]);
+  assert.deepEqual(await read(() => [row(said, 0, "another run")]), titles, "each is compared with its own run");
+  // What could not be compared, or not all of it, is not told.
   assert.deepEqual(await read(() => { throw new Error("too late"); }), [MAY_REPEAT, MAY_REPEAT]);
+  assert.deepEqual(await read(() => [row("An answer."), row("", 1)]), [MAY_REPEAT, MAY_REPEAT]);
+  assert.deepEqual(await read(() => [row(Array.from({ length: 200_000 }, (_, i) => `word${i}`).join(" "))]), [MAY_REPEAT, MAY_REPEAT]);
 });
 
 test("a trace too long to read keeps its failed span, and the cut is stated", async () => {

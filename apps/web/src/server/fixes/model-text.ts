@@ -183,7 +183,7 @@ export function* modelTextsOf({ spans, logs }: Trace): Generator<string> {
  * The single texts of a prompt. A tool's result is left out of the comparison: a prompt repeats
  * the error that the tool had, and that error is what the evidence is about.
  */
-function utterances(text: string): string[] {
+export function utterances(text: string): string[] {
   if (!/^\s*[[{]/.test(text)) return [text];
   let parsed: unknown;
   try {

@@ -106,7 +106,7 @@ export async function gatherEvidence(
   // Every text here is compared with what was said in the run it is of, also when that run is not shown.
   const quoted = [...errors.slice(0, MOST_ERRORS), ...others.slice(0, MOST_BESIDE)].map((problem) => problem.traceId ?? "");
   const read = await missing.unless(UNREAD.said, null, () => readModelTexts(ctx, [...ids, ...quoted, ...lines.map((line) => line.trace_id)]));
-  const said = saidIn([...traces.flatMap((trace) => [...modelTextsOf(trace)]), ...(read?.texts ?? [])]);
+  const said = saidIn([...traces.flatMap((trace) => [...modelTextsOf(trace)]), ...(read ? [...read.texts.values()].flat() : [])]);
   const isCompared = read !== null && read.isWhole && said.isWhole;
   if (!isCompared) missing.unread(UNREAD.said);
   /** Where nothing could be read of what was said, a run without a model call can still speak for itself. */
@@ -514,44 +514,47 @@ function matching({ service, minSeverity, text }: LogAlertCondition): { where: [
  * text that says there were more. A table with that many rows has gone over it by their number.
  */
 const saidSql = (rows: string) => `
-SELECT CASE WHEN upto > ${MOST_SAID} THEN '' ELSE prompt END AS prompt, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE completion END AS completion, CASE WHEN upto > ${MOST_SAID} THEN 1 ELSE 0 END AS is_cut
-FROM (SELECT prompt, completion, size, sum(size) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS upto FROM (${rows}
+SELECT trace_id, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE prompt END AS prompt, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE completion END AS completion, CASE WHEN upto > ${MOST_SAID} THEN 1 ELSE 0 END AS is_cut
+FROM (SELECT trace_id, prompt, completion, size, sum(size) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS upto FROM (${rows}
     LIMIT ${MOST_SAID / ROW_SIZE + 1}
 ) AS sized) AS summed
 WHERE upto - size <= ${MOST_SAID}`;
 
-/** What was said in the model calls of these runs, wherever it is stored. It is only ever compared with. */
-export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<{ texts: string[]; isWhole: boolean }> {
+/** What was said in the model calls of these runs, by run and wherever it is stored. It is only ever compared with. */
+export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<{ texts: Map<string, string[]>; isWhole: boolean }> {
   const ids = [...new Set(traceIds)].filter((id) => id !== "");
-  if (ids.length === 0) return { texts: [], isWhole: true };
-  const read = (rows: string, rowsPg: string) =>
-    ctx.ch.queryRows<{ prompt: string; completion: string; is_cut: number }>(forStore(saidSql(rows), saidSql(rowsPg)), { trace_ids: ids });
-  const texts = (table: "spans" | "logs") =>
-    read(
+  if (ids.length === 0) return { texts: new Map(), isWhole: true };
+  const rows = (sql: string, sqlPg: string) =>
+    ctx.ch.queryRows<{ trace_id: string; prompt: string; completion: string; is_cut: number }>(forStore(saidSql(sql), saidSql(sqlPg)), { trace_ids: ids });
+  const read = (table: "spans" | "logs") =>
+    rows(
       `
-    SELECT prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
+    SELECT trace_id, prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
     FROM obstack.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
       `
-    SELECT prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
+    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
     FROM telemetry.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
     );
-  const messages = read(
+  const messages = rows(
     `
-    SELECT body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
+    SELECT trace_id, body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
     FROM obstack.logs
     WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND match(body, '${MESSAGE}')`,
     `
-    SELECT body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
+    SELECT trace_id, body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
     FROM telemetry.logs
     WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND body ~ '${MESSAGE}'`,
   );
-  const [said, lines] = await Promise.all([Promise.all([texts("spans"), texts("logs")]).then((both) => both.flat()), messages]);
-  return {
-    texts: [...said.flatMap((row) => [row.prompt, row.completion]), ...messagesIn(lines.map((row) => row.prompt))].filter(Boolean),
-    isWhole: [...said, ...lines].every((row) => Number(row.is_cut) === 0),
+  const [ofSpans, ofLogs, lines] = await Promise.all([read("spans"), read("logs"), messages]);
+  const texts = new Map<string, string[]>();
+  const add = (traceId: string, text: string) => {
+    if (text) texts.set(traceId, texts.get(traceId) ?? []).get(traceId)!.push(text);
   };
+  for (const row of [...ofSpans, ...ofLogs]) [row.prompt, row.completion].forEach((text) => add(row.trace_id, text));
+  for (const row of lines) messagesIn([row.prompt]).forEach((text) => add(row.trace_id, text));
+  return { texts, isWhole: [...ofSpans, ...ofLogs, ...lines].every((row) => Number(row.is_cut) === 0) };
 }
 
 /** How many bytes each run holds, before any of it is read. */

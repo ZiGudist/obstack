@@ -34,7 +34,7 @@ import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
 import { readModelTexts } from "@/server/fixes/evidence";
-import { isMessage, LEFT_OUT, MAY_REPEAT, saidIn, withoutSaid } from "@/server/fixes/model-text";
+import { isMessage, isOneWord, LEFT_OUT, MAY_REPEAT, saidIn, utterances, withoutSaid, type Said } from "@/server/fixes/model-text";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import { searchedRangeMs } from "@/server/look-back";
 import { LinearProblem, type Ticket } from "@/server/linear/types";
@@ -675,12 +675,34 @@ export async function runTool(name: string, input: unknown, ctx: AgentContext, b
   return { text: (text ?? forModel)(told), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
 }
 
-/** A title has this in the place of each number and id (`queries/issues.ts`). */
-const withoutNumbers = (text: string) => text.replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{8,}\b|\d+/gi, "<num>");
+/**
+ * What was said, as it would stand in a title: with one word for each quote, number and id
+ * (`queries/issues.ts`). An error that begins with "Can't" has a mark in front of it, and
+ * then the marks in the text pair up the other way.
+ */
+function* asInTitles(texts: string[]): Generator<string> {
+  for (const said of texts.flatMap(utterances)) {
+    yield said;
+    for (const mark of ["", "'", '"'].filter((one) => said.includes(one))) {
+      yield `${mark}${said}`.replace(/'[^']*'|"[^"]*"/g, "<str>").replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{8,}\b|\d+/gi, "<num>");
+    }
+  }
+}
 
 /** An error can repeat what was said in its run. The page shows it all the same, and the model reads it without. */
 async function withoutSaidIn({ issues, total }: IssuesResult, ctx: AgentContext): Promise<IssuesResult> {
-  const read = readModelTexts(ctx, issues.map((issue) => issue.exampleTraceId));
-  const said = await read.then(({ texts }) => saidIn(texts.flatMap((text) => [text, withoutNumbers(text)])), () => null);
-  return { issues: issues.map((issue) => ({ ...issue, title: said ? withoutSaid(issue.title, said) : MAY_REPEAT })), total };
+  const read = await readModelTexts(ctx, issues.map((issue) => issue.exampleTraceId)).catch(() => null);
+  const saidInRun = new Map<string, Said>();
+  const told: IssuesResult["issues"] = [];
+  for (const issue of issues) {
+    const said = saidInRun.get(issue.exampleTraceId) ?? saidIn(asInTitles(read?.texts.get(issue.exampleTraceId) ?? []));
+    if (!saidInRun.has(issue.exampleTraceId)) {
+      saidInRun.set(issue.exampleTraceId, said);
+      // Whoever else is waiting for this process gets their turn.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const isSure = (read?.isWhole && said.isWhole) || isOneWord(issue.title);
+    told.push({ ...issue, title: isSure ? withoutSaid(issue.title.slice(0, 2 * MAX_STRING), said) : MAY_REPEAT });
+  }
+  return { issues: told, total };
 }

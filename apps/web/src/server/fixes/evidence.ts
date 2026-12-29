@@ -520,11 +520,16 @@ FROM (SELECT trace_id, prompt, completion, size, sum(size) OVER (ROWS BETWEEN UN
 ) AS sized) AS summed
 WHERE upto - size <= ${MOST_SAID}`;
 
-/** How much of it each run has, without a text. Postgres knows the bytes of a long text without unpacking it, and the letters only after. */
-const saidSizesSql = (rows: string) => `
-SELECT trace_id, sum(size) AS size
+/** How much of it each run has, without a text. */
+const saidSizesSql = (rows: string, size = "size") => `
+SELECT trace_id, sum(${size}) AS size
 FROM (${rows}) AS sized
 GROUP BY trace_id`;
+/**
+ * Postgres knows the bytes of a long text without unpacking it, and the letters only after. So a
+ * run that is not in Latin letters counts for more here than where its text is read.
+ */
+const BYTES = `octet_length(prompt) + octet_length(completion) + ${ROW_SIZE}`;
 
 const inColumns = (table: "spans" | "logs"): [sql: string, sqlPg: string] => [
   `
@@ -532,7 +537,7 @@ const inColumns = (table: "spans" | "logs"): [sql: string, sqlPg: string] => [
     FROM obstack.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
   `
-    SELECT trace_id, prompt, completion, octet_length(prompt) + octet_length(completion) + ${ROW_SIZE} AS size
+    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
     FROM telemetry.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
 ];
@@ -574,7 +579,7 @@ export async function readModelTextsOfEach(ctx: Pick<FixContext, "ch">, traceIds
   const ids = [...found.keys()].filter((id) => id !== "");
   if (ids.length === 0) return found;
   const sizes = new Map<string, number>();
-  const parts = await Promise.all(SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(saidSizesSql(sql), saidSizesSql(sqlPg)), { trace_ids: ids })));
+  const parts = await Promise.all(SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(saidSizesSql(sql), saidSizesSql(sqlPg, BYTES)), { trace_ids: ids })));
   for (const { trace_id, size } of parts.flat()) sizes.set(trace_id, (sizes.get(trace_id) ?? 0) + Number(size));
   let room = MOST_SAID;
   const read: string[] = [];

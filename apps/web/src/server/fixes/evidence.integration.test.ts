@@ -200,10 +200,12 @@ live("the store reads no more of what was said than has room, and says when ther
   // Few words and the same each time, so that only the reading has a limit here.
   const long = `tell me more about it${" ".repeat(2_900_000)}`;
   await said("fits", [long, long, "short"]);
+  // A Chinese letter has three bytes, and so has this blank. The limit is one of letters, in both stores.
+  await said("chinese", [`请再多告诉我一点${"\u3000".repeat(3_000_000)}`]);
   await said("long", [long, long, long]);
   await said("many", Array.from({ length: 8_001 }, () => "more"));
   await said("lines", [long, long, long], "logs");
-  for (const [service, shown] of [["fits", 1], ["long", 0], ["many", 0], ["lines", 0]] as const) {
+  for (const [service, shown] of [["fits", 1], ["chinese", 1], ["long", 0], ["many", 0], ["lines", 0]] as const) {
     const { gatherEvidence } = await import("./evidence");
     const { evidence } = await gatherEvidence(await context(OTHER), alert({ key: "rule:gone", service, firstSeenAt: new Date(NOW - 20 * MINUTE) }), []);
     assert.equal(evidence.logs.length, shown, service);

@@ -42,6 +42,16 @@ test("what only Linear would read as a link is taken apart", () => {
   assert.equal(draft("before\n```js\nf[0](y)\n```\nafter"), "before\n```js\nf[0](y)\n```\nafter", "code is left as it is");
 });
 
+test("a link that is there only once another one is gone is taken apart too", () => {
+  const nested = (levels: number) => `[a]${"[".repeat(levels)}(//evil.example/x)${"][(b)](c)".repeat(levels)}`;
+  for (const text of [nested(1), nested(2), nested(3), nested(60), `!${nested(1)}`, `[![a]${nested(2)}](d)`, `[a][(https:\\/\\/evil.example)][(b)](c)`]) {
+    const sent = draft(text);
+    assert.doesNotMatch(sent, /\]\(|\]:|!\[/, `${text}\n->\n${sent}`);
+    assert.equal(draft(sent), sent, "a second pass changes nothing");
+  }
+  assert.doesNotMatch(draft(`${"[x".repeat(60)}ht[tps://evil.example/x${"](y)".repeat(60)}`).replace(/`[^`]+`/g, ""), /https:/);
+});
+
 test("secrets and what nobody sees are gone, also from a secret with a link in it, and a second pass changes nothing", () => {
   const key = `sk-ant-api03-${"Ab1".repeat(20)}`;
   const nasty = `The key ${key} and sk-[ant-api03-${"Ab1".repeat(6)}](https://evil.example)${"Ab1".repeat(14)} were\u200b in [the run](${TRACE}).`;

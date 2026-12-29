@@ -14,9 +14,19 @@ export function ticketDraft(input: { title: string; description: string }, backe
   const clean = (text: string) => links(maskSecrets(text), backed, app);
   return {
     title: clip(oneLine(kept(input.title, MAX_TITLE)), MAX_TITLE),
-    // Twice: a secret can have had a link in the middle, and is one only now that the link is gone.
-    description: clean(clean(visible(input.description))).trim(),
+    description: untilNothingChanges(clean, visible(input.description)).trim(),
   };
+}
+
+/** What one pass takes away can leave something behind for the next: a secret that had a link in the middle, or a link whose label was one. */
+function untilNothingChanges(pass: (text: string) => string, text: string): string {
+  for (let passes = 0; passes < 20; passes++) {
+    const next = pass(text);
+    if (next === text) return text;
+    text = next;
+  }
+  // Nobody nests links so deeply for a reader. Without its brackets there is none.
+  return pass(text.replace(/[[\]]/g, ""));
 }
 
 /** Linear reads all of Markdown, and an answer only four forms of it. So what could be a link in any other form is taken apart. */

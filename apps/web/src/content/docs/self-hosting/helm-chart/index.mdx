@@ -259,7 +259,9 @@ log stream nobody asked for. Right after signing up, in this order:
    ```
 
    `helm upgrade obstack deploy/helm/obstack -f my-values.yaml --timeout 300s --wait`
-   rolls both collector pods onto your key and removes the demo pod.
+   rolls both collector pods onto your key and removes the demo pod. With the demo go
+   ports 4317 and 4318 on your nodes: they take data without a key, for the demo pod.
+   Older charts than 0.14.0 leave them open, so let a firewall close them there.
 3. Revoke the seed:
 
    ```bash

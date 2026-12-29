@@ -25,12 +25,15 @@
 # either — see its own header for what compose gets instead.
 
 receivers:
+  # It asks for no key, and what it takes goes on with this collector's own. So
+  # whoever reaches it writes into your workspace: where no app sends to it, set
+  # OBSTACK_COLLECTOR_OTLP_HOST to 127.0.0.1, as the chart does.
   otlp:
     protocols:
       grpc:
-        endpoint: 0.0.0.0:4317
+        endpoint: "${env:OBSTACK_COLLECTOR_OTLP_HOST:-0.0.0.0}:4317"
       http:
-        endpoint: 0.0.0.0:4318
+        endpoint: "${env:OBSTACK_COLLECTOR_OTLP_HOST:-0.0.0.0}:4318"
 
   # The kubelet's own convention: every container's stdout/stderr, one file
   # per container, at /var/log/pods/<namespace>_<pod>_<uid>/<container>/*.log

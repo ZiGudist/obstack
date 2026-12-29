@@ -79,7 +79,10 @@ type: application
 # 0.13.0: `web.aiWorkspaces`, the ids of workspaces that have an AI model while the rest
 # of the server has none. Empty by default, and then every manifest is as in 0.12.0. See
 # README.md, "Upgrading to 0.13.0".
-version: 0.13.0
+# 0.14.0: the node collector's ports 4317 and 4318 take data without a key, and are now
+# open only with the demo or `collector.nodePorts`. The node collector rolls once, and no
+# object is added, removed or renamed — README.md, "Upgrading to 0.14.0".
+version: 0.14.0
 appVersion: "0.1.0"
 annotations:
   artifacthub.io/license: MIT

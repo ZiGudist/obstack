@@ -152,6 +152,7 @@ interface RenderedMount {
 interface RenderedPodContainer {
   name?: string;
   env?: RenderedEnv[];
+  ports?: { containerPort: number; hostPort?: number }[];
   volumeMounts?: RenderedMount[];
   livenessProbe?: { timeoutSeconds?: number };
   readinessProbe?: { timeoutSeconds?: number };
@@ -224,7 +225,8 @@ function moreThanARead(rule: RenderedRule): string[] {
  * one per item of the bump:
  *
  *   1. `demo.enabled=false` removes exactly the demo Deployment and Service
- *      and changes nothing else (D688);
+ *      (D688), and closes the ports of the node collector, which take data
+ *      without a key (0.14.0). Nothing else changes;
  *   2. the collector's key is never a pod-spec literal — it lives in the
  *      chart's Secret or a brought one, both collector workloads read it
  *      through the same secretKeyRef, and a `--set collector.apiKey` change
@@ -279,10 +281,25 @@ function chartRenderChecks(): void {
     return twin === undefined || JSON.stringify(twin) !== JSON.stringify(d);
   });
   arm(
-    "D688 nothing else moves with the demo off",
-    moved.length === 0,
-    moved.length === 0 ? "every other object identical" : `changed: ${moved.map(docKey).join(", ")}`,
+    "D688 nothing but the node collector moves with the demo off",
+    JSON.stringify(moved.map(docKey)) === JSON.stringify(["DaemonSet/obstack-collector"]),
+    `changed: ${moved.map(docKey).join(", ") || "nothing"}`,
   );
+  // The receiver of the collector asks for no key. Closed takes both: no port on the node, and no address that another pod reaches.
+  const receivers = (docs: RenderedDoc[]) => {
+    const pod = findDoc(docs, "DaemonSet", "obstack-collector");
+    const config = findDoc(docs, "ConfigMap", "obstack-collector")?.data?.["config.yaml"] ?? "";
+    const host = envOf(pod, "collector", "OBSTACK_COLLECTOR_OTLP_HOST")?.value ?? "0.0.0.0";
+    return JSON.stringify({
+      onTheNode: (containerOf(pod, "collector")?.ports ?? []).flatMap(({ hostPort }) => hostPort ?? []),
+      listensOn: [...config.matchAll(/^ {8}endpoint: "?(.+?)"?$/gm)].map(([, at]) => at.replace("${env:OBSTACK_COLLECTOR_OTLP_HOST:-0.0.0.0}", host)),
+    });
+  };
+  const open = JSON.stringify({ onTheNode: [4317, 4318], listensOn: ["0.0.0.0:4317", "0.0.0.0:4318"] });
+  const closed = JSON.stringify({ onTheNode: [], listensOn: ["127.0.0.1:4317", "127.0.0.1:4318"] });
+  arm("0.14.0 with the demo off nobody sends to a node without a key", receivers(off) === closed, receivers(off));
+  const asked = renderedDocs(renderChart(["--set", "demo.enabled=false,collector.nodePorts=true"]));
+  arm("0.14.0 the demo and collector.nodePorts=true open the ports", receivers(base) === open && receivers(asked) === open, `${receivers(base)}, ${receivers(asked)}`);
 
   // 2. the collector's key
   const key = `render-check-${randomBytes(6).toString("hex")}`;

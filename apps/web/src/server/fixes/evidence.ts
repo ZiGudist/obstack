@@ -520,7 +520,7 @@ FROM (SELECT trace_id, prompt, completion, size, sum(size) OVER (ROWS BETWEEN UN
 ) AS sized) AS summed
 WHERE upto - size <= ${MOST_SAID}`;
 
-/** How much of it each run has, without a text. */
+/** How much of it each run has, without a text. Postgres knows the bytes of a long text without unpacking it, and the letters only after. */
 const saidSizesSql = (rows: string) => `
 SELECT trace_id, sum(size) AS size
 FROM (${rows}) AS sized
@@ -532,7 +532,7 @@ const inColumns = (table: "spans" | "logs"): [sql: string, sqlPg: string] => [
     FROM obstack.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
   `
-    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
+    SELECT trace_id, prompt, completion, octet_length(prompt) + octet_length(completion) + ${ROW_SIZE} AS size
     FROM telemetry.${table}
     WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
 ];

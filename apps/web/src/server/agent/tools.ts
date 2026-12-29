@@ -697,7 +697,10 @@ function* asInTitles(texts: string[]): Generator<string> {
   }
 }
 
-/** An error can repeat what was said in its run. The page shows it all the same, and the model reads it without. */
+/**
+ * An error can repeat what was said in its run. The page shows it all the same, and the model
+ * reads it without. One word alone is mostly the name of an error, and is told of a long run too.
+ */
 async function withoutSaidIn({ issues, total }: IssuesResult, ctx: AgentContext): Promise<IssuesResult> {
   const read = await readModelTextsOfEach(ctx, issues.map((issue) => issue.exampleTraceId)).catch(() => null);
   const told = [...issues];

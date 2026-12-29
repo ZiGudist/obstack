@@ -182,11 +182,12 @@ export function suspectsInWords(files: FixFile[]): string | null {
 
 /** Files that say what else runs: whoever installs, builds or commits runs it, and the app has no part in that. */
 const RUNS = [
-  /(^|\/)(package(-lock)?|composer|deno|jsr|npm-shrinkwrap)\.json$/,
+  /(^|\/)(package(-lock)?|composer|jsr|npm-shrinkwrap|turbo|nx|jest\.config)\.json$|(^|\/)(deno|wrangler)\.(jsonc?|toml)$/,
   /(^|\/)(pnpm-(lock|workspace)\.yaml|(yarn|bun|deno|cargo|poetry|uv|pipfile|gemfile|composer|flake|mix)\.lock|bun\.lockb|go\.(mod|sum|work))$/,
   /(^|\/)(\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.cjs|bunfig\.toml|pip\.conf|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|pipfile|gemfile|cargo\.toml|build\.rs|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|pom\.xml)$/,
-  /(^|\/)(gradlew|mvnw)(\.bat|\.cmd)?$|(^|\/)podfile(\.lock)?$|(^|\/)[^/]+\.config\.[cm]?[jt]s$|(^|\/)\.[^/]+rc\.[cm]?[jt]s$/,
-  /(^|\/)(\.husky|\.githooks|\.lefthook|\.yarn|\.devcontainer|\.vscode|\.idea|gradle\/wrapper)\//,
+  /(^|\/)(gradlew|mvnw)(\.bat|\.cmd)?$|(^|\/)podfile(\.lock)?$|(^|\/)[^/]+\.config\.[cm]?[jt]s$|(^|\/)\.(eslint|babel|mocha|[^/]+(?=rc\.[cm]?[jt]s$))rc(\.[^/]+)?$/,
+  /(^|\/)(conftest\.py|tox\.ini|noxfile\.py|gradle\.properties|package\.swift)$/,
+  /(^|\/)(\.husky|\.githooks|\.lefthook|\.yarn|\.devcontainer|\.vscode|\.idea|gradle\/wrapper|\.mvn)\//,
   /(^|\/)(lefthook|\.lefthook)\.ya?ml$|(^|\/)(makefile|justfile|rakefile|procfile|taskfile\.ya?ml|\.envrc|vercel\.json|netlify\.toml|fly\.toml)$/,
   /(^|\/)([^/]*\.)?(docker|container)file(\.[^/]*)?$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/,
 ];

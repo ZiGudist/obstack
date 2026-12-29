@@ -150,11 +150,13 @@ test("a person is told where an added line could be private, and nothing when no
 
 test("a change to a file that decides what runs, or what a coding agent is told, is pointed out", () => {
   const at = (...paths: string[]) => placesInWords(paths.map((path) => ({ path, change: "changed" as const, added: 1, removed: 0 })));
-  assert.deepEqual(at("src/app.ts", "docs/readme.md", "src/dockerfiles.ts", "src/composer.tsx", "lib/makefile-parser.go", "src/package.ts", "app/agents/list.md", "src/config.ts", "src/app.config.json"), []);
+  assert.deepEqual(at("src/app.ts", "docs/readme.md", "src/dockerfiles.ts", "src/composer.tsx", "lib/makefile-parser.go", "src/package.ts", "app/agents/list.md", "src/config.ts", "src/app.config.json", "src/rc.ts", "docs/conftest.md", "lib/turbo.ts"), []);
   const runs = [
     "package.json", "apps/web/package-lock.json", "pnpm-lock.yaml", "yarn.lock", ".npmrc", "Cargo.toml", "go.sum", "requirements-dev.txt", "pyproject.toml", "Gemfile.lock",
     ".husky/pre-commit", ".vscode/tasks.json", "Makefile", "Dockerfile", "deploy/api.Dockerfile", "docker-compose.prod.yml", "vercel.json", "gradle/wrapper/gradle-wrapper.properties",
     "apps/web/next.config.ts", "vite.config.mjs", ".eslintrc.cjs", "gradlew", "android/gradlew.bat", "ios/Podfile",
+    "jest.config.json", ".eslintrc", ".eslintrc.json", ".babelrc", ".mocharc.yml", ".swcrc.js", "turbo.json", "nx.json", "deno.jsonc", "wrangler.toml", "tests/conftest.py", "tox.ini", "noxfile.py",
+    ".mvn/wrapper/maven-wrapper.properties", "gradle.properties", "Package.swift",
   ];
   assert.deepEqual(at("a.ts", ...runs), [`Read these closely, because they decide what else runs when somebody installs, builds or commits: ${runs.join(", ")}.`]);
   const instructs = ["AGENTS.md", "apps/web/CLAUDE.md", ".claude/settings.json", ".cursor/rules/a.mdc", ".mcp.json", ".github/copilot-instructions.md"];

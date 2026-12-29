@@ -91,8 +91,8 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		Layer: layer,
 
 		GenAISystem:        clipName(call.system),
-		GenAIRequestModel:  clipName(call.requestModel),
-		GenAIResponseModel: clipName(call.responseModel),
+		GenAIRequestModel:  clipListed(call.requestModel),
+		GenAIResponseModel: clipListed(call.responseModel),
 		InputTokens:        call.inputTokens,
 		OutputTokens:       call.outputTokens,
 		FinishReason:       clipName(call.finishReason),
@@ -111,6 +111,9 @@ func mapSpan(workspaceID string, res resource, scope pcommon.InstrumentationScop
 		ResourceAttributes: res.attributes,
 	}
 
+	if method, ok := row.Attributes[attrHTTPMethod]; ok {
+		row.Attributes[attrHTTPMethod] = clipListed(method)
+	}
 	addException(&row, span)
 
 	if layer == LayerLLM {

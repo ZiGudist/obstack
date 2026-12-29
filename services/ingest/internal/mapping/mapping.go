@@ -602,7 +602,7 @@ type resource struct {
 
 func mapResource(attrs pcommon.Map) resource {
 	return resource{
-		service:      clipName(attrStr(attrs, attrServiceName)),
+		service:      clipListed(attrStr(attrs, attrServiceName)),
 		environment:  environmentOf(attrs),
 		k8sNamespace: clipName(attrStr(attrs, attrK8sNamespace)),
 		k8sPod:       clipName(attrStr(attrs, attrK8sPod)),
@@ -617,11 +617,19 @@ func mapResource(attrs pcommon.Map) resource {
 // list of them is in memory whole, so one that is longer is cut.
 const maxName = 4096
 
-func clipName(s string) string {
-	if len(s) <= maxName {
+// maxListed is the same for a service, a model and the method of a request. A page of the
+// traces has 200 of them, each with up to 200 services and as many models.
+const maxListed = 500
+
+func clipName(s string) string { return clipBytes(s, maxName) }
+
+func clipListed(s string) string { return clipBytes(s, maxListed) }
+
+func clipBytes(s string, most int) string {
+	if len(s) <= most {
 		return s
 	}
-	return strings.ToValidUTF8(s[:maxName], "") + "…"
+	return strings.ToValidUTF8(s[:most], "") + "…"
 }
 
 // clipNames is clipName for every key and value of a map.

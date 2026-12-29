@@ -111,12 +111,18 @@ func TestALongNameIsCut(t *testing.T) {
 	span.Attributes().PutStr("gen_ai.operation.name", "chat")
 	span.Attributes().PutStr("gen_ai.system", long)
 	span.Attributes().PutStr("gen_ai.request.model", long)
+	span.Attributes().PutStr("http.request.method", long)
 	span.Attributes().PutStr("app.note", long)
 	spans, _ := SpanRows("ws_test", td, pricing.Default)
 	if len(spans) != 1 {
 		t.Fatalf("%d spans, want 1", len(spans))
 	}
 	short(spans[0].Name, spans[0].Service, spans[0].K8sPod, spans[0].GenAISystem, spans[0].GenAIRequestModel)
+	for _, name := range []string{spans[0].Service, spans[0].GenAIRequestModel, spans[0].Attributes["http.request.method"]} {
+		if len(name) > maxListed+len("…") {
+			t.Errorf("a list of traces has a name of %d bytes, at most %d may be", len(name), maxListed)
+		}
+	}
 	if spans[0].Attributes["app.note"] != long {
 		t.Error("what a span says is not a name, and stays whole")
 	}

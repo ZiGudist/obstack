@@ -17,8 +17,14 @@ export function swallowed(what: string, error: unknown): void {
   diag.warn(`obstack: ${what} failed and was ignored (telemetry only)`, error);
 }
 
+const REFUSED = '" is an invalid header value';
+
 /** `fetch` quotes a header it refuses, and that can be a key that was saved with a line break in it. */
-const withoutHeader = (text: string): string => text.replace(/"[^]*" is an invalid header value/, '"(hidden by obstack)" is an invalid header value');
+export function withoutHeader(text: string): string {
+  const quoted = text.indexOf('"');
+  const end = text.lastIndexOf(REFUSED);
+  return quoted >= 0 && quoted < end ? `${text.slice(0, quoted)}"(hidden by obstack)${text.slice(end)}` : text;
+}
 
 /**
  * An application exception is evidence, not noise: it is recorded on the span

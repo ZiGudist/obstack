@@ -25,11 +25,12 @@ app = FastAPI()
 SECRETS = [
     "token", "code", "key", "api_key", "apiKey", "API-KEY", "api%5Fkey", "access_token",
     "accessToken", "client_secret", "Password", "sessionId", "X-Amz-Signature", "sig",
+    "user[reset_password_token]", "verification_code",
 ]  # fmt: skip
 
 
 def test_what_opens_something_in_an_address_is_not_sent_and_the_rest_is() -> None:
-    query = "&".join([*(f"{name}=made-up-{name}" for name in SECRETS), "token=", "monkey=2", "q=hello", "%=%"])
+    query = "&".join([*(f"{name}=made-up-{name}" for name in SECRETS), "token=", "monkey=2", "zip_code=10115", "q=hello", "%=%"])
     received = _run(
         APP
         + f"""
@@ -41,7 +42,7 @@ handle.shutdown()
     )
     (request,) = [span for span in received.spans if "url.query" in span.attributes]
     hidden = "&".join(f"{name}=REDACTED" for name in SECRETS)
-    assert request.attributes["url.query"] == f"{hidden}&token=&monkey=2&q=hello&%=%"
+    assert request.attributes["url.query"] == f"{hidden}&token=&monkey=2&zip_code=10115&q=hello&%=%"
 
 
 @pytest.mark.parametrize("library", ["openai", "http.client", "httpx"])

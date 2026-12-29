@@ -7,32 +7,34 @@ address. OpenTelemetry hides only the signatures of files in cloud storage, and
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import unquote_plus
 
 # Written as _plain() writes a name.
 _OPENS_SOMETHING = frozenset(
     """
-    token accesstoken idtoken refreshtoken authtoken csrftoken resettoken invitetoken sessiontoken jwt
-    code otp assertion samlrequest samlresponse
-    key apikey accesskey secretkey subscriptionkey awsaccesskeyid xamzcredential xamzsecuritytoken
-    secret clientsecret password passwd pwd passphrase passcode credential credentials
-    auth authorization session sessionid sid
-    signature sig hmac xamzsignature xgoogsignature
+    jwt otp assertion samlrequest samlresponse
+    code authcode authorizationcode verificationcode confirmationcode invitecode invitationcode resetcode logincode securitycode
+    key apikey accesskey secretkey privatekey subscriptionkey awsaccesskeyid xamzcredential
+    pwd passphrase passcode credential credentials
+    auth authorization session sessionid sid sig hmac
     """.split()
 )
+# And every name that ends so: `reset_password_token`, `client_secret`, `X-Amz-Signature`.
+_ENDS_SO = ("token", "secret", "password", "passwd", "signature")
 
 
 def _plain(name: str) -> str:
-    """`api_key`, `api-key`, `apiKey` and `API%5FKEY` are one name."""
-    return unquote_plus(name).lower().replace("-", "").replace("_", "")
+    """`api_key`, `api-key`, `apiKey`, `api[key]` and `API%5FKEY` are one name."""
+    return re.sub(r"[^a-z0-9]", "", unquote_plus(name).lower())
 
 
 def _without_secrets(query: str) -> str:
     parts = query.split("&")
     for i, part in enumerate(parts):
         name, _, value = part.partition("=")
-        if value and _plain(name) in _OPENS_SOMETHING:
+        if value and (_plain(name) in _OPENS_SOMETHING or _plain(name).endswith(_ENDS_SO)):
             parts[i] = f"{name}=REDACTED"
     return "&".join(parts)
 

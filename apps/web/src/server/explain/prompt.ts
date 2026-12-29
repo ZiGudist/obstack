@@ -2,8 +2,9 @@ import "server-only";
 import { clip } from "@/lib/agent-panels";
 import { failedAtTheBottom, shownRows, spanTree, type ShownRow, type SpanRow } from "@/lib/span-tree";
 import type { LogRecord, Severity, Trace } from "@/lib/types";
-import { maskSecrets } from "@/server/fixes/mask";
+import { maskField } from "@/server/fixes/mask";
 import { withoutModelText } from "@/server/fixes/model-text";
+import { visible } from "@/server/fixes/text";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
 
@@ -36,6 +37,8 @@ import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
 const MAX_SPANS = 200;
 const MAX_LOGS = 60;
 const MAX_LOG_BODY = 300;
+/** More of a text than is shown, so that a secret at its end is known as one before it is cut. */
+const MARGIN = 3_000;
 
 /**
  * All that Explain sends about one trace, in characters. It lets 200 spans and 60
@@ -97,22 +100,28 @@ const MAX_INDENT = 20;
 /** Said about a span that names a parent and still is at the top. Not that parent's id: it is nothing to cite. */
 const TOP = { orphan: " (parent not received)", loop: " (its parents form a loop)" };
 
-/** One span as a line, as deep as it is in the trace. `cut` shortens each of the sender's texts. */
-function describeSpan({ span, depth, top, hidden }: ShownRow, cut: (text: string) => string): string {
-  const attrs = Object.entries(span.attrs)
-    .map(([key, value]) => `${key}=${cut(String(value))}`)
-    .join(" ");
+/** What is told of one of the sender's texts. `name` is what the sender calls it. */
+type Tell = (text: string, name?: string) => string;
+
+/** One span as a line, as deep as it is in the trace. Of its attributes, those that `room` characters have a place for. */
+function describeSpan({ span, depth, top, hidden }: ShownRow, cut: Tell, room: number): string {
+  let attrs = "";
+  for (const [key, value] of Object.entries(span.attrs)) {
+    if (room <= 0) break;
+    room -= key.length + Math.min(String(value).length, MAX_LOG_BODY);
+    attrs += ` ${cut(key)}=${cut(String(value), key)}`;
+  }
   const llm = span.llm
-    ? ` llm=${span.llm.model} in=${span.llm.inputTokens ?? "not reported"} out=${span.llm.outputTokens ?? "not reported"}` +
-      (span.llm.finishReason ? ` finish=${span.llm.finishReason}` : "")
+    ? ` llm=${cut(span.llm.model)} in=${span.llm.inputTokens ?? "not reported"} out=${span.llm.outputTokens ?? "not reported"}` +
+      (span.llm.finishReason ? ` finish=${cut(span.llm.finishReason)}` : "")
     : "";
   return (
     "  ".repeat(Math.min(depth, MAX_INDENT) + 1) +
     oneLine(
       `${span.id} [${span.layer}] ${cut(span.service)}/${cut(span.name)} ${at(span.startMs)} ${ms(span.durationMs)} ${span.status}` +
         `${depth > MAX_INDENT ? ` (depth ${depth})` : ""}${top ? TOP[top] : ""}${hidden ? ` (${hidden} under it not shown)` : ""}` +
-        `${span.statusMessage ? ` "${cut(span.statusMessage)}"` : ""}${span.pod ? ` pod=${span.pod}` : ""}` +
-        `${llm}${attrs ? ` ${attrs}` : ""}`,
+        `${span.statusMessage ? ` "${cut(span.statusMessage)}"` : ""}${span.pod ? ` pod=${cut(span.pod)}` : ""}` +
+        `${llm}${attrs}`,
     )
   );
 }
@@ -153,22 +162,34 @@ export function shownLogs(trace: Trace, rows: readonly SpanRow[], max = MAX_LOGS
  * left out, and the text says both.
  */
 export function describeTrace(trace: Trace, maxChars: number): string {
-  return maskSecrets(describeCleaned(withoutModelText(trace), maxChars));
+  return fitted(withoutModelText(trace), maxChars, MAX_LOGS, masked);
 }
 
 /** The same for a trace that is cleaned already, as Horus does it with more care (`evidence.ts`). */
 export function describeCleaned(trace: Trace, maxChars: number, maxLogs = MAX_LOGS): string {
-  const rows = spanTree(trace.spans);
-  const logs = shownLogs(trace, rows, maxLogs);
-  let text = describe(trace, rows, logs, MAX_SPANS, false);
-  for (let spans = MAX_SPANS; text.length > maxChars && spans > 0; spans = Math.floor(spans * 0.75)) {
-    text = describe(trace, rows, logs, spans, true);
-  }
-  return text;
+  return fitted(trace, maxChars, maxLogs, asItIs);
 }
 
-function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogRecord[], maxSpans: number, short: boolean): string {
-  const cut = (value: string) => (short ? clip(value, MAX_LOG_BODY) : value);
+const asItIs: Tell = (text) => text;
+
+/** Each text by itself. Of a cookie, all that follows on its line is hidden, and in here that would be the rest of the span. */
+const masked: Tell = (text, name = "") => maskField(name, visible(text.replace(/[\v\f\u0085\u2028\u2029]/g, "\n")));
+
+function fitted(trace: Trace, maxChars: number, maxLogs: number, clean: Tell): string {
+  const rows = spanTree(trace.spans);
+  const logs = shownLogs(trace, rows, maxLogs);
+  for (let spans = MAX_SPANS, short = false; ; spans = short ? Math.floor(spans * 0.75) : spans, short = true) {
+    const isLast = short && spans <= 1;
+    // Cleaning takes the most time, so it is for a text that fits without it.
+    if (!isLast && describe(trace, rows, logs, spans, short, asItIs).length > maxChars) continue;
+    const text = describe(trace, rows, logs, spans, short, clean);
+    if (isLast || text.length <= maxChars) return text;
+  }
+}
+
+function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogRecord[], maxSpans: number, short: boolean, clean: Tell): string {
+  const start = (text: string, name?: string) => clean(text.slice(0, MAX_LOG_BODY + MARGIN), name);
+  const cut: Tell = (text, name) => (short ? clip(start(text, name), MAX_LOG_BODY) : clean(text, name));
   const spans = shownRows(rows, maxSpans);
   const failed = (of: readonly SpanRow[]) => of.filter(({ span }) => span.status === "error").length;
   const lines = [
@@ -177,7 +198,7 @@ function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogReco
     "",
     `spans (${spans.length}${spans.length < rows.length ? ` of ${rows.length}, truncated, ${failed(rows) - failed(spans) || "no"} failed left out` : ""})` +
       `, each indented under its parent, +start and duration${short ? `, values cut at ${MAX_LOG_BODY} characters end in …` : ""}:`,
-    ...spans.map((row) => (short ? clip(describeSpan(row, cut), MAX_SPAN_LINE) : describeSpan(row, cut))),
+    ...spans.map((row) => (short ? clip(describeSpan(row, cut, MAX_SPAN_LINE), MAX_SPAN_LINE) : describeSpan(row, cut, Infinity))),
   ];
 
   const errors = (of: readonly LogRecord[]) => of.filter((log) => URGENCY[log.severity] === 0).length;
@@ -190,7 +211,7 @@ function describe(trace: Trace, rows: readonly SpanRow[], logs: readonly LogReco
   for (const log of logs) {
     lines.push(
       oneLine(`  ${log.id} ${at(log.atMs)} ${log.severity}${log.traceId ? "" : " nearby"} ${cut(log.pod)}/${cut(log.container)}: `) +
-        clip(oneLine(log.body), MAX_LOG_BODY),
+        clip(oneLine(start(log.body)), MAX_LOG_BODY),
     );
   }
   if (trace.k8sEvents?.length) {

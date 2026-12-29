@@ -3,8 +3,10 @@ package remotewrite_test
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/klauspost/compress/snappy"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite"
 	"github.com/ZiGudist/obstack/services/ingest/internal/remotewrite/remotewritetest"
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
@@ -89,6 +92,24 @@ func TestDecodeChecksTheSizeFirst(t *testing.T) {
 	}
 	if _, err := remotewrite.Decode(snappy.Encode(nil, make([]byte, limit+1)), limit); !errors.Is(err, snappyproto.ErrTooLarge) {
 		t.Errorf("Decode of one byte too many = %v, want ErrTooLarge", err)
+	}
+}
+
+// Every sample is stored with all labels of its series, so a small body can be a lot.
+func TestDecodeOfTooMuch(t *testing.T) {
+	labels := make([]string, 0, 200)
+	for i := range 100 {
+		labels = append(labels, fmt.Sprintf("l%d", i), "")
+	}
+	s := remotewritetest.Series("m", 1, 1, labels...)
+	s.Samples = slices.Repeat(s.Samples, shape.MaxParts/100)
+	req := remotewrite.Request{Series: []remotewrite.Series{s}}
+	if _, err := remotewrite.Decode(remotewritetest.Body(req), limit); err != nil {
+		t.Errorf("Decode of as much as there can be = %v", err)
+	}
+	req.Series[0].Samples = append(s.Samples, s.Samples[0])
+	if _, err := remotewrite.Decode(remotewritetest.Body(req), limit); !errors.Is(err, shape.ErrTooMany) {
+		t.Errorf("Decode of one sample more = %v, want ErrTooMany", err)
 	}
 }
 

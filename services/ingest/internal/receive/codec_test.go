@@ -2,14 +2,20 @@ package receive
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 	"google.golang.org/grpc"
@@ -23,6 +29,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 )
 
 // poisonCodec is the decoder that a poison payload would produce: it panics on
@@ -69,6 +76,68 @@ func TestCodecPanicIsRecoveredAsTerminalError(t *testing.T) {
 	if got := consumer.count(); got != 1 {
 		t.Fatalf("consumed %d traces after the decoder recovered, want 1", got)
 	}
+}
+
+// gRPC decodes a message before any handler sees it, so this is where its shape is
+// looked at.
+func TestCodecRefusesAValueNestedTooDeeply(t *testing.T) {
+	consumer := &countingConsumer{}
+	client := startCodecServer(t, consumer, recoverCodec{protoCodec()})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+codecTestKey)
+
+	td := codecTraceFixture()
+	v := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Attributes().PutEmpty("deep")
+	for range 1000 {
+		v = v.SetEmptySlice().AppendEmpty()
+	}
+	_, err := client.Export(ctx, ptraceotlp.NewExportRequestFromTraces(td))
+	if got := status.Code(err); got == codes.OK || retryable[got] {
+		t.Errorf("code = %s, want a terminal (non-retryable) code", got)
+	}
+	if got := consumer.count(); got != 0 {
+		t.Errorf("consumer saw %d traces", got)
+	}
+}
+
+// gRPC hands the codec types of the library's own, which are known by their names only.
+func TestEveryRequestHasAShape(t *testing.T) {
+	seen := map[string]bool{}
+	guarded := recoverCodec{&namingCodec{protoCodec(), seen}}
+	s := &Server{cfg: Config{Auth: auth.New(testResolver{codecTestKey: codecWorkspaceID}), Consumer: &countingConsumer{}}}
+	srv := grpc.NewServer(grpc.ForceServerCodecV2(guarded), grpc.ChainUnaryInterceptor(s.authenticate, recoverPanic))
+	s.register(srv)
+	conn := dial(t, srv)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+codecTestKey)
+	_, traces := ptraceotlp.NewGRPCClient(conn).Export(ctx, ptraceotlp.NewExportRequest())
+	_, logs := plogotlp.NewGRPCClient(conn).Export(ctx, plogotlp.NewExportRequest())
+	_, metrics := pmetricotlp.NewGRPCClient(conn).Export(ctx, pmetricotlp.NewExportRequest())
+	if err := errors.Join(traces, logs, metrics); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 3 {
+		t.Fatalf("the codec was given %v, want three types", seen)
+	}
+	for name, known := range seen {
+		if !known {
+			t.Errorf("%s is decoded without a look at its shape", name)
+		}
+	}
+}
+
+// namingCodec notes the types it is given, and whether each has a shape.
+type namingCodec struct {
+	grpcencoding.CodecV2
+	seen map[string]bool
+}
+
+func (c *namingCodec) Unmarshal(data mem.BufferSlice, v any) error {
+	c.seen[fmt.Sprintf("%T", v)] = requestOf(v) != nil
+	return c.CodecV2.Unmarshal(data, v)
 }
 
 // retryable is the OTLP spec's set of gRPC codes an exporter re-sends on.
@@ -144,8 +213,13 @@ func startCodecServer(t *testing.T, consumer Consumer, codec grpcencoding.CodecV
 		grpc.ForceServerCodecV2(codec),
 		grpc.ChainUnaryInterceptor(s.authenticate, recoverPanic),
 	)
-	ptraceotlp.RegisterGRPCServer(srv, &traceService{srv: s})
+	s.register(srv)
+	return ptraceotlp.NewGRPCClient(dial(t, srv))
+}
 
+// dial serves srv and connects to it.
+func dial(t *testing.T, srv *grpc.Server) *grpc.ClientConn {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -158,8 +232,7 @@ func startCodecServer(t *testing.T, consumer Consumer, codec grpcencoding.CodecV
 		t.Fatalf("dial %s: %v", ln.Addr(), err)
 	}
 	t.Cleanup(func() { conn.Close() })
-
-	return ptraceotlp.NewGRPCClient(conn)
+	return conn
 }
 
 // countingConsumer only has to say how many exports made it through the codec.
@@ -189,4 +262,12 @@ func codecTraceFixture() ptrace.Traces {
 	span.SetTraceID(pcommon.TraceID{0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36})
 	span.SetSpanID(pcommon.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7})
 	return td
+}
+
+func TestADeliveryHasAMostOfEntries(t *testing.T) {
+	raw := slices.Repeat([]json.RawMessage{json.RawMessage("{}")}, shape.MaxRecords+2)
+	entries, unread := readEntries[struct{}](raw)
+	if len(entries) != shape.MaxRecords || unread.count != 2 || unread.message() == "" {
+		t.Errorf("read %d entries, and %+v", len(entries), unread)
+	}
 }

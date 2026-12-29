@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
@@ -55,7 +57,26 @@ const (
 	badLabels = `the labels of a stream have to read like {app="shop", env="live"}`
 	badValues = "a stream has to be an object with stream, its labels, and values, its lines"
 	badEntry  = "a line has to be an array of its time in nanoseconds, as a string, and its text"
+	badCount  = "a stream and a line can have at most 128 labels each"
 )
+
+// maxLabels is how many entries of structured metadata Loki itself takes with a line. Of a
+// stream's labels it takes fewer.
+const maxLabels = 128
+
+// add takes a stream, less the lines that have too many labels of their own.
+func (r *Request) add(s Stream) {
+	lines := len(s.Entries)
+	s.Entries = slices.DeleteFunc(s.Entries, func(e Entry) bool {
+		return len(s.Labels) > maxLabels || len(e.Metadata) > maxLabels
+	})
+	if refused := lines - len(s.Entries); refused > 0 {
+		r.Unread.add(refused, badCount)
+	}
+	if len(s.Entries) > 0 {
+		r.Streams = append(r.Streams, s)
+	}
+}
 
 // The fields that are read, from pkg/push/push.proto of Loki.
 const (
@@ -78,6 +99,9 @@ const (
 // Decode reads a protobuf body. limit is the most bytes it may have once decompressed.
 func Decode(body []byte, limit int) (req Request, err error) {
 	msg, err := snappyproto.Unpack(body, limit)
+	if err == nil {
+		err = shape.Proto(shape.LokiPush, msg)
+	}
 	if err != nil {
 		return req, err
 	}
@@ -108,7 +132,7 @@ func Decode(body []byte, limit int) (req Request, err error) {
 			req.Unread.add(len(stream.Entries), badLabels)
 			return nil
 		}
-		req.Streams = append(req.Streams, stream)
+		req.add(stream)
 		return nil
 	})
 	return req, err
@@ -209,6 +233,7 @@ func DecodeJSON(body []byte) (req Request, err error) {
 	if push.Streams == nil {
 		return req, errors.New(`there is no "streams" in it`)
 	}
+	lines := 0
 	for _, raw := range *push.Streams {
 		var stream struct {
 			Stream map[string]text   `json:"stream"`
@@ -218,6 +243,9 @@ func DecodeJSON(body []byte) (req Request, err error) {
 			req.Unread.add(max(1, len(stream.Values)), badValues)
 			continue
 		}
+		if lines += len(stream.Values); lines > shape.MaxRecords {
+			return Request{}, shape.ErrTooMany
+		}
 		entries := make([]Entry, 0, len(stream.Values))
 		for _, raw := range stream.Values {
 			if entry, ok := readEntry(raw); ok {
@@ -226,9 +254,7 @@ func DecodeJSON(body []byte) (req Request, err error) {
 				req.Unread.add(1, badEntry)
 			}
 		}
-		if len(entries) > 0 {
-			req.Streams = append(req.Streams, Stream{asLabels(stream.Stream), entries})
-		}
+		req.add(Stream{asLabels(stream.Stream), entries})
 	}
 	return req, nil
 }

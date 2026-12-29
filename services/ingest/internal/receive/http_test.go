@@ -18,6 +18,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
 	"github.com/ZiGudist/obstack/services/ingest/internal/receive"
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 )
 
 const (
@@ -264,6 +265,49 @@ func TestHTTPGarbageBodyIsOneBadRequest(t *testing.T) {
 				t.Fatalf("consumer saw (traces=%d logs=%d) from a malformed payload", traces, logs)
 			}
 		})
+	}
+}
+
+// The limit on a body does not say what becomes of it. These are small, and are refused
+// before anything decodes them.
+func TestHTTPRefusesWhatWouldBecomeTooMuch(t *testing.T) {
+	logs := func(records, nested int) plogotlp.ExportRequest {
+		req := plogotlp.NewExportRequest()
+		into := req.Logs().ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+		for range records {
+			into.AppendEmpty()
+		}
+		for v := into.At(0).Body(); nested > 0; nested-- {
+			v = v.SetEmptySlice().AppendEmpty()
+		}
+		return req
+	}
+	for _, tc := range []struct {
+		name string
+		req  plogotlp.ExportRequest
+		want int
+	}{
+		{"too many records", logs(shape.MaxRecords+1, 0), http.StatusRequestEntityTooLarge},
+		{"a value nested too deeply", logs(1, 1000), http.StatusBadRequest},
+	} {
+		for contentType, marshal := range map[string]func() ([]byte, error){
+			contentTypeProto: tc.req.MarshalProto,
+			contentTypeJSON:  tc.req.MarshalJSON,
+		} {
+			srv, rec := startServer(t)
+			dropped := metrics.Dropped.WithLabelValues(workspaceID, metrics.ReasonDecode)
+			before := testutil.ToFloat64(dropped)
+			resp := post(t, srv, httpRequest{
+				path: "/v1/logs", contentType: contentType, body: mustMarshal(t, marshal), bearer: "Bearer " + testKey,
+			})
+			if resp.StatusCode != tc.want {
+				t.Errorf("%s, %s: status = %d, want %d", tc.name, contentType, resp.StatusCode, tc.want)
+			}
+			if _, logs := rec.counts(); logs != 0 || testutil.ToFloat64(dropped)-before != 1 {
+				t.Errorf("%s, %s: %d logs consumed and %v requests counted as dropped, want none and 1",
+					tc.name, contentType, logs, testutil.ToFloat64(dropped)-before)
+			}
+		}
 	}
 }
 

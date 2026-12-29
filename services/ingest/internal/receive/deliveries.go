@@ -12,6 +12,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 )
 
 // What the Vercel and the CloudWatch route share. Their protocols have no word for "a
@@ -30,7 +31,7 @@ import (
 type unreadEntries struct {
 	count int
 	field string // of the first one, a name from our own struct; empty when it is no object
-	why   string // instead of field, for lines of a Loki push: what is wrong with the first
+	why   string // instead of field: what is wrong with the first
 }
 
 func (u unreadEntries) message() string {
@@ -47,6 +48,10 @@ func (u unreadEntries) message() string {
 
 // readEntries reads each entry by itself, so that one of a wrong type costs no other.
 func readEntries[T any](raw []json.RawMessage) (entries []T, unread unreadEntries) {
+	if over := len(raw) - shape.MaxRecords; over > 0 {
+		unread = unreadEntries{count: over, why: fmt.Sprintf("one delivery can have at most %d", shape.MaxRecords)}
+		raw = raw[:shape.MaxRecords]
+	}
 	entries = make([]T, 0, len(raw))
 	for _, one := range raw {
 		var entry T

@@ -31,10 +31,14 @@ func (s *Server) newGRPCServer() *grpc.Server {
 		// the recovered span.
 		grpc.ChainUnaryInterceptor(s.authenticate, recoverPanic),
 	)
+	s.register(srv)
+	return srv
+}
+
+func (s *Server) register(srv *grpc.Server) {
 	ptraceotlp.RegisterGRPCServer(srv, &traceService{srv: s})
 	plogotlp.RegisterGRPCServer(srv, &logService{srv: s})
 	pmetricotlp.RegisterGRPCServer(srv, &metricService{srv: s})
-	return srv
 }
 
 // authenticate resolves the bearer key before the payload is even looked at, so

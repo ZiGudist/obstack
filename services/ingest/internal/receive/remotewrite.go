@@ -112,8 +112,11 @@ func (s *Server) remoteWriteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := remotewrite.Decode(body, maxRequestBytes)
 	if errors.Is(err, snappyproto.ErrTooLarge) {
-		s.countDrop(identity, dropBody(errInflatedTooLarge), 1)
-		http.Error(w, errInflatedTooLarge.Error(), http.StatusRequestEntityTooLarge)
+		err = errInflatedTooLarge
+	}
+	if message, ok := tooLarge(err); ok {
+		s.countDrop(identity, dropBody(err), 1)
+		http.Error(w, message, http.StatusRequestEntityTooLarge)
 		return
 	}
 	if err != nil {

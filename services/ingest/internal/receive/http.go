@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/auth"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metrics"
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 )
 
 // The two payload encodings OTLP/HTTP defines. Both are mandatory for us: the
@@ -218,7 +220,11 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, req payload, acc
 		// D6: a payload we cannot read is the client's problem, and one 4xx
 		// ends it. A 5xx here would have the exporter re-send the same
 		// unreadable bytes on every retry.
-		s.countDrop(identity, dropDecode, 1)
+		s.countDrop(identity, dropBody(err), 1)
+		if message, ok := tooLarge(err); ok {
+			writeError(w, enc, http.StatusRequestEntityTooLarge, codes.InvalidArgument, message)
+			return
+		}
 		writeError(w, enc, http.StatusBadRequest, codes.InvalidArgument, "malformed OTLP payload: "+err.Error())
 		return
 	}
@@ -275,14 +281,14 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 // is unpacked.
 var errInflatedTooLarge = errors.New("payload is over the 16MiB limit once decompressed")
 
-// tooLarge is what to tell a sender whose body is over maxRequestBytes, if that is
-// what err means. The two cases read differently because the sender sees only the
-// size it sent. A host in front of ingest can have a lower limit; it then answers
-// itself and the body never gets here.
+// tooLarge is what to tell a sender whose body is over maxRequestBytes, or would
+// become too much, if that is what err means. The cases read differently because
+// the sender sees only the size it sent. A host in front of ingest can have a lower
+// limit; it then answers itself and the body never gets here.
 func tooLarge(err error) (message string, ok bool) {
 	var asSent *http.MaxBytesError
 	switch {
-	case errors.Is(err, errInflatedTooLarge):
+	case errors.Is(err, errInflatedTooLarge), errors.Is(err, shape.ErrTooMany):
 		return err.Error(), true
 	case errors.As(err, &asSent):
 		return "payload is over the 16MiB limit", true
@@ -292,9 +298,29 @@ func tooLarge(err error) (message string, ok bool) {
 
 func unmarshal(p payload, enc encoding, body []byte) error {
 	if enc == encodingJSON {
+		if err := shape.JSON(body); err != nil {
+			return err
+		}
 		return p.UnmarshalJSON(body)
 	}
+	if err := shape.Proto(requestOf(p), body); err != nil {
+		return err
+	}
 	return p.UnmarshalProto(body)
+}
+
+// requestOf is the message that is decoded into v, or nil if it is none of OTLP's.
+// It goes by the name of v's type, because gRPC hands over one of the library's own.
+func requestOf(v any) *shape.Message {
+	switch name := strings.ToLower(fmt.Sprintf("%T", v)); { // plogotlp.ExportRequest, *internal.ExportLogsServiceRequest
+	case strings.Contains(name, "trace"):
+		return shape.Traces
+	case strings.Contains(name, "log"):
+		return shape.Logs
+	case strings.Contains(name, "metric"):
+		return shape.Metrics
+	}
+	return nil
 }
 
 func writeSuccess(w http.ResponseWriter, enc encoding, resp payload) {

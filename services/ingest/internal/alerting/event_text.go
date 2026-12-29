@@ -223,6 +223,9 @@ func formatObserved(c Condition, value float64, unit string) string {
 	return formatNumber(value) + suffix
 }
 
+// maxUnitRunes is the length of a unit that OpenTelemetry asks everybody to take.
+const maxUnitRunes = 63
+
 // annotation is what UCUM, the unit code OpenTelemetry uses, puts in curly braces:
 // a note on what was counted, and not a unit. `{restart}` is a plain number.
 var annotation = regexp.MustCompile(`\{[^{}]*\}`)
@@ -230,9 +233,13 @@ var annotation = regexp.MustCompile(`\{[^{}]*\}`)
 // unitSuffix is the part of a unit that belongs behind a number: nothing of
 // "{restart}", and "/s" of "{request}/s". The app writes units the same way
 // (`unitLabel` and `seriesUnit`, apps/web/src/lib/format.ts), and
-// `testdata/unit-fixtures.json` holds the two together.
+// `testdata/unit-fixtures.json` holds the two together. It is a sender's text, like
+// a label, so it is cleaned like one, and cut.
 func unitSuffix(unit string) string {
-	unit = strings.TrimSuffix(annotation.ReplaceAllString(unit, ""), "/")
+	unit = strings.TrimSuffix(annotation.ReplaceAllString(clean(unit), ""), "/")
+	if r := []rune(unit); len(r) > maxUnitRunes {
+		unit = string(r[:maxUnitRunes]) + "…"
+	}
 	if unit == "1" {
 		return ""
 	}

@@ -321,6 +321,29 @@ func TestALabelThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
 	}
 }
 
+// A unit is a sender's text as well.
+func TestAUnitThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	units := map[string]string{SourceMetric: "\x00\n\xff" + strings.Repeat("x", 100), SourceTrace: "ms"}
+	f.seedRule(ctx, t, "Odd", metricGaugeAvgCond, "critical", f.channelID)
+	f.seedRule(ctx, t, "Other", traceP95Condition, "critical", f.channelID)
+	ev := &Evaluator{pool: f.pool, eval: func(_ context.Context, _ string, c Condition) (observation, error) {
+		return observation{value: 9000, unit: units[c.Source], hasData: true}, nil
+	}}
+	if err := ev.EvaluateDue(ctx); err != nil {
+		t.Error(err)
+	}
+	titles := []string{}
+	for _, e := range f.events(ctx, t) {
+		titles = append(titles, e.title)
+	}
+	slices.Sort(titles)
+	odd := "  \uFFFD" + strings.Repeat("x", maxUnitRunes-3) + "…"
+	wantTitles(t, "an odd unit", titles, "Odd: 9000"+odd+" > 80"+odd, "Other: 9000ms > 500ms")
+}
+
 // ---- how many messages --------------------------------------------------------
 
 // inbox is a webhook that counts, and can be out of order.

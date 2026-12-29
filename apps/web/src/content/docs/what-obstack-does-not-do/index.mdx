@@ -116,8 +116,8 @@ or it is not recorded.
 
 **There is no agent skill and no CLI** — the MCP endpoint is the one vehicle
 for reaching your telemetry from outside the product's own surfaces (S8.1):
-read-only, opened with a `read` or `setup` key from Settings → API keys,
-answering with the workspace that key belongs to and nothing else, and it
+read-only, except that a `setup` key can also issue an `ingest` key, opened with a
+`read` or `setup` key from Settings → API keys, answering with the workspace that key belongs to and nothing else, and it
 records no call log. No skill file and no command-line tool ship; the setup
 prompt tells your agent what to write, and the agent writes it.
 
@@ -192,9 +192,10 @@ alert rule tells anyone.
 {/* M7 */}
 
 **There are no evals, no security redaction, no pipelines, no audit log
-and no SOC 2** — the same applies: what you see on those surfaces is sample data. Two
-things exist for [Horus](/docs/horus) only: obstack takes passwords and keys out of the
-evidence of a request, and it keeps a record of every step of that request.
+and no SOC 2** — the same applies: what you see on those surfaces is sample data. What you
+send is stored as it comes. obstack looks for passwords and keys in two places only, and
+takes out what it finds: in the evidence of a request from [Horus](/docs/horus), and in a
+ticket that the agent suggests. Horus also keeps a record of every step of a request.
 
 **[The agent](/docs/agent) changes nothing by itself.** It reads, and it suggests
 an incident, an alert rule or a ticket in Linear that a person creates or dismisses. It does not
@@ -263,11 +264,12 @@ link cannot be used.
 
 {/* D294 */}
 
-**Retention is enforced by a daily sweep with a stated bound:** past roughly a
-hundred million past-cutoff rows in one workspace a delete statement cannot
-finish, and the sweep fails it loudly, counts it, moves to the next workspace,
-and retries tomorrow — that workspace over-retains until the 90-day table TTL
-takes the rows.
+**Retention is enforced by a daily sweep with a stated bound.** With telemetry in
+ClickHouse, a delete statement cannot finish past roughly a hundred million
+past-cutoff rows in one workspace: the sweep fails it loudly, counts it, moves to
+the next workspace, and retries tomorrow — that workspace over-retains until the
+90-day table TTL takes the rows. With telemetry in Postgres, as on the hosted
+obstack, there is no such TTL: rows stay until a sweep succeeds.
 
 {/* D292 */}
 

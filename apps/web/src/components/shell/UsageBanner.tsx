@@ -58,11 +58,10 @@ export function UsageBanner({ planName, eventsUsed, eventQuota, resets, nextPlan
       {/* Over quota the copy states what is happening to telemetry RIGHT NOW,
           and states it the way ingestion actually behaves (D165): head sampling
           per trace, so a sampled-out trace is gone whole and a surviving one is
-          still a complete correlated trace. Nothing here is ever cut off
-          mid-trace, and the banner is the last place to imply otherwise. */}
+          still a complete correlated trace. */}
       <span className="hidden tabular-nums text-[13px] text-faint sm:inline">
         {overQuota
-          ? `sampling active now — a sampled-out trace drops whole, survivors stay complete · resets ${resets}`
+          ? `sampling active now — one new trace in ten is stored, a sampled-out trace drops whole · resets ${resets}`
           : `resets ${resets} · at 100% ingestion degrades to sampling, never a hard cut`}
       </span>
       <Link

@@ -170,6 +170,8 @@ no log lines and no code. Everybody in the channel can read what is there.
 
 **Where Horus can [prepare fixes](/pricing#company), an owner can answer in Slack.**
 **Yes, prepare a fix** asks for the repository and says what a yes agrees to, as the page does.
+The form lists up to 100 repositories that obstack may work in, private ones too. Only the person
+who pressed sees that list, and Slack gets the names.
 **No** closes the request. Only an owner who has linked their Slack account to obstack can answer.
 Whoever connects Slack is linked by that, and every other owner links their own account on the
 **Horus** page. Somebody else who presses a button gets a line that only they see, and nothing
@@ -208,14 +210,15 @@ obstack looks for passwords, keys and tokens in the evidence and takes them out 
 is stored. That is not complete. For example, a password that is an ordinary word, one that
 comes before the word "password", PINs and one-time codes, and secrets in text that is not in
 English can get through.
-**The prompts and completions of your traced LLM calls are never part of the evidence.**
+**obstack also leaves out the prompts and completions of your traced LLM calls, where it recognizes them.**
 
 If the repository is public, everybody can read the pull request, and it says what went
 wrong. The page warns you before you say yes.
 
 Evidence, what the commands of Horus printed, and a change that obstack refused are kept no
-longer than [your plan keeps telemetry](/docs/retention#what-is-not-swept). The request and the record
-of who said yes, and of every step, stay.
+longer than [your plan keeps telemetry](/docs/retention#what-is-not-swept). The plan you have when
+obstack collects the evidence counts. The request and the record of who said yes, and of every
+step, stay, and they can quote an error message.
 
 ## How to stop it
 
@@ -250,7 +253,8 @@ staging until an owner says on the **Horus** page what it means.
 
 The whole feature is off until you set `OBSTACK_FIXES=on` for the web app. To turn it off
 again, set it to `off` and leave the other settings in place for a while: obstack then stops
-what Horus is still working on and deletes those runs. The requests are
+what Horus is still working on and deletes those runs. Keep `OBSTACK_FIXES=off` itself: while it
+is set, obstack goes on emptying the evidence that it stored, on its date. The requests are
 part of the open-source core and need no other settings: the web app looks
 every 5 minutes by itself, and an owner turns on watching on the **Horus** page. That page
 says when Horus last looked, so you can see that it works.

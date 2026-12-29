@@ -445,8 +445,8 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             <p className="mt-1.5 text-[14px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
               from the workspace switcher. These things stay with you, the owner: who is a member,{" "}
-              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}and what Horus may do with your
-              code. A member can do everything else here.
+              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}
+              {live.billing.eventQuota !== null && "a paid plan, "}and what Horus may do with your code. A member can do everything else here.
             </p>
           </>
         )}
@@ -889,8 +889,8 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
         </p>
         <p className="mt-1 tabular-nums text-[12px] leading-relaxed text-faint">
           {overQuota
-            ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
-            : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
+            ? "over quota — ingestion is sampling now: one new trace in ten is stored, and that one whole"
+            : "at quota, ingestion degrades to sampled traces instead of a hard cut"}
         </p>
         {/* Of today and not of the period, so it stands below both notes above. */}
         <div className="mt-4">

@@ -385,8 +385,8 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
       -v days=90 -v explain=5000 -v price=499 -v fixes=20' < deploy/vercel/company-plan.sql
   ```
 
-  It prints what the workspace has now. `days` is how long the data is kept (with ClickHouse
-  never more than 90), and `fixes` is how many Horus may prepare in a month. Its organization
+  It prints what the workspace has now. `days` is how long the data is kept, never more
+  than 90, and `fixes` is how many Horus may prepare in a month. Its organization
   gets company sign-in too (below). Run it again with other numbers to change them. Ingest
   follows within half a minute.
 

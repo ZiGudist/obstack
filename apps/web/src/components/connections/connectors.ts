@@ -382,7 +382,7 @@ docker run -d --name obstack-redis --restart unless-stopped \
     connectSteps: [
       {
         title: "Create a Postgres user",
-        body: "Run this in psql as an admin. The last line asks for the password: use letters and digits only, and put it in your secret store. The user can read statistics, not your tables.",
+        body: "Run this in psql as an admin. The last line asks for the password: use letters and digits only, and put it in your secret store. The user can read statistics and the text of running statements, not your tables.",
         snippet: String.raw`CREATE ROLE obstack_monitor LOGIN;
 GRANT pg_read_all_stats TO obstack_monitor;
 \password obstack_monitor`,

@@ -19,7 +19,9 @@ timeline.
 
 ## What it reads
 
-For a trace: that trace's spans and its correlated logs, and nothing else.
+For a trace: its spans with their attributes, its own log lines, the lines without a
+trace that the same pods wrote from 10 seconds before it to 10 seconds after it, and
+what Kubernetes reported about those pods in that time. Nothing else.
 
 For an incident: the incident's own title and summary, its window, and each
 timeline row's time, kind, id, title and detail. A trace enters an incident's
@@ -35,8 +37,8 @@ Two things are deliberately withheld from the provider:
   are your customers' data, and sending them to a third party is not something
   an Explain click consented to. The same goes for attributes that hold such text,
   under the names that other libraries give them, and for an error or a log line
-  that repeats it.
-- **Anything that is not on the trace.** No workspace name, no account, no other
+  that repeats it, where obstack recognizes it.
+- **Everything else in your workspace.** No workspace name, no account, no other
   trace. A summary is about the thing you opened.
 
 The prompt is capped — at most 200 spans, 60 log lines, 300 characters of each

@@ -75,9 +75,9 @@ the origin this bundle serves over. Point it at a real `https://` origin the
 moment the stack sits behind TLS: that is what upgrades the session cookie to
 the `__Secure-` name. **An `http://` origin downgrades the session cookie away
 from that name** — unavoidable over plain http, the correct tradeoff for a
-loopback-only install and the wrong one past it. The same value is the origin
-the invite and verification links in your users' mail are written against, and
-where an alert's message links to.
+loopback-only install and the wrong one past it. The same value is where an
+alert's message links to. obstack sends no mail: an invitation is a link that you
+copy from **Settings → Members**.
 
 ## Keys
 

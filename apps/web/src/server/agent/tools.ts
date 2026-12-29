@@ -32,7 +32,7 @@ import { peerLabel, peerSystem, type Topology } from "@/lib/topology-types";
 import { EMPTY_TRACES_FILTERS, tracesHref, tracesSearchString } from "@/lib/traces-filter";
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
-import { describeTrace } from "@/server/explain/prompt";
+import { describeTrace, MARGIN, masked } from "@/server/explain/prompt";
 import { readModelTexts } from "@/server/fixes/evidence";
 import { isMessage, isOneWord, LEFT_OUT, MAY_REPEAT, saidIn, utterances, withoutSaid, type Said } from "@/server/fixes/model-text";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
@@ -356,6 +356,8 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
       const { incident, timeline } = result as { incident: IncidentRow; timeline: IncidentTimeline };
       return table(`incident:${incident.id}`, incident.title, `/app/incidents/${incident.id}`, ["Time, UTC", "What", "Detail"], timeline.entries.map((e) => ({ cells: [when(e.at), e.title, e.detail], bad: e.kind === "alert" || e.kind === "trace" })));
     },
+    // What a person or their CI wrote can hold a password, and Explain hides it in the same incident.
+    text: (result) => forModel(JSON.parse(JSON.stringify(result, (_, value) => (typeof value === "string" ? masked(value.slice(0, MAX_STRING + MARGIN)) : value)))),
   },
   list_alerts: {
     label: "Read alerts",

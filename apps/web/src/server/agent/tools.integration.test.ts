@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
 import { LEFT_OUT } from "@/server/fixes/model-text";
+import { createIncident } from "@/server/incidents";
+import { getPool, queryRows, withTransaction } from "@/server/postgres";
 import { seed } from "@/server/testing/telemetry";
 import type { AgentContext } from "./tools";
 
@@ -50,4 +52,30 @@ test("a recurring error is told without what was said in its run, as the store h
   const { text } = await runTool("list_issues", {}, { ch: forWorkspace(WORKSPACE) } as unknown as AgentContext);
   const titles: string[] = JSON.parse(text).issues.map((issue: { title: string }) => issue.title);
   assert.deepEqual(titles.sort(), [`Can<${LEFT_OUT}`, "connect ECONNREFUSED <num>.<num>.<num>.<num>:<num>", `could not read the answer: ${LEFT_OUT}`, "no stock for <num>", `no tool for: ${LEFT_OUT}?`].sort());
+});
+
+const DSN = process.env.OBSTACK_TEST_POSTGRES_DSN;
+if (DSN) process.env.OBSTACK_POSTGRES_DSN = DSN;
+after(() => (DSN ? getPool().end() : undefined));
+
+test("an incident goes to the model without the password that somebody wrote into it", async (t) => {
+  if (why || !DSN) return t.skip(why ?? "OBSTACK_TEST_POSTGRES_DSN is unset");
+  const { runTool } = await import("./tools");
+  await queryRows(`INSERT INTO workspaces (id, org_id) VALUES ($1, $1)`, [WORKSPACE]);
+  try {
+    const { id } = await withTransaction((query) =>
+      createIncident(
+        WORKSPACE,
+        { title: "Invalid cookie: missing", severity: "critical", summary: "tried \u001b[33mdb_password=made0up1\u001b[0m twice", impact: "no orders", startedAt: new Date(Date.now() - 60_000).toISOString() },
+        query,
+      ),
+    );
+    const { text } = await runTool("get_incident", { id }, { workspaceId: WORKSPACE, ch: forWorkspace(WORKSPACE), query: queryRows } as unknown as AgentContext);
+    assert.doesNotMatch(text, /made0up/);
+    const { incident } = JSON.parse(text);
+    assert.deepEqual([incident.id, incident.title, incident.impact], [id, "Invalid cookie: missing", "no orders"]);
+    assert.match(incident.summary, /^tried db_password=\[hidden.*twice$/);
+  } finally {
+    await queryRows(`DELETE FROM workspaces WHERE id = $1`, [WORKSPACE]);
+  }
 });

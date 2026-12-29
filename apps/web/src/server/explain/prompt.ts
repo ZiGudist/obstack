@@ -38,7 +38,7 @@ const MAX_SPANS = 200;
 const MAX_LOGS = 60;
 const MAX_LOG_BODY = 300;
 /** More of a text than is shown, so that a secret at its end is known as one before it is cut. */
-const MARGIN = 3_000;
+export const MARGIN = 3_000;
 
 /**
  * All that Explain sends about one trace, in characters. It lets 200 spans and 60
@@ -173,7 +173,7 @@ export function describeCleaned(trace: Trace, maxChars: number, maxLogs = MAX_LO
 const asItIs: Tell = (text) => text;
 
 /** Each text by itself. Of a cookie, all that follows on its line is hidden, and in here that would be the rest of the span. */
-const masked: Tell = (text, name = "") => maskField(name, visible(text.replace(/[\v\f\u0085\u2028\u2029]/g, "\n")));
+export const masked: Tell = (text, name = "") => maskField(name, visible(text.replace(/[\v\f\u0085\u2028\u2029]/g, "\n")));
 
 function fitted(trace: Trace, maxChars: number, maxLogs: number, clean: Tell): string {
   const rows = spanTree(trace.spans);

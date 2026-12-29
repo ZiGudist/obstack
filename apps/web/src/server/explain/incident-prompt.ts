@@ -1,7 +1,6 @@
 import "server-only";
 import type { IncidentSubject, IncidentTimelineLeg, IncidentTimelineRow } from "@/lib/incident-types";
-import { maskSecrets } from "@/server/fixes/mask";
-import { NOT_INSTRUCTIONS } from "./prompt";
+import { MARGIN, masked, NOT_INSTRUCTIONS } from "./prompt";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
 
@@ -144,7 +143,7 @@ const SYSTEM = [
 ].join("\n");
 
 export function buildIncidentPrompt(incident: IncidentSubject): ExplainPrompt {
-  return { system: SYSTEM, user: maskSecrets(describeIncident(incident)) };
+  return { system: SYSTEM, user: describeIncident(incident) };
 }
 
 /**
@@ -168,11 +167,14 @@ export function describedIncidentRows(rows: readonly IncidentTimelineRow[]): Inc
  */
 const oneLine = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ");
 
+/** Masked before it is cut, and by itself: of a cookie, all that follows on its line is hidden. */
+const told = (text: string): string => oneLine(masked(text));
+
 function describeRow(row: IncidentTimelineRow): string {
   const severity = row.severity ? ` ${row.severity}` : "";
-  const service = row.service ? ` ${oneLine(row.service)}` : "";
-  const detail = row.detail ? ` — ${oneLine(row.detail).slice(0, MAX_DETAIL)}` : "";
-  return `  ${row.id ?? NO_REFERENCE} ${row.at}${severity}${service}: ${oneLine(row.title)}${detail}`;
+  const service = row.service ? ` ${told(row.service)}` : "";
+  const detail = row.detail ? ` — ${told(row.detail.slice(0, MAX_DETAIL + MARGIN)).slice(0, MAX_DETAIL)}` : "";
+  return `  ${row.id ?? NO_REFERENCE} ${row.at}${severity}${service}: ${told(row.title)}${detail}`;
 }
 
 function describeIncident(incident: IncidentSubject): string {
@@ -182,10 +184,10 @@ function describeIncident(incident: IncidentSubject): string {
   // The summary is the operator's own prose and may run to several lines;
   // continuation lines are indented so none can be read as a lane heading.
   const summary =
-    incident.summary === "" ? "none written" : incident.summary.split(/\r?\n/).map(oneLine).join("\n  ");
+    incident.summary === "" ? "none written" : masked(incident.summary).split(/\r?\n/).map(oneLine).join("\n  ");
 
   const lines = [
-    `incident: ${oneLine(incident.title)}`,
+    `incident: ${told(incident.title)}`,
     `summary: ${summary}`,
     `window read: ${incident.startedAt} to ${incident.windowEndIso} (end exclusive)`,
   ];

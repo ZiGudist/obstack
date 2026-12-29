@@ -300,6 +300,20 @@ test("a password that a person or their CI wrote is hidden, and ids and times st
   for (const { id, at } of rows) assert.ok(user.includes(`${id} ${at}`), id ?? "");
 });
 
+test("a password is hidden also in colour and where the text is cut, and what is hidden takes nothing of the next text with it", () => {
+  const token = `ghp_${"made0up1".repeat(5)}`;
+  const { user } = buildIncidentPrompt(
+    subject([
+      row("change", 1, { detail: `\u001b[33m${token}\u001b[0m was refused` }),
+      row("change", 2, { detail: `${"word ".repeat(55)}postgres://app:made0up2made0up2@db.example.com/app` }),
+      row("alert", 1, { title: "Invalid cookie: missing", detail: "the answer was 400" }),
+    ]),
+  );
+  assert.doesNotMatch(user, /made0up/);
+  assert.match(user, /was refused/);
+  assert.match(user, /the answer was 400/);
+});
+
 /* ---------------------------------------------------------------- */
 /* The lanes                                                        */
 /* ---------------------------------------------------------------- */

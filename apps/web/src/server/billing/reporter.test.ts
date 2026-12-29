@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { fakeBilling } from "./fake";
 import type { BillingClient, UsageEvent } from "./types";
 
@@ -228,6 +228,30 @@ for (const mode of ["polar-sandbox", "polar"] as const) {
     }
   });
 }
+
+test("the hosted app says at its start when a plan would cost nothing", async () => {
+  const { startUsageReporter } = await loadReporter();
+  const spy = mock.method(console, "error", () => {});
+  const saidWith = (settings: object) => {
+    Object.assign(process.env, settings);
+    spy.mock.resetCalls();
+    try {
+      startUsageReporter();
+    } finally {
+      for (const name of Object.keys(settings)) delete process.env[name];
+    }
+    return spy.mock.calls.map((call) => String(call.arguments[0]));
+  };
+  try {
+    const hosted = { VERCEL: "1", VERCEL_ENV: "production" };
+    for (const lost of [{}, { OBSTACK_BILLING_MODE: "polar-sandbox" }]) assert.match(saidWith({ ...hosted, ...lost }).join(), /plans cost nothing here/);
+    for (const fine of [{ ...hosted, OBSTACK_BILLING_MODE: "polar" }, { ...hosted, OBSTACK_BILLING_MODE: "off" }, { VERCEL: "1", VERCEL_ENV: "preview" }, {}]) {
+      assert.deepEqual(saidWith(fine), [], JSON.stringify(fine));
+    }
+  } finally {
+    spy.mock.restore();
+  }
+});
 
 test("on Vercel no interval starts, even where usage is metered — the cron route reports there", async () => {
   const { metersUsage, startUsageReporter } = await loadReporter();

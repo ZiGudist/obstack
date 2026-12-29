@@ -416,13 +416,14 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
 - **Logs worth an alert:** `export not stored`, `cron tick failed`, `metric retention
   failed` (a day of metrics stayed, and the storage grows), and `usage counts not
   written` (with telemetry in Postgres, only counts that are never billed).
-  In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
-  row Polar switches the endpoint off), `names no workspace` (somebody has a
-  subscription that changed no plan) and `plan check`. That one never logs when all is
-  well: `corrected` means that a webhook didn't come, or not yet, `could not` that
-  Polar or Postgres didn't answer, `left` that Polar doesn't know a subscription that
-  pays for a plan here, and `gives nobody a plan` that somebody pays for a workspace
-  that is gone or was never named. `changed no plan` and `pay for something else` mean
+  In the web app: `plans cost nothing here` (`OBSTACK_BILLING_MODE` is missing, and
+  anybody can take Scale), `webhook rejected` (the secret is wrong, and after ten
+  failures in a row Polar switches the endpoint off), `names no workspace` (somebody
+  has a subscription that changed no plan) and `plan check`. That one never logs when
+  all is well: `corrected` means that a webhook didn't come, or not yet, `could not`
+  that Polar or Postgres didn't answer, `left` (`stays` where a webhook asked) that
+  Polar doesn't know a subscription that pays for a plan here, and `gives nobody a
+  plan` that somebody pays for a workspace that is gone or was never named. `changed no plan` and `pay for something else` mean
   that a live subscription is for a product in none of the four `POLAR_PRODUCT_…`
   settings, or for a plan that isn't in the database yet: that workspace keeps the plan
   it had.

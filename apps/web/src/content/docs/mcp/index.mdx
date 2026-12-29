@@ -24,6 +24,11 @@ address for your deployment.
 
 <McpClientSetups />
 
+The key stands readable in your client's settings. If those are in a file of a
+repository, such as `.cursor/mcp.json`, keep that file out of git. What the agent
+reads goes to the company that runs its model. That includes prompts, answers and
+log lines as your app sent them, with nothing masked.
+
 Self-hosters: the address the product prints is `http://localhost:3000/mcp`
 until the web workload carries `OBSTACK_PUBLIC_MCP_ENDPOINT`, the same rule the
 OTLP endpoints follow — behind a hostname, set it to that hostname.
@@ -35,10 +40,15 @@ key, and the endpoint refuses those; an agent's key is one of the other two.
 
 <McpScopes />
 
-A `read` or `setup` key is refused by ingest, so a leaked agent configuration
-cannot write telemetry into the workspace it was allowed to read; an `ingest`
-key is refused at `/mcp`, so a leaked exporter key cannot read it. Unknown,
-revoked and wrong-scope keys get the same `401` — nothing here says which.
+A `read` or `setup` key is refused by ingest, and an `ingest` key is refused at
+`/mcp`. So a leaked `read` key cannot write telemetry, and a leaked exporter key
+cannot read it. Unknown, revoked and wrong-scope keys get the same `401` — nothing
+here says which.
+
+A `setup` key opens more: it can issue `ingest` keys, so whoever has it can send
+data too, and those keys go on after you revoke it. If one leaks, revoke it and
+every key in **Settings → API keys** whose name starts with `mcp:`. An agent that
+only reads needs a `read` key.
 
 ## Set a new app up from the agent
 

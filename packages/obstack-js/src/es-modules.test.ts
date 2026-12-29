@@ -501,6 +501,22 @@ test("a client in the folder where the program is started is run in the program'
   }
 });
 
+test("in a bundle, where the name of obstack's file leads nowhere, the project is the one of the program", async () => {
+  const [outside, elsewhere] = ["bundle", "elsewhere"].map((name) => realpathSync(mkdtempSync(path.join(tmpdir(), `obstack-js-${name}-`)))) as [string, string];
+  try {
+    cpSync(path.join(root, "node_modules"), path.join(outside, "node_modules"), { recursive: true });
+    const next = "../node_modules/next/dist/bin/next.mjs";
+    mkdirSync(path.join(root, path.dirname(next.slice(3))), { recursive: true });
+    const bundled = pathToFileURL(path.join(outside, "node_modules", "obstack", "dist", "index.js")).href;
+    const app = { [next]: `import { init } from "${bundled}"; init(); console.log("done");` };
+    const startIn = (cwd: string) => start(app, { installed: {}, entry: next, cwd: folderWithClient(cwd) });
+    assert.match((await startIn(path.join(root, "a-next-app-of-the-project"))).stdout, /the client of this folder ran/);
+    assert.equal((await startIn(elsewhere)).stdout, "done\n");
+  } finally {
+    for (const folder of [outside, elsewhere]) rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("an ES module gets the span of a request it serves", async () => {
   const app = `
     import { createServer } from "node:http";

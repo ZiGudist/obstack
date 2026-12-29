@@ -142,21 +142,24 @@ function requiredBefore(file: ClientFile): NodeModule[] {
 }
 
 /** A place in the working directory, if that lies in the folder whose `node_modules` holds this file. */
-function ownWorkingDirectory(): string | undefined {
+function workingDirectoryOf(file: string): string | undefined {
   const { sep } = path;
-  const [project] = __filename.split(`${sep}node_modules${sep}`);
+  const [project] = file.split(`${sep}node_modules${sep}`);
+  if (!project || project === file) return undefined;
   const here = realpathSync(process.cwd());
-  return project && project !== __filename && `${here}${sep}`.startsWith(`${project}${sep}`) ? path.join(here, "index.js") : undefined;
+  return `${here}${sep}`.startsWith(`${realpathSync(project)}${sep}`) ? path.join(here, "index.js") : undefined;
 }
 
 /**
  * Where `import` would find a file: from obstack, from the entry point, and from the working
  * directory if that is a folder of the project obstack is installed in, as in a monorepo. Not from
  * another one: what is found is run, and a program can be started in a folder somebody else filled.
+ * A bundle can give this file a name that leads nowhere, so the project of the entry point counts too.
  */
 function installed(specifier: string): Set<string> {
   const found = new Set<string>();
-  for (const start of [() => __filename, () => process.argv[1]!, ownWorkingDirectory]) {
+  const { 1: entry = "" } = process.argv;
+  for (const start of [() => __filename, () => entry, () => workingDirectoryOf(__filename), () => workingDirectoryOf(entry)]) {
     try {
       const from = start();
       if (from) found.add(Module.createRequire(from).resolve(specifier));

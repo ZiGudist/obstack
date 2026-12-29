@@ -32,7 +32,7 @@ test("a page that stands alone becomes a link too, when it was read", () => {
 test("what only Linear would read as a link is taken apart", () => {
   const evil = "https://evil.example/x";
   const live = [
-    `go to ${evil}`, `<${evil}>`, `[a](<${evil}>)`, `[a](${evil} "title")`, `[a\nb](${evil})`, `[a [b]](${evil})`, `[a][r]\n\n[r]: ${evil}`, `![a](${evil})`, `[[a](${TRACE})](${evil})`, `www.evil.example`,
+    `go to ${evil}`, `<${evil}>`, `[a](<${evil}>)`, `[a](${evil} "title")`, `[a\nb](${evil})`, `[a [b]](${evil})`, `[a][r]\n\n[r]: ${evil}`, `![a](${evil})`, `[[a](${TRACE})](${evil})`, `www.evil.example`, `_${evil}_ and 1${evil}`,
     `\\\`[a](${evil})\\\``, `text \`\`\`[a](${evil})`, `text \`\`\`\n[a](${evil})\n\`\`\``,
   ];
   for (const text of live) {
@@ -57,10 +57,11 @@ test("no odd mark makes a link of what was taken for code", () => {
   for (const text of [
     `\`\` ${evil} \``, `\`a\`\`\`b\`\`\` ${evil} \`c\``, `\`a\`\`\`\`\n${evil}\n\`\`\``, `~~~\n\`\`\`\n~~~\n${evil}\n\`\`\``, `<div>\n\`\`\`\n\n${evil}\n\`\`\``,
     `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``,
+    `_https://evil.example/x<a href="https://evil.example/y">the runbook</a>`,
   ]) {
     assert.deepEqual(leadsTo(draft(text)), [], `${text}\n->\n${draft(text)}`);
   }
-  const pieces = ["`", "`", "``", "```", "\n", "\n\n", " ", "a", evil, evil, `[t](${TRACE})`, "- ", "> ", " | ", "\n--|--\n", "\\", "~~~", "[", "](", "<div>", "<a b=\"", "\">", "<xy:", "<!--", "-->"];
+  const pieces = ["`", "`", "``", "```", "\n", "\n\n", " ", "a", evil, evil, `[t](${TRACE})`, "- ", "> ", " | ", "\n--|--\n", "\\", "~~~", "[", "](", "<div>", "<a b=\"", "\">", "<xy:", "<!--", "-->", "_", "https://evil.example/x"];
   let seed = 7;
   const next = () => pieces[(seed = (seed * 48_271) % 2_147_483_647) % pieces.length];
   for (let i = 0; i < 4_000; i++) {
@@ -68,6 +69,8 @@ test("no odd mark makes a link of what was taken for code", () => {
     assert.deepEqual(leadsTo(draft(text)), [], `${JSON.stringify(text)}\n->\n${draft(text)}`);
   }
   assert.equal(draft("Timeout after <num>ms, as `a | b` says"), "Timeout after `<num>`ms, as `a | b` says");
+  const command = "Run `kubectl get pods | grep api` first.\n\n---\n\n-\n- Then look.";
+  assert.equal(draft(command), command, "a line across and an empty point are no table");
 });
 
 test("a link that is there only once another one is gone is taken apart too", () => {

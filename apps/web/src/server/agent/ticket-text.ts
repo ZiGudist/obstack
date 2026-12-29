@@ -23,7 +23,7 @@ function links(text: string, backed: ReadonlySet<string>, app: string | null): s
   // An escaped backtick begins no code in Linear, and everything here takes it for one that does.
   text = text.replace(/\\+`/g, "`");
   // A bar ends the cell of a table, also inside code, and what is behind it would be read.
-  const hasTable = text.split("\n").some((line) => line.includes("-") && !/[\w`]/.test(line));
+  const hasTable = text.split("\n").some((line) => line.includes("-") && /[|:]/.test(line) && !/[\w`]/.test(line));
   return piecesOf(text).reduce((sent, part, i) => {
     const isBlock = i % 2 === 1 && part.startsWith("```");
     const next = isBlock ? block(part) : i % 2 === 0 ? words(part, backed, app) : hasTable ? part.replace(/(?<!\\)\|/g, "\\|") : part;
@@ -66,7 +66,7 @@ const plain = (text: string): string =>
     .replace(/\](?=[(:])/g, "] ")
     .replace(/!(?=\[)/g, "")
     // Addresses, and what begins like a tag: a tag, or the other kind of block above, would take the backticks behind it for its own content.
-    .replace(/(?<!\\)\\*(<[a-z!/?](?:[^<>\n|]*>|[^\s<>|]*)|\b(?:https?:\/\/|www\.)[^\s<>()[\]"'`|]+)/gi, (_, part: string) => inCode(part));
+    .replace(/(?<!\\)\\*(<[a-z!/?](?:[^<>\n|]*>|[^\s<>|]*)|(?:https?:\/\/|www\.)[^\s<>()[\]"'`|]+)/gi, (_, part: string) => inCode(part));
 
 function block(part: string): string {
   const [, language, code] = /^```(?:(\w*)\n)?([\s\S]*?)\n?(?:```)?$/.exec(part)!;

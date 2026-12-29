@@ -361,6 +361,7 @@ func TestHeavyRulesAreNoOutage(t *testing.T) {
 	defer cancel()
 	f := newFixture(ctx, t)
 	heavy := f.seedRule(ctx, t, "Heavy", traceP95Condition, "critical", f.channelID)
+	heavyJob := f.seedRule(ctx, t, "Heavy job", nightlyBackup, "critical", f.channelID)
 	job := f.seedRule(ctx, t, "Backup", nightlyBackup, "critical", f.channelID)
 	if err := newEvaluatorAgainstStore(ctx, t, f.pool).answers(ctx); err != nil {
 		t.Errorf("the store is up and does not answer: %v", err)
@@ -371,10 +372,13 @@ func TestHeavyRulesAreNoOutage(t *testing.T) {
 			eval: func(context.Context, string, Condition) (observation, error) {
 				return observation{}, context.DeadlineExceeded
 			},
+			lastRun: func(context.Context, string, Condition, time.Duration) (jobRun, error) {
+				return jobRun{}, context.DeadlineExceeded
+			},
 			answers: func(context.Context) error { return down },
 		}
 		if _, err := f.pool.Exec(ctx, `
-			UPDATE alert_rules SET next_eval_at = now() + CASE WHEN id = $1 THEN interval '0' ELSE interval '1 minute' END`, heavy); err != nil {
+			UPDATE alert_rules SET next_eval_at = now() + CASE WHEN id = ANY($1) THEN interval '0' ELSE interval '1 minute' END`, []string{heavy, heavyJob}); err != nil {
 			t.Fatal(err)
 		}
 		if err := ev.EvaluateDue(ctx); err != nil {

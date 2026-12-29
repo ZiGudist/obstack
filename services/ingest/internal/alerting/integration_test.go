@@ -260,7 +260,7 @@ func TestAMessageRepeatsNoMegabytes(t *testing.T) {
 		t.Fatalf("%d messages, want one of each alert and one of the SLO", len(events))
 	}
 	for _, e := range events {
-		if len(e.title) > maxTitle+len(" … ") || len(e.detail) > maxDetail+len(" … ") || e.link != nil {
+		if len(e.title) > maxTitle+len(" … ") || len(e.detail) > maxDetail+100 || e.link != nil {
 			t.Errorf("a message has a title of %d bytes, a text of %d and the link %v", len(e.title), len(e.detail), e.link != nil)
 		}
 	}
@@ -269,8 +269,23 @@ func TestAMessageRepeatsNoMegabytes(t *testing.T) {
 	}) {
 		t.Error("no message says what was measured")
 	}
-	if cond, err := ParseCondition([]byte(metric + "}")); err != nil || len(conditionSummary(cond)) > maxDetail+len(" … ") {
-		t.Errorf("a webhook is told %d bytes of what the alert looks for, error %v", len(conditionSummary(cond)), err)
+	job := fmt.Sprintf(`{"source":"job","job":%q,"service":null,"every":"1h"}`, long)
+	for _, condition := range []string{metric + "}", job} {
+		told := payloadFor(pendingEvent{
+			ruleID: &name, ruleName: &long, ruleSeverity: &name, ruleCondition: []byte(condition),
+			sloID: &name, sloName: &long, sloStatus: &name, sloIndicator: []byte(fmt.Sprintf(`{"kind":"availability","service":%q}`, long)), sloTarget: new(99.0), sloWindow: new("30d"),
+		}, "")
+		if told.Rule.Condition == "" || told.Slo.Objective == "" {
+			t.Fatalf("%q is told as %+v and %+v", condition[:40], told.Rule, told.Slo)
+		}
+		if len(told.Rule.Name)+len(told.Rule.Condition)+len(told.Slo.Name)+len(told.Slo.Objective) > 2*(maxTitle+maxDetail)+100 {
+			t.Errorf("a webhook is told %d bytes of the alert's name and %d of what it looks for, %d and %d of the objective",
+				len(told.Rule.Name), len(told.Rule.Condition), len(told.Slo.Name), len(told.Slo.Objective))
+		}
+	}
+	labels := changes(mustCondition(t, eachServer), difference{added: []groupReading{server(long, 1)}})[0].Labels
+	if n := len(labels["host.name"]); n > maxLabel+len(" … ") {
+		t.Errorf("a webhook is told %d bytes of a server's name", n)
 	}
 }
 

@@ -206,7 +206,7 @@ func short(s string, most int) string {
 // the file comment: it is a restatement, not the product's rendered string.
 func conditionSummary(c Condition) string {
 	if c.Source == SourceJob {
-		return jobName(c) + ", which has to run at least every " + jobTimes[c.Every].text
+		return short(jobName(c), maxTitle) + ", which has to run at least every " + jobTimes[c.Every].text
 	}
 	direction := "above"
 	if c.Op == "<" {

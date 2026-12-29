@@ -199,7 +199,7 @@ func TestControlRefusesTheAddressBeingDialed(t *testing.T) {
 	for _, address := range []string{
 		"169.254.169.254:80", "[::ffff:169.254.169.254]:80", "[fe80::1%en0]:80",
 		"[fd00:ec2::254]:80", "[fd20:ce::254]:80", "[fd00:c1::a9fe:a9fe]:80", "[fd00:42::42]:80", "100.100.100.200:80",
-		"[fd00:ec2::23]:80", "[fd00:a9fe:a9fe::1]:80", "168.63.129.16:80",
+		"[fd00:ec2::23]:80", "[fd00:a9fe:a9fe::1]:80", "168.63.129.16:80", "192.0.0.192:80", "[64:ff9b::a9fe:a9fe]:80",
 	} {
 		for _, policy := range []Policy{open, {}} {
 			if err := policy.control("tcp", address, nil); !errors.Is(err, ErrRefused) {

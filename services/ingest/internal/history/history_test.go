@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
@@ -392,7 +393,14 @@ func TestHeavyLatePointsDoNotStopTheFill(t *testing.T) {
 	f := New(db)
 	fill(ctx, t, f)
 	store(2, 3, 4)
-	f.statementTime, f.transactionTime = 900*time.Millisecond, time.Second
+	// Out of time before a batch was small enough: no error, and somebody should hear of it.
+	before := testutil.ToFloat64(failures)
+	f.passTime, f.statementTime, f.transactionTime = 0, 30*time.Millisecond, time.Second
+	fill(ctx, t, f)
+	if n := testutil.ToFloat64(failures) - before; n != 1 {
+		t.Errorf("a pass that got nowhere counts as %v failures, want 1", n)
+	}
+	f.passTime, f.statementTime = passTime, 900*time.Millisecond
 	fill(ctx, t, f)
 	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
 		var whole, late int

@@ -170,7 +170,7 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("%w: dial address %q was never vetted", ErrRefused, host)
 	}
 	// No webhook receiver lives there, on any network.
-	if a := ip.Unmap().WithZone(""); a.IsLinkLocalUnicast() || slices.Contains(cloudMetadata, a) {
+	if a := reached(ip); a.IsLinkLocalUnicast() || slices.Contains(cloudMetadata, a) {
 		return refuseAddr(a, "cloud metadata")
 	}
 	if p.AllowPrivate {
@@ -190,6 +190,22 @@ var cloudMetadata = []netip.Addr{
 	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud
 	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Linode
 	netip.MustParseAddr("168.63.129.16"),      // Azure
+	netip.MustParseAddr("192.0.0.192"),        // Oracle Cloud, before its present network
+}
+
+// translated is what a network without IPv4 of its own turns into it (NAT64). Behind one,
+// every receiver that has only IPv4 is found at such an address.
+var translated = netip.MustParsePrefix("64:ff9b::/96")
+
+// reached is where a connection to ip ends: ::ffff:169.254.169.254 is 169.254.169.254
+// wearing a hat.
+func reached(ip netip.Addr) netip.Addr {
+	a := ip.Unmap().WithZone("")
+	if translated.Contains(a) {
+		b := a.As16()
+		return netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return a
 }
 
 // lookup resolves a name, through the injected resolver in tests and the system
@@ -209,8 +225,7 @@ func (p Policy) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 // slip in beside a bug fix, because each addition is a webhook target somebody
 // might legitimately have.
 func checkAddr(ip netip.Addr) error {
-	// ::ffff:169.254.169.254 is 169.254.169.254 wearing a hat.
-	a := ip.Unmap()
+	a := reached(ip)
 	switch {
 	case !a.IsValid():
 		return fmt.Errorf("%w: invalid address", ErrRefused)

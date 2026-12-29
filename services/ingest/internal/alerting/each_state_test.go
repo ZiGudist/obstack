@@ -473,6 +473,37 @@ func (s storedFleet) goesQuiet(ctx context.Context, t *testing.T, name string) {
 	}
 }
 
+// Who is back must not read as who is still above, however long the names are.
+func TestAMessageWithManyNamesKeepsWhatItSaysOfThem(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	rule := f.seedRule(ctx, t, "Disk", `{"source":"metric","metric":"disk","type":"gauge","agg":"max","window":"5m","op":">","threshold":80,"filters":{},"groupBy":["server"]}`, "critical", f.channelID)
+	servers := &standIn{}
+	name := func(what string, i int) string { return fmt.Sprintf("%s-%02d-", what, i) }
+	sends := func(what string, value float64) {
+		for i := range 10 {
+			servers.sends(name(what, i)+strings.Repeat("ü", 60), value)
+		}
+	}
+	sends("still", 95)
+	sends("back", 95)
+	ev := servers.evaluator(f.pool)
+	f.minutes(ctx, t, ev, rule, 1)
+	sends("back", 40)
+	sends("new", 95)
+	f.minutes(ctx, t, ev, rule, 6)
+	last := slices.MaxFunc(f.events(ctx, t), func(a, b eventRow) int { return len(a.detail) - len(b.detail) }).detail
+	at := -1
+	for _, part := range []string{name("new", 9), ". Still above: " + name("still", 0), name("still", 9), ". Back: " + name("back", 0), name("back", 9), "disk (gauge max) over the last 5m."} {
+		next := strings.Index(last, part)
+		if next <= at {
+			t.Fatalf("%q is missing or out of order in %q", part, last)
+		}
+		at = next
+	}
+}
+
 func seriesOf(name string) uint64 {
 	h := fnv.New32a()
 	h.Write([]byte(name))

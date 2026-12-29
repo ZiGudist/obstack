@@ -406,7 +406,7 @@ func payloadFor(e pendingEvent, appURL string) notify.Payload {
 		p.Event.Link = appURL + *e.link
 	}
 	if e.ruleID != nil && e.ruleName != nil && e.ruleSeverity != nil {
-		rule := &notify.RulePayload{Name: *e.ruleName, Severity: *e.ruleSeverity}
+		rule := &notify.RulePayload{Name: short(*e.ruleName, maxTitle), Severity: *e.ruleSeverity}
 		// A condition that no longer parses does not stop the delivery: the
 		// event already happened, and the receiver needs the alert more than it
 		// needs the restatement.
@@ -420,9 +420,9 @@ func payloadFor(e pendingEvent, appURL string) notify.Payload {
 	// document that no longer parses leaves it empty rather than stopping
 	// the delivery, the same reasoning as the rule's condition.
 	if e.sloID != nil && e.sloName != nil && e.sloStatus != nil {
-		slo := &notify.SloPayload{Name: *e.sloName, Status: *e.sloStatus}
+		slo := &notify.SloPayload{Name: short(*e.sloName, maxTitle), Status: *e.sloStatus}
 		if ind, err := ParseIndicator(e.sloIndicator); err == nil && e.sloTarget != nil && e.sloWindow != nil {
-			slo.Objective = sloObjective(ind, *e.sloTarget, *e.sloWindow)
+			slo.Objective = short(sloObjective(ind, *e.sloTarget, *e.sloWindow), maxDetail)
 		}
 		p.Slo = slo
 	}

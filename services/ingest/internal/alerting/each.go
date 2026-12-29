@@ -398,7 +398,7 @@ func tell(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition, d differen
 	}
 	title, detail := eachText(r.name, c, d, unit)
 	if _, err := tx.Exec(ctx, insertGroupsEventSQL,
-		newEventID(), r.workspaceID, r.id, r.channelID, severity, short(title, maxTitle), short(detail, maxDetail), string(groups)); err != nil {
+		newEventID(), r.workspaceID, r.id, r.channelID, severity, short(title, maxTitle), detail, string(groups)); err != nil {
 		return fmt.Errorf("insert alert event for rule %s: %w", r.id, err)
 	}
 
@@ -411,6 +411,9 @@ func tell(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition, d differen
 		return exec(ctx, tx, rescheduleSQL, r.id, next)
 	}
 }
+
+// maxLabel is how much of a label a message repeats, in bytes. The name of a server or a pod has 253 at most.
+const maxLabel = 256
 
 // groupChange is one member of alert_events.groups, which a webhook receives as it is
 // (notify.EventPayload) and the page of a server is searched by (apps/web/src/server/alerts.ts).
@@ -427,7 +430,7 @@ func changes(c Condition, d difference) []groupChange {
 	add := func(change, reason string, labels []string, value *float64) {
 		named := labelled(c, labels)
 		for name, v := range named {
-			named[name] = clean(v)
+			named[name] = short(clean(v), maxLabel)
 		}
 		if value != nil && (math.IsInf(*value, 0) || math.IsNaN(*value)) {
 			value = nil // JSON has no such number

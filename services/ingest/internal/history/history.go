@@ -58,8 +58,8 @@ const (
 	// writersTime is how long a pass waits for the transactions that write.
 	writersTime = 20 * time.Second
 
-	// statementTime is how long one statement of a pass may take, and transactionTime all those
-	// of one batch.
+	// statementTime is how long one statement of a pass may take. What all those of one batch
+	// did in more than transactionTime is not saved, and smaller batches follow.
 	statementTime   = 60 * time.Second
 	transactionTime = statementTime + 5*time.Second
 
@@ -80,7 +80,7 @@ const (
 
 var failures = promauto.NewCounter(prometheus.CounterOpts{
 	Name: "obstack_ingest_metric_history_failures_total",
-	Help: "Passes over the metric history that failed. The next pass goes on from where they were; until then charts read the minutes.",
+	Help: "Passes over the metric history that failed, or ended behind after a batch that took too long. The next pass goes on from where they were; until then charts read the minutes.",
 })
 
 // errBusy says that another pass, or the retention job, has the tables.
@@ -153,7 +153,14 @@ func (f *Filler) fill(ctx context.Context) error {
 			return missed
 		}
 		if time.Now().After(deadline) {
-			slog.Info("metric history is behind; the next pass goes on", "quarters_filled_until", time.Unix(0, p.filled[15]).UTC())
+			until := time.Unix(0, p.filled[15]).UTC()
+			if p.part > 1 {
+				// The next pass begins with the large batches again, so it may get no further.
+				failures.Inc()
+				slog.Warn("metric history is behind, and a batch took too long", "quarters_filled_until", until, "part", p.part)
+				return missed
+			}
+			slog.Info("metric history is behind; the next pass goes on", "quarters_filled_until", until)
 			return missed
 		}
 	}

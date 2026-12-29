@@ -141,7 +141,8 @@ func eachText(ruleName string, c Condition, d difference, unit string) (title, d
 	if len(d.added)+len(d.silent)+len(d.still)+len(d.gone) == 0 {
 		says = append(says, "None is "+side+" "+threshold+" now.")
 	}
-	says = append(says, conditionScope(c)+".")
+	// Only this can be of any length. Without its middle a list would lose what is said of the names in it.
+	says = append(says, short(conditionScope(c), maxDetail)+".")
 	return clean(title), clean(strings.Join(says, " "))
 }
 

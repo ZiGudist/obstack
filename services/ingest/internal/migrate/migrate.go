@@ -22,6 +22,8 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	chproto "github.com/ClickHouse/clickhouse-go/v2/lib/proto"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 )
 
 // Database is the single database every obstack table lives in (D7). The
@@ -124,9 +126,9 @@ func Pending(ctx context.Context, dsn string, fsys fs.FS) ([]string, error) {
 }
 
 func connect(dsn string) (driver.Conn, error) {
-	opts, err := clickhouse.ParseDSN(dsn)
+	opts, err := config.ClickHouseOptions(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("parse CLICKHOUSE_DSN: %w", err)
+		return nil, err
 	}
 	// On a fresh volume the obstack database does not exist yet, and the
 	// handshake sets the session database before a single statement runs. Boot

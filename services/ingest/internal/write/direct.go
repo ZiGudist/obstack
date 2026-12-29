@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/metering"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
@@ -77,9 +78,9 @@ type Direct struct {
 // NewDirect configures the writer without connecting. A cold start must not
 // depend on ClickHouse being awake; an unreachable one is each request's 503.
 func NewDirect(cfg Config) (*Direct, error) {
-	opts, err := clickhouse.ParseDSN(cfg.DSN)
+	opts, err := config.ClickHouseOptions(cfg.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("parse CLICKHOUSE_DSN: %w", err)
+		return nil, err
 	}
 	if opts.Settings == nil {
 		opts.Settings = clickhouse.Settings{}

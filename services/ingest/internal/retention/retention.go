@@ -68,6 +68,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/wake"
 )
 
@@ -264,9 +265,9 @@ func New(ctx context.Context, cfg Config) (*Sweeper, error) {
 		}, nil
 	}
 
-	opts, err := clickhouse.ParseDSN(cfg.DSN)
+	opts, err := config.ClickHouseOptions(cfg.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("parse CLICKHOUSE_DSN: %w", err)
+		return nil, err
 	}
 	conn, err := clickhouse.Open(opts)
 	if err != nil {

@@ -242,6 +242,16 @@ test("D645: the per-key window — the boundary call is a 429 with Retry-After, 
   assert.equal(fresh.status, 200, "one key's window throttled another key");
 });
 
+test("D645: a list of calls in one request is refused, so that each call counts", async () => {
+  const handle = handlerWith(resolveOk);
+  const call = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "get_trace", arguments: { traceId: "t1" } } });
+  const list = await post(handle, { authorization: "Bearer ok_live_good" }, [call(1), call(2)]);
+  assert.equal(list.status, 400);
+  assert.match(await list.text(), /one message in each request/);
+  assert.equal((await post(handle, { authorization: "Bearer ok_live_good" }, [call(1)])).status, 400);
+  assert.equal((await post(handle, { authorization: "Bearer ok_live_good" }, call(1))).status, 200);
+});
+
 test("GHSA-46jr-4wx8-v453: a body over the limit is a 413, and one with no key is still a 401", async () => {
   const handle = handlerWith(resolveOk);
   const oversized = { ...INITIALIZE, params: { ...INITIALIZE.params, pad: "x".repeat(MCP_BODY_BYTES_MAX) } };

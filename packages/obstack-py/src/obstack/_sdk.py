@@ -126,6 +126,7 @@ def _configure() -> Obstack:
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
+    from ._errors import hide_keys
     from ._failures import hide_headers, watch
     from ._sigterm import send_on_sigterm
 
@@ -140,6 +141,7 @@ def _configure() -> Obstack:
             timeout=_export_timeout("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"),
         )
     )
+    hide_keys(spans=processor)
     tracer_provider.add_span_processor(processor)
     trace.set_tracer_provider(tracer_provider)
 

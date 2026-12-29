@@ -10,6 +10,8 @@ import os
 import subprocess
 import sys
 
+import fake_provider
+import pytest
 from otlp_receiver import Received, receiver
 
 APP = """
@@ -40,6 +42,53 @@ handle.shutdown()
     (request,) = [span for span in received.spans if "url.query" in span.attributes]
     hidden = "&".join(f"{name}=REDACTED" for name in SECRETS)
     assert request.attributes["url.query"] == f"{hidden}&token=&monkey=2&q=hello&%=%"
+
+
+@pytest.mark.parametrize("library", ["openai", "http.client", "httpx"])
+def test_a_key_with_a_line_break_is_in_nothing_that_is_sent(library: str) -> None:
+    """In the span of the call, of the tool, of the request, and in the log of the application."""
+    call = {
+        "openai": f"""
+    import openai
+    openai.OpenAI(api_key=KEY, base_url=sys.argv[1], max_retries=0).chat.completions.create(
+        model="{fake_provider.OPENAI_MODEL}", messages=[{{"role": "user", "content": "hello"}}])
+""",
+        "http.client": """
+    import http.client
+    http.client.HTTPConnection("127.0.0.1", 9).request("GET", "/", headers={"Authorization": "Bearer " + KEY})
+""",
+        "httpx": """
+    import httpx
+    httpx.get(sys.argv[1], headers={"Authorization": "Bearer " + KEY})
+""",
+    }[library]
+    with receiver() as listening:
+        received = _run(
+            APP
+            # Not in the source, whose lines are in a stack trace too.
+            + """
+KEY = "-".join(["made", "up"]) + "\\n"
+@obstack.trace_tool("look_up")
+def look_up():"""
+            + call
+            + """
+@app.get("/")
+def answer():
+    try:
+        look_up()
+    except Exception:
+        logging.getLogger("shop").exception("the call failed")
+        raise
+TestClient(app, raise_server_exceptions=False).get("/")
+handle.shutdown()
+""",
+            listening.url,
+        )
+    assert "the call failed" in received.logs
+    failed = [span for span in received.spans if span.failed]
+    assert len(failed) >= 2, "neither the tool's span nor the request's says that it failed"
+    assert "made-up" not in received.raw
+    assert "(hidden by obstack)" in received.raw
 
 
 def _run(source: str, *args: str) -> Received:

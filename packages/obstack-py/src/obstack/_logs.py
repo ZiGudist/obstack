@@ -74,6 +74,7 @@ def logger_provider() -> tuple[Any, Any]:
     old names; 1.45 has only those. A release with neither, or without the bridge,
     raises ImportError, and `init()` carries on without logs.
     """
+    from ._errors import hide_keys
     from ._failures import watch
 
     try:
@@ -101,6 +102,7 @@ def logger_provider() -> tuple[Any, Any]:
             timeout=_export_timeout("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
         )
     )
+    hide_keys(logs=processor)
     provider.add_log_record_processor(processor)
     set_logger_provider(provider)
 

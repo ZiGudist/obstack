@@ -292,6 +292,14 @@ test("a row is one line: control characters in a row's text cannot forge a secon
   assert.ok(user.includes(rowId("alert", 99)), "the text itself is still sent — flattened, not censored");
 });
 
+test("a password that a person or their CI wrote is hidden, and ids and times stay", () => {
+  const rows = [row("change", 1, { detail: "deployed with DB_PASSWORD=made-up-1234" }), row("alert", 1), row("trace", 1)];
+  const { user } = buildIncidentPrompt(subject(rows, { summary: "somebody pasted Authorization: Bearer made-up-5678" }));
+  assert.doesNotMatch(user, /made-up/);
+  assert.match(user, /deployed with DB_PASSWORD=\[hidden/);
+  for (const { id, at } of rows) assert.ok(user.includes(`${id} ${at}`), id ?? "");
+});
+
 /* ---------------------------------------------------------------- */
 /* The lanes                                                        */
 /* ---------------------------------------------------------------- */

@@ -1,5 +1,6 @@
 import "server-only";
 import type { IncidentSubject, IncidentTimelineLeg, IncidentTimelineRow } from "@/lib/incident-types";
+import { maskSecrets } from "@/server/fixes/mask";
 import { NOT_INSTRUCTIONS } from "./prompt";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
@@ -43,7 +44,8 @@ import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
  * and a subject that arrives wider than its type (a spread store row, a later
  * widening) leaks none of the extra. `incident-prompt.test.ts` proves that
  * with sentinels placed exactly where each withheld thing would sit, RED
- * against `JSON.stringify(incident)`.
+ * against `JSON.stringify(incident)`. What people and their CI wrote into the
+ * fields that ARE read can hold a password: `mask.ts` hides what it finds.
  *
  * The incident's OWN `inc_` id is not sent either: D553 excludes it from the
  * citable set because it is the one self-reference a model reliably reaches
@@ -142,7 +144,7 @@ const SYSTEM = [
 ].join("\n");
 
 export function buildIncidentPrompt(incident: IncidentSubject): ExplainPrompt {
-  return { system: SYSTEM, user: describeIncident(incident) };
+  return { system: SYSTEM, user: maskSecrets(describeIncident(incident)) };
 }
 
 /**

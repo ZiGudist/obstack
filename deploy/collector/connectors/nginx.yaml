@@ -91,13 +91,14 @@ processors:
     override: false
 
   # Personal data, if it is to stay here: the address and the name of the visitor, and
-  # what comes after a `?`, which can be a search, an e-mail address or a token.
+  # what comes after a `?`, which can be a search, an e-mail address or a token. Anything
+  # but a no is a yes: `True` or `1` must not send them on without a word.
   transform/private:
     error_mode: ignore
     log_statements:
       - context: log
         conditions:
-          - '"${env:NGINX_HIDE_ADDRESSES:-false}" == "true"'
+          - 'not IsMatch("${env:NGINX_HIDE_ADDRESSES:-false}", "(?i)^(|false|0|no|off)$$")'
         statements:
           - 'replace_pattern(log.body, "^\\S+ - .*? \\[", "- - - [")'
           # The last field of the form `main`: $http_x_forwarded_for.
@@ -105,7 +106,7 @@ processors:
           - 'replace_pattern(log.body, ", client: [^,]+", ", client: -")'
       - context: log
         conditions:
-          - '"${env:NGINX_HIDE_QUERIES:-false}" == "true"'
+          - 'not IsMatch("${env:NGINX_HIDE_QUERIES:-false}", "(?i)^(|false|0|no|off)$$")'
         statements:
           - 'replace_pattern(log.body, "\\?[^\"\\s]+", "?-")'
 

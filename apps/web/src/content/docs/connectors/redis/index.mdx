@@ -109,7 +109,8 @@ states are already inside them.
 
 ## TLS and managed Redis
 
-Set `REDIS_TLS_INSECURE=false` to connect over TLS, and pass it to the container
+Without TLS the password crosses the network in the clear. Set
+`REDIS_TLS_INSECURE=false` to connect over TLS, and pass it to the container
 with `-e`. If a public authority did not sign the certificate, also mount the CA
 file and set `REDIS_TLS_CA_FILE` to its path inside the container.
 

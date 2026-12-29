@@ -101,8 +101,9 @@ function spanRow(over: {
  */
 const TRACE = randomBytes(8).toString("hex");
 const STALE_TRACE = randomBytes(8).toString("hex");
-const GATEWAY_SPAN = randomBytes(4).toString("hex");
-const AGENT_SPAN = randomBytes(4).toString("hex");
+// The other spans have the first six characters of these two and an ending of their own.
+const GATEWAY_SPAN = `${randomBytes(3).toString("hex")}00`;
+const AGENT_SPAN = `${randomBytes(3).toString("hex")}00`;
 const ms = (n: number) => String(n * 1_000_000);
 
 /**

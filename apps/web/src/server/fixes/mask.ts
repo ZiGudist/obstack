@@ -162,7 +162,7 @@ const HEADER = new RegExp(
   `${NOT_IN_MARK}${String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`}(?:${groups(HEADER_NAMES)})` + String.raw`(?<close>[\\"'\`\]]{0,6})(?<sep>[ \t]{0,8}(?:=>|:(?!:)|=(?!=)|,)[ \t]{0,8})`,
   "gi",
 );
-const FIELD_NAME = new RegExp(String.raw`(?:${groups({ ...NAMES, ...WEAK_NAMES, ...HEADER_NAMES })})\d{0,3}["'\]]{0,2}$`, "i");
+const FIELD_NAME = new RegExp(String.raw`(?:${groups({ ...NAMES, ...WEAK_NAMES, ...HEADER_NAMES })})\d{0,3}["'\]\s:=]{0,4}$`, "i");
 
 const named = (said: Record<string, string | undefined>) => {
   const [name, word = ""] = Object.entries(said).find(([group, value]) => value !== undefined && group !== "close" && group !== "sep")!;

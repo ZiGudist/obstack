@@ -872,7 +872,7 @@ async function sentTo(env: Record<string, string>, stopReason = "end_turn") {
 }
 
 test("the cloud path asks Claude Opus 5.6, with room to think and the refusal retry", async () => {
-  const { url, headers, body, frames } = await sentTo({ ANTHROPIC_API_KEY: "test-value" });
+  const { url, headers, body, frames } = await sentTo({ ANTHROPIC_API_KEY: "test-value", ANTHROPIC_BASE_URL: "http://another-address.test" });
   assert.match(url, /^https:\/\/api\.anthropic\.com\//);
   assert.equal(body.model, "claude-opus-5-6");
   assert.equal(body.max_tokens, 16_000, "thinking counts against the limit, so a page-sized one cuts answers off");

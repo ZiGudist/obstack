@@ -133,6 +133,7 @@ test("forms that common software writes", () => {
   }
   assert.equal(maskField("smtp.pass", word), "[hidden: password]");
   assert.equal(maskField("process.env.APP_KEY", MIXED), "[hidden: API key]");
+  for (const name of ["password ", "password:", 'db["password"] =', "Cookie: "]) assert.match(maskField(name, "made up"), /^\[hidden: \w+\]$/, name);
 });
 
 test("names that only look like those of a secret", () => {

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import test from "node:test";
+import { inspect } from "node:util";
 import type { IncidentSubject } from "@/lib/incident-types";
 import type { Explanation, LogRecord, Span, Trace } from "@/lib/types";
 import { createAnthropicExplain, NOT_CONFIGURED_DETAIL } from "./anthropic";
@@ -694,6 +697,29 @@ test("ANTHROPIC_API_KEY alone is the configured cloud path", () => {
   } finally {
     delete process.env.OBSTACK_EXPLAIN_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
+  }
+});
+
+test("what a provider answers to a refused request does not reach the log", async () => {
+  const provider = createServer((_, response) => {
+    response.writeHead(400, { "content-type": "application/json", "request-id": "req_of_the_test" });
+    response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "CUSTOMER-SENTINEL is not valid" } }));
+  });
+  await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+  process.env.OBSTACK_EXPLAIN_API_KEY = "test-value";
+  process.env.OBSTACK_EXPLAIN_MODEL = "some-served-model";
+  process.env.OBSTACK_EXPLAIN_BASE_URL = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(drain(explainSubject(traceSubject, createAnthropicExplain())), (error: Error) => {
+      const logged = inspect(error, { depth: 9 });
+      assert.match(logged, /status 400 request req_of_the_test/);
+      return !logged.includes("CUSTOMER-SENTINEL");
+    });
+  } finally {
+    delete process.env.OBSTACK_EXPLAIN_API_KEY;
+    delete process.env.OBSTACK_EXPLAIN_MODEL;
+    delete process.env.OBSTACK_EXPLAIN_BASE_URL;
+    provider.close();
   }
 });
 

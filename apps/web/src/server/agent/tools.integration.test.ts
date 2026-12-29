@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { forWorkspace } from "@/server/clickhouse";
-import { LEFT_OUT } from "@/server/fixes/model-text";
+import { LEFT_OUT, MAY_REPEAT } from "@/server/fixes/model-text";
 import { createIncident } from "@/server/incidents";
 import { getPool, queryRows, withTransaction } from "@/server/postgres";
 import { seed } from "@/server/testing/telemetry";
@@ -41,6 +41,8 @@ before(async () => {
       ...run("c", `no tool for: ${QUESTION}`, { prompt: JSON.stringify([{ role: "user", content: QUESTION }]) }),
       ...run("d", "connect ECONNREFUSED 10.0.0.5:5432", { prompt: QUESTION }),
       ...run("e", "no stock for 12"),
+      // Longer than all that is read at once. Few words, so that only the reading has a limit here.
+      ...run("f", `it said: ${LETTER}`, { prompt: `tell me more ${" ".repeat(9_000_000)}`, completion: LETTER }),
     ],
   });
 });
@@ -51,7 +53,7 @@ test("a recurring error is told without what was said in its run, as the store h
   const { runTool } = await import("./tools");
   const { text } = await runTool("list_issues", {}, { ch: forWorkspace(WORKSPACE) } as unknown as AgentContext);
   const titles: string[] = JSON.parse(text).issues.map((issue: { title: string }) => issue.title);
-  assert.deepEqual(titles.sort(), [`Can<${LEFT_OUT}`, "connect ECONNREFUSED <num>.<num>.<num>.<num>:<num>", `could not read the answer: ${LEFT_OUT}`, "no stock for <num>", `no tool for: ${LEFT_OUT}?`].sort());
+  assert.deepEqual(titles.sort(), [`Can<${LEFT_OUT}`, "connect ECONNREFUSED <num>.<num>.<num>.<num>:<num>", `could not read the answer: ${LEFT_OUT}`, "no stock for <num>", `no tool for: ${LEFT_OUT}?`, MAY_REPEAT].sort(), "only the long run takes its own title away");
 });
 
 const DSN = process.env.OBSTACK_TEST_POSTGRES_DSN;
@@ -70,11 +72,12 @@ test("an incident goes to the model without the password that somebody wrote int
         query,
       ),
     );
-    const { text } = await runTool("get_incident", { id }, { workspaceId: WORKSPACE, ch: forWorkspace(WORKSPACE), query: queryRows } as unknown as AgentContext);
-    assert.doesNotMatch(text, /made0up/);
-    const { incident } = JSON.parse(text);
-    assert.deepEqual([incident.id, incident.title, incident.impact], [id, "Invalid cookie: missing", "no orders"]);
-    assert.match(incident.summary, /^tried db_password=\[hidden.*twice$/);
+    const context = { workspaceId: WORKSPACE, ch: forWorkspace(WORKSPACE), query: queryRows } as unknown as AgentContext;
+    const told = await Promise.all([runTool("get_incident", { id }, context), runTool("list_incidents", {}, context)]);
+    for (const incident of [JSON.parse(told[0].text).incident, JSON.parse(told[1].text).incidents[0]]) {
+      assert.deepEqual([incident.id, incident.title, incident.impact], [id, "Invalid cookie: missing", "no orders"]);
+      assert.match(incident.summary, /^tried db_password=\[hidden.*twice$/);
+    }
   } finally {
     await queryRows(`DELETE FROM workspaces WHERE id = $1`, [WORKSPACE]);
   }

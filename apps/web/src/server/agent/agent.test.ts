@@ -176,8 +176,9 @@ test("a recurring error that repeats what a model said is told without it, and s
   const said = "Dear Mrs Example, your 3 parcels left the harbour on 14 May and come in 2 days";
   const titles = [`could not parse: ${said.replace(/\d+/g, "<num>")}`, "no stock for <num>"];
   const issue = (normalized: string) => ({ fingerprint: "f", normalized, span_name: "parse", service: "api", layer: "api", occurrences: 3, spark_buckets: [1], spark_counts: [3], first_seen_epoch_s: 1, last_seen_epoch_s: 2, example_trace_id: TRACE_ID, total_issues: 2 });
-  const read = async (texts: () => object[]) => {
-    const queryRows = async (sql: string) => (sql.includes("total_issues") ? titles.map(issue) : sql.includes(".spans") ? texts() : []);
+  const read = async (texts: () => { trace_id: string; completion: string }[]) => {
+    const queryRows = async (sql: string) =>
+      sql.includes("total_issues") ? titles.map(issue) : !sql.includes(".spans") ? [] : sql.includes("GROUP BY trace_id") ? texts().map(({ trace_id, completion }) => ({ trace_id, size: String(completion.length) })) : texts();
     const { text, panel } = await runTool("list_issues", {}, { ...ctx, ch: { queryRows } as unknown as AgentContext["ch"] });
     assert.deepEqual(panel?.kind === "table" && panel.rows.map(({ cells }) => cells[0]), titles);
     return JSON.parse(text).issues.map((issue: { title: string }) => issue.title);

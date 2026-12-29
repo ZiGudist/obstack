@@ -520,34 +520,42 @@ FROM (SELECT trace_id, prompt, completion, size, sum(size) OVER (ROWS BETWEEN UN
 ) AS sized) AS summed
 WHERE upto - size <= ${MOST_SAID}`;
 
+/** How much of it each run has, without a text. */
+const saidSizesSql = (rows: string) => `
+SELECT trace_id, sum(size) AS size
+FROM (${rows}) AS sized
+GROUP BY trace_id`;
+
+const inColumns = (table: "spans" | "logs"): [sql: string, sqlPg: string] => [
+  `
+    SELECT trace_id, prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
+    FROM obstack.${table}
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
+  `
+    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
+    FROM telemetry.${table}
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
+];
+const inLines: [sql: string, sqlPg: string] = [
+  `
+    SELECT trace_id, body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND match(body, '${MESSAGE}')`,
+  `
+    SELECT trace_id, body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND body ~ '${MESSAGE}'`,
+];
+/** Everywhere that what was said in a model call is stored. */
+const SAID = [inColumns("spans"), inColumns("logs"), inLines];
+
 /** What was said in the model calls of these runs, by run and wherever it is stored. It is only ever compared with. */
 export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<{ texts: Map<string, string[]>; isWhole: boolean }> {
   const ids = [...new Set(traceIds)].filter((id) => id !== "");
   if (ids.length === 0) return { texts: new Map(), isWhole: true };
-  const rows = (sql: string, sqlPg: string) =>
-    ctx.ch.queryRows<{ trace_id: string; prompt: string; completion: string; is_cut: number }>(forStore(saidSql(sql), saidSql(sqlPg)), { trace_ids: ids });
-  const read = (table: "spans" | "logs") =>
-    rows(
-      `
-    SELECT trace_id, prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
-    FROM obstack.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
-      `
-    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
-    FROM telemetry.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
-    );
-  const messages = rows(
-    `
-    SELECT trace_id, body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
-    FROM obstack.logs
-    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND match(body, '${MESSAGE}')`,
-    `
-    SELECT trace_id, body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
-    FROM telemetry.logs
-    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND body ~ '${MESSAGE}'`,
+  const [ofSpans, ofLogs, lines] = await Promise.all(
+    SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; prompt: string; completion: string; is_cut: number }>(forStore(saidSql(sql), saidSql(sqlPg)), { trace_ids: ids })),
   );
-  const [ofSpans, ofLogs, lines] = await Promise.all([read("spans"), read("logs"), messages]);
   const texts = new Map<string, string[]>();
   const add = (traceId: string, text: string) => {
     if (text) texts.set(traceId, texts.get(traceId) ?? []).get(traceId)!.push(text);
@@ -555,6 +563,30 @@ export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: stri
   for (const row of [...ofSpans, ...ofLogs]) [row.prompt, row.completion].forEach((text) => add(row.trace_id, text));
   for (const row of lines) messagesIn([row.prompt]).forEach((text) => add(row.trace_id, text));
   return { texts, isWhole: [...ofSpans, ...ofLogs, ...lines].every((row) => Number(row.is_cut) === 0) };
+}
+
+/**
+ * The same for runs that have nothing to do with each other. The shortest are read first, so that
+ * only a long one can be missing. That one has `null`.
+ */
+export async function readModelTextsOfEach(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<Map<string, string[] | null>> {
+  const found = new Map<string, string[] | null>(traceIds.map((id) => [id, []]));
+  const ids = [...found.keys()].filter((id) => id !== "");
+  if (ids.length === 0) return found;
+  const sizes = new Map<string, number>();
+  const parts = await Promise.all(SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(saidSizesSql(sql), saidSizesSql(sqlPg)), { trace_ids: ids })));
+  for (const { trace_id, size } of parts.flat()) sizes.set(trace_id, (sizes.get(trace_id) ?? 0) + Number(size));
+  let room = MOST_SAID;
+  const read: string[] = [];
+  for (const [id, size] of [...sizes].sort(([, a], [, b]) => a - b)) {
+    room -= size;
+    if (room >= 0) read.push(id);
+    else found.set(id, null);
+  }
+  const { texts, isWhole } = await readModelTexts(ctx, read);
+  // More can have arrived since they were measured, and then nobody knows in which run.
+  for (const id of read) found.set(id, isWhole ? (texts.get(id) ?? []) : null);
+  return found;
 }
 
 /** How many bytes each run holds, before any of it is read. */

@@ -512,7 +512,7 @@ func TestNoDataReachesAWebhookAndSlackInWords(t *testing.T) {
 	if want := "queue.depth (gauge max) over the last 5m, alerting when above 100 or when no data arrives"; payload.Rule == nil || payload.Rule.Condition != want {
 		t.Errorf("webhook rule = %+v, want the condition %q", payload.Rule, want)
 	}
-	if want := `{"text":"*Queue depth too: no data*\n` + detail + `"}`; bodies["/slack"] != want {
+	if want := `{"text":"*Queue depth too: no data*\n` + detail + `","unfurl_links":false,"unfurl_media":false}`; bodies["/slack"] != want {
 		t.Errorf("slack got %s, want %s", bodies["/slack"], want)
 	}
 }

@@ -83,7 +83,7 @@ Keep these in mind:
   so they need no library; their spans have no message text. Set
   `ANTHROPIC_OPEN_TELEMETRY=false` when another library here already traces them.
   obstack's own two SDKs take care of this for you.
-- **OpenInference, the AI SDK, Mastra and Pydantic AI store message text by
+- **OpenInference, OpenLLMetry, the AI SDK, Mastra and Pydantic AI store message text by
   default.** Prompts and answers can hold personal data. Their sections below and their
   guides show how to turn it off.
 - **Node says nothing when an export is refused.** A wrong key then looks the same
@@ -202,7 +202,7 @@ Traceloop.init(app_name="my-agent", exporter=OTLPSpanExporter())
 ```
 
 Its `@workflow`, `@task`, `@agent` and `@tool` decorators become the agent and
-tool layers.
+tool layers. Prompts and answers are sent too, unless you set `TRACELOOP_TRACE_CONTENT=false`.
 
 ### Claude Code
 

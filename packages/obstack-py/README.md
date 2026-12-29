@@ -216,6 +216,10 @@ the terminal as before, and `logging.basicConfig()` works before or after
 `init()`. Records are exported at the level your loggers let through, which is
 `WARNING` until you set another.
 
+If a filter of yours hides secrets in log lines, put it on the logger. obstack gets
+each record before your handlers do, so a filter or a formatter on a handler changes
+only what that handler writes.
+
 ## When something is wrong
 
 A broken telemetry setup never breaks the application:

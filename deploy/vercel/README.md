@@ -73,7 +73,7 @@ Then lower the series limit of the free plan, once. On a site that is live alrea
 do it after ingest and the web app of the same release are out:
 
 ```bash
-docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
   'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE plans SET series_limit = 3000 WHERE id = '"'free'"' RETURNING id, series_limit"'
 ```
 
@@ -88,7 +88,7 @@ a test reads the number from here.
 that is printed in this repo.
 
 ```bash
-docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
   'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE api_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id = '"'key_dev_local'"' RETURNING id, revoked_at"'
 ```
 
@@ -353,7 +353,7 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      not sell it, so this comes after step 3. Then look at the row:
 
      ```bash
-     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
        'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
      ```
 
@@ -380,7 +380,7 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   id from its settings:
 
   ```bash
-  docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+  docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
     'psql "$OBSTACK_POSTGRES_DSN" -v workspace=ws_... -v events=20000000 -v series=50000 \
       -v days=90 -v explain=5000 -v price=499 -v fixes=20' < deploy/vercel/company-plan.sql
   ```
@@ -407,6 +407,33 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
     ```
 
     Company sign-in stays until its row is taken away, as below.
+- **Somebody wants to be deleted.** The privacy page promises it within 30 days of the
+  request, older copies of the database included. In this order:
+  1. Make sure that the account is theirs, and ask for the workspace's id from its settings.
+     Ask them to press **Stop** on what Horus is working on, and **Disconnect** for GitHub,
+     Linear and Slack. From step 3 on, that access can only be ended at those three.
+  2. End their subscription in Polar, immediately. A refund alone doesn't end it.
+  3. Delete the workspace, with everything it holds and its organization:
+
+     ```bash
+     docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -v workspace=ws_... -v owner=THEIR_ADDRESS' < deploy/vercel/delete-workspace.sql
+     ```
+
+     It does nothing when the owner has another address, or while Horus is at work. Run it
+     again after a minute: ingest remembers a key for half of one, and what came in since is
+     deleted too. If you forget that, the nightly clean-up takes it after a week.
+  4. Delete the account. Do this for one member at a time: the other members keep theirs.
+
+     ```bash
+     docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -v email=THEIR_ADDRESS' < deploy/vercel/delete-account.sql
+     ```
+
+     In workspaces of others, the account's id stays beside what they did there. No name
+     leads to it any more.
+  5. Delete the snapshots and the copies made by hand that are older. Neon's own history ends
+     by itself: with a history of 7 days, steps 3 and 4 have to be done by day 23.
 - **Company sign-in.** Off until it is turned on, in this order:
   1. Run step 2 with `0029_company_sign_in.sql`, before the web app that knows it. It locks
      the tables of accounts and sessions for a moment. If it says `lock timeout`, run it again.

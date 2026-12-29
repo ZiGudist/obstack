@@ -77,13 +77,14 @@ test("the mock bodies are master's two page bodies, byte for byte, modulo the ex
   //   diff <(git show master:apps/web/src/app/app/dashboards/page.tsx) \
   //        src/components/dashboards/DashboardsMock.tsx
   // It moved on 28 December 2026, on purpose: larger text, and explanations behind "How to read this".
+  // The list moved on 29 December 2026, on purpose: its button now says "Run your own to keep them".
   const cases = [
     {
       what: "DashboardsMock.tsx",
       source: LIST_MOCK,
       moved: "export function DashboardsMock() {",
       original: "export default function DashboardsPage() {",
-      sha: "e8f3f0607165711629f95d51465574922d2b7e11185b299eaab3896543ee157e",
+      sha: "7c07d4aab16047ac693cc56b3396e114077afd36f86962dd8c20cccbcb9fbe31",
     },
     {
       what: "DashboardDetailMock.tsx",

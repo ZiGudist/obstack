@@ -10,6 +10,7 @@ import {
   type TraceSummaryRow,
 } from "@/server/adapters";
 import type { ScopedClickHouse } from "@/server/clickhouse";
+import { LINE_START_SQL, LINE_START_SQL_PG, lineStart } from "@/server/queries/line-start";
 import { missingByTrace } from "@/server/queries/missing-calls";
 import { withRoots } from "@/server/queries/trace-roots";
 import { forStore, postgresTelemetry } from "@/server/telemetry-store";
@@ -491,7 +492,7 @@ SELECT
     trace_id,
     severity_number,
     severity_text,
-    body,
+    ${LINE_START_SQL},
     k8s_namespace,
     k8s_pod,
     k8s_container
@@ -522,7 +523,7 @@ SELECT
     trace_id,
     severity_number,
     severity_text,
-    body,
+    ${LINE_START_SQL_PG},
     k8s_namespace,
     k8s_pod,
     k8s_container
@@ -610,7 +611,7 @@ SELECT
     toString(toUnixTimestamp64Nano(timestamp) - {min_start_ns:Int64}) AS at_offset_ns,
     severity_number,
     severity_text,
-    body
+    ${LINE_START_SQL}
 FROM obstack.logs
 WHERE workspace_id = {workspace_id:String}
   AND trace_id = ''
@@ -665,10 +666,13 @@ SELECT
     (timestamp - {min_start_ns:Int64})::text AS at_offset_ns,
     severity_number,
     severity_text,
-    body
+    ${LINE_START_SQL_PG}
 FROM earliest
 ORDER BY timestamp, event_uid, body
 LIMIT {event_limit:UInt32}`;
+
+/** The row of a line that is read with its start alone (`line-start.ts`). */
+type WithStart<Row extends { body: string }> = Omit<Row, "body"> & { start: string };
 
 /**
  * Trace detail: one summary lookup, then spans, solid logs and nearby logs by
@@ -693,10 +697,10 @@ export async function queryTrace(
     trace_id: id,
     min_start_ns: summary.min_start_ns,
   };
-  const [spanRows, logRows, nearbyFetched] = await Promise.all([
+  const [spanRows, logRows, nearbyRows] = await Promise.all([
     ch.queryRows<SpanRow>(forStore(SPANS_SQL, SPANS_SQL_PG), params),
     ch.queryRows<LogRow>(forStore(LOGS_SQL, LOGS_SQL_PG), params),
-    ch.queryRows<LogRow>(forStore(NEARBY_LOGS_SQL, NEARBY_LOGS_SQL_PG), {
+    ch.queryRows<WithStart<LogRow>>(forStore(NEARBY_LOGS_SQL, NEARBY_LOGS_SQL_PG), {
       ...params,
       duration_ns: summary.duration_ns,
       window_ns: NEARBY_LOG_WINDOW_NS,
@@ -711,7 +715,7 @@ export async function queryTrace(
   // `Promise.all` above: the gate is a fact about `spanRows`, which that batch
   // is still fetching. One extra round trip, on k8s traces only.
   const eventRows = spanRows.some((row) => row.k8s_pod !== "")
-    ? await ch.queryRows<K8sEventRow>(forStore(K8S_EVENTS_SQL, K8S_EVENTS_SQL_PG), {
+    ? await ch.queryRows<WithStart<K8sEventRow>>(forStore(K8S_EVENTS_SQL, K8S_EVENTS_SQL_PG), {
         ...params,
         duration_ns: summary.duration_ns,
         window_ns: NEARBY_LOG_WINDOW_NS,
@@ -723,7 +727,8 @@ export async function queryTrace(
   // were exactly that many". `nearbyFetched` is passed through UNSLICED —
   // `toTrace` (adapters.ts) is the one place that both slices to the cap and
   // sets `Trace.nearbyLogsTruncated`, from the same length check.
-  return toTrace(summary, spanRows, logRows, nearbyFetched, eventRows);
+  const nearbyFetched = nearbyRows.map(({ start, ...row }) => ({ ...row, body: lineStart(start) }));
+  return toTrace(summary, spanRows, logRows, nearbyFetched, eventRows.map(({ start, ...row }) => ({ ...row, body: lineStart(start) })));
 }
 
 /**

@@ -15,6 +15,7 @@ import type { ScopedClickHouse } from "@/server/clickhouse";
 import { Kept } from "@/server/kept";
 import { forStore, ReadTimeout, unlessLate } from "@/server/telemetry-store";
 import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
+import { LINE_START_SQL, LINE_START_SQL_PG, lineStart } from "./line-start";
 import { splitSearchTerms } from "./traces";
 
 /**
@@ -86,6 +87,7 @@ export interface LogLine {
   /** absolute epoch ms */
   ts: number;
   severity: Severity;
+  /** its start, when it is a very long one (`LINE_START`) */
   body: string;
   /** `service.name` as sent, empty when the sender named none */
   service: string;
@@ -296,7 +298,7 @@ SELECT
     toString(toUnixTimestamp64Nano(timestamp)) AS at_ns,
     trace_id,
     severity_rank,
-    body,
+    ${LINE_START_SQL},
     service,
     k8s_namespace,
     k8s_pod,
@@ -328,7 +330,7 @@ SELECT
     timestamp::text AS at_ns,
     trace_id,
     severity_rank,
-    body,
+    ${LINE_START_SQL_PG},
     service,
     k8s_namespace,
     k8s_pod,
@@ -444,7 +446,7 @@ interface LogSearchRow {
   at_ns: string;
   trace_id: string;
   severity_rank: number;
-  body: string;
+  start: string;
   service: string;
   k8s_namespace: string;
   k8s_pod: string;
@@ -470,7 +472,7 @@ function toLogLines(rows: LogSearchRow[], after?: LogLineKey): LogLine[] {
       id: `${key}-${copy}`,
       ts: Number(BigInt(row.at_ns) / NS_PER_MS),
       severity: SEVERITY_ORDER[row.severity_rank],
-      body: row.body,
+      body: lineStart(row.start),
       service: row.service,
       namespace: row.k8s_namespace,
       pod: row.k8s_pod,

@@ -1255,6 +1255,8 @@ test("the infra track's Kubernetes events, against a seeded store", async (t) =>
   if (skipReason) return t.skip(skipReason);
 
   const { queryTrace } = await import("./traces");
+  const { LINE_START } = await import("./line-start");
+  const long = "é".repeat(100_000);
   const suffix = randomBytes(6).toString("hex");
   const traceId = `it_k8s_${suffix}`;
   const pod = `it-k8s-${suffix}`;
@@ -1301,10 +1303,15 @@ test("the infra track's Kubernetes events, against a seeded store", async (t) =>
       event("uid-no-ns", 1, { attributes: { "k8s.event.uid": "uid-no-ns" } }),
       event("", 1),
       event("no-uid", 1, { attributes: { "k8s.namespace.name": "shop" } }),
+      // a sender decides how long these are
+      event("uid-long", 4, { body: long }),
+      logRow({ trace_id: "", timestamp: chTimestamp(t0), body: long, k8s_namespace: "shop", k8s_pod: pod }),
     ],
   });
 
   const trace = await queryTrace(forWorkspace(WORKSPACE_ID), traceId);
+  const cut = trace?.k8sEvents?.pop()?.label;
+  assert.deepEqual([cut, trace?.logs.map((line) => line.body)], [`${long.slice(0, LINE_START)}… [cut]`, [cut]]);
   assert.deepEqual(
     trace?.k8sEvents?.map((e) => [e.id, e.atMs, e.pod, e.kind, e.label]),
     [

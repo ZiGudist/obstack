@@ -16,7 +16,7 @@ import { cancelInvite, createInvite } from "@/server/invites";
 import { endMembership } from "@/server/members";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { checkRateLimit } from "@/server/rate-limit";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 import { SETTINGS_ERRORS, settingsErrorCode, type SettingsErrorCode } from "./errors";
 
 /**
@@ -109,6 +109,10 @@ async function settingsSession(where: string) {
  */
 export async function issueKey(formData: FormData): Promise<{ token: string }> {
   const session = await settingsSession("issue key");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) {
+    revalidatePath("/app", "layout");
+    back("workspace-changed");
+  }
 
   const name = parseKeyName(formData.get("name"));
   if (!name) back("key-name-invalid");
@@ -241,6 +245,7 @@ const refused = (code: SettingsErrorCode): OverrideResult => ({ error: SETTINGS_
  */
 export async function saveOverride(formData: FormData): Promise<OverrideResult> {
   const session = await settingsSession("save price override");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) return refused("workspace-changed");
 
   const match = parseOverrideMatch(formData.get("match"));
   const inputPerMTok = parsePricePerMTok(formData.get("inputPerMTok"));

@@ -15,6 +15,7 @@ import type { Member } from "@/mock/workspace";
 import { auditLog } from "@/mock/inbox";
 import { complianceItems } from "@/mock/security";
 import { CompanySignIn } from "@/components/settings/CompanySignIn";
+import { DrawnFor, useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { AskFirst } from "@/components/ui/AskFirst";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { SampleMark } from "@/components/ui/SampleMark";
@@ -587,12 +588,14 @@ function IssuedKeyBanner({
 function LiveKeysTab({ live }: { live: LiveSettings }) {
   const [issued, setIssued] = useState<string | null>(null);
   const [issuing, startIssuing] = useTransition();
+  const drawnFor = useDrawnWorkspace();
 
   // `?.` because a REFUSED issue never returns: `issueKey` redirects with an
   // error code, and the value that reaches here while the router navigates is
   // not the one the type describes.
   const issue = (formData: FormData) =>
     startIssuing(async () => {
+      formData.set("workspaceId", drawnFor ?? "");
       const result = await issueKey(formData);
       setIssued(result?.token ?? null);
     });
@@ -837,6 +840,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
               {...plan}
               yearlyButton={
                 <form action={startCheckout}>
+                  <DrawnFor />
                   <input type="hidden" name="planId" value={plan.id} />
                   <input type="hidden" name="every" value="year" />
                   <button
@@ -854,6 +858,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
                   neither is forgeable from here (D148/D110). */}
               {(plan.way === "checkout" || plan.way === "polar") && (
                 <form action={plan.way === "checkout" ? startCheckout : manageSubscription}>
+                  {plan.way === "checkout" && <DrawnFor />}
                   {plan.way === "checkout" && <input type="hidden" name="planId" value={plan.id} />}
                   <button
                     type="submit"
@@ -1333,6 +1338,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
           }}
           className="mt-3 flex flex-wrap gap-2"
         >
+          <DrawnFor />
           <input
             name="match"
             required

@@ -98,7 +98,7 @@ function Bar({ workspaceId, choices, fixes }: { workspaceId: string | null; choi
                 </button>
                 {choices.length > 1 && (
                   <form action={switchWorkspace}>
-                    <select name="workspaceId" aria-label="Switch workspace" defaultValue={workspaceId ?? undefined} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="w-full rounded-2xl border border-line bg-raised px-2.5 py-2 text-[14px] text-ink">
+                    <select key={workspaceId} name="workspaceId" aria-label="Switch workspace" defaultValue={workspaceId ?? undefined} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="w-full rounded-2xl border border-line bg-raised px-2.5 py-2 text-[14px] text-ink">
                       {choices.map((choice) => (
                         <option key={choice.workspaceId} value={choice.workspaceId}>
                           {choice.orgName}, {choice.role}

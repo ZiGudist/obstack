@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 // The one thing `next/link` and the icons need that React lacks here (`signup/mock-mode.test.ts`).
 const react = require("react");
 react.createContext ??= () => ({});
+react.useContext ??= () => "ws_drawn"; // the workspace that a form was drawn for
 
 type Element = { type?: unknown; props?: Record<string, unknown> };
 
@@ -77,12 +78,13 @@ async function tab(asked: { planId?: string; openYearly: readonly PaidPlan[]; pa
 
 test("each plan is paid by the month or by the year, and a form sends the choice and no price", async () => {
   const { buttons, words } = await tab({ openYearly: ["pro", "scale"] });
+  const workspaceId = "ws_drawn";
   assert.deepEqual(buttons, [
     // The words the pricing page tells people to press.
-    { says: "Upgrade to Pro", label: undefined, sends: { planId: "pro" } },
-    { says: "Pay yearly", label: "Pay yearly for Pro", sends: { planId: "pro", every: "year" } },
-    { says: "Upgrade to Scale", label: undefined, sends: { planId: "scale" } },
-    { says: "Pay yearly", label: "Pay yearly for Scale", sends: { planId: "scale", every: "year" } },
+    { says: "Upgrade to Pro", label: undefined, sends: { workspaceId, planId: "pro" } },
+    { says: "Pay yearly", label: "Pay yearly for Pro", sends: { workspaceId, planId: "pro", every: "year" } },
+    { says: "Upgrade to Scale", label: undefined, sends: { workspaceId, planId: "scale" } },
+    { says: "Pay yearly", label: "Pay yearly for Scale", sends: { workspaceId, planId: "scale", every: "year" } },
   ]);
   assert.match(words, /\$49\/mo.*\$490\/yr, two months free.*\$199\/mo.*\$1,990\/yr, two months free/);
 });

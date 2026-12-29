@@ -17,6 +17,7 @@ import {
 import { unitLabel } from "@/lib/format";
 import type { AttributeValues, MetricCatalogEntry } from "@/lib/metrics-types";
 import { forgetOpener } from "@/lib/opened-by";
+import { useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import {
   createAlertRule,
   createNotificationChannel,
@@ -810,6 +811,7 @@ export function RuleControls({
 
 export function ChannelManager({ channels }: { channels: NotificationChannelRow[] }) {
   const { notice, pending, call } = useAlertMutation();
+  const drawnFor = useDrawnWorkspace();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<NotificationChannelKind>("slack_webhook");
@@ -818,7 +820,7 @@ export function ChannelManager({ channels }: { channels: NotificationChannelRow[
   const submit = (event: FormEvent) => {
     event.preventDefault();
     call(
-      () => createNotificationChannel({ name, kind, target }),
+      () => createNotificationChannel({ name, kind, target }, drawnFor),
       () => {
         setOpen(false);
         setName("");

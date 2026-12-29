@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   BillingNotConfigured,
@@ -12,7 +13,7 @@ import {
 import { dataMode } from "@/server/data";
 import { plansApply } from "@/server/plan-limits";
 import { queryRows } from "@/server/postgres";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 import type { SettingsErrorCode } from "./errors";
 
 /**
@@ -113,6 +114,10 @@ export async function startCheckout(formData: FormData): Promise<void> {
   const session = await billingSession("start checkout");
   // No form offers a plan where billing is off, so this is a direct post.
   if (!plansApply()) redirect(SETTINGS_PATH);
+  if (!sameWorkspace(formData.get("workspaceId"), session)) {
+    revalidatePath("/app", "layout");
+    redirect(`${SETTINGS_PATH}?error=workspace-changed`);
+  }
 
   const asked = String(formData.get("planId") ?? "");
 

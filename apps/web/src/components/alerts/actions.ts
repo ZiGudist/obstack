@@ -8,7 +8,7 @@ import type {
 import { dataMode } from "@/server/data";
 import * as store from "@/server/alerts";
 import { withTransaction, type TxQuery } from "@/server/postgres";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 
 /**
  * The calls the rules list, the rule editor, channel management and the
@@ -98,7 +98,12 @@ export async function deleteAlertRule(id: string): Promise<AlertRuleRow[] | null
 
 export async function createNotificationChannel(
   input: store.NewNotificationChannel,
+  drawnFor: string | null = null,
 ): Promise<NotificationChannelActionResult> {
+  const session = dataMode === "live" ? await getSessionContext() : null;
+  if (session && !sameWorkspace(drawnFor, session)) {
+    return { refused: "You opened another workspace in another tab, so nothing was saved. Reload this page." };
+  }
   return mutateChannel((workspaceId, query) => store.createNotificationChannel(workspaceId, input, query));
 }
 

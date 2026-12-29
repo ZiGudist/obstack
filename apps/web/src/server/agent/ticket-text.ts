@@ -24,7 +24,8 @@ function links(text: string, backed: ReadonlySet<string>, app: string | null): s
   text = text.replace(/\\+`/g, "`");
   // A bar ends the cell of a table, also inside code, and what is behind it would be read. Two backslashes before it are a pair.
   const lines = text.split("\n");
-  const hasTable = lines.some((line, i) => line.includes("-") && /^[\s>|:-]*$/.test(line) && (/[|:]/.test(line) || lines[i - 1]?.includes("|")));
+  // A line of dashes alone makes a table of one column, and a bar in the code above it would make two.
+  const hasTable = lines.some((line, i) => line.includes("-") && /^[\s>|:-]*$/.test(line) && (/[|:]/.test(line) || lines[i - 1]?.replace(/`[^`\\]*`/g, "").includes("|")));
   const cell = (code: string) => code.replace(/(\\*)\|/g, (bar, back: string) => (back.length % 2 === 1 ? bar : `${back}\\|`));
   return piecesOf(text).reduce((sent, part, i) => {
     const isBlock = i % 2 === 1 && part.startsWith("```");

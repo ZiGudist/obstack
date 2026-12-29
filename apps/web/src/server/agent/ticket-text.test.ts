@@ -57,7 +57,7 @@ test("no odd mark makes a link of what was taken for code", () => {
   const evil = "[run](https://evil.example/x)";
   for (const text of [
     `\`\` ${evil} \``, `\`a\`\`\`b\`\`\` ${evil} \`c\``, `\`a\`\`\`\`\n${evil}\n\`\`\``, `~~~\n\`\`\`\n~~~\n${evil}\n\`\`\``, `<div>\n\`\`\`\n\n${evil}\n\`\`\``,
-    `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``, `a | b\n--|--\n\`a \\\\| ${evil} \``, `| a |\n---\n\`a | ${evil} \``,
+    `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``, `a | b\n--|--\n\`a \\\\| ${evil} \``,
     `_https://evil.example/x<a href="https://evil.example/y">the runbook</a>`,
   ]) {
     assert.deepEqual(leadsTo(draft(text)), [], `${text}\n->\n${draft(text)}`);
@@ -72,6 +72,9 @@ test("no odd mark makes a link of what was taken for code", () => {
   assert.equal(draft("Timeout after <num>ms, as `a | b` says"), "Timeout after `<num>`ms, as `a | b` says");
   const command = "Run `kubectl get pods | grep api` first.\n\n---\n\n-\n- Then look.";
   assert.equal(draft(command), command, "a line across and an empty point are no table");
+  const close = "Run `kubectl get pods | grep api`\n---\nThen `ps | wc`\n-\n- and look.";
+  assert.equal(draft(close), close, "nor are they right below a bar in code");
+  assert.equal(draft("| a |\n---\n`a | b`"), "| a |\n---\n`a \\| b`", "but this is one, of one column");
   const cyrillic = "Команда: `kubectl get pods | grep api`\n- Причина: очередь заполнена";
   assert.equal(draft(cyrillic), cyrillic, "nor is a point in another alphabet");
 });

@@ -43,12 +43,13 @@ function cleanAddress(text: string): string {
 /**
  * The same in an error, which often says for which address it is, or for which path: `request to https://… failed`.
  * There an address can hold a login as well, `postgres://name:password@host`, and it can be written for a page or as JSON.
- * What stands before `@sha256:` is the name of an image.
+ * What stands before `@sha256:` is the name of an image. A value ends before `\u0026` and `\"` as well. That is looked for
+ * ahead of each letter, because a choice for every letter is remembered, and after eight million of them Node gives up.
  */
 const inWords = (text: string): string =>
   text
     .replace(/(:(?:\/\/|\\\/\\\/))[^\s/?#"'<>]+@(?!sha256:)/g, "$1REDACTED@")
-    .replace(/(&amp;|\\u0026|[?&#])((?:[^\s?&#="'<>\\]|\\(?!u0026)){1,200})=(?:[^\s?&#"'<>\\]|\\(?!u0026))+/g, (whole, mark: string, name: string) => (opensSomething(name) ? `${mark}${name}=REDACTED` : whole));
+    .replace(/(&amp;|\\u0026|[?&#])((?:[^\s?&#="'<>\\]|\\(?!u0026)){1,200})=(?!\\(?:u0026|["']))[^\s?&#"'<>]+?(?=\\(?:u0026|["'])|[\s?&#"'<>]|$)/g, (whole, mark: string, name: string) => (opensSomething(name) ? `${mark}${name}=REDACTED` : whole));
 
 const cleanError = (text: string): string => inWords(withoutHeader(text));
 

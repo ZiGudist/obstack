@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tracemalloc
 
 import fake_provider
 import pytest
@@ -100,12 +101,25 @@ handle.shutdown()
         ("no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"),
         (r"/v1?q=1&amp;key=made-up /v1?q=1\u0026key=made-up\u0026page=2", r"/v1?q=1&amp;key=REDACTED /v1?q=1\u0026key=REDACTED\u0026page=2"),
         (r'{"url":"https:\/\/a.example\/callback?code=4\/0Amade-up&scope=email","dsn":"postgres:\/\/app:made-up@db\/shop"}', r'{"url":"https:\/\/a.example\/callback?code=REDACTED&scope=email","dsn":"postgres:\/\/REDACTED@db\/shop"}'),
+        (r'{\"url\":\"https://x.example/v1?key=made-up\",\"tries\":3}', r'{\"url\":\"https://x.example/v1?key=REDACTED\",\"tries\":3}'),
         ("cannot pull docker-pullable://nginx@sha256:4f1b9c2e", None),
         ("is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", None),
     ],
 )  # fmt: skip
 def test_an_address_in_a_text(said: str, sent: str | None) -> None:
     assert clean_text(said) == (sent or said)
+
+
+def test_a_very_long_value_takes_no_memory_and_the_key_beside_it_is_hidden() -> None:
+    text = "GET /v1?key=made-up failed for &picture=" + "A" * 10_000_000
+    tracemalloc.start()
+    try:
+        is_hidden = clean_text(text) == text.replace("made-up", "REDACTED")
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert is_hidden
+    assert most < 100_000_000
 
 
 def test_an_error_that_says_for_which_address_it_is_has_no_key_in_it() -> None:

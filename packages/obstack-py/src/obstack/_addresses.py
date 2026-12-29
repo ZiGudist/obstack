@@ -28,10 +28,11 @@ _ENDS_SO = tuple(
     apikey accesskey accesskeyid secretkey privatekey authkey licensekey subscriptionkey
     """.split()
 )
-# What stands before `@sha256:` is the name of an image.
+# What stands before `@sha256:` is the name of an image. A value ends before `\u0026` and `\"` as well. That is looked for
+# ahead of each letter, because a choice for every letter is remembered, and a long value would take a gigabyte.
 _LOGIN = re.compile(r"""(:(?://|\\/\\/))[^\s/?#"'<>]+@(?!sha256:)""")
 _IN_WORDS = re.compile(
-    r"""(&amp;|\\u0026|[?&#])((?:[^\s?&#="'<>\\]|\\(?!u0026)){1,200})=(?:[^\s?&#"'<>\\]|\\(?!u0026))+"""
+    r"""(&amp;|\\u0026|[?&#])((?:[^\s?&#="'<>\\]|\\(?!u0026)){1,200})=(?!\\(?:u0026|["']))[^\s?&#"'<>]+?(?=\\(?:u0026|["'])|[\s?&#"'<>]|\Z)"""
 )
 
 

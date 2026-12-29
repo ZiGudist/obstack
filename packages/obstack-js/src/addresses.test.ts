@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import type { Span } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace";
 import { SecretsProcessor } from "./addresses";
@@ -35,6 +36,7 @@ test("an error that says for which address it is has no key in it", () => {
     ["no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"],
     ["GET /v1?q=1&amp;key=made-up, GET /v1?q=1\\u0026key=made-up\\u0026page=2", "GET /v1?q=1&amp;key=REDACTED GET /v1?q=1\\u0026key=REDACTED\\u0026page=2"],
     ['{"url":"https:\\/\\/a.example\\/callback?code=4\\/0Amade-up&scope=email","dsn":"postgres:\\/\\/app:made-up@db\\/shop"}', '{"url":"https:\\/\\/a.example\\/callback?code=REDACTED&scope=email","dsn":"postgres:\\/\\/REDACTED@db\\/shop"}'],
+    ['{\\"url\\":\\"https://x.example/v1?key=made-up\\",\\"tries\\":3}', '{\\"url\\":\\"https://x.example/v1?key=REDACTED\\",\\"tries\\":3}'],
     ["cannot pull docker-pullable://nginx@sha256:4f1b9c2e", "cannot pull docker-pullable://nginx@sha256:4f1b9c2e"],
     ["is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", "is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example"],
   ]) {
@@ -61,5 +63,8 @@ test("a long text takes no time", () => {
     sent({ name: text, attributes: { "url.query": text }, events: [{ name: "exception", attributes: { "exception.message": `${text} is an invalid header value` } }] });
     recordFailure({ recordException() {}, setStatus() {} } as unknown as Span, new Error(text));
   }
+  const picture = `GET /v1?key=made-up failed for &picture=${"A".repeat(10_000_000)}`;
+  const { status } = sent({ status: { code: 2, message: picture } });
+  assert.ok(isDeepStrictEqual(status, { code: 2, message: picture.replace("made-up", "REDACTED") }), "the key beside a very long value is hidden");
   assert.ok(performance.now() - start < 1_000, `${performance.now() - start} ms`);
 });

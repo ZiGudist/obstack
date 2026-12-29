@@ -38,3 +38,11 @@ test("OTEL_NODE_RESOURCE_DETECTORS still says what is sent about the machine", a
   const sent = await sentBy(["--shown"], "q=hello", { OTEL_NODE_RESOURCE_DETECTORS: "env,process" });
   assert.ok(sent.includes("process.command_args") && sent.includes("--shown") && !sent.includes("host.name"));
 });
+
+test("what opens something in an address is not sent, whoever made the request, and the rest is", async () => {
+  const secrets = ["token", "code", "key", "api_key", "apiKey", "API-KEY", "api%5Fkey", "access_token", "accessToken", "client_secret", "Password", "sessionId", "X-Amz-Signature", "sig"];
+  const sent = await sentBy([], [...secrets.map((name) => `${name}=made-up-${name}`), "token=", "monkey=2", "q=hello", "%=%"].join("&"));
+  // Once from the server's side and once from the client's.
+  assert.equal(sent.split("monkey=2&q=hello").length - 1, 2, "the rest of the address stays, on both spans");
+  assert.deepEqual(sent.match(/made-up[\w%-]*/g), null);
+});

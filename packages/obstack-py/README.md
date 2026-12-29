@@ -234,6 +234,14 @@ A broken telemetry setup never breaks the application:
 - Your functions run whether or not a span could be started. Your exceptions come
   through as they were, recorded on the span.
 
+## Requests
+
+The address of each request that FastAPI gets is sent, with what follows the `?`, and with
+the visitor's IP address and the name of their browser. A value that opens something is
+replaced with `REDACTED`: the one of a parameter such as `token`, `code`, `key`, `password`,
+`session` or `signature`, however the name is written. Everything else stays, so a search
+for a person's name is sent, and so is a secret in the path of an address.
+
 ## Environment
 
 All of it is standard OpenTelemetry. There is no obstack-specific variable, so if

@@ -248,4 +248,8 @@ def _instrument_fastapi(tracer_provider: TracerProvider) -> None:
             "from this process (install obstack-py[fastapi])"
         )
         return
-    FastAPIInstrumentor().instrument(tracer_provider=tracer_provider)
+    from ._addresses import hide_secrets
+
+    FastAPIInstrumentor().instrument(
+        tracer_provider=tracer_provider, server_request_hook=hide_secrets
+    )

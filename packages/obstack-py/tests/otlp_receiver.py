@@ -18,6 +18,7 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+from opentelemetry.proto.trace.v1.trace_pb2 import Status
 
 # gen_ai.* attributes a producer stamps on spans that are not model calls. The
 # rule, and this list, are ingest's: internal/mapping/mapping.go, "Layer
@@ -35,6 +36,7 @@ class Span:
     span_id: bytes
     parent_id: bytes
     attributes: dict[str, Any]
+    failed: bool
 
     @property
     def is_model_call(self) -> bool:
@@ -54,6 +56,8 @@ class Received:
     spans: list[Span] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
+    raw: str = ""  # every byte, for a test that looks for what must not be there
+    keys: set[str | None] = field(default_factory=set)
 
     @property
     def model_calls(self) -> list[Span]:
@@ -74,6 +78,8 @@ def receiver(
         def do_POST(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler's naming
             body = self.rfile.read(int(self.headers["Content-Length"]))
             received.paths.append(self.path)
+            received.raw += body.decode("latin-1")
+            received.keys.add(self.headers["Authorization"])
             if after is not None:
                 after()
             if self.path == "/v1/traces":
@@ -105,6 +111,7 @@ def _spans(body: bytes) -> list[Span]:
             span_id=span.span_id,
             parent_id=span.parent_span_id,
             attributes={a.key: _value(a.value) for a in span.attributes},
+            failed=span.status.code == Status.STATUS_CODE_ERROR,
         )
         for resource in request.resource_spans
         for scope in resource.scope_spans

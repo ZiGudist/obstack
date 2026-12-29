@@ -322,6 +322,15 @@ the version of Node. The command line, which can hold a password, and the user y
 as stay out of it. OpenTelemetry's own `OTEL_NODE_RESOURCE_DETECTORS` decides otherwise:
 `env` sends none of it, `env,host,process` sends all of it.
 
+## Requests
+
+The address of each HTTP request your app gets or makes is sent, with what follows the `?`,
+and for a request it gets also the visitor's IP address and the name of their browser. A
+value that opens something is replaced with `REDACTED`: the one of a parameter such as
+`token`, `code`, `key`, `password`, `session` or `signature`, however the name is written.
+Everything else stays, so a search for a person's name is sent, and so is a secret in the
+path of an address.
+
 ## When something is wrong
 
 A broken telemetry setup never breaks the application:

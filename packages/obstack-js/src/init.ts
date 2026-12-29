@@ -4,6 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { AddressProcessor } from "./addresses";
 import { batchSettings } from "./batches";
 import { warnAboutBundled } from "./bundled";
 import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
@@ -81,6 +82,7 @@ export function init(): ObstackSDK {
       // read by the exporter itself, from the environment, as usual.
       spanProcessors: [
         new VercelAiTranslationProcessor(),
+        new AddressProcessor(),
         new BatchSpanProcessor({ exporter: traces, ...batchSettings("OTEL_BSP") }),
       ],
       // Logs get a provider and an exporter and nothing else this sprint

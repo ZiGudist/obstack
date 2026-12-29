@@ -365,6 +365,9 @@ have one percentile together:
 - One request can have 10,000 of them. What is over that is rejected, and the answer
   says so.
 
+A histogram with buckets of its own can have 1,000 of them. One with more is rejected, and
+the answer says so.
+
 A summary becomes the metrics that Prometheus shows for one. Many exporters send
 them, such as Go's `go_gc_duration_seconds`:
 
@@ -379,3 +382,15 @@ the hosted [free plan](/docs/billing-and-plans), 25,000 on Pro and on your own i
 
 To send what a Prometheus server scrapes today, see
 [Bring your Prometheus exporters in](/docs/guides/prometheus-exporters).
+
+## How large one request can be
+
+These limits are far above what SDKs and collectors send:
+
+- 16 MiB, after it is unpacked. The hosted obstack also takes no more than 4.5 MB as it is
+  sent.
+- 250,000 spans, log lines and data points together.
+- 3,000,000 names and values together.
+
+A request over one of them is refused whole, with the status 413. A name of more than 4,096
+bytes is cut, and that of a service or a model at 500 bytes.

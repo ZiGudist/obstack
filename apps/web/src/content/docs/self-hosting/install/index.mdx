@@ -38,6 +38,7 @@ Settings are in `.env`. After an edit, run `./install.sh` again.
 | Setting | What it does |
 |---|---|
 | `ANTHROPIC_API_KEY` | your own key turns on [Explain](/docs/explain), incident analysis and [the agent](/docs/agent). Without one they say so and answer nothing |
+| `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that may use your key, separated by commas. Empty means all of them. The **General** tab of Settings shows an id |
 | `OBSTACK_RETENTION_DAYS` | days of telemetry to keep, 1 to 90 |
 | `OBSTACK_WEB_PORT`, `OBSTACK_OTLP_HTTP_PORT`, `OBSTACK_OTLP_GRPC_PORT` | the ports, if 3000, 4318 or 4317 is taken |
 | `OBSTACK_PROMETHEUS_REMOTE_WRITE` | `false` turns off the address for [Prometheus remote write](/docs/guides/prometheus-exporters#from-a-prometheus-that-you-already-run) |
@@ -46,12 +47,26 @@ Settings are in `.env`. After an edit, run `./install.sh` again.
 | `OBSTACK_LINEAR_CLIENT_ID`, `OBSTACK_LINEAR_CLIENT_SECRET` | your own application in Linear, so that the requests of [Horus](/docs/horus#run-it-yourself) can get tickets there |
 | `OBSTACK_SLACK_CLIENT_ID`, `OBSTACK_SLACK_CLIENT_SECRET`, `OBSTACK_SLACK_SIGNING_SECRET` | your own app in Slack, so that [Horus](/docs/horus#run-it-yourself) can post its requests in a channel |
 | `OBSTACK_SSO` | `on` turns on [company sign-in](/docs/single-sign-on#on-your-own-server). It needs `OBSTACK_URL` too |
-| `OBSTACK_BIND` | `127.0.0.1` is this machine only. `0.0.0.0` lets other machines in |
-| `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com`. An alert's message links to the first |
+| `OBSTACK_BIND` | `127.0.0.1` is this machine only, and right with a proxy on it. `0.0.0.0` lets in everybody who can reach the machine |
+| `OBSTACK_URL`, `OBSTACK_OTLP_URL` | the addresses other machines use, such as `https://obstack.example.com`. An alert's message links to the first, and with `https://` in it browsers send a session over HTTPS only |
 
-Before you let other machines in, put a proxy with HTTPS in front, because passwords
-and keys would otherwise cross the network in the clear. Anyone who can open the app
-can sign up. They get a workspace of their own and do not see yours.
+## Let other machines in
+
+Put a proxy with HTTPS in front first, because passwords and keys would otherwise cross
+the network in the clear. Then:
+
+- **Leave `OBSTACK_BIND` at `127.0.0.1`** if the proxy runs on this machine. With any other
+  value the three ports are open beside the proxy, without HTTPS. `ufw` does not close them,
+  because [Docker's ports go past it](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+  With a Docker older than 28, machines on the same network can reach them in any case.
+- **The proxy has to say who is asking**, in the header `X-Forwarded-For`. obstack limits
+  sign-ins and sign-ups by the last address in it. Caddy writes it by itself. In nginx, add
+  `proxy_set_header X-Forwarded-For $remote_addr;`. Without it, all visitors share one
+  limit, and one of them can get around it.
+- **Anyone who can open the app can sign up.** They get a workspace of their own and do not
+  see yours. But they use your disk, and your model key if there is one, without a limit.
+  `OBSTACK_AI_WORKSPACES` keeps the key for your own workspaces, and a rule in the proxy,
+  such as your office or your VPN only, keeps strangers out.
 
 ## Where the data is
 
@@ -72,7 +87,7 @@ and how to read the data with SQL.
 ## Back up
 
 ```bash
-mkdir -p backups
+mkdir -p backups && chmod 700 backups
 docker compose exec -T postgres pg_dump -U obstack -Fc obstack > backups/postgres.dump
 docker compose exec -T clickhouse clickhouse-client --query "BACKUP DATABASE obstack TO Disk('backups', 'clickhouse.zip')"
 docker compose cp clickhouse:/var/lib/clickhouse-backups/clickhouse.zip backups/

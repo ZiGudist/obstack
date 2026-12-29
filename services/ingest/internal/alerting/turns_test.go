@@ -2,6 +2,7 @@ package alerting
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -72,6 +73,12 @@ func TestASlowWorkspaceDoesNotTakeTheTimeOfTheOthers(t *testing.T) {
 		}
 		return claimed
 	}
+	tooSlow := func(claimed []claimedRule, at ...int) []claimedRule {
+		for _, i := range at {
+			claimed[i].tooSlow = true
+		}
+		return claimed
+	}
 	const over = shareOfTick + time.Second
 	for name, tc := range map[string]struct {
 		had       map[string]time.Duration
@@ -85,6 +92,17 @@ func TestASlowWorkspaceDoesNotTakeTheTimeOfTheOthers(t *testing.T) {
 			claimed:   rules("slow", "a", "slow", "b"),
 			most:      10,
 			evaluated: []string{"a", "b", "slow", "slow"},
+		},
+		"those that were too slow the last time go after all others": {
+			claimed:   tooSlow(rules("slow", "slower", "a", "b", "a", "slow"), 0, 1),
+			most:      10,
+			evaluated: []string{"a", "b", "slow", "a", "slower", "slow"},
+		},
+		"and before one that had its share": {
+			had:       map[string]time.Duration{"a": over},
+			claimed:   tooSlow(rules("a", "slow"), 1),
+			most:      10,
+			evaluated: []string{"slow", "a"},
 		},
 		"one that had its share waits for those that the claim had no room for": {
 			had:       map[string]time.Duration{"slow": over},
@@ -103,7 +121,9 @@ func TestASlowWorkspaceDoesNotTakeTheTimeOfTheOthers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tk := newTick(cronBudget)
-			tk.had = tc.had
+			if tc.had != nil {
+				tk.had = tc.had
+			}
 			var evaluated []string
 			more, err := inTurns(tk, tc.claimed, tc.most, func(r claimedRule) (bool, error) {
 				evaluated = append(evaluated, r.workspaceID)
@@ -113,6 +133,67 @@ func TestASlowWorkspaceDoesNotTakeTheTimeOfTheOthers(t *testing.T) {
 				t.Errorf("evaluated %q, more %v, error %v; want %q and %v", evaluated, more, err, tc.evaluated, tc.more)
 			}
 		})
+	}
+}
+
+// Three workspaces with one rule each that runs out of time are a whole tick.
+func TestRulesThatWereTooSlowAreClaimedLast(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	other := f.workspace + "_other"
+	if _, err := f.pool.Exec(ctx, "INSERT INTO workspaces (id, org_id) VALUES ($1, 'org_alert')", other); err != nil {
+		t.Fatal(err)
+	}
+	tick := func(result error) {
+		t.Helper()
+		ev := &Evaluator{
+			pool: f.pool,
+			eval: func(context.Context, string, Condition) (observation, error) {
+				return observation{hasData: true}, result
+			},
+			evalSLO: func(context.Context, string, Indicator, int) (sloCounts, error) {
+				return sloCounts{good: 1, total: 1}, result
+			},
+			answers: func(context.Context) error { return nil },
+		}
+		if err := errors.Join(ev.EvaluateDue(ctx), ev.EvaluateDueSLOs(ctx)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slow := map[string]string{
+		"alert_rules": f.seedRule(ctx, t, "slow", traceP95Condition, "warning", f.channelID),
+		"slos":        f.seedSLO(ctx, t, "slow", `{"kind":"availability","service":null}`, 99, "7d", nil),
+	}
+	tick(context.DeadlineExceeded)
+	quick := map[string]string{
+		"alert_rules": f.seedRule(ctx, t, "quick", traceP95Condition, "warning", f.channelID),
+		"slos":        f.seedSLO(ctx, t, "quick", `{"kind":"availability","service":null}`, 99, "7d", nil),
+	}
+	tick(nil)
+	for table := range slow {
+		if _, err := f.pool.Exec(ctx, "UPDATE "+table+" SET workspace_id = $2 WHERE id = $1", quick[table], other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := newTick(cronBudget) // when both are due, the slow one for longer
+	later.began = later.began.Add(10 * time.Minute)
+	err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
+		rules, err := claim(ctx, tx, claimSQL, later)
+		if err != nil {
+			return err
+		}
+		if len(rules) != 2 || rules[0].id != quick["alert_rules"] || rules[0].tooSlow || !rules[1].tooSlow {
+			t.Errorf("claimed the rules %+v, want the quick one first", rules)
+		}
+		slos, err := claimSLOs(ctx, tx, claimSLOSQL, later)
+		if len(slos) != 2 || slos[0].id != quick["slos"] || slos[0].tooSlow || !slos[1].tooSlow {
+			t.Errorf("claimed the objectives %+v, want the quick one first", slos)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

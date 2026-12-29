@@ -283,19 +283,21 @@ var claimSQL = claimInTurns("IS DISTINCT FROM 'log'")
 // claimInTurns is the claim of the rules that are due and have such a source: $1 of them,
 // the first of each workspace, then the second of each. Of a turn the longest overdue go
 // first, so the cap delays rather than starves. $2 is the workspaces that come after all
-// others, and $3 how long ago the tick began (turns.go).
+// others, and $3 how long ago the tick began (turns.go). Rules that were too slow the last
+// time come behind.
 //
 // The two conditions on r repeat the ones inside, because it is r that is locked: a rule
 // that another replica has just evaluated is looked at again there.
 func claimInTurns(source string) string {
+	const tooSlow = "r.unchecked_because IS NOT DISTINCT FROM '" + becauseSlow + "'"
 	return `
-	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition, r.unchecked_since IS NOT NULL
+	SELECT r.id, r.workspace_id, r.name, r.severity, r.channel_id, r.state, r.condition, r.unchecked_since IS NOT NULL, ` + tooSlow + `
 	  FROM alert_rules r
 	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
 	          FROM alert_rules
 	         WHERE enabled AND next_eval_at <= ` + sinceTick + ` AND condition ->> 'source' ` + source + `) due USING (id)
 	 WHERE r.enabled AND r.next_eval_at <= ` + sinceTick + `
-	 ORDER BY r.workspace_id = ANY($2::text[]), due.turn, r.next_eval_at
+	 ORDER BY r.workspace_id = ANY($2::text[]), ` + tooSlow + `, due.turn, r.next_eval_at
 	 LIMIT $1
 	   FOR UPDATE OF r SKIP LOCKED`
 }
@@ -358,6 +360,7 @@ type claimedRule struct {
 	state       string
 	condition   []byte
 	unchecked   bool // its last evaluation failed
+	tooSlow     bool // because it took too long
 }
 
 // EvaluateDue runs one tick over the rules that are not on log lines.
@@ -454,7 +457,7 @@ func claim(ctx context.Context, tx pgx.Tx, claimSQL string, t *tick) ([]claimedR
 	for rows.Next() {
 		var r claimedRule
 		if err := rows.Scan(&r.id, &r.workspaceID, &r.name, &r.severity,
-			&r.channelID, &r.state, &r.condition, &r.unchecked); err != nil {
+			&r.channelID, &r.state, &r.condition, &r.unchecked, &r.tooSlow); err != nil {
 			return nil, fmt.Errorf("scan claimed alert rule: %w", err)
 		}
 		claimed = append(claimed, r)

@@ -4,7 +4,9 @@ package alerting
 // neither how many rules one has nor how long they take may decide when those of another
 // are checked. The claims go by number: the first rule of each workspace, then the second
 // of each. Within a claim inTurns goes by time: the next rule is one of the workspace that
-// has had the least, so a slow rule costs its own workspace the next turn.
+// has had the least, so a slow rule costs its own workspace the next turn. One that was
+// too slow at its last check comes after all that were not: three of them, each of another
+// workspace, would take a whole tick.
 //
 // claimBatch and sloClaimBatch are the size of one transaction and not of a tick: a tick
 // claims again while a claim was full and there is time.
@@ -52,17 +54,35 @@ func (t *tick) served() []string {
 	return ids
 }
 
+// row is what a claim returns.
+type row interface {
+	owner() string
+	wasTooSlow() bool // at its last check
+}
+
+// before says which of two is next.
+func (t *tick) before(a, b row) bool {
+	served := func(r row) bool { return t.had[r.owner()] > shareOfTick }
+	switch {
+	case served(a) != served(b):
+		return served(b)
+	case a.wasTooSlow() != b.wasTooSlow():
+		return b.wasTooSlow()
+	}
+	return t.had[a.owner()] < t.had[b.owner()]
+}
+
 // inTurns evaluates what one claim returned, of most rows at the most. It stops when the
 // time is up, and when only workspaces are left that have had their share and the claim had
 // no room for everybody. Whatever it did not get to stays due. more says to claim again.
-func inTurns[T interface{ owner() string }](t *tick, claimed []T, most int, evaluate func(T) (read bool, err error)) (more bool, err error) {
+func inTurns[T row](t *tick, claimed []T, most int, evaluate func(T) (read bool, err error)) (more bool, err error) {
 	full := len(claimed) == most
 	// Those that were served come last in a claim. If they come first, nobody else waits.
 	othersMayWait := full && t.had[claimed[0].owner()] <= shareOfTick
 	for len(claimed) > 0 && !t.stop() {
 		next := 0
 		for i, c := range claimed {
-			if t.had[c.owner()] < t.had[claimed[next].owner()] {
+			if t.before(c, claimed[next]) {
 				next = i
 			}
 		}
@@ -86,5 +106,7 @@ func inTurns[T interface{ owner() string }](t *tick, claimed []T, most int, eval
 	return full && !t.stop(), nil
 }
 
-func (r claimedRule) owner() string { return r.workspaceID }
-func (s claimedSLO) owner() string  { return s.workspaceID }
+func (r claimedRule) owner() string    { return r.workspaceID }
+func (s claimedSLO) owner() string     { return s.workspaceID }
+func (r claimedRule) wasTooSlow() bool { return r.tooSlow }
+func (s claimedSLO) wasTooSlow() bool  { return s.tooSlow }

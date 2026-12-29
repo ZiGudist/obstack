@@ -90,15 +90,20 @@ type sloCounts struct {
 // float8 so the arithmetic gets the number the author typed rather than a
 // NUMERIC string.
 const claimSLOSQL = `
-	SELECT s.id, s.workspace_id, s.name, s.indicator, s.target::float8, s.eval_window, s.channel_id, s.status
+	SELECT s.id, s.workspace_id, s.name, s.indicator, s.target::float8, s.eval_window, s.channel_id, s.status, ` + sloTooSlow + `
 	  FROM slos s
 	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
 	          FROM slos
 	         WHERE enabled AND next_eval_at <= ` + sinceTick + `) due USING (id)
 	 WHERE s.enabled AND s.next_eval_at <= ` + sinceTick + `
-	 ORDER BY s.workspace_id = ANY($2::text[]), due.turn, s.next_eval_at
+	 ORDER BY s.workspace_id = ANY($2::text[]), ` + sloTooSlow + `, due.turn, s.next_eval_at
 	 LIMIT $1
 	   FOR UPDATE OF s SKIP LOCKED`
+
+// sloTooSlow is an objective that was due and could not be measured: writeSLOSQL moves
+// evaluated_at and next_eval_at together, SLOEvalInterval apart, and rescheduleSLOSQL only
+// the second. Nearly always the read ran out of time.
+const sloTooSlow = "s.next_eval_at > coalesce(s.evaluated_at, s.created_at) + interval '5 minutes'"
 
 // rescheduleSLOSQL is the fail-open write: nothing but the clock moves.
 const rescheduleSLOSQL = `
@@ -144,6 +149,7 @@ type claimedSLO struct {
 	window      string
 	channelID   *string
 	status      string
+	tooSlow     bool // sloTooSlow
 }
 
 // EvaluateDueSLOs runs one SLO tick, the EvaluateDue shape. Exported for the same
@@ -200,7 +206,7 @@ func claimSLOs(ctx context.Context, tx pgx.Tx, claimSLOSQL string, t *tick) ([]c
 	for rows.Next() {
 		var s claimedSLO
 		if err := rows.Scan(&s.id, &s.workspaceID, &s.name, &s.indicator, &s.target,
-			&s.window, &s.channelID, &s.status); err != nil {
+			&s.window, &s.channelID, &s.status, &s.tooSlow); err != nil {
 			return nil, fmt.Errorf("scan claimed slo: %w", err)
 		}
 		claimed = append(claimed, s)

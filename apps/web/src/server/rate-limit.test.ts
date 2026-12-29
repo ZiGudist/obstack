@@ -71,6 +71,23 @@ test("clientIpFromForwarded reads the RIGHTMOST hop of x-forwarded-for — the t
   assert.equal(clientIpFromForwarded("1.2.3.4, 203.0.113.7,"), "203.0.113.7");
 });
 
+test("one IPv6 line is one sender, whichever of its addresses it uses", () => {
+  for (const written of ["2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:DB8:1:2::9", "[2001:db8:1:2::1]:51234", "1.2.3.4, 2001:db8:1:2::7"]) {
+    assert.equal(clientIpFromForwarded(written), "2001:db8:1:2::/64", written);
+  }
+  assert.equal(clientIpFromForwarded("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+  assert.equal(clientIpFromForwarded("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(clientIpFromForwarded("::1"), "0:0:0:0::/64");
+  assert.equal(clientIpFromForwarded("fe80::1%en0"), "fe80:0:0:0::/64");
+});
+
+test("an IPv4 address is one sender with a port and written as IPv6 too", () => {
+  for (const written of ["203.0.113.7", "203.0.113.7:51234", "::ffff:203.0.113.7", "::FFFF:cb00:7107", "[::ffff:203.0.113.7]:80"]) {
+    assert.equal(clientIpFromForwarded(written), "203.0.113.7", written);
+  }
+  assert.equal(clientIpFromForwarded("unknown"), "unknown");
+});
+
 test("clientIpFromForwarded answers null for anything that names no client", () => {
   assert.equal(clientIpFromForwarded(null), null);
   assert.equal(clientIpFromForwarded(""), null);

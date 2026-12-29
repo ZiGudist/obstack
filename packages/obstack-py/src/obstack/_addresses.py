@@ -28,8 +28,11 @@ _ENDS_SO = tuple(
     apikey accesskey accesskeyid secretkey privatekey authkey licensekey subscriptionkey
     """.split()
 )
-_LOGIN = re.compile(r"""://[^\s/?#"'<>]+@""")
-_IN_WORDS = re.compile(r"""(&amp;|\\u0026|[?&#])([^\s?&#="'<>\\]{1,200})=[^\s?&#"'<>\\]+""")
+# What stands before `@sha256:` is the name of an image.
+_LOGIN = re.compile(r"""(:(?://|\\/\\/))[^\s/?#"'<>]+@(?!sha256:)""")
+_IN_WORDS = re.compile(
+    r"""(&amp;|\\u0026|[?&#])((?:[^\s?&#="'<>\\]|\\(?!u0026)){1,200})=(?:[^\s?&#"'<>\\]|\\(?!u0026))+"""
+)
 
 
 def _plain(name: str) -> str:
@@ -45,9 +48,9 @@ def clean_text(text: str) -> str:
     """The same in an error or a log line, which often says for which address it is.
 
     There an address can hold a login as well, `postgres://name:password@host`, and
-    its `&` can be written for a page or as JSON.
+    it can be written for a page or as JSON.
     """
-    text = _LOGIN.sub("://REDACTED@", text)
+    text = _LOGIN.sub(r"\1REDACTED@", text)
     return _IN_WORDS.sub(lambda m: f"{m[1]}{m[2]}=REDACTED" if _opens_something(m[2]) else m[0], text)
 
 

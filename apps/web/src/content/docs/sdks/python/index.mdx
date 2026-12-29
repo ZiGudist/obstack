@@ -246,8 +246,9 @@ the visitor's IP address and the name of their browser. A value that opens somet
 replaced with `REDACTED`: the one of a parameter such as `token`, `code`, `key`, `password`,
 `session` or `signature`, however the name is written. The same goes for an address in the
 text of an error or of a log line. A login in such an address goes too, as in
-`postgres://name:password@host`. Everything else stays, so a search for a person's name is
-sent, and so is a secret in the path of an address.
+`postgres://name:password@host`, as long as a `/`, `?` or `#` in the password is written as
+`%2F`, `%3F` or `%23`. Everything else stays, so a search for a person's name is sent, and
+so is a secret in the path of an address.
 
 ## Environment
 

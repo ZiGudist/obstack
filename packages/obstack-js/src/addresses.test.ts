@@ -34,6 +34,8 @@ test("an error that says for which address it is has no key in it", () => {
     ["401 for url '/v1?access_token=made-up#x'", "401 for url '/v1?access_token=REDACTED#x'"],
     ["no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"],
     ["GET /v1?q=1&amp;key=made-up, GET /v1?q=1\\u0026key=made-up\\u0026page=2", "GET /v1?q=1&amp;key=REDACTED GET /v1?q=1\\u0026key=REDACTED\\u0026page=2"],
+    ['{"url":"https:\\/\\/a.example\\/callback?code=4\\/0Amade-up&scope=email","dsn":"postgres:\\/\\/app:made-up@db\\/shop"}', '{"url":"https:\\/\\/a.example\\/callback?code=REDACTED&scope=email","dsn":"postgres:\\/\\/REDACTED@db\\/shop"}'],
+    ["cannot pull docker-pullable://nginx@sha256:4f1b9c2e", "cannot pull docker-pullable://nginx@sha256:4f1b9c2e"],
     ["is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", "is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example"],
   ]) {
     const span = sent({ events: [{ name: "exception", attributes: { "exception.message": said, "exception.stacktrace": `Error: ${said}\n    at send (app.js:1:1)` } }], status: { code: 2, message: said } });

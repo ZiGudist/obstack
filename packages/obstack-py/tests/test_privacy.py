@@ -99,6 +99,8 @@ handle.shutdown()
     [
         ("no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"),
         (r"/v1?q=1&amp;key=made-up /v1?q=1\u0026key=made-up\u0026page=2", r"/v1?q=1&amp;key=REDACTED /v1?q=1\u0026key=REDACTED\u0026page=2"),
+        (r'{"url":"https:\/\/a.example\/callback?code=4\/0Amade-up&scope=email","dsn":"postgres:\/\/app:made-up@db\/shop"}', r'{"url":"https:\/\/a.example\/callback?code=REDACTED&scope=email","dsn":"postgres:\/\/REDACTED@db\/shop"}'),
+        ("cannot pull docker-pullable://nginx@sha256:4f1b9c2e", None),
         ("is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", None),
     ],
 )  # fmt: skip

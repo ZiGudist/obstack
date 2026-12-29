@@ -114,13 +114,15 @@ const (
 
 // plansSQL resolves every workspace to its retention, absent row = free — the
 // D163 rule in the query rather than in code, the same COALESCE shape the web
-// tier's usage read documents at 0005_metering.sql.
+// tier's usage read documents at 0005_metering.sql. In another order each time: a
+// scheduled pass has a time limit, and with a fixed order the workspaces behind a very
+// large one would never have their turn.
 const plansSQL = `
 	SELECT w.id, p.retention_days
 	  FROM workspaces w
 	  LEFT JOIN workspace_plans wp ON wp.workspace_id = w.id
 	  JOIN plans p ON p.id = COALESCE(wp.plan_id, 'free')
-	 ORDER BY w.id`
+	 ORDER BY random()`
 
 // The deletes, one per swept table. Predicates match each table's own time
 // column; the summaries cut on max_seen_date per the retained semantic above.

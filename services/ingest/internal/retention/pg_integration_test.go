@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,30 @@ func countPG(ctx context.Context, t *testing.T, pool *pgxpool.Pool, table, works
 		t.Fatalf("count %s for %s: %v", table, workspaceID, err)
 	}
 	return n
+}
+
+// A pass that runs out of time has to end somewhere else than the last one did.
+func TestASweepGoesThroughTheWorkspacesInItsOwnOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, migratedPGSchema(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, "INSERT INTO workspaces (id, org_id) SELECT 'ws_order_' || n, 'org_ret' FROM generate_series(1, 12) n"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := plansReader(pool, 0)(ctx)
+	if err != nil || len(first) < 12 {
+		t.Fatalf("%d workspaces: %v", len(first), err)
+	}
+	for range 5 {
+		if next, err := plansReader(pool, 0)(ctx); err != nil || !slices.Equal(next, first) {
+			return
+		}
+	}
+	t.Error("the same workspaces come first each time")
 }
 
 func TestSweepEnforcesRetentionOnThePostgresProductTables(t *testing.T) {

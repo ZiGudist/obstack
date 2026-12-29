@@ -311,11 +311,11 @@ function chartRenderChecks(): void {
   arm("0.14.0 with the demo off nobody sends to a node without a key", receivers(off) === closed, receivers(off));
   const asked = renderedDocs(renderChart(["--set", "demo.enabled=false,collector.nodePorts=true"]));
   const warned = (set: string) => /printed in obstack's public\s+repository/.test(installNotes(set));
-  // Helm reads the first one as a number.
-  const chosen = ",clickhouse.ingestPassword=20261229,clickhouse.webPassword=b,postgres.password=c";
+  // Helm reads two of them as numbers.
+  const chosen = ",clickhouse.ingestPassword=20261229,clickhouse.webPassword=b,postgres.password=20261230";
   arm(
     "0.14.0 an install warns while a database password is the public one",
-    warned("") && warned(chosen.replace(",postgres.password=c", "")) && warned(chosen.replace(",clickhouse.webPassword=b", "")) && !warned(chosen) && !warned(",clickhouse.existingSecret=x,postgres.existingSecret=x"),
+    warned("") && warned(chosen.replace(",postgres.password=20261230", "")) && warned(chosen.replace(",clickhouse.webPassword=b", "")) && !warned(chosen) && !warned(",clickhouse.existingSecret=x,postgres.existingSecret=x"),
     "warned with each of the defaults, silent with passwords of one's own",
   );
   arm("0.14.0 the demo and collector.nodePorts=true open the ports", receivers(base) === open && receivers(asked) === open, `${receivers(base)}, ${receivers(asked)}`);

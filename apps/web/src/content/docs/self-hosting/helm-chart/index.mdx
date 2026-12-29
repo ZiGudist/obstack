@@ -440,6 +440,9 @@ the chart renders its own Secret from the values; setting
 `ingest.existingSecret` or `collector.existingSecret` sources that group from a
 Secret already in the cluster instead.
 
+A password that you write into a values file goes in quotes: without them, Helm reads
+one of digits only as a number and can store `20261229` as `2.0261229e+07`.
+
 **Those values are a NAME, never a value.** The credential itself never has to
 pass through `values.yaml`, `--set`, or the release manifest. Key names are
 fixed by the chart rather than values-configurable, so a brought Secret has

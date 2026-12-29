@@ -329,7 +329,10 @@ GitHub makes for it:
 
 ```bash
 git fetch origin pull/123/merge
+git rev-parse FETCH_HEAD
+git diff FETCH_HEAD^1 FETCH_HEAD
 npm run check -- --rev FETCH_HEAD
+npm run check:clean
 ```
 
 If the pull request has conflicts with `master`, that commit is old or missing, so
@@ -338,6 +341,16 @@ ask for those to be solved first.
 **Read an outside change before you run its checks.** They run its code. The
 boxes of the checks that use Docker are privileged containers, and code in a
 privileged container can get out of it and reach your computer.
+
+- Read what you run: the difference above, of that one commit. A later fetch can bring
+  another. Look first at `scripts/`, the `Dockerfile`s and compose files, every
+  `package.json` and lock file, `go.mod` and `go.sum`, `pyproject.toml`, and at tests,
+  which are code too.
+- Run `npm run check:clean` afterwards. All boxes share one store for downloaded
+  packages, builds and images, and what a change leaves there would run again in the
+  checks of your own work.
+- Don't check the branch out if `npm run check:hook` is on in that clone. The hook
+  runs the script of the branch that is checked out, on your computer and in no box.
 
 ## How we write code
 

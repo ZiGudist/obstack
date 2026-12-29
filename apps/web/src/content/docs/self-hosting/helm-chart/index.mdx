@@ -129,7 +129,8 @@ npx tsx --tsconfig apps/web/tsconfig.json --conditions react-server \
 
 ### 1. Images from the registry
 
-Every merge to `master` publishes three images to GitHub's container registry,
+The images are in GitHub's container registry. They are made from a commit of
+`master`, but not from every one, so look which is the newest. There are three of them,
 tagged by commit and never floated: `ghcr.io/zigudist/obstack-web:live-sha-<sha>`
 (the live-stamped build; a `mock-sha-` twin serves the public demo and refuses
 to serve real stores), `ghcr.io/zigudist/obstack-ingest:sha-<sha>` and

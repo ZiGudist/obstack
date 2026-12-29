@@ -58,7 +58,7 @@ Your firewall, denying the VM's egress and logging it, is the authoritative reco
 
 ## Upgrades
 
-A new merge publishes new images; run `bundle.sh` again at that commit, carry the new bundle in, `sudo ./load.sh` (leaves a k3s already at the bundle's version alone, imports the new images beside the old, replaces `/opt/obstack` whole), edit the two `image:` lines in the values file, `helm upgrade`. Old images can be removed with `k3s ctr -n k8s.io images rm`.
+New images are made from a commit of `master`, but not from every one. Run `bundle.sh` again at a commit that has them, carry the new bundle in, `sudo ./load.sh` (leaves a k3s already at the bundle's version alone, imports the new images beside the old, replaces `/opt/obstack` whole), edit the two `image:` lines in the values file, `helm upgrade`. Old images can be removed with `k3s ctr -n k8s.io images rm`.
 
 ## Not covered here
 

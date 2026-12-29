@@ -3,6 +3,9 @@
 -- The upsert may meet a trace only once per statement, so the batch is grouped
 -- first. It goes in key order because two exports often carry the same traces:
 -- both take their row locks in one order, and neither can wait for the other.
+--
+-- A summary lists the first 200 services of its trace, and the first 200 models. Each new
+-- name writes the list again, so without an end one long trace would be all writing.
 WITH batch AS MATERIALIZED (
     SELECT *
       FROM unnest(
@@ -49,8 +52,8 @@ SELECT
     sum(input_tokens)::bigint,
     sum(output_tokens)::bigint,
     sum(cost_usd),
-    telemetry.text_set(array_agg(service)),
-    telemetry.text_set(array_agg(gen_ai_request_model) || array_agg(gen_ai_response_model)),
+    (telemetry.text_set(array_agg(service)))[1:200],
+    (telemetry.text_set(array_agg(gen_ai_request_model) || array_agg(gen_ai_response_model)))[1:200],
     min(start_time) FILTER (WHERE parent_span_id = ''),
     coalesce((array_agg(name ORDER BY start_time) FILTER (WHERE parent_span_id = ''))[1], ''),
     coalesce((array_agg(attributes::jsonb ->> 'http.request.method' ORDER BY start_time) FILTER (WHERE parent_span_id = ''))[1], ''),
@@ -68,9 +71,9 @@ ON CONFLICT (workspace_id, trace_id) DO UPDATE SET
     total_output_tokens = t.total_output_tokens + excluded.total_output_tokens,
     total_cost_usd      = t.total_cost_usd + excluded.total_cost_usd,
     services            = CASE WHEN t.services @> excluded.services THEN t.services
-                               ELSE telemetry.text_set(t.services || excluded.services) END,
+                               ELSE telemetry.text_set(t.services || excluded.services[1:200 - cardinality(t.services)]) END,
     models              = CASE WHEN t.models @> excluded.models THEN t.models
-                               ELSE telemetry.text_set(t.models || excluded.models) END,
+                               ELSE telemetry.text_set(t.models || excluded.models[1:200 - cardinality(t.models)]) END,
     root_start          = least(t.root_start, excluded.root_start),
     root_name           = CASE WHEN excluded.root_start < coalesce(t.root_start, 9223372036854775807) THEN excluded.root_name ELSE t.root_name END,
     root_method         = CASE WHEN excluded.root_start < coalesce(t.root_start, 9223372036854775807) THEN excluded.root_method ELSE t.root_method END,

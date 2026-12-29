@@ -117,3 +117,39 @@ func TestALargeExportIsStoredInParts(t *testing.T) {
 		}
 	}
 }
+
+// Each name that is new to a trace writes its whole list again, so the list has an end. The
+// spans behind it are stored and counted, and no name leaves the list for another.
+func TestASummaryNamesTwoHundredServices(t *testing.T) {
+	if !telemetrytest.Postgres() {
+		return // the view of ClickHouse has no end yet
+	}
+	store := telemetrytest.Open(t)
+	ctx := context.Background()
+	at := time.Now().UTC()
+	workspaceID := fmt.Sprintf("ws_names_%d", at.UnixNano())
+	store.Forget(t, workspaceID)
+	sent := 0
+	for _, name := range []string{"z%d", "a%d"} {
+		var spans []mapping.SpanRow
+		for i := range 150 {
+			sent++
+			spans = append(spans, mapping.SpanRow{
+				WorkspaceID: workspaceID, TraceID: "t", SpanID: fmt.Sprint(sent), StartTime: at, StatusCode: "ok", Layer: mapping.LayerOther,
+				Service: fmt.Sprintf(name, i), GenAIRequestModel: fmt.Sprintf(name, i), GenAIResponseModel: fmt.Sprintf(name+"-1", i),
+			})
+		}
+		if err := pgtelemetry.StoreSpans(ctx, store.PG, spans); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var services, first, models, count int
+	if err := store.PG.QueryRow(ctx, `
+		SELECT cardinality(services), (SELECT count(*) FROM unnest(services) AS name WHERE name LIKE 'z%'), cardinality(models), span_count
+		  FROM telemetry.trace_summaries WHERE workspace_id = $1`, workspaceID).Scan(&services, &first, &models, &count); err != nil {
+		t.Fatal(err)
+	}
+	if services != 200 || first != 150 || models != 200 || count != sent {
+		t.Errorf("the summary has %d services, %d of them of the first export, %d models and %d spans; want 200, 150, 200 and %d", services, first, models, count, sent)
+	}
+}

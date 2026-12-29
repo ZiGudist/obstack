@@ -101,6 +101,52 @@ test("headers: the scheme stays, the rest goes", () => {
   assert.doesNotMatch(maskSecrets('Authorization: Digest username="ann", nonce="a1", response="6629fae49393"'), /6629|ann/);
 });
 
+test("forms that common software writes", () => {
+  const word = "hun" + "ter2";
+  const cases: [string, string][] = [
+    // A raw request inside of a JSON line.
+    ['{"raw":"GET / HTTP/1.1\\r\\nCookie: sid=abc123; a=b\\r\\nHost: a.b"}', '{"raw":"GET / HTTP/1.1\\r\\nCookie: [hidden: cookie]\\r\\nHost: a.b"}'],
+    ['{"raw":"GET /\\nAuthorization: abc123def456\\nHost: a.b"}', '{"raw":"GET /\\nAuthorization: [hidden: authorization]\\nHost: a.b"}'],
+    // One text for each cookie, in JSON and as Node prints it.
+    ['{"set-cookie":["theme=dark; Path=/","sid=abc123; HttpOnly"],"n":1}', '{"set-cookie":["[hidden: cookie]"],"n":1}'],
+    ['{\\"set-cookie\\":[\\"theme=dark\\",\\"sid=abc123\\"],\\"n\\":1}', '{\\"set-cookie\\":[\\"[hidden: cookie]\\"],\\"n\\":1}'],
+    ["  'set-cookie': [\n    'theme=dark; Path=/',\n    'sid=abc123; HttpOnly'\n  ],\n  n: 1", "  'set-cookie': [\n    '[hidden: cookie]'\n  ],\n  n: 1"],
+    // The name of a password in the mail library of Node, and in many settings.
+    [`auth: { user: 'bob', pass: '${word}' }`, "auth: { user: 'bob', pass: '[hidden: password]' }"],
+    [`{"user":"bob","pass":"${word}"}`, '{"user":"bob","pass":"[hidden: password]"}'],
+    [`dbPass=${word}`, "dbPass=[hidden: password]"],
+    // Settings of an app.
+    [`APP_KEY=${MIXED}`, "APP_KEY=[hidden: API key]"],
+    [`"STRIPE_KEY": "${MIXED}"`, '"STRIPE_KEY": "[hidden: API key]"'],
+    [`DB_PASSWORD=kT4(${MIXED}`, "DB_PASSWORD=[hidden: password]"],
+    // A name and its value in a list.
+    ["rawHeaders: [ 'X-Api-Key', 'abc-def-1', 'Host', 'a.b' ]", "rawHeaders: [ 'X-Api-Key', '[hidden: API key]', 'Host', 'a.b' ]"],
+    ["[\n  'x-api-key',\n  'abc-def-1',\n]", "[\n  'x-api-key',\n  '[hidden: API key]',\n]"],
+    ["(b'x-api-key', b'abc-def-1')", "(b'x-api-key', b'[hidden: API key]')"],
+    [`spawnargs: ["--password","${word}","-h"]`, 'spawnargs: ["--password","[hidden: password]","-h"]'],
+    // Somebody's text in front of the name that looks like the beginning of a mark.
+    [`agent "[hidden: 1" password=${word}`, 'agent "[hidden: 1" password=[hidden: password]'],
+  ];
+  for (const [text, wanted] of cases) {
+    assert.equal(maskSecrets(text), wanted);
+    assert.equal(maskSecrets(wanted), wanted, "masking twice");
+  }
+  assert.equal(maskField("smtp.pass", word), "[hidden: password]");
+  assert.equal(maskField("process.env.APP_KEY", MIXED), "[hidden: API key]");
+});
+
+test("names that only look like those of a secret", () => {
+  for (const text of [
+    "tests pass: 12", "first pass: ok", "pass: true", "bypass=eu1-abc123", "compass: n0rth-w3st", "BYPASS=abc123", "passes: 12",
+    "cache_key=user-83-settings-4f1b9c2e", "CACHE_KEY=user", "object_key: uploads/2026/12/report-83.pdf",
+    "const TOKEN = readToken(file1)", "API_KEY=getKey(1)", "['password', 'email', 'name']", '["token", "line 5 of the file"]', "required: ['x-api-key', 'host']",
+  ]) assert.equal(maskSecrets(text), text);
+  assert.equal(maskField("job.bypass", "abc123"), "abc123");
+  assert.equal(maskField("cache_key", `user-83-${MIXED}`), `user-83-${MIXED}`);
+  // A change that adds one of these is not stopped by its name alone.
+  assert.deepEqual(findSecrets(`PARTITION_KEY=${MIXED}`), []);
+});
+
 test("a password in an address goes, and the address stays", () => {
   const cases: [string, string][] = [
     ["postgres://app:hunter2@db.internal:5432/shop?ssl=1", "postgres://app:[hidden: password]@db.internal:5432/shop?ssl=1"],

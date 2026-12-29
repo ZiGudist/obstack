@@ -15,7 +15,8 @@ import { KEY_TOKEN_PREFIX } from "@/server/api-keys";
 const MARK = "[hidden: ";
 /** What stands where a secret stood. It is never taken for one itself, so masking twice changes nothing. */
 const mark = (name: string) => `${MARK}${name}]`;
-const NOT_IN_MARK = String.raw`(?<!\[hidden: [^\]\n]{0,24})`;
+/** A mark has only letters and spaces in it. Anything else behind such a beginning was written by somebody. */
+const NOT_IN_MARK = String.raw`(?<!\[hidden: [A-Za-z ]{0,24})`;
 const ONLY_MARK = /^\[hidden: [A-Za-z ]{1,30}\](?:\\[nrt])*$/;
 
 /** Answers what to write in place of a secret. `certain` is asked only by who must not be wrong. */
@@ -50,7 +51,7 @@ export function maskField(name: string, value: string): string {
   const said = FIELD_NAME.exec(name);
   if (!said) return maskSecrets(value);
   const { label, word } = named(said.groups!);
-  return isOrdinary(value, { label, word, quoted: true, spaced: false, after: "" }) ? maskSecrets(value) : mark(label);
+  return isOrdinary(value, { label, word, before: name[said.index - 1] ?? "", quoted: true, spaced: false, after: "" }) ? maskSecrets(value) : mark(label);
 }
 
 /**
@@ -142,8 +143,10 @@ const NAMES = {
   credential: "credentials?",
   signature: String.raw`x-(?:amz|goog)-(?:signature|credential)`,
 };
+/** Two that also stand in names of other things (`bypass`, `CACHE_KEY`), so the value has to look like a secret (`isWeak`). */
+const WEAK_NAMES = { pass: "pass", variable: "(?<=[a-z0-9])_key" };
 const HEADER_NAMES = { authorization: "(?:proxy-)?authorization", cookie: "(?:set-)?cookie2?" };
-const LABELS: Record<string, string> = { key: "API key", session: "session id" };
+const LABELS: Record<string, string> = { key: "API key", session: "session id", pass: "password", variable: "API key" };
 
 const groups = (names: Record<string, string>) =>
   Object.entries(names)
@@ -151,15 +154,15 @@ const groups = (names: Record<string, string>) =>
     .join("|");
 
 const NAMED = new RegExp(
-  `${NOT_IN_MARK}(?<!unexpected )(?:${groups(NAMES)})\\d{0,3}` +
-    String.raw`(?<close>[\\"'\`\]]{0,6})(?<sep>[ \t]{0,8}(?:=>|:=|:(?!:)|=(?![=~])|%3D)[ \t]{0,8}|[ \t]{1,8})`,
+  `${NOT_IN_MARK}(?<!unexpected )(?:${groups({ ...NAMES, ...WEAK_NAMES })})\\d{0,3}` +
+    String.raw`(?<close>[\\"'\`\]]{0,6})(?<sep>[ \t]{0,8}(?:=>|:=|:(?!:)|=(?![=~])|%3D)[ \t]{0,8}|[ \t]{1,8}|,\s{0,12})`,
   "gi",
 );
 const HEADER = new RegExp(
-  `${NOT_IN_MARK}(?<![A-Za-z0-9])(?:${groups(HEADER_NAMES)})` + String.raw`(?<close>[\\"'\`\]]{0,6})(?<sep>[ \t]{0,8}(?:=>|:(?!:)|=(?!=)|,)[ \t]{0,8})`,
+  `${NOT_IN_MARK}${String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`}(?:${groups(HEADER_NAMES)})` + String.raw`(?<close>[\\"'\`\]]{0,6})(?<sep>[ \t]{0,8}(?:=>|:(?!:)|=(?!=)|,)[ \t]{0,8})`,
   "gi",
 );
-const FIELD_NAME = new RegExp(String.raw`(?:${groups({ ...NAMES, ...HEADER_NAMES })})\d{0,3}["'\]]{0,2}$`, "i");
+const FIELD_NAME = new RegExp(String.raw`(?:${groups({ ...NAMES, ...WEAK_NAMES, ...HEADER_NAMES })})\d{0,3}["'\]]{0,2}$`, "i");
 
 const named = (said: Record<string, string | undefined>) => {
   const [name, word = ""] = Object.entries(said).find(([group, value]) => value !== undefined && group !== "close" && group !== "sep")!;
@@ -178,6 +181,8 @@ function namedValues(text: string, hide: Hide): string {
     }
     const { label, word } = named(match.groups!);
     const value = readValue(text, start, bareEnd);
+    // `'x-api-key', '…'`: how Node prints the headers it got, and a command with its arguments.
+    if (sep[0] === "," && !(value.quoted && /["'`]/.test(close) && /^(?=\S*\d)\S{6,}$/.test(text.slice(value.start, value.end)))) return null;
     return { ...value, label, word, spaced: /[ \t]$/.test(sep) && !value.quoted };
   });
 }
@@ -196,7 +201,8 @@ function headers(text: string, hide: Hide): string {
     if (label === "cookie") {
       if (!value.quoted) value.end = lineEnd(value.start);
       // The word is also in sentences. A cookie has a name, near its start.
-      return text.slice(value.start, Math.min(value.end, value.start + 300)).includes("=") ? { ...value, label, word, spaced: false } : null;
+      if (!text.slice(value.start, Math.min(value.end, value.start + 300)).includes("=")) return null;
+      return { ...value, end: value.isList ? listEnd(text, value.end) : value.end, label, word, spaced: false };
     }
     const scheme = /^([A-Za-z][\w-]{0,30})[ \t]+(?=\S)/.exec(text.slice(value.start, value.start + 40));
     if (scheme && LONG_SCHEMES.test(scheme[1])) {
@@ -217,7 +223,7 @@ function xmlValues(text: string, hide: Hide): string {
     const said = FIELD_NAME.exec(name);
     if (!said) return whole;
     const { label, word } = named(said.groups!);
-    if (isOrdinary(value, { label, word, quoted: true, spaced: false, after: "" })) return whole;
+    if (isOrdinary(value, { label, word, before: name[said.index - 1] ?? "", quoted: true, spaced: false, after: "" })) return whole;
     return `<${name}>${hide(label, value, () => isCertain(value))}`;
   });
 }
@@ -226,6 +232,8 @@ interface Value {
   start: number;
   end: number;
   quoted: boolean;
+  /** The first of a list, `["…", "…"]`. */
+  isList?: boolean;
 }
 interface NamedValue extends Value {
   label: string;
@@ -244,8 +252,9 @@ function replaceValues(text: string, pattern: RegExp, hide: Hide, read: (match: 
     if (!found || found.end <= found.start) continue;
     const value = text.slice(found.start, found.end);
     // What follows the name stays in view of the next match: `token: { password: "…" }`.
-    if (isOrdinary(value, { ...found, after: text.slice(found.end, found.end + 40) })) continue;
-    out += text.slice(from, found.start) + hide(found.label, value, () => isCertain(value));
+    if (isOrdinary(value, { ...found, before: text[match.index - 1] ?? "", after: text.slice(found.end, found.end + 40) })) continue;
+    // `PARTITION_KEY` and `PUBLIC_KEY` are no secrets, so such a name alone makes nothing certain.
+    out += text.slice(from, found.start) + hide(found.label, value, () => (found.word === "_KEY" ? shapeIsCertain(value) : isCertain(value)));
     from = pattern.lastIndex = found.end;
   }
   return out + text.slice(from);
@@ -266,10 +275,10 @@ function remembered(text: string, find: (text: string, from: number) => number):
 
 /** Where the value that begins here ends. Quotes can be escaped, for JSON inside of JSON. */
 function readValue(text: string, from: number, bareEnd: (from: number) => number): Value {
-  const open = /^(?:\[[ \t]{0,4})?(?:[bBrRuU]{1,2}(?=["']))?(\\{0,3})(["'`])/.exec(text.slice(from, from + 16));
+  const open = /^(\[\s{0,12})?(?:[bBrRuU]{1,2}(?=["']))?(\\{0,3})(["'`])/.exec(text.slice(from, from + 24));
   if (open) {
     const start = from + open[0].length;
-    return { start, end: quoteEnd(text, start, open[2], open[1].length), quoted: true };
+    return { start, end: quoteEnd(text, start, open[3], open[2].length), quoted: true, isList: open[1] !== undefined };
   }
   // Go prints a header as `Name:[value]`.
   const start = text[from] === "[" && !text.startsWith(MARK, from) ? from + 1 : from;
@@ -285,6 +294,19 @@ function quoteEnd(text: string, from: number, quote: string, escapes: number): n
     slashes = c === "\\" ? slashes + 1 : 0;
   }
   return text.length;
+}
+
+const NEXT_IN_LIST = /\\{0,3}["'`]\s{0,12},\s{0,12}(\\{0,3})(["'`])/y;
+
+/** Where the last text of a list ends, from the end of its first one. An answer has one text for each cookie that it sets. */
+function listEnd(text: string, first: number): number {
+  let end = first;
+  for (;;) {
+    NEXT_IN_LIST.lastIndex = end;
+    const next = NEXT_IN_LIST.exec(text);
+    if (!next) return end;
+    end = quoteEnd(text, end + next[0].length, next[2], next[1].length);
+  }
 }
 
 /** A quote inside of a header is followed by more of the header: `theme="dark"; sid=1`, `username="a", realm="b"`. */
@@ -346,6 +368,8 @@ interface Setting {
   label: string;
   /** The name's own word, as it was written. */
   word: string;
+  /** The character before that word. */
+  before: string;
   quoted: boolean;
   spaced: boolean;
   /** The text right behind the value. */
@@ -353,9 +377,9 @@ interface Setting {
 }
 
 /** True for what is no secret although it stands after a secret's name: `password: string`, `token = getToken()`. */
-function isOrdinary(raw: string, { label, word, quoted, spaced, after }: Setting): boolean {
+function isOrdinary(raw: string, { label, word, before, quoted, spaced, after }: Setting): boolean {
   const value = raw.trim();
-  if (value === "" || ONLY_MARK.test(value) || isTemplate(value)) return true;
+  if (value === "" || ONLY_MARK.test(value) || isTemplate(value) || isWeak(word, before, value)) return true;
   // Too long for a word. Only code that begins here is left to tell from a secret.
   if (value.length > 300) return !quoted && isCode(value);
   if (/^[*.•#_-]+$|^[xX]{3,}$|^\[?(?:redacted|filtered|removed)\]?$/i.test(value)) return true;
@@ -365,14 +389,24 @@ function isOrdinary(raw: string, { label, word, quoted, spaced, after }: Setting
   if (/^pwd$/i.test(word) && /^(?:[A-Za-z]:\\|[/~])/.test(value)) return true;
   if (quoted) return SENTENCE.test(value);
 
-  if (isCode(value)) return true;
-  if (value.length <= 80 && /^[A-Za-z_$]{2,40}(?:[?!]?\.[A-Za-z_$][\w$]{0,40}){1,6}[;,]?$/.test(value)) return true;
   const isEnv = /[A-Z]/.test(word) && word === word.toUpperCase();
+  // One password in twelve has a bracket behind its first letters. Code closes it again, also right behind the value.
+  if (isCode(value) && !(isEnv && !spaced && !/.[)\]}]/.test(value + after.slice(0, 1)))) return true;
+  if (value.length <= 80 && /^[A-Za-z_$]{2,40}(?:[?!]?\.[A-Za-z_$][\w$]{0,40}){1,6}[;,]?$/.test(value)) return true;
   // `password=password` and `token: authToken` name a variable. In an env file they do not.
   if (!isEnv && (value.toLowerCase() === word.toLowerCase() || /^[A-Za-z]+(?:_[A-Za-z]+)*(?:_(?:password|token|secret|key)|[a-z](?:Password|Token|Secret|Key))$/.test(value))) return true;
   if (!spaced) return false;
   if (/^[A-Za-z]*[a-z][A-Z][A-Za-z]*$/.test(value) && !isEnv) return true;
   return /^[A-Za-z][a-z']*$/.test(value) && /^[ \t]+[A-Za-z(]/.test(after);
+}
+
+/** Whether one of `WEAK_NAMES` stands beside something else: `tests pass: 12`, `bypass=eu1`, `cache_key=user:83`. */
+function isWeak(word: string, before: string, value: string): boolean {
+  if (/^_key$/i.test(word)) return word !== "_KEY" || !isRandom(value);
+  // `db_pass` was always clear.
+  if (!/^pass$/i.test(word) || /[_-]/.test(before)) return false;
+  const isInWord = /[A-Za-z]/.test(before) && !(/[a-z]/.test(before) && word[0] === "P");
+  return isInWord || !/^(?=.*[A-Za-z])(?=.*\d)\S{6,}$/.test(value);
 }
 
 /** A list, an object, a call, an index. */

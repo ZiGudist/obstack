@@ -346,9 +346,10 @@ stock configuration — is switched off on every install; the web pod states
 `NEXT_TELEMETRY_DISABLED`; `web.explainMode: fake` calls no model, and
 `web.explainBaseUrl` with `web.explainModel` points `anthropic` mode at an
 internal gateway instead of the public API; alert delivery to receivers inside
-the network needs `ingest.notifier.allowPrivate: true`, which switches the
-notifier's SSRF fence off for the whole process and is documented as such in
-`values.yaml`. The certificate is issued off the VM by a DNS challenge and
+the network needs `ingest.notifier.allowPrivate: true`. Everybody who can add an
+alert channel can then have obstack send a request to any address inside, except the
+metadata address of a cloud, so set it only if you trust them with that network.
+The certificate is issued off the VM by a DNS challenge and
 brought as the TLS Secret the Ingresses name, so no certificate authority is
 contacted from inside.
 

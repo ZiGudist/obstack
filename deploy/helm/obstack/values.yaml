@@ -287,11 +287,11 @@ ingest:
   # internal chat server, an internal pager) can deliver nothing under that
   # fence. `true` renders OBSTACK_NOTIFIER_ALLOW_PRIVATE=true on ingest and
   # switches the fence OFF FOR THE WHOLE PROCESS: every channel target a
-  # workspace member saves is then dialled as typed, private ranges and
-  # cloud metadata endpoints included. Set it only on a cluster whose
-  # network has no such endpoint to protect, and say so in the install's
-  # record. Left false (default) nothing is rendered — the variable's
-  # absence is what a production install is checked for.
+  # workspace member saves is then dialled as typed, private ranges
+  # included. Only the metadata address of a cloud stays refused. Set it
+  # only where everybody who can add an alert channel may reach everything
+  # in that network, and say so in the install's record. Left false
+  # (default) nothing is rendered.
   notifier:
     allowPrivate: false
   # D253 item 5 — see web.resources above for the same reasoning; sized for

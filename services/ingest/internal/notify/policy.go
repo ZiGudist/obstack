@@ -19,10 +19,10 @@ import (
 // this the drive cannot prove delivery at all — and a fence nothing exercises is
 // a fence nobody notices breaking.
 //
-// Production never sets it. That is not a convention: the deploy touchpoint
-// verifies its absence, because the failure mode of a stray `true` in a
-// production environment is a webhook target pointed at the cloud metadata
-// endpoint and an SSRF with a UI in front of it.
+// Beside those it is for a self-hosted copy in a network that has no way out, whose
+// owner trusts everybody who can add an alert channel with everything it reaches.
+// Where people sign up by themselves it must not be set: nothing here checks that,
+// but the start-up log says which way it is.
 const EnvAllowPrivate = "OBSTACK_NOTIFIER_ALLOW_PRIVATE"
 
 // ErrRefused is what every egress-policy refusal wraps. Callers distinguish
@@ -37,8 +37,8 @@ var ErrRefused = errors.New("notify: refused by egress policy")
 // a fence.
 type Policy struct {
 	// AllowPrivate relaxes the scheme and address checks together: plain HTTP
-	// becomes acceptable and no address range is refused. Compose and CI only;
-	// see EnvAllowPrivate.
+	// becomes acceptable and no address range is refused, but for the one where
+	// clouds hand out a machine's keys. See EnvAllowPrivate.
 	AllowPrivate bool
 
 	// resolve maps a hostname to its addresses. Unexported and unset outside
@@ -114,7 +114,7 @@ func (p Policy) dialContext(ctx context.Context, network, addr string) (net.Conn
 	dialer := &net.Dialer{Control: p.control}
 	if p.AllowPrivate {
 		// D492: compose reaches its receiver by name on a private address.
-		// Control still runs and is inert under this policy.
+		// Control still runs, and refuses next to nothing under this policy.
 		return dialer.DialContext(ctx, network, addr)
 	}
 
@@ -157,9 +157,6 @@ func (p Policy) dialContext(ctx context.Context, network, addr string) (net.Conn
 // statements above it. Any future path into this dialer — a redirect, a retry,
 // an HTTP/2 coalesced connection, a refactor — passes through here.
 func (p Policy) control(_, address string, _ syscall.RawConn) error {
-	if p.AllowPrivate {
-		return nil
-	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return fmt.Errorf("%w: malformed dial address", ErrRefused)
@@ -171,8 +168,18 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 		// hook exists to refuse.
 		return fmt.Errorf("%w: dial address %q was never vetted", ErrRefused, host)
 	}
+	if p.AllowPrivate {
+		// No webhook receiver lives there. AWS has the same thing at an address that
+		// is not link-local too.
+		if a := ip.Unmap().WithZone(""); a.IsLinkLocalUnicast() || a == awsMetadata {
+			return refuseAddr(a, "cloud metadata")
+		}
+		return nil
+	}
 	return checkAddr(ip)
 }
+
+var awsMetadata = netip.MustParseAddr("fd00:ec2::254")
 
 // lookup resolves a name, through the injected resolver in tests and the system
 // resolver everywhere else.

@@ -188,9 +188,18 @@ func TestControlRefusesTheAddressBeingDialed(t *testing.T) {
 	if err := p.control("tcp4", "evil.test:443", nil); !errors.Is(err, ErrRefused) {
 		t.Errorf("control on an unresolved name = %v, want an ErrRefused", err)
 	}
-	// Under the escape hatch it is deliberately inert (D492).
-	if err := (Policy{AllowPrivate: true}).control("tcp4", "127.0.0.1:8080", nil); err != nil {
-		t.Errorf("control under AllowPrivate = %v, want nil", err)
+	// The escape hatch opens a private network (D492), and not what hands out the
+	// keys of the machine this runs on.
+	open := Policy{AllowPrivate: true}
+	for _, address := range []string{"127.0.0.1:8080", "10.0.0.7:80", "[fd12::7]:80"} {
+		if err := open.control("tcp", address, nil); err != nil {
+			t.Errorf("control(%s) under AllowPrivate = %v, want nil", address, err)
+		}
+	}
+	for _, address := range []string{"169.254.169.254:80", "[::ffff:169.254.169.254]:80", "[fe80::1%en0]:80", "[fd00:ec2::254]:80"} {
+		if err := open.control("tcp", address, nil); !errors.Is(err, ErrRefused) {
+			t.Errorf("control(%s) under AllowPrivate = %v, want an ErrRefused", address, err)
+		}
 	}
 }
 

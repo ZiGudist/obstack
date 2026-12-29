@@ -163,6 +163,11 @@ type Evaluator struct {
 	// SLO state machine's proof stubs it; eval_slo.go is the real one.
 	evalSLO func(ctx context.Context, workspaceID string, ind Indicator, days int) (sloCounts, error)
 
+	// answers asks the telemetry store something easy, and says whether it is up: rules
+	// that are too heavy for it are not an outage. Without it (tests), a tick in which
+	// nothing could be read always is one.
+	answers func(ctx context.Context) error
+
 	store telemetryStore
 	close func() error
 
@@ -183,6 +188,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 		e.arrivals = e.readArrivals
 		e.lastRun = e.readLastRun
 		e.evalSLO = e.evaluateSLOCounts
+		e.answers = e.store.answers
 		return e, nil
 	}
 
@@ -211,6 +217,7 @@ func New(ctx context.Context, cfg Config) (*Evaluator, error) {
 	e.arrivals = e.readArrivals
 	e.lastRun = e.readLastRun
 	e.evalSLO = e.evaluateSLOCounts
+	e.answers = e.store.answers
 	return e, nil
 }
 
@@ -413,14 +420,27 @@ func (e *Evaluator) evaluateBatch(ctx context.Context, claimSQL string, t *tick)
 		}
 	}
 	// Not one answer is the store being down. Some answers and some timeouts are
-	// heavy rules, and those must not hold back what the others say.
-	if !more && t.unread > 0 && t.unread == t.evaluated {
+	// heavy rules, and those must not hold back what the others say. A tick can have
+	// nothing but the heavy rules of one workspace, so the store is asked.
+	if !more && t.unread > 0 && t.unread == t.evaluated && !e.storeIsUp(ctx) {
 		e.settle()
 		if err := excuseJobs(ctx, tx); err != nil {
 			return false, err
 		}
 	}
 	return more, tx.Commit(ctx)
+}
+
+// answerTimeout is how long the store may take for something easy.
+const answerTimeout = 2 * time.Second
+
+func (e *Evaluator) storeIsUp(ctx context.Context) bool {
+	if e.answers == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
+	return e.answers(ctx) == nil
 }
 
 func claim(ctx context.Context, tx pgx.Tx, claimSQL string, t *tick) ([]claimedRule, error) {

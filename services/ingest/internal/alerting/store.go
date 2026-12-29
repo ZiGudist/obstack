@@ -43,6 +43,8 @@ type telemetryStore interface {
 	lastRun(ctx context.Context, workspaceID, job string, service *string, back int64) (jobRun, error)
 	// logLines counts the lines of a window that match a log condition.
 	logLines(ctx context.Context, workspaceID string, c Condition, window uint32) (logRow, error)
+	// answers is an error when the store does not even answer something easy.
+	answers(ctx context.Context) error
 }
 
 type clickhouseStore struct{ conn driver.Conn }
@@ -51,6 +53,15 @@ type clickhouseStore struct{ conn driver.Conn }
 // transaction: a read that fails would abort that, and with it the evaluations
 // already written there.
 type postgresStore struct{ pool *pgxpool.Pool }
+
+func (s clickhouseStore) answers(ctx context.Context) error {
+	var one uint8
+	return s.conn.QueryRow(ctx, "SELECT 1").Scan(&one)
+}
+
+func (s postgresStore) answers(ctx context.Context) error {
+	return s.read(ctx, answerTimeout, func(tx pgx.Tx) error { return tx.QueryRow(ctx, "SELECT 1").Scan(new(int)) })
+}
 
 // pgReadSettings are those of the app's own reads (BEGIN_READ, apps/web/src/server/
 // clickhouse.ts, with the reasons), but for the time that a read may take.

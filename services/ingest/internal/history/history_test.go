@@ -367,6 +367,45 @@ func TestHeavySeriesDoNotStopTheFill(t *testing.T) {
 	}
 }
 
+// The same for what comes late: three statements for each batch, which have to fit into one transaction.
+func TestHeavyLatePointsDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	from := dbNow(ctx, t, db).Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	store := func(minutes ...int) {
+		var rows []mapping.MetricRow
+		for series := range 100 {
+			for _, m := range minutes {
+				rows = append(rows, mapping.MetricRow{
+					WorkspaceID: "ws_heavy", Name: "size", Service: "svc", SeriesHash: uint64(series + 1),
+					Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, HSum: 1, HCount: 1, Bounds: []float64{1}, BucketCounts: []uint64{1, 0},
+				})
+			}
+		}
+		if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+			t.Fatalf("store points: %v", err)
+		}
+		if _, err := db.Exec(ctx, "UPDATE telemetry.metric_points_1m SET hist_counts = array_fill(1::float8, ARRAY[20000]) WHERE cardinality(hist_counts) < 20000"); err != nil {
+			t.Fatalf("widen the histograms: %v", err)
+		}
+	}
+	store(0, 1)
+	f := New(db)
+	fill(ctx, t, f)
+	store(2, 3, 4)
+	f.statementTime, f.transactionTime = 900*time.Millisecond, time.Second
+	fill(ctx, t, f)
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		var whole, late int
+		if err := db.QueryRow(ctx, fmt.Sprintf(`
+			SELECT count(*) FILTER (WHERE hist_counts[20000] = 5), (SELECT count(*) FROM telemetry.metric_late) FROM telemetry.%s`, table)).Scan(&whole, &late); err != nil {
+			t.Fatal(err)
+		}
+		if whole != 100 || late != 0 {
+			t.Errorf("%s has all five minutes of %d series, want 100; %d late points are left", table, whole, late)
+		}
+	}
+}
+
 // Whatever a pass leaves behind when it is cut short, what is before filled_until is whole.
 func TestFillGoesOnWhereItWasCutShort(t *testing.T) {
 	ctx, db := open(t)

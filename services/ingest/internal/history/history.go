@@ -58,8 +58,10 @@ const (
 	// writersTime is how long a pass waits for the transactions that write.
 	writersTime = 20 * time.Second
 
-	// statementTime is how long one statement of a pass may take.
-	statementTime = 60 * time.Second
+	// statementTime is how long one statement of a pass may take, and transactionTime all those
+	// of one batch.
+	statementTime   = 60 * time.Second
+	transactionTime = statementTime + 5*time.Second
 
 	// FiveMinuteDays is how long the rows by 5 minutes are kept. The charts of 6 hours
 	// read them.
@@ -88,15 +90,16 @@ var errBusy = errors.New("the metric history is being filled by another pass")
 type Filler struct {
 	pool *pgxpool.Pool
 	// The constants of the same names. The tests have others.
-	passTime      time.Duration
-	statementTime time.Duration
-	batchSeries   int64
+	passTime        time.Duration
+	statementTime   time.Duration
+	transactionTime time.Duration
+	batchSeries     int64
 	// ahead shifts the clock, for the tests.
 	ahead time.Duration
 }
 
 func New(pool *pgxpool.Pool) *Filler {
-	return &Filler{pool: pool, passTime: passTime, statementTime: statementTime, batchSeries: batchSeries}
+	return &Filler{pool: pool, passTime: passTime, statementTime: statementTime, transactionTime: transactionTime, batchSeries: batchSeries}
 }
 
 // Run makes a pass a minute until ctx ends.
@@ -283,7 +286,9 @@ func (p *pass) each(ctx context.Context, work func(context.Context) (bool, error
 	// One customer's series can weigh as much as everybody's together. The same batch would take
 	// too long in every pass, and nobody's history would be filled again.
 	var refused *pgconn.PgError
-	if errors.As(err, &refused) && refused.Code == "57014" && p.part < batchSeries { // query_canceled
+	tooLong := errors.As(err, &refused) && refused.Code == "57014" || // query_canceled
+		errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+	if tooLong && p.part < batchSeries {
 		p.part *= 8
 		slog.Warn("a batch of the metric history took too long; smaller ones follow", "error", err, "part", p.part)
 		return true, nil
@@ -469,6 +474,10 @@ func (p *pass) fillLate(ctx context.Context) (more bool, err error) {
 			}
 		}
 		more = taken == notes
+		// Each of the three can be heavy, and together they have the time of one transaction.
+		if err := limitStatements(ctx, tx, p.statementTime/3); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, fillQuarters(15), workspaces, series, quarters, kept, states[15].line()); err != nil {
 			return err
 		}
@@ -521,15 +530,22 @@ func waitForWriters(ctx context.Context, pool *pgxpool.Pool) error {
 // so that they leave out the other days, and without compiling, which took four times as
 // long as the read.
 func (f *Filler) inTx(ctx context.Context, lockTimeout string, do func(tx pgx.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, statementTime+5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, f.transactionTime)
 	defer cancel()
 	return pgx.BeginTxFunc(ctx, f.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true),
-			       set_config('idle_in_transaction_session_timeout', '10s', true),
-			       set_config('plan_cache_mode', 'force_custom_plan', true), set_config('jit', 'off', true)`, lockTimeout, strconv.FormatInt(f.statementTime.Milliseconds(), 10)); err != nil {
+			SELECT set_config('lock_timeout', $1, true), set_config('idle_in_transaction_session_timeout', '10s', true),
+			       set_config('plan_cache_mode', 'force_custom_plan', true), set_config('jit', 'off', true)`, lockTimeout); err != nil {
+			return err
+		}
+		if err := limitStatements(ctx, tx, f.statementTime); err != nil {
 			return err
 		}
 		return do(tx)
 	})
+}
+
+func limitStatements(ctx context.Context, tx pgx.Tx, to time.Duration) error {
+	_, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(to.Milliseconds(), 10))
+	return err
 }

@@ -230,7 +230,7 @@ type Sweeper struct {
 	// outerWorkspaces lists: those with rows there, whether or not they still exist
 	// (postgres.go).
 	outer           []pgDelete
-	outerWorkspaces func(ctx context.Context) ([]string, error)
+	outerWorkspaces func(ctx context.Context) ([]workspaceRetention, error)
 }
 
 // Config describes one sweeper.

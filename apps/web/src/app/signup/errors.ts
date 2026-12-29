@@ -1,3 +1,4 @@
+import { NAME_MAX } from "@/lib/account-types";
 import { RateLimitedError } from "@/server/rate-limit";
 import { CompanySignInRequired } from "@/server/sso/rules";
 
@@ -21,6 +22,7 @@ import { CompanySignInRequired } from "@/server/sso/rules";
  */
 export const SIGNUP_ERRORS = {
   "missing-fields": "Name, email and password are all required.",
+  "name-invalid": `Give yourself a name of 1 to ${NAME_MAX} characters, on one line.`,
   exists: "That email already has an account — sign in instead.",
   "invalid-email": "That email address isn't valid. Use a full address like you@example.com.",
   "password-short": "That password is too short. Use at least 8 characters.",

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext, type AfterSignIn } from "@/lib/after-sign-in";
+import { parseDisplayName } from "@/server/account";
 import { signUpWithWorkspace } from "@/server/auth";
 import { dataMode } from "@/server/data";
 import { signupErrorCode, type SignupErrorCode } from "./errors";
@@ -36,13 +37,15 @@ export async function signUp(formData: FormData): Promise<void> {
     return;
   }
 
-  const name = String(formData.get("name") ?? "").trim();
+  const given = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
 
   const next = afterSignIn(formData.get(NEXT_PARAM));
 
-  if (!name || !email || !password) back("missing-fields", next);
+  if (!given || !email || !password) back("missing-fields", next);
+  // It is the organization's name too, which whoever is invited reads and nobody can change.
+  const name = parseDisplayName(given) ?? back("name-invalid", next);
 
   try {
     await signUpWithWorkspace({ name, email, password });

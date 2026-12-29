@@ -597,18 +597,45 @@ type resource struct {
 	k8sContainer string
 	k8sNode      string
 	attributes   map[string]string
+	series       *seriesOf // of metrics
 }
 
 func mapResource(attrs pcommon.Map) resource {
 	return resource{
-		service:      attrStr(attrs, attrServiceName),
+		service:      clipName(attrStr(attrs, attrServiceName)),
 		environment:  environmentOf(attrs),
-		k8sNamespace: attrStr(attrs, attrK8sNamespace),
-		k8sPod:       attrStr(attrs, attrK8sPod),
-		k8sContainer: attrStr(attrs, attrK8sContainer),
-		k8sNode:      attrStr(attrs, attrK8sNode),
+		k8sNamespace: clipName(attrStr(attrs, attrK8sNamespace)),
+		k8sPod:       clipName(attrStr(attrs, attrK8sPod)),
+		k8sContainer: clipName(attrStr(attrs, attrK8sContainer)),
+		k8sNode:      clipName(attrStr(attrs, attrK8sNode)),
 		attributes:   flattenAttributes(attrs),
 	}
+}
+
+// maxName is how many bytes a name may have that the product lists, groups by or writes into
+// a message: of a service, a span, a model or a metric, a unit, a label and what it says. A
+// list of them is in memory whole, so one that is longer is cut.
+const maxName = 4096
+
+func clipName(s string) string {
+	if len(s) <= maxName {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxName], "") + "…"
+}
+
+// clipNames is clipName for every key and value of a map.
+func clipNames(m map[string]string) map[string]string {
+	for k, v := range m {
+		if len(k) > maxName || len(v) > maxName {
+			clipped := make(map[string]string, len(m))
+			for k, v := range m {
+				clipped[clipName(k)] = clipName(v)
+			}
+			return clipped
+		}
+	}
+	return m
 }
 
 func environmentOf(attrs pcommon.Map) string {

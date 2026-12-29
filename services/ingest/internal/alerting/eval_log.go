@@ -46,7 +46,7 @@ var claimLogsSQL = claimInTurns("= 'log'")
 
 // EvaluateDueLogs is EvaluateDue for the rules on log lines.
 func (e *Evaluator) EvaluateDueLogs(ctx context.Context) error {
-	_, err := e.evaluateDue(ctx, laterClaimLogsSQL, logBudget)
+	_, err := e.evaluateDue(ctx, loopClaimLogsSQL, logBudget)
 	return err
 }
 

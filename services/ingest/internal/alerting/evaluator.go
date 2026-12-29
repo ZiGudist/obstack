@@ -368,7 +368,7 @@ type claimedRule struct {
 // Exported because D477 says the drive and the Go tests exercise the tick
 // directly rather than waiting a minute for a ticker.
 func (e *Evaluator) EvaluateDue(ctx context.Context) error {
-	_, err := e.evaluateDue(ctx, claimSQL, cronBudget)
+	_, err := e.evaluateDue(ctx, loopClaimSQL, cronBudget)
 	return err
 }
 

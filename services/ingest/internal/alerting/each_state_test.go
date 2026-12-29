@@ -688,8 +688,8 @@ func TestARuleWithoutGroupsIsAsBefore(t *testing.T) {
 			t.Errorf("%s: sent %q\nwant %q", when, traced.sent, want)
 		}
 	}
-	tick("fires", "begin", claimSQL, pausedSQL, insertEventSQL, fireSQL, "commit")
-	tick("goes on", "begin", claimSQL, pausedSQL, lastEventSQL, rescheduleSQL, "commit")
+	tick("fires", "begin", loopClaimSQL, pausedSQL, insertEventSQL, fireSQL, "commit")
+	tick("goes on", "begin", loopClaimSQL, pausedSQL, lastEventSQL, rescheduleSQL, "commit")
 
 	if err := NewDeliverer(f.pool, notify.New(testPolicy(t)), "https://obstack.test").DeliverPending(ctx); err != nil {
 		t.Fatal(err)

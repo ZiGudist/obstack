@@ -222,3 +222,22 @@ func TestATickChecksARuleOnce(t *testing.T) {
 		}
 	}
 }
+
+// The loop ticks every 60 seconds, and a rule is due 60 seconds after its last check. A
+// tick that begins a millisecond earlier than the last one did has to find it too.
+func TestALoopTickThatIsALittleEarlyMissesNoRule(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, ev := newRuns(ctx, t)
+	s.f.seedRule(ctx, t, "Backup", nightlyBackup, "critical", s.f.channelID)
+	for in, want := range map[time.Duration]int{time.Second: 1, 30 * time.Second: 0} {
+		if _, err := s.f.pool.Exec(ctx, "UPDATE alert_rules SET next_eval_at = now() + $1::interval", in); err != nil {
+			t.Fatal(err)
+		}
+		s.backs = nil
+		s.tick(ctx, t, ev)
+		if len(s.backs) != want {
+			t.Errorf("a rule that is due in %v is checked %d times, want %d", in, len(s.backs), want)
+		}
+	}
+}

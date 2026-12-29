@@ -20,9 +20,9 @@ import (
 // its rules are claimed behind those of all others ($2 of the claims).
 const shareOfTick = 5 * time.Second
 
-// sinceTick is when the tick began, by the clock of the database. The claims compare with
-// it and not with now(): a tick that runs into the next minute would find due again what
-// it has just evaluated.
+// sinceTick is when the tick began, by the clock of the database, or a moment before that.
+// The claims compare with it and not with now(): a tick that runs into the next minute
+// would find due again what it has just evaluated.
 const sinceTick = "now() - make_interval(secs => $3::double precision)"
 
 // tick is one run over everything that is due, in as many transactions as that takes.

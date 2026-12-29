@@ -155,7 +155,7 @@ type claimedSLO struct {
 // EvaluateDueSLOs runs one SLO tick, the EvaluateDue shape. Exported for the same
 // reason.
 func (e *Evaluator) EvaluateDueSLOs(ctx context.Context) error {
-	_, err := e.evaluateDueSLOs(ctx, laterClaimSLOSQL, cronBudget)
+	_, err := e.evaluateDueSLOs(ctx, loopClaimSLOSQL, cronBudget)
 	return err
 }
 

@@ -748,7 +748,12 @@ test("a self-hosted endpoint with no model named is not configured — and the k
 
     process.env.OBSTACK_EXPLAIN_MODEL = "some-served-model";
     assert.equal(createAnthropicExplain().unavailable(), null);
+
+    delete process.env.OBSTACK_EXPLAIN_API_KEY;
+    process.env.ANTHROPIC_API_KEY = "sk-obstack-test-sentinel";
+    assert.equal(createAnthropicExplain().unavailable()?.reason, "not-configured", "the key of Anthropic would have gone to another address");
   } finally {
+    delete process.env.ANTHROPIC_API_KEY;
     delete process.env.OBSTACK_EXPLAIN_API_KEY;
     delete process.env.OBSTACK_EXPLAIN_BASE_URL;
     delete process.env.OBSTACK_EXPLAIN_MODEL;

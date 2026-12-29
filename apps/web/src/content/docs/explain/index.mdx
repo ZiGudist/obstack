@@ -119,7 +119,7 @@ customers yet, and Explain answers them in fake mode.
 | `OBSTACK_EXPLAIN_MODE` | `fake` (default) or `anthropic`, for every workspace. Not used where `OBSTACK_AI_WORKSPACES` is set |
 | `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that get `anthropic`, separated by commas |
 | `ANTHROPIC_API_KEY` | the cloud path: Anthropic's own endpoint and obstack's default model, Claude Opus 5.6 |
-| `OBSTACK_EXPLAIN_API_KEY` | the self-hosted path: any Anthropic-compatible endpoint |
+| `OBSTACK_EXPLAIN_API_KEY` | the self-hosted path: the key for any Anthropic-compatible endpoint. `ANTHROPIC_API_KEY` is never sent there |
 | `OBSTACK_EXPLAIN_BASE_URL` | that endpoint's base URL |
 | `OBSTACK_EXPLAIN_MODEL` | **required** once a base URL is set |
 

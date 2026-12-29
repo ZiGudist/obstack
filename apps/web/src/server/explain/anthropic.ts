@@ -103,10 +103,11 @@ interface ExplainConfig {
  * Read every time rather than cached: configuration is a deployment fact a
  * process can be restarted into, and a cached "not configured" would outlive
  * the fix. The client built from it IS cached — that is a connection pool.
+ * Another address gets the key that is meant for it, never the one of Anthropic.
  */
 function readConfig(override?: string): ExplainConfig | null {
   const baseURL = process.env.OBSTACK_EXPLAIN_BASE_URL?.trim();
-  const apiKey = (process.env.OBSTACK_EXPLAIN_API_KEY || process.env.ANTHROPIC_API_KEY || "").trim();
+  const apiKey = process.env.OBSTACK_EXPLAIN_API_KEY?.trim() || (baseURL ? "" : process.env.ANTHROPIC_API_KEY?.trim());
   const model = override?.trim() || process.env.OBSTACK_EXPLAIN_MODEL?.trim() || (baseURL ? "" : DEFAULT_MODEL);
   if (!apiKey || !model) return null;
   return { apiKey, baseURL: baseURL || undefined, model };

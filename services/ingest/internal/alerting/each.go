@@ -412,7 +412,7 @@ func tell(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition, d differen
 	}
 }
 
-// maxLabel is how much of a label a message repeats, in bytes. The name of a server or a pod has 253 at most.
+// maxLabel is how much of a label and of its name a message repeats, in bytes. The name of a server or a pod has 253 at most.
 const maxLabel = 256
 
 // groupChange is one member of alert_events.groups, which a webhook receives as it is
@@ -428,9 +428,9 @@ type groupChange struct {
 func changes(c Condition, d difference) []groupChange {
 	out := []groupChange{}
 	add := func(change, reason string, labels []string, value *float64) {
-		named := labelled(c, labels)
-		for name, v := range named {
-			named[name] = short(clean(v), maxLabel)
+		named := map[string]string{}
+		for name, v := range labelled(c, labels) {
+			named[short(clean(name), maxLabel)] = short(clean(v), maxLabel)
 		}
 		if value != nil && (math.IsInf(*value, 0) || math.IsNaN(*value)) {
 			value = nil // JSON has no such number

@@ -283,9 +283,12 @@ func TestAMessageRepeatsNoMegabytes(t *testing.T) {
 				len(told.Rule.Name), len(told.Rule.Condition), len(told.Slo.Name), len(told.Slo.Objective))
 		}
 	}
-	labels := changes(mustCondition(t, eachServer), difference{added: []groupReading{server(long, 1)}})[0].Labels
-	if n := len(labels["host.name"]); n > maxLabel+len(" … ") {
-		t.Errorf("a webhook is told %d bytes of a server's name", n)
+	each := mustCondition(t, eachServer)
+	each.GroupBy = []string{long}
+	for label, value := range changes(each, difference{added: []groupReading{server(long, 1)}})[0].Labels {
+		if len(label) > maxLabel+len(" … ") || len(value) > maxLabel+len(" … ") {
+			t.Errorf("a webhook is told %d bytes of what a server is called, and %d of its name", len(label), len(value))
+		}
 	}
 }
 

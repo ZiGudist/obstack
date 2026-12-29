@@ -177,6 +177,43 @@ func TestMetricsGoByTheDay(t *testing.T) {
 	}
 }
 
+// The days of the metric tables come first in a sweep, and whatever they wait for, the rest
+// of it still has its turn.
+func TestTheDaysOfMetricsLeaveTimeForTheRest(t *testing.T) {
+	db := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background()) //nolint:errcheck // it only holds the lock
+	if _, err := tx.Exec(ctx, "LOCK TABLE telemetry.metric_history"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "CREATE TABLE workspaces (id text PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	swept := map[string]bool{}
+	s := &Sweeper{
+		pool:              db,
+		postgresTelemetry: true,
+		plans: func(context.Context) ([]workspaceRetention, error) {
+			return []workspaceRetention{{"other", 7}}, nil
+		},
+		pgDel: func(_ context.Context, table, _, _ string, _ int32) (int64, error) {
+			swept[table] = true
+			return 0, nil
+		},
+	}
+	if err := s.Sweep(ctx); err == nil {
+		t.Error("the days were not dropped, and the sweep does not say so")
+	}
+	if !swept["logs"] || !swept["spans"] {
+		t.Errorf("swept only %v", slices.Collect(maps.Keys(swept)))
+	}
+}
+
 // Right after the migration everything is in one part. It keeps what the plans keep, row by
 // row as before, and goes as a whole once its last day is a week old.
 func TestMinutesFromBeforeTheMigration(t *testing.T) {

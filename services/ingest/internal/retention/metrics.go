@@ -307,7 +307,7 @@ func (m *metricSweep) workspacesIn(ctx context.Context, name string) ([]string, 
 		WITH RECURSIVE w AS (
 			SELECT min(workspace_id) AS id FROM %[1]s
 			UNION ALL SELECT (SELECT min(workspace_id) FROM %[1]s WHERE workspace_id > w.id) FROM w WHERE w.id IS NOT NULL)
-		SELECT id FROM w WHERE id IS NOT NULL`, partName(name)))
+		SELECT id FROM w WHERE id IS NOT NULL ORDER BY random()`, partName(name)))
 	if err != nil {
 		return nil, err
 	}

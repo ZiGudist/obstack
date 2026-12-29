@@ -74,11 +74,12 @@ WITH RECURSIVE
   t AS (SELECT min(workspace_id) AS id FROM telemetry.trace_summaries
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.trace_summaries WHERE workspace_id > t.id) FROM t WHERE t.id IS NOT NULL)
 SELECT id, ` + outerDays("every.id") + ` FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t
-                UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL`
+                UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL
+ ORDER BY random()`
 
 // counterWorkspacesSQL is telemetryWorkspacesSQL where the telemetry is in ClickHouse,
 // whose tables have a TTL for the rest.
-var counterWorkspacesSQL = `SELECT workspace_id, ` + outerDays("workspace_id") + ` FROM counter_workspaces`
+var counterWorkspacesSQL = `SELECT workspace_id, ` + outerDays("workspace_id") + ` FROM counter_workspaces ORDER BY random()`
 
 // outerDays is the bound of one workspace in SQL. A database without any workspace has a
 // problem of its own, and nothing in it is taken for gone.

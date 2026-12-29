@@ -392,9 +392,15 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 	if s.postgresTelemetry {
 		clickhouse, postgres = nil, slices.Concat(telemetryDeletes, pgDeletes)
 		metrics = s.metricSweep(workspaces)
-		if err := metrics.sweepDays(ctx); err != nil {
-			return err
+		some, cancel := aThird(ctx)
+		err := metrics.sweepDays(some)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
+		// The next pass goes on where this one was. The late points of one workspace can take
+		// longer than there is, and what the others are to lose must not wait for them.
+		metrics.report(ctx, err, "metric_points_1m")
 	}
 
 	failed := 0
@@ -472,6 +478,15 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		return fmt.Errorf("%d retention statements failed", failed)
 	}
 	return nil
+}
+
+// aThird is ctx with a third of the time that it has left, where it has an end.
+func aThird(ctx context.Context) (context.Context, context.CancelFunc) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, time.Until(end)/3)
 }
 
 // sweepPostgresTable drains one table for one workspace in pgBatch-sized

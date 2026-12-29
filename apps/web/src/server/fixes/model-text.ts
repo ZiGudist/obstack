@@ -37,6 +37,15 @@ const OF_SERVERS =
 const CHAT =
   /["'](?:messages|contents)\\{0,8}["']\s{0,4}:\s{0,4}\[|["']role\\{0,8}["']\s{0,4}:\s{0,4}\\{0,8}["'](?:user|assistant|system|developer|human|ai|model|tool|function)\\{0,8}["']|["'](?:prompt|completion|input_text|output_text)\\{0,8}["']\s{0,4}:/i;
 
+/**
+ * One message, as OpenTelemetry's libraries write it when each is a log line of its own: `{"content":…}`,
+ * `{"tool_calls":[…]}` or `{"finish_reason":…,"index":0,"message":{…}}`, and mostly nobody says whose it is.
+ * Both stores look for it with the same pattern, so it has no backslash.
+ */
+export const MESSAGE = `^[{] *("(finish_reason|id|index|role)" *: *("[^"]*"|-?[0-9]+|null) *, *)*"(content" *:|tool_calls" *: *[[]|message" *: *[{])`;
+const IS_MESSAGE = new RegExp(MESSAGE);
+export const isMessage = (text: string): boolean => IS_MESSAGE.test(text);
+
 /** Whether an attribute can stay, by its name and by what its value looks like. */
 function mayStay(name: string, value: string | number, isAi: boolean): boolean {
   if (typeof value === "number" || /^(?:-?\d+(?:\.\d+)?|true|false|)$/i.test(value)) return true;
@@ -147,8 +156,19 @@ export function saidIn(texts: Iterable<string>): Said {
 /** Names of attributes that hold what was asked. What came back is not here: a tool's answer can be its error. */
 const ASKED = /prompt|input|message|question|completion|instruction|arg|history|conversation|transcript/i;
 
-/** Every text of a model call that a trace has, in the columns made for it and in the attributes. */
-export function* modelTextsOf({ spans }: Trace): Generator<string> {
+/** The log lines that are messages. A tool's answer has the id of its call, and is left out as in `utterances`. */
+export const messagesIn = (bodies: string[]): string[] => bodies.filter((body) => isMessage(body) && !hasId(body));
+
+function hasId(message: string): boolean {
+  try {
+    return "id" in JSON.parse(message);
+  } catch {
+    return false;
+  }
+}
+
+/** Every text of a model call that a trace has: in the columns made for it, in the attributes and in the log lines. */
+export function* modelTextsOf({ spans, logs }: Trace): Generator<string> {
   for (const span of spans) {
     if (span.llm) yield* [span.llm.prompt, span.llm.completion].filter(Boolean);
     const isAi = isAiSpan(span);
@@ -156,6 +176,7 @@ export function* modelTextsOf({ spans }: Trace): Generator<string> {
       if (typeof value === "string" && value.length >= SHORTEST && ASKED.test(name) && !mayStay(name, value, isAi)) yield value;
     }
   }
+  yield* messagesIn(logs.map(({ body }) => body));
 }
 
 /**
@@ -187,7 +208,7 @@ function utterances(text: string): string[] {
 
 /** The text without what was said in a model call. */
 export function withoutSaid(text: string, { pieces, short }: Said): string {
-  if (CHAT.test(text)) return LEFT_OUT;
+  if (isMessage(text) || CHAT.test(text)) return LEFT_OUT;
   if (pieces.size === 0 && short.length === 0) return text;
   const { letters, at } = plain(text);
   const cuts: [from: number, to: number][] = [];

@@ -31,6 +31,7 @@ const trace = (letter: string) => letter.repeat(32);
 const QUESTION = "My landlord wants to raise the rent by thirty percent, what can I do about it?";
 const ANSWER = "You can ask for the calculation in writing, and in most places there is a limit for each year.";
 const ELSEWHERE = "Please write a birthday poem for my grandmother who likes tulips and old trains.";
+const SENT = "Dear Mrs Example, your parcel left the harbour on Monday and it comes on Thursday.";
 const GITHUB = "gh" + "p_" + "q7Zt2Lx9Vb4Nc8Rm1Ws6Yd3Kf5Hg0JpaB3xY";
 
 const span = (traceId: string, ago: number, rest: object = {}) => ({
@@ -114,6 +115,9 @@ before(async () => {
       log(10 * MINUTE + 950, "from another service", { service: "mailer" }),
       log(10 * MINUTE + 960, "from the ledger, in the same run", { service: "ledger", trace_id: trace("a") }),
       log(10 * MINUTE + 970, "carries a prompt", { prompt: QUESTION }),
+      // A run where a library sent the answer as a log line of its own.
+      log(11 * MINUTE, JSON.stringify({ finish_reason: "stop", index: 0, message: { content: SENT } }), { trace_id: trace("7"), severity_number: 9, severity_text: "INFO" }),
+      log(11 * MINUTE, `not JSON: ${SENT}`, { trace_id: trace("7") }),
       log(5 * HOUR, "long before", {}),
       ...[50, 52, 54].map((minutes) => log(minutes * MINUTE, `Import FAILED for row ${minutes}`, { severity_number: 9, severity_text: "INFO", service: "importer" })),
       log(51 * MINUTE, "import went well", { severity_number: 9, severity_text: "INFO", service: "importer" }),
@@ -154,6 +158,7 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
   assert.match(evidence.runs[0].text, /could not parse the answer 0/);
 
   assert.deepEqual(evidence.logs.map((line) => line.body.replace(/\[.*/, "…")), [
+    "not JSON: …",
     "from the ledger, in the same run",
     "from production",
     "bad request for …",
@@ -161,8 +166,8 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
     "answer was not JSON",
     "gave up after: …",
   ]);
-  assert.deepEqual([evidence.logs[0].service, evidence.logs[3].severity], ["ledger", "WARN"]);
-  assert.equal(evidence.logs[4].at, new Date(NOW - 10 * MINUTE).toISOString());
+  assert.deepEqual([evidence.logs[1].service, evidence.logs[4].severity], ["ledger", "WARN"]);
+  assert.equal(evidence.logs[5].at, new Date(NOW - 10 * MINUTE).toISOString());
 
   assert.deepEqual(evidence.changes.map(({ title, href, who, ref }) => [title, href, who, ref]), [
     ["Reported when it was over", null, "Ann", "a1b2c3d"],
@@ -176,7 +181,7 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
 live("no secret and nothing that was said to a model is in it, wherever it was repeated", async () => {
   const { evidence } = await gather(await problemOf("chat"));
   const all = `${JSON.stringify(evidence)}\n${evidenceText(evidence)}`;
-  for (const word of [GITHUB, "hunter2", "abc123def", "corp.example", "landlord", "thirty percent", "calculation", "grandmother", "tulips", "poem"]) {
+  for (const word of [GITHUB, "hunter2", "abc123def", "corp.example", "landlord", "thirty percent", "calculation", "grandmother", "tulips", "poem", "Mrs Example", "harbour"]) {
     assert.ok(!all.includes(word), word);
   }
   for (const word of ["another workspace", "Another workspace", "staging", "long before", "only for information"]) assert.ok(!all.includes(word), word);

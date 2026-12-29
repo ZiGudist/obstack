@@ -33,6 +33,7 @@ import { EMPTY_TRACES_FILTERS, tracesHref, tracesSearchString } from "@/lib/trac
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
+import { isMessage, LEFT_OUT } from "@/server/fixes/model-text";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import { searchedRangeMs } from "@/server/look-back";
 import { LinearProblem, type Ticket } from "@/server/linear/types";
@@ -114,15 +115,15 @@ const MAX_TEXT = 16_000;
 /**
  * A result as text the model can afford to read. Long lists keep their first
  * rows, and the cut is stated so the answer can say it saw a slice. Prompts and
- * completions are dropped wherever they appear: they are the customer's own
- * model traffic, and Explain's rule about them holds here too.
+ * completions are dropped wherever they appear, also as log lines of their own: they
+ * are the customer's own model traffic, and Explain's rule about them holds here too.
  */
 export function forModel(result: unknown): string {
   for (let rows = MAX_ROWS; ; rows = Math.floor(rows / 2)) {
     const cuts: string[] = [];
     const text = JSON.stringify(result, (key, value) => {
       if (key === "prompt" || key === "completion") return undefined;
-      if (typeof value === "string") return clip(value, MAX_STRING);
+      if (typeof value === "string") return key === "body" && isMessage(value) ? LEFT_OUT : clip(value, MAX_STRING);
       if (!Array.isArray(value)) return value;
       if (value.length === 0 && (key === "spans" || key === "logs")) return undefined;
       if (value.length <= rows) return value;

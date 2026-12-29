@@ -206,6 +206,17 @@ test("the problems beside it are compared with what was said in their own runs",
   // An alert lists the errors of its service in the same way: `evidence.integration.test.ts` reads those from a store.
 });
 
+test("a message that a library sends as a log line of its own is not shown, and an error that repeats it is recognised", async () => {
+  const lines = [`{"content":"${"Where is my parcel? ".repeat(300)}","role":"user"}`, JSON.stringify({ finish_reason: "stop", index: 0, message: { content: ANSWER } })];
+  const context = world({ [TRACE]: [one("e")] }, {});
+  const getTrace = async (id: string) => ({ ...(await context.data.getTrace(id))!, logs: lines.map((body, i) => ({ id: `l${i}`, traceId: id, atMs: 1, severity: "info" as const, body, namespace: "", pod: "", container: "app" })) });
+  const found = await gatherEvidence({ ...context, data: { getTrace } as unknown as FixContext["data"] }, problem, []);
+  assert.ok(!quotes(found), evidenceText(found.evidence));
+  assert.doesNotMatch(evidenceText(found.evidence), /parcel/);
+  assert.match(found.evidence.runs[0].text, /exception\.message=Could not parse the answer: \[left out/);
+  assert.ok(found.evidence.missing.includes("What was said to and by a model in these runs was left out."));
+});
+
 test("words of a model with many numbers in them are recognised too, wherever a title shows them", async (t) => {
   t.mock.method(console, "error", () => {});
   const answer = "Jane Roe, 44, HIV positive since 2019, takes 3 pills at 8 and 20, last test 12 May";

@@ -12,7 +12,7 @@ import { splitSearchTerms } from "@/server/queries/traces";
 import { forStore } from "@/server/telemetry-store";
 import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
 import { maskField, maskSecrets } from "./mask";
-import { attributesWithoutModelText, hasModelCall, holdsModelText, isOneWord, LEFT_OUT, MAY_REPEAT, modelTextsOf, saidIn, withoutSaid, type Said } from "./model-text";
+import { attributesWithoutModelText, hasModelCall, holdsModelText, isOneWord, LEFT_OUT, MAY_REPEAT, MESSAGE, messagesIn, modelTextsOf, saidIn, withoutSaid, type Said } from "./model-text";
 import { DAY_MS, HOUR_MS, oneLine, readErrorKey, readServiceErrors, readWatched, type FixContext, type Watched } from "./problems";
 import { visible } from "./text";
 import type { Problem } from "./types";
@@ -522,22 +522,34 @@ WHERE upto - size <= ${MOST_SAID}`;
 async function readModelTexts(ctx: FixContext, traceIds: string[]): Promise<{ texts: string[]; isWhole: boolean }> {
   const ids = [...new Set(traceIds)].filter((id) => id !== "");
   if (ids.length === 0) return { texts: [], isWhole: true };
-  const read = (table: "spans" | "logs") =>
-    ctx.ch.queryRows<{ prompt: string; completion: string; is_cut: number }>(
-      forStore(
-        saidSql(`
+  const read = (rows: string, rowsPg: string) =>
+    ctx.ch.queryRows<{ prompt: string; completion: string; is_cut: number }>(forStore(saidSql(rows), saidSql(rowsPg)), { trace_ids: ids });
+  const texts = (table: "spans" | "logs") =>
+    read(
+      `
     SELECT prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
     FROM obstack.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`),
-        saidSql(`
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
+      `
     SELECT prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
     FROM telemetry.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`),
-      ),
-      { trace_ids: ids },
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
     );
-  const rows = (await Promise.all([read("spans"), read("logs")])).flat();
-  return { texts: rows.flatMap((row) => [row.prompt, row.completion]).filter(Boolean), isWhole: rows.every((row) => Number(row.is_cut) === 0) };
+  const messages = read(
+    `
+    SELECT body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND match(body, '${MESSAGE}')`,
+    `
+    SELECT body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND body ~ '${MESSAGE}'`,
+  );
+  const [said, lines] = await Promise.all([Promise.all([texts("spans"), texts("logs")]).then((both) => both.flat()), messages]);
+  return {
+    texts: [...said.flatMap((row) => [row.prompt, row.completion]), ...messagesIn(lines.map((row) => row.prompt))].filter(Boolean),
+    isWhole: [...said, ...lines].every((row) => Number(row.is_cut) === 0),
+  };
 }
 
 /** How many bytes each run holds, before any of it is read. */

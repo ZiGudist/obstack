@@ -7,6 +7,7 @@ import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type Ag
 import type { Span, Trace } from "@/lib/types";
 import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
+import { LEFT_OUT } from "@/server/fixes/model-text";
 import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
@@ -156,6 +157,7 @@ test("prompts and completions never reach the model, from any tool", async () =>
   assert.match(JSON.stringify(model.asked[1].messages), /rate limited/, "the trace itself did reach it");
   assert.doesNotMatch(JSON.stringify(model.asked), new RegExp(SECRET));
   assert.doesNotMatch(forModel({ spans: [{ llm: { prompt: SECRET, completion: SECRET } }] }), new RegExp(SECRET));
+  assert.equal(forModel({ logs: [{ body: JSON.stringify({ content: SECRET }), pod: "chat" }, { body: '{"message":"no stock"}' }] }), JSON.stringify({ logs: [{ body: LEFT_OUT, pod: "chat" }, { body: '{"message":"no stock"}' }] }));
   assert.doesNotMatch(JSON.stringify(tracePanel(trace)), new RegExp(SECRET));
 });
 

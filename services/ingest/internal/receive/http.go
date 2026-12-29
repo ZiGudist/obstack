@@ -164,7 +164,7 @@ func recoverPanics(next http.Handler) http.Handler {
 // export runs one request end to end: authenticate, decode into req, then hand
 // the decoded payload to accept, which consumes it and returns the message to
 // acknowledge with. accept is handed a context carrying the resolved identity —
-// the shape the gRPC interceptor already hands its handlers, so the shared
+// the shape the gRPC server already hands its handlers, so the shared
 // consume path has one place to read who a request was.
 func (s *Server) export(w http.ResponseWriter, r *http.Request, req payload, accept func(ctx context.Context) (payload, error)) {
 	// The encoding is resolved before anything else so that every answer,

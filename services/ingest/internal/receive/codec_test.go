@@ -106,9 +106,7 @@ func TestEveryRequestHasAShape(t *testing.T) {
 	seen := map[string]bool{}
 	guarded := recoverCodec{&namingCodec{protoCodec(), seen}}
 	s := &Server{cfg: Config{Auth: auth.New(testResolver{codecTestKey: codecWorkspaceID}), Consumer: &countingConsumer{}}}
-	srv := grpc.NewServer(grpc.ForceServerCodecV2(guarded), grpc.ChainUnaryInterceptor(s.authenticate, recoverPanic))
-	s.register(srv)
-	conn := dial(t, srv)
+	conn := dial(t, s.newGRPCServer(guarded))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -126,6 +124,30 @@ func TestEveryRequestHasAShape(t *testing.T) {
 		if !known {
 			t.Errorf("%s is decoded without a look at its shape", name)
 		}
+	}
+}
+
+// What a sender without a key sends is not even decoded.
+func TestNothingIsReadWithoutAKey(t *testing.T) {
+	seen := map[string]bool{}
+	client := startCodecServer(t, &countingConsumer{}, &namingCodec{protoCodec(), seen})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for name, ctx := range map[string]context.Context{
+		"no key":         ctx,
+		"an unknown key": metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer ok_unknown"),
+	} {
+		_, err := client.Export(ctx, ptraceotlp.NewExportRequestFromTraces(codecTraceFixture()))
+		if status.Code(err) != codes.Unauthenticated || len(seen) != 0 {
+			t.Errorf("%s: %v, and the codec was given %v", name, err, seen)
+		}
+	}
+}
+
+// A connection that never gets to the end of its request does not stay for ever.
+func TestConnectionsHaveAnEnd(t *testing.T) {
+	if srv := New(Config{}).http; srv.ReadTimeout == 0 || srv.IdleTimeout == 0 {
+		t.Errorf("read %s, idle %s: want a limit for both", srv.ReadTimeout, srv.IdleTimeout)
 	}
 }
 
@@ -200,8 +222,8 @@ func (r testResolver) Workspace(token string) (auth.Identity, error) {
 	return auth.Identity{WorkspaceID: workspaceID, KeyID: "key_" + workspaceID}, nil
 }
 
-// startCodecServer serves the trace service over the given codec, with the same
-// interceptor chain the real server uses, and returns a client for it.
+// startCodecServer is the real server with the given codec, and returns a client of its
+// trace service.
 func startCodecServer(t *testing.T, consumer Consumer, codec grpcencoding.CodecV2) ptraceotlp.GRPCClient {
 	t.Helper()
 
@@ -209,12 +231,7 @@ func startCodecServer(t *testing.T, consumer Consumer, codec grpcencoding.CodecV
 		Auth:     auth.New(testResolver{codecTestKey: codecWorkspaceID}),
 		Consumer: consumer,
 	}}
-	srv := grpc.NewServer(
-		grpc.ForceServerCodecV2(codec),
-		grpc.ChainUnaryInterceptor(s.authenticate, recoverPanic),
-	)
-	s.register(srv)
-	return ptraceotlp.NewGRPCClient(dial(t, srv))
+	return ptraceotlp.NewGRPCClient(dial(t, s.newGRPCServer(codec)))
 }
 
 // dial serves srv and connects to it.

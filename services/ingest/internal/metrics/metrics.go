@@ -9,6 +9,7 @@ package metrics
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -118,6 +119,9 @@ const (
 	// MaxUnpricedModelLabels is that cap, counted per process lifetime.
 	MaxUnpricedModelLabels = 100
 
+	// maxModelLabel is how much of a name is kept: names have no limit of their own.
+	maxModelLabel = 128
+
 	// UnpricedModelOverflow is that fixed bucket. A caller who sends this exact
 	// literal as a model name is simply counted in it — bounded either way.
 	UnpricedModelOverflow = "_overflow"
@@ -131,6 +135,8 @@ var unpricedModelLabels = struct {
 // CountUnpricedModel counts one span whose model matched no pricing row, under
 // its own label while the cap allows and under UnpricedModelOverflow after.
 func CountUnpricedModel(model string) {
+	// A copy, because a part of a string keeps the whole export it came with.
+	model = strings.Clone(strings.ToValidUTF8(model[:min(len(model), maxModelLabel)], ""))
 	unpricedModelLabels.mu.Lock()
 	if _, admitted := unpricedModelLabels.names[model]; !admitted {
 		if len(unpricedModelLabels.names) >= MaxUnpricedModelLabels {

@@ -207,6 +207,23 @@ func TestCostWithoutAnyModelIsNotCounted(t *testing.T) {
 	}
 }
 
+// A name is kept for as long as the process runs, so it is not kept at any length.
+func TestUnpricedModelNamesAreCut(t *testing.T) {
+	table := fixtureTable(t)
+	long := "house-model-" + strings.Repeat("é", 1<<20)
+	table.Cost(long, "", Usage{Input: 1, Output: 1})
+	found := false
+	for name := range metrics.UnpricedModelCounts() {
+		if len(name) > 128 {
+			t.Errorf("a name of %d bytes is kept", len(name))
+		}
+		found = found || name != "" && strings.HasPrefix(long, name)
+	}
+	if !found {
+		t.Error("the model was not counted under the start of its name")
+	}
+}
+
 // D29: the `model` label is whatever the caller's SDK sent, so the number of
 // series one process can ever hold is capped. This drives far more distinct
 // hostile names than the cap and asserts both halves — nothing beyond the cap
@@ -240,6 +257,7 @@ func TestUnpricedModelLabelsAreCapped(t *testing.T) {
 
 	var own, ownSeries float64
 	for _, name := range names {
+		name = name[:min(len(name), 128)] // as it is kept
 		if delta := after[name] - before[name]; delta > 0 {
 			own += delta
 			ownSeries++

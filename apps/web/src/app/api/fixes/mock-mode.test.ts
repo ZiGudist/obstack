@@ -4,8 +4,8 @@ import { test } from "node:test";
 // run with: npx tsx --conditions react-server --test src/app/api/fixes/mock-mode.test.ts
 //
 // The demo has no workspaces, no database and no secrets, and the website that serves it is built
-// from the same `vercel.json`, so its scheduler calls the tick too. A file of its own, because the
-// mode is read once for each process.
+// from the same folder, so a scheduler may call the tick too. A file of its own, because the mode is
+// read once for each process.
 process.env.OBSTACK_FIXES = "on";
 delete process.env.OBSTACK_DATA_MODE;
 delete process.env.OBSTACK_POSTGRES_DSN;

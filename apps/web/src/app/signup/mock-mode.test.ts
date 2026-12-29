@@ -97,7 +97,7 @@ test("/signup renders the honest no-form state in mock mode (D150)", async () =>
   assert.match(copy, /an obstack you run yourself/);
 
   // Two pointers, both real and both served by THIS build (D327): the demo
-  // this deployment IS, and the quickstart in the docs corpus D255 added.
+  // this deployment IS, and the install page in the docs corpus D255 added.
   //
   // The second used to be `/#waitlist`, an anchor into a landing-page block
   // that offered a hosted obstack nobody runs and, on this deployment, had no
@@ -109,7 +109,7 @@ test("/signup renders the honest no-form state in mock mode (D150)", async () =>
   // present" would stay green beside it.
   const links = hrefs(tree);
   assert.ok(links.includes("/app"), "the demo this deployment is");
-  assert.ok(links.includes("/docs/quickstart"), "the quickstart this build serves");
+  assert.ok(links.includes("/docs/self-hosting/install"), "the way to an obstack of one's own");
   assert.ok(!links.includes("/#waitlist"), "the removed cloud-preview anchor is still linked");
 
   // And what the first pointer is CALLED, which only this branch may say. `/`,
@@ -136,7 +136,7 @@ test("/login renders the same honest no-form state in mock mode (D150)", async (
 
   const links = hrefs(tree);
   assert.ok(links.includes("/app"));
-  assert.ok(links.includes("/docs/quickstart"));
+  assert.ok(links.includes("/docs/self-hosting/install"));
   assert.ok(!links.includes("/#waitlist"), "the removed cloud-preview anchor is still linked");
   assert.match(copy, /Open the demo/, "the same label, warranted by the same gate");
 });

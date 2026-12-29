@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { ContactWays } from "@/components/marketing/ContactWays";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
 import { CONTACT_EMAIL } from "@/lib/community";
@@ -25,13 +24,7 @@ export default function ContactPage() {
         <ContactWays email={CONTACT_EMAIL} />
 
         <p className="mt-6 max-w-[65ch] text-[14px] leading-relaxed text-mid">
-          Discord and GitHub issues are public. Leave out API keys, passwords and other people&apos;s data. For invoices,
-          your card and cancelling a plan, the organization&apos;s owner opens Settings, then Billing &amp; usage, and presses
-          Manage subscription. It leads to Polar, which handles the payments:{" "}
-          <Link href="/pricing#payment" className="text-ink underline decoration-line-strong underline-offset-2">
-            how payment works
-          </Link>
-          .
+          Discord and GitHub issues are public. Leave out API keys, passwords and other people&apos;s data.
         </p>
       </main>
     </WebsitePage>

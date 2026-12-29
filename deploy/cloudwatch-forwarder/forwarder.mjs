@@ -16,7 +16,7 @@
 //
 // Configuration, both required (D289 — stable names):
 //   OBSTACK_INGEST_URL — the full route URL, e.g.
-//                        https://ingest.obstack.dev/v1/integrations/cloudwatch
+//                        https://ingest.example.com/v1/integrations/cloudwatch
 //   OBSTACK_API_KEY    — an obstack ingest key (ok_…) for the target workspace
 
 import { gunzipSync } from "node:zlib";

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Check } from "lucide-react";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { AgentTools } from "@/components/marketing/AgentTools";
@@ -7,6 +6,7 @@ import { CommunityLinks } from "@/components/marketing/CommunityLinks";
 import { Descent, spanTags } from "@/components/marketing/Descent";
 import { DescentWorld } from "@/components/marketing/DescentWorld";
 import { HeroTrace } from "@/components/marketing/HeroTrace";
+import { HostingOnRequest } from "@/components/marketing/HostingOnRequest";
 import { SAMPLE_COPY } from "@/components/marketing/sample-copy";
 import { ScreensShowcase } from "@/components/marketing/ScreensShowcase";
 import { SetupOffer } from "@/components/marketing/SetupOffer";
@@ -17,22 +17,12 @@ import { INTEGRATE_PATH } from "@/lib/agent-prompt";
 import { appHref, appHost } from "@/lib/app-href";
 import { DISCORD_URL, GITHUB_URL } from "@/lib/community";
 import { legalPagesLive } from "@/lib/legal";
-import { HOSTED_PLANS, shortNumber, type PlanNumbers } from "@/lib/plans";
 import { MCP_HOST_PLACEHOLDER_ENDPOINT, mcpClientSetups } from "@/lib/mcp-types";
 import { pageMetadata } from "@/lib/site";
 import { homeStructuredData } from "@/lib/structured-data";
 import { dataMode } from "@/server/data";
 import "./descent.css";
 import "./descent-looks.css";
-
-const { free, pro, scale } = HOSTED_PLANS;
-
-/** What the card of a hosted plan lists. Explain runs are left out: see the comment at the prices. */
-const included = (plan: PlanNumbers) => [
-  `${shortNumber(plan.events)} events/mo`,
-  `${plan.series.toLocaleString("en-US")} active metric series`,
-  `${plan.retentionDays}-day retention`,
-];
 
 const DESCRIPTION =
   "Logs, metrics, traces and alerts for your servers, containers and Kubernetes, and for your AI agents: from the " +
@@ -104,7 +94,7 @@ const demo =
   dataMode === "mock"
     ? {
         link: "Try the demo",
-        note: `A workspace is free and needs no card. The demo needs no sign-up: it is the real interface, filled with ${SAMPLE_COPY}.`,
+        note: `The demo needs no sign-up: it is the real interface, filled with ${SAMPLE_COPY}.`,
         trace: "Open this run in the demo",
         n8n: "an n8n workflow that lost a refund",
         infra: "Open Infrastructure in the demo",
@@ -117,10 +107,6 @@ export default function Landing() {
   // D340: read once — this page is prerendered, so a malformed
   // OBSTACK_APP_ORIGIN refuses `next build` exactly once rather than twice.
   const host = appHost();
-  // Whose obstack a signup lands on. The demo has no accounts, so it names another
-  // one. The live app has its own, and "here" is true of ours and of anybody's.
-  const elsewhere = host ? `on ${host}` : "on an obstack you run yourself";
-  const hostingClause = dataMode === "live" ? "here" : elsewhere;
   // A demo without a host has no accounts, and nowhere to send somebody who has one.
   const signsIn = dataMode === "live" || host !== null;
   return (
@@ -160,8 +146,8 @@ export default function Landing() {
           {/* D329/K13 — the links that must reach the RUNNING app rather than
               this deployment. `appHref` is empty by default, so this is the same
               relative path everywhere until the origin is set. */}
-          <Link href={appHref("/signup")} className="descent-button glass glass-press" data-size="small">
-            Create your workspace
+          <Link href="/docs/self-hosting/install" className="descent-button glass glass-press" data-size="small">
+            Run it yourself
           </Link>
         </div>
       </header>
@@ -180,8 +166,8 @@ export default function Landing() {
               them, from the request to the prompt to the pod.
             </p>
             <div className="descent-actions">
-              <Link href={appHref("/signup")} className="descent-button glass glass-press">
-                Create your workspace
+              <Link href="/docs/self-hosting/install" className="descent-button glass glass-press">
+                Run it yourself
               </Link>
               <Link href="/app" className="descent-button glass glass-press" data-kind="quiet">
                 {appLink}
@@ -211,12 +197,11 @@ export default function Landing() {
             <a href="#infrastructure" className="descent-dive glass glass-press">
               No agents? Go to infrastructure
             </a>
-            {/* One product, in the present tense (D106/D140): signing up is
-                obstack you run - the whole thing, today. */}
             <p className="glass">
-              Signing up creates your workspace {hostingClause}. Point your app&apos;s OpenTelemetry exporter or
-              a collector at it, and your traces, logs and metrics land there. Or run it on your own machine, for
-              free: <Link href="/docs/self-hosting/install">one command installs it</Link>. The code is{" "}
+              obstack is free and open source.{" "}
+              <Link href="/docs/self-hosting/install">One command installs it on your own machine</Link>. Point your
+              app&apos;s OpenTelemetry exporter or a collector at it, and your traces, logs and metrics land there. The
+              code is{" "}
               <a href={GITHUB_URL} target="_blank" rel="noopener">
                 on GitHub
               </a>
@@ -251,8 +236,7 @@ export default function Landing() {
                 <h3>Ask why it failed</h3>
                 <p>
                   Run obstack yourself with an AI model connected, and Explain reads the spans and logs of a
-                  failed trace together and says what broke. On the hosted version it only restates the trace
-                  for now. Every citation links to the span or log line it came from.
+                  failed trace together and says what broke. Every citation links to the span or log line it came from.
                 </p>
               </div>
               <div>
@@ -267,15 +251,15 @@ export default function Landing() {
                 <p>
                   Horus is an agent that watches for new errors, once you turn it on, and asks before it does
                   anything. After a yes it prepares the change in a copy of your repository. You read it, and
-                  one more yes makes it a draft pull request. It never merges or deploys. Preparing fixes is
-                  part of a <Link href="/pricing#company">plan for companies</Link>.{" "}
+                  one more yes makes it a draft pull request. It never merges or deploys. Preparing fixes is not
+                  under the MIT licence: in production it needs <Link href="/pricing#licence">a licence from us</Link>.{" "}
                   <Link href="/docs/horus">Read how Horus works</Link>
                 </p>
               </div>
               <div>
                 <h3>Hear of it in Slack and Linear</h3>
                 <p>
-                  Each request from Horus can be a message in Slack and a ticket in Linear, on every plan. Both
+                  Each request from Horus can be a message in Slack and a ticket in Linear. Both
                   say what broke, where and how often, and follow it up to the pull request.{" "}
                   <Link href="/docs/horus#horus-in-slack">Connect them</Link>
                 </p>
@@ -432,91 +416,16 @@ export default function Landing() {
 
           <section id="pricing" className="ground-section" data-ground="night">
             <h2 className="pressure">Pricing</h2>
-          {/* Free, Pro and Scale are the rows of the `plans` catalog, and every
-              number here is a column of it, from `lib/plans.ts` (D226: the landing
-              doesn't reach across the D106 fence into Postgres; the fence test holds
-              that file to the migrations). Seats were never a column, so the seat
-              lines are gone rather than invented. Self-hosted is different (D236) —
-              running obstack yourself is what ships today and costs nothing, as
-              `/pricing` says; only the supported paid tier is unbuilt, and the note
-              says that. Explain runs are a column too, and no card names them: on the
-              hosted version Explain has no AI model yet, so they are no reason to buy. */}
             <p className="ground-lead">
-              We host obstack for you on Free, Pro or Scale, and you can self-host it today for nothing. Scale takes
-              more events than Pro and twice the metric series, and keeps data for as long.{" "}
-              <Link href="/pricing">See what an event is and what happens at a limit</Link>
+              obstack is free. You run it yourself: $0, no limit on events, your hardware, your data.{" "}
+              <Link href="/pricing">See what it includes</Link>
             </p>
-            <div className="plans">
-            {[
-              {
-                name: "Free",
-                price: `$${free.priceUsd}`,
-                per: "",
-                items: included(free),
-                button: "Create your workspace",
-                to: "/signup",
-              },
-              {
-                name: "Pro",
-                price: `$${pro.priceUsd}`,
-                per: "/mo",
-                hot: true,
-                items: included(pro),
-                // As on `/pricing`, and it ends on the page with the upgrade (`lib/after-sign-in.ts`).
-                button: "Sign up, then upgrade",
-                to: "/signup?next=billing",
-              },
-              {
-                name: "Scale",
-                price: `$${scale.priceUsd}`,
-                per: "/mo",
-                items: included(scale),
-                button: "Sign up, then upgrade",
-                to: "/signup?next=billing",
-              },
-              {
-                name: "Self-hosted",
-                // Its price said "Planned", which read as if self-hosting did not
-                // exist yet. Only the paid tier is planned: the bullets are things
-                // you can do this afternoon — the same obstack the hero says signing
-                // up runs, installed from the chart in this repo (docs' helm path).
-                price: "$0",
-                per: "",
-                note: "A supported paid tier is planned.",
-                items: [
-                  "Self-host today — free, run it yourself",
-                  "Your hardware, your data",
-                  "helm install obstack deploy/helm/obstack",
-                ],
-              },
-            ].map((t) => (
-                <div key={t.name} data-hot={t.hot || undefined}>
-                  <h3>{t.name}</h3>
-                  <p className="plan-price">
-                    {t.price}
-                    {t.per && <span> {t.per}</span>}
-                  </p>
-                  {t.note && <p className="plan-note">{t.note}</p>}
-                  <ul>
-                    {t.items.map((i) => (
-                      <li key={i}>
-                        <Check aria-hidden />
-                        {i}
-                      </li>
-                    ))}
-                  </ul>
-                  {t.to && (
-                    <Link
-                      href={appHref(t.to)}
-                      className="descent-button glass glass-press"
-                      data-size="small"
-                    >
-                      {t.button}
-                    </Link>
-                  )}
-                </div>
-              ))}
+            <div className="descent-actions">
+              <Link href="/docs/self-hosting/install" className="descent-button glass glass-press" data-size="small">
+                Run it yourself
+              </Link>
             </div>
+            <HostingOnRequest className="hosting-note" link="" />
           </section>
         </div>
 
@@ -528,10 +437,10 @@ export default function Landing() {
                 <span>Come back up </span>
                 <span>knowing why.</span>
               </h2>
-              <p>Signing up creates your own workspace {hostingClause}.</p>
+              <p>obstack is free and open source. One command installs it on your own machine.</p>
               <div className="descent-actions">
-                <Link href={appHref("/signup")} className="descent-button glass glass-press">
-                  Create your workspace
+                <Link href="/docs/self-hosting/install" className="descent-button glass glass-press">
+                  Run it yourself
                 </Link>
                 <Link href="/app" className="descent-button glass glass-press" data-kind="quiet">
                   {appLink}

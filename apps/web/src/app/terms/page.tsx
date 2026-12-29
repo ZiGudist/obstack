@@ -15,7 +15,7 @@ import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
 import { pageMetadata } from "@/lib/site";
 
 /** Change it with every change to the words below. */
-const LAST_CHANGED = "2026-12-27";
+const LAST_CHANGED = "2026-12-29";
 
 const { free, pro, scale } = HOSTED_PLANS;
 const n = (value: number) => value.toLocaleString("en-US");
@@ -35,6 +35,10 @@ export default function TermsPage() {
   const email = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
   return (
     <LegalPage title="Terms of Service" lastChanged={LAST_CHANGED}>
+      <p>
+        <strong>The hosted version has been closed to new accounts since 29 December 2026.</strong> This page still counts
+        for every account that exists.
+      </p>
       <p>
         These terms are for the version of obstack that we host, at obstack.dev and app.obstack.dev. By creating an
         account or using it, you agree to them. If you do that for a company, you confirm that you may agree for it.

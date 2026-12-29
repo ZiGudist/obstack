@@ -18,7 +18,7 @@ export function SlosMock() {
         channels={alertChannels}
         retentionDays={usage.retentionDays}
         planName={usage.plan}
-        readOnlyAction={<DemoSignUpLink>Sign up to add objectives</DemoSignUpLink>}
+        readOnlyAction={<DemoSignUpLink>Run your own to add objectives</DemoSignUpLink>}
       />
     </div>
   );

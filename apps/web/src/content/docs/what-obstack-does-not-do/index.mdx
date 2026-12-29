@@ -173,7 +173,7 @@ only if it had sent regularly for a day, was not also quiet at this hour yesterd
 new one with a like name began to send at about that time or later. So it can miss a server
 that dies on its first day, and one that you switch off for good is named once. A rule on
 each pod can't do this, because every release changes the names. It names at most 500 at a
-time that are firing. On the hosted obstack, and with telemetry in Postgres, a rule on 30
+time that are firing. With telemetry in Postgres, a rule on 30
 minutes or an hour of a metric can miss a value that arrives 5 minutes late or more, until
 some 5 minutes after it came. A rule on log lines counts the lines that match a service, a lowest
 severity and a text, and alerts when there are more than you allow. It cannot alert on
@@ -210,16 +210,15 @@ deployment with no AI model connected.
 **[A fix from Horus](/docs/horus) is never merged or deployed by obstack.** It ends as a draft pull
 request that a person asked for twice: with a yes, and again after reading the change. It
 works with GitHub only, one repository for each request, and it does not touch the files
-that decide what your CI runs. On the hosted obstack, it prepares fixes for companies with
-[a plan of their own](/pricing#company). In other workspaces a request ends with evidence that
+that decide what your CI runs. In production, preparing fixes needs
+[a licence from us](/pricing#licence). Without it a request ends with evidence that
 you can give to your own coding agent. It is not a promise about your uptime, and we name no number for it.
 
 {/* D226/D163 */}
 
-**Exactly three plans exist, `free`, `pro` and `scale`:** there is no per-event
-overage and no seat count in the catalog. A company that needs more
-[agrees its own limits](/pricing#company) with us by email. No plan has an uptime guarantee
-or a promise about how fast we answer.
+**There is no hosted obstack to sign up for.** You run it yourself, and
+[we open no new workspaces](/docs/billing-and-plans) on our own servers at the moment. There is no
+uptime guarantee and no promise about how fast we answer.
 
 {/* D273 */}
 {/* D273 as ruled said "or polls"; the quickstart polls (POLL_MS) — manager-ratified 2026-08-30 */}
@@ -253,8 +252,7 @@ no way to rename an organization, and no role change. An owner can
 
 **[Company sign-in](/docs/single-sign-on) has no SAML and no SCIM.** It works with OpenID Connect
 only, a provider can't add or remove people by itself, and everybody comes in as a
-`member`. On the hosted obstack it is part of [the plan for companies](/pricing#company), and not
-of Free, Pro or Scale.
+`member`. In production it needs [a licence from us](/pricing#licence).
 
 {/* D153 */}
 
@@ -270,8 +268,8 @@ link cannot be used.
 ClickHouse, a delete statement cannot finish past roughly a hundred million
 past-cutoff rows in one workspace: the sweep fails it loudly, counts it, moves to
 the next workspace, and retries tomorrow — that workspace over-retains until the
-90-day table TTL takes the rows. With telemetry in Postgres, as on the hosted
-obstack, there is no such TTL: rows stay until a sweep succeeds.
+90-day table TTL takes the rows. With telemetry in Postgres there
+is no such TTL: rows stay until a sweep succeeds.
 
 {/* D292 */}
 

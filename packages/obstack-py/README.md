@@ -11,7 +11,7 @@ nothing proprietary. It works against obstack, against an OpenTelemetry
 Collector, or against any other OTLP endpoint you point it at.
 
 [Documentation](https://obstack.dev/docs/sdks/python) ·
-[Get an API key](https://app.obstack.dev/signup)
+[Install obstack and get an API key](https://obstack.dev/docs/quickstart)
 
 ## Install
 
@@ -232,7 +232,7 @@ A broken telemetry setup never breaks the application:
 - When telemetry can't be delivered, one line says why, once for each problem:
 
   ```
-  obstack: telemetry is not arriving: https://ingest.obstack.dev refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
+  obstack: telemetry is not arriving: https://obstack.example.com refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
   ```
 
   It goes through the `obstack` logger, and never contains your key.
@@ -268,8 +268,7 @@ setting.
 | `OTEL_BSP_SCHEDULE_DELAY` / `OTEL_BLRP_SCHEDULE_DELAY` | export interval, ms |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | how long an export may take, in seconds |
 
-For obstack's cloud the endpoint is `https://ingest.obstack.dev`. For one on your
-own machine:
+For an obstack on your own machine:
 
 ```bash
 export OTEL_SERVICE_NAME=my-agent

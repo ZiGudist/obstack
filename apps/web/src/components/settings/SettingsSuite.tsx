@@ -19,7 +19,7 @@ import { DrawnFor, useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { AskFirst } from "@/components/ui/AskFirst";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { SampleMark } from "@/components/ui/SampleMark";
-import { DemoSignUp, DemoSignUpLink } from "@/components/demo/DemoSignUp";
+import { DemoSignUp } from "@/components/demo/DemoSignUp";
 import { PlannedNotice } from "@/components/demo/PlannedNotice";
 import { HowToRead } from "@/components/ui/HowToRead";
 import {
@@ -36,7 +36,6 @@ import type { PlanChoice, PlanWay } from "@/app/app/settings/plan-choices";
 import type { CompanySignInState, SignInResult } from "@/lib/company-sign-in";
 import { CONTACT_URL } from "@/lib/contact-url";
 import { forgetOpener } from "@/lib/opened-by";
-import { HOSTED_PLANS, yearlyPrice } from "@/lib/plans";
 
 /**
  * One settings surface, two data sources. `live` is the signed-in session's real
@@ -1061,22 +1060,6 @@ function BillingTab() {
           <p className="mt-2 tabular-nums text-[12px] leading-relaxed text-faint">{SERIES_NOTE}</p>
         </div>
       </Section>
-      <Section title="change plan">
-        {([["Pro", HOSTED_PLANS.pro], ["Scale", HOSTED_PLANS.scale]] as const).map(([name, plan]) => (
-          <PlanRow
-            key={name}
-            name={name}
-            priceUsdMonth={plan.priceUsd}
-            priceUsdYear={yearlyPrice(plan.priceUsd)}
-            eventQuota={plan.events}
-            retentionDays={plan.retentionDays}
-            seriesLimit={plan.series}
-          >
-            <DemoSignUpLink>Sign up to upgrade</DemoSignUpLink>
-          </PlanRow>
-        ))}
-        <p className="mt-2.5 tabular-nums text-[12px] leading-relaxed text-faint">{CHECKOUT_NOTE}</p>
-      </Section>
     </>
   );
 }
@@ -1556,7 +1539,7 @@ export function SettingsSuite({ live }: { live: LiveSettings | null }) {
     <div className="mx-auto max-w-3xl px-5 py-6">
       <h1 className="font-display text-[19px] font-semibold text-ink">Settings</h1>
       {!live && (
-        <DemoSignUp className="mt-4">The demo saves nothing. Create a workspace to keep changes.</DemoSignUp>
+        <DemoSignUp className="mt-4">The demo saves nothing. An obstack of your own keeps your changes.</DemoSignUp>
       )}
       {/* One page, one `?error=`, one place it is read — so the message stays put
           whichever tab the reader lands back on after a refused action. */}

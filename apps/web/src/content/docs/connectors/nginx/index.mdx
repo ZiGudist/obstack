@@ -178,9 +178,7 @@ the format `main`. It knows no other place: **in a JSON format, or a field of yo
 address stays**. Leave it out of the format there. Neither changes the path itself, such as
 `/users/ann`.
 
-**On the hosted service every line is an event**, and the
-[free plan](/docs/billing-and-plans) has 50,000 a month. That is one request every 52 seconds,
-and a page with pictures and scripts is many requests. To send only what went wrong, drop the
+**Every request is a line**, and a page with pictures and scripts is many requests. To send only what went wrong, drop the
 good answers:
 
 ```sh

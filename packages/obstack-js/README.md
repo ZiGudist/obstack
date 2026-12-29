@@ -10,7 +10,7 @@ configured from the standard `OTEL_*` environment. It works against obstack,
 against an OpenTelemetry Collector, or against any other OTLP endpoint.
 
 [Documentation](https://obstack.dev/docs/sdks/typescript) ·
-[Get an API key](https://app.obstack.dev/signup)
+[Install obstack and get an API key](https://obstack.dev/docs/quickstart)
 
 ## Install
 
@@ -137,8 +137,7 @@ print a warning.
 ## Configuration
 
 There are no obstack environment variables. Everything is standard OpenTelemetry.
-For obstack's cloud the endpoint is `https://ingest.obstack.dev`. For one on your
-own machine:
+For an obstack on your own machine:
 
 ```bash
 export OTEL_SERVICE_NAME=my-agent
@@ -343,7 +342,7 @@ A broken telemetry setup never breaks the application:
   each problem, and never contains your key:
 
   ```
-  obstack: telemetry is not arriving: https://ingest.obstack.dev refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
+  obstack: telemetry is not arriving: https://obstack.example.com refused the API key (HTTP 401); check OTEL_EXPORTER_OTLP_HEADERS. The application is not affected.
   ```
 
 - In CommonJS, a client that was loaded before `init()` is not recorded. One line

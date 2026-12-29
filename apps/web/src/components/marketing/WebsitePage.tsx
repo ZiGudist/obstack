@@ -32,8 +32,8 @@ export function WebsitePage({ children }: { children: ReactNode }) {
                 Sign in
               </Link>
             )}
-            <Link href={appHref("/signup")} className="whitespace-nowrap px-2 text-[13px] font-medium text-mid hover:text-ink">
-              Sign up
+            <Link href="/docs/self-hosting/install" className="whitespace-nowrap px-2 text-[13px] font-medium text-mid hover:text-ink">
+              Install
             </Link>
             <Link
               href="/app"

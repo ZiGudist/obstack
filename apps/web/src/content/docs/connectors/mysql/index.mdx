@@ -123,7 +123,7 @@ numbers: eight every 30 seconds.
 **For each table**, set `MYSQL_PER_TABLE=true` and pass it to the container with `-e`. Then
 `mysql.table.io.wait.count` and `mysql.table.io.wait.time` say how often each table is read
 and written, and the time that takes. That is eight more series for every table in use, so
-200 tables are 1,600. The [free plan](/docs/billing-and-plans) has room for 3,000 in all. On
+200 tables are 1,600. A workspace has room for 25,000 in all. On
 MariaDB these need `performance_schema=ON`, which is off by default.
 
 ## An alert before connections run out

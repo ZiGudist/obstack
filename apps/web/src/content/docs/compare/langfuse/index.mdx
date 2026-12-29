@@ -29,21 +29,16 @@ both can be self-hosted for free, and both accept OpenTelemetry.
 | Evaluations and datasets | [yes](https://langfuse.com/docs/evaluation/overview) | no |
 | Prompt management | [yes](https://langfuse.com/docs/prompt-management/overview) | no |
 | MCP server | [reads and writes](https://langfuse.com/docs/api-and-data-platform/features/mcp-server) | [reads only](/docs/mcp), except for creating an ingest key |
-| Hosted, free | [50,000 units a month, 30 days, 2 users](https://langfuse.com/pricing) | [50,000 events a month, 7 days](/docs/billing-and-plans) |
-| Hosted, first paid plan | [$29 a month: 100,000 units, 90 days](https://langfuse.com/pricing) | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans) |
-
-The two hosted plans count different things. A Langfuse unit is
-[a trace, an observation, a score or a facet result](https://langfuse.com/docs/administration/billable-units).
-An obstack event is a span or a log line. Count what one request of yours sends before you
-compare the prices.
+| Hosted, free | [50,000 units a month, 30 days, 2 users](https://langfuse.com/pricing) | [no, you run it yourself](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$29 a month: 100,000 units, 90 days](https://langfuse.com/pricing) | none |
 
 ## Choose Langfuse when
 
 - you want to score answers, build datasets from production and run experiments;
 - people who do not write code
   [change the prompts](https://langfuse.com/docs/prompt-management/overview);
-- you need its [100+ integrations](https://langfuse.com/integrations), or a longer history
-  on a free hosted plan;
+- you need its [100+ integrations](https://langfuse.com/integrations), or a
+  hosted plan;
 - you need audit logs, which Langfuse sells and obstack does not have.
 
 It is also the more established project. obstack became public in December 2026.

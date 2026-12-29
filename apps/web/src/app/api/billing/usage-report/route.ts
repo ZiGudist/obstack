@@ -5,7 +5,7 @@ import { queryRows } from "@/server/postgres";
 /**
  * The usage report as a request (D170), for Vercel, where an idle instance is
  * frozen and `startUsageReporter`'s interval cannot be relied on. Vercel Cron
- * calls it every five minutes (`apps/web/vercel.json`) with
+ * calls it every five minutes (`deploy/vercel/web.vercel.json`) with
  * `Authorization: Bearer $CRON_SECRET`. A missed or doubled call is harmless
  * for the reason a missed or doubled tick is: each run re-sends 24 hours and
  * Polar deduplicates.
@@ -15,9 +15,8 @@ import { queryRows } from "@/server/postgres";
  * clock and nothing else: neither is skipped because the other failed.
  *
  * "Nothing to report" is answered BEFORE the secret is asked for. The marketing
- * project builds from this directory with the same `vercel.json`, so its cron
- * fires too, and it has no billing and needs no secret; a no-op protects
- * nothing.
+ * project builds from this directory too. Where it gets the same schedule, it has
+ * no billing and needs no secret; a no-op protects nothing.
  */
 export async function GET(request: Request): Promise<Response> {
   if (!metersUsage()) {

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { LlmCostCalculator } from "@/components/marketing/LlmCostCalculator";
 import { LlmPriceTable } from "@/components/marketing/LlmPriceTable";
 import { WebsitePage } from "@/components/marketing/WebsitePage";
-import { appHref } from "@/lib/app-href";
 import { cachedTokens, costOfCall, DAYS_A_MONTH, EXAMPLES, fmtCosts, fmtRate } from "@/lib/llm-cost";
 import { FIRST_MODELS, PRICED_MODELS, PRICES_AS_OF } from "@/lib/llm-prices";
 import { pageMetadata } from "@/lib/site";
@@ -206,11 +205,11 @@ export default function LlmCostCalculatorPage() {
             .
           </p>
           <Link
-            href={appHref("/signup")}
+            href="/docs/self-hosting/install"
             className="mt-4 inline-block rounded-md border border-transparent px-4 py-2 text-[14px] font-medium text-bg"
             style={{ background: "var(--color-ink)" }}
           >
-            Create your workspace
+            Run it yourself
           </Link>
         </aside>
       </main>

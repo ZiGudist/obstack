@@ -73,6 +73,6 @@ test("the documentation, the changelog entry and the files of an install have th
 test("the settings and the addresses that machines call keep their names", () => {
   const compose = readFileSync(join(ROOT, "deploy/self-host/docker-compose.yml"), "utf8");
   for (const setting of ["OBSTACK_FIXES", "OBSTACK_FIX_API_KEY", "OBSTACK_FIX_AGENT_ID", "OBSTACK_FIX_ENVIRONMENT_ID"]) assert.ok(compose.includes(`${setting}: `), setting);
-  assert.match(readFileSync(join(ROOT, "apps/web/vercel.json"), "utf8"), /"\/api\/fixes\/tick"/);
+  assert.match(readFileSync(join(ROOT, "deploy/vercel/web.vercel.json"), "utf8"), /"\/api\/fixes\/tick"/);
   assert.ok(code.some((path) => path.endsWith("/app/api/fixes/connected/route.ts")), "GitHub sends people back to this address");
 });

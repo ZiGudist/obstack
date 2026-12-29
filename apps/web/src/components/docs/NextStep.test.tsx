@@ -20,22 +20,24 @@ const look = (section: string) => {
   };
 };
 
-const before = process.env.OBSTACK_APP_ORIGIN;
-afterEach(() => {
-  if (before === undefined) delete process.env.OBSTACK_APP_ORIGIN;
-  else process.env.OBSTACK_APP_ORIGIN = before;
-});
+const before = { OBSTACK_DATA_MODE: process.env.OBSTACK_DATA_MODE, OBSTACK_SITE_ORIGIN: process.env.OBSTACK_SITE_ORIGIN };
+const given = (env: Record<string, string | undefined>) => {
+  for (const [name, value] of Object.entries(env)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+};
+afterEach(() => given(before));
 
-test("a public guide ends with a way to start on the running app and a way to the demo", () => {
-  process.env.OBSTACK_APP_ORIGIN = "https://app.example.com";
+test("a guide on the website ends with the way to an install and the way to the demo", () => {
+  given({ OBSTACK_DATA_MODE: "mock", OBSTACK_SITE_ORIGIN: "https://example.com" });
   const guide = look("AI gateways");
-  assert.deepEqual(guide.links, ["https://app.example.com/signup", "/app"]);
-  assert.match(guide.words, /^Try it with your own data ?A workspace is free and needs no card\. It takes 50,000 events a month, keeps them for 7 days,/);
-  assert.match(look("Self-hosting").words, /^Rather not run it yourself\? ?We host obstack too\. A workspace is free/);
+  assert.deepEqual(guide.links, ["/docs/self-hosting/install", "/app"]);
+  assert.match(guide.words, /^Try it with your own data ?obstack is free and open source\. One command installs it on your own machine,/);
+  assert.equal(NextStep({ section: "Self-hosting" }), null, "the pages about installing are the next step themselves");
 });
 
-test("a copy of obstack that we do not host offers no workspace of ours", () => {
-  delete process.env.OBSTACK_APP_ORIGIN;
+test("a copy of obstack does not tell its reader to install one", () => {
+  given({ OBSTACK_DATA_MODE: "live", OBSTACK_SITE_ORIGIN: "https://example.com" });
+  assert.equal(NextStep({ section: "Guides" }), null);
+  given({ OBSTACK_DATA_MODE: "mock", OBSTACK_SITE_ORIGIN: undefined });
   assert.equal(NextStep({ section: "Guides" }), null);
 });
 

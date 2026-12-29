@@ -14,7 +14,7 @@ Everywhere else both variables are unset and nothing changes. To run ClickHouse
 and ingest on a server instead, use `deploy/server`; do not run both against the
 same databases.
 
-obstack.dev has run this way since 23 December 2026. Before that it was rehearsed
+Ours ran this way from 23 to 29 December 2026. Before that it was rehearsed
 on one machine, with the real ingest program and Postgres 17 behind PgBouncer.
 
 Postgres is the choice for a start: it is measured to a million spans, and its
@@ -24,7 +24,7 @@ data, use [ClickHouse Cloud](#optional-clickhouse-cloud).
 ## What you need
 
 - Vercel **Pro**. Hobby allows a scheduled job once a day at most and refuses to
-  deploy this project.
+  deploy the app and the ingest. The website alone needs no jobs and deploys on Hobby.
 - A Neon project with Postgres 17 in **AWS Frankfurt (eu-central-1)**, next to
   Vercel's `fra1`, and its **two** connection strings for the same database: the
   direct one for migrations, and the pooled one (its host contains `-pooler`) for
@@ -117,7 +117,9 @@ retention job and the one that fills the metrics' history may use 270.
 Ingest makes a table for each day of metrics and drops it when it is over. So the user
 in its string must own the tables: take the one that ran the migrations.
 
-**5. The web app project.** Set, next to what it already has:
+**5. The web app project.** Copy [`web.vercel.json`](web.vercel.json) to
+`apps/web/vercel.json` in the code that you deploy: it holds the app's two scheduled jobs. The
+website is built from the same folder and has none. Then set, next to what is already there:
 
 | name | value |
 |---|---|
@@ -136,7 +138,7 @@ in its string must own the tables: take the one that ran the migrations.
 
 Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
-`OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
+`OBSTACK_DATA_MODE=mock`, and `OBSTACK_APP_ORIGIN` where people can sign in to an app of yours. Redeploy after any change.
 
 **The AI model.** Everything it is asked goes to its provider: prompts, answers, steps and
 log lines. So say first whose, and only then add the key:

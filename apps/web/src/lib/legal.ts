@@ -1,5 +1,6 @@
 import "server-only";
 import { CONTACT_EMAIL } from "./community";
+import { siteOrigin } from "./site";
 
 /**
  * The host of the app that we run. It is written here and is not a setting: `/terms` is
@@ -7,13 +8,15 @@ import { CONTACT_EMAIL } from "./community";
  * `server/ingest-endpoint.ts` knows our own demo by it too.
  */
 export const OUR_APP = "app.obstack.dev";
+/** The website, which keeps both pages while nothing leads from it to an app. */
+const OUR_SITE = "obstack.dev";
 
 /**
  * Whether this build shows `/terms` and `/privacy`, and links to them. Two things decide:
  *
  *   - `CONTACT_EMAIL` holds an address, because both pages tell people to write there;
- *   - this is our own website or our own hosted app. The website knows the app by
- *     `OBSTACK_APP_ORIGIN` (`app-href.ts`), and the app knows itself by `BETTER_AUTH_URL`.
+ *   - this is our own website or our own hosted app. The website knows itself by its
+ *     address (`site.ts`), and the app by `BETTER_AUTH_URL`.
  *
  * Without either, both pages answer 404 and nothing names them.
  *
@@ -25,6 +28,10 @@ export function legalPagesLive(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   if (email === "" || env.OBSTACK_APP_ONLY === "1") return false;
-  const app = (env.OBSTACK_DATA_MODE === "live" ? env.BETTER_AUTH_URL : env.OBSTACK_APP_ORIGIN)?.trim() ?? "";
+  if (env.OBSTACK_DATA_MODE !== "live") {
+    const site = siteOrigin(env);
+    return site !== null && new URL(site).host === OUR_SITE;
+  }
+  const app = env.BETTER_AUTH_URL?.trim() ?? "";
   return URL.canParse(app) && new URL(app).host === OUR_APP;
 }

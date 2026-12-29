@@ -444,6 +444,25 @@ Change nothing yet. Tell the user to ask whoever runs this obstack to set
 }
 
 /** The demo: it has no accounts, no keys and nothing that receives telemetry. */
+/**
+ * What the public website answers: the guide for an obstack on the reader's own
+ * computer, at the addresses its installer prints. The website receives no telemetry.
+ */
+export function websiteGuide(addresses: GuideAddresses, site: string): string {
+  return integrateGuide(addresses).replace(
+    "\n## Rules\n",
+    `
+Both are the addresses of an obstack on the user's own computer, as its installer sets
+it up. Before you plan, ask the user whether theirs runs there. If it runs somewhere else,
+stop and ask for the prompt from its Quickstart page, which names the right addresses. If
+they have none yet, send them to ${site}/docs/self-hosting/install first. Don't install it
+for them unless they ask.
+
+## Rules
+`,
+  );
+}
+
 export function demoGuide(): string {
   return `# Add obstack to a project
 

@@ -28,23 +28,17 @@ own services, logs and pods in the same trace as the agent.
 | Prompt management | [yes](https://www.langchain.com/pricing) | no |
 | Runs your agent | [yes](https://docs.langchain.com/langsmith/control-plane) | no |
 | MCP server | [hosted, covering runs, prompts, datasets and experiments](https://docs.langchain.com/langsmith/langsmith-remote-mcp) | [reads only](/docs/mcp), except for creating an ingest key |
-| Hosted, free | [5,000 traces a month, one seat](https://www.langchain.com/pricing), then you pay per trace | [50,000 events a month, 7 days](/docs/billing-and-plans) |
-| Hosted, first paid plan | [$39 a seat each month, with 10,000 traces](https://www.langchain.com/pricing), then you pay per trace | [$49 a month: 1,000,000 events, 30 days](/docs/billing-and-plans). No charge per seat |
-
-The two hosted plans count different things. LangSmith counts
-[a trace, one run of your application](https://www.langchain.com/pricing), however many
-steps it has, and keeps base traces for 14 days. obstack counts every span and every log
-line, so an agent with many steps uses more of the plan.
+| Hosted, free | [5,000 traces a month, one seat](https://www.langchain.com/pricing), then you pay per trace | [no, you run it yourself](/docs/billing-and-plans) |
+| Hosted, first paid plan | [$39 a seat each month, with 10,000 traces](https://www.langchain.com/pricing), then you pay per trace | none |
 
 ## Choose LangSmith when
 
 - you want to test and score agents before and after a release;
 - you want the same vendor to run the agent and trace it;
 - people need to review and label answers in a queue;
-- your runs have many steps, and paying for each trace suits you better;
-- you need an enterprise contract with guarantees. obstack agrees
-  [a plan with companies](/pricing#company) by email, but without an uptime guarantee or
-  fixed support times, and it has no audit log.
+- you don't want to run anything yourself;
+- you need an enterprise contract with guarantees. obstack has
+  no uptime guarantee, no fixed support times and no audit log.
 
 LangSmith [works with any framework](https://docs.langchain.com/langsmith/faq), not only
 with LangChain. It is also the more established product. obstack became public in December

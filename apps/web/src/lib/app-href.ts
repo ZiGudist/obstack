@@ -5,11 +5,9 @@ import "server-only";
  *
  * D262 makes the marketing site and the application two deployments of one
  * image: the public host runs `OBSTACK_DATA_MODE=mock` and has no accounts, no
- * Postgres and nothing to sign into. Its "Create your workspace" button
- * therefore pointed at its own `/signup`, which renders an honest page saying
- * there is no workspace to create here — a stranger's first click landing on a
- * dead end that is not even a bug on that host. The live app is a different
- * origin, and only S5 knows which.
+ * Postgres and nothing to sign into. A link there to its own `/login` renders an
+ * honest page saying that there is nothing to sign in to here. The live app, where
+ * there is one, is a different origin, and only the build knows which.
  *
  * So the origin is one build-time input with an honest name. `/` is prerendered
  * (`○ Static`), which means every call below runs while `next build` renders the
@@ -23,21 +21,15 @@ import "server-only";
  * Unset — the default, and every deployment before S5 — yields the path
  * unchanged, so a single-host obstack links to itself exactly as it always did.
  *
- * Scope is the four "Create your workspace" buttons, deliberately (D329) —
- * the nav's, the hero's, the free plan's and the closing CTA's — and Pro's
- * beside the free plan's; `app-href.test.ts` counts them
- * against the page so this sentence cannot drift again (it said "two" for a
- * sprint after the hero grew its own). Five other callers: `/pricing`, for its sign-up
- * and sign-in links, "Sign up" in the top bar of the other public pages, "Sign in" on
- * every public page, the next step below a public docs page (`NextStep.tsx`), and the prompt for coding agents (`agent-prompt.ts`), whose guide
- * only the running app can serve. "Sign in" is not shown where it would lead to a
- * deployment without accounts. `/` knows its mode and asks for that. The other pages are
- * the same in both images, so they show it when there is a host to sign in on; without
- * one, "Open the app" beside it asks for the sign-in wherever there are accounts. The auth pages' own LINKS stay same-host
- * because their prose is about THIS deployment ("there is nothing here to sign
- * in to"). The half of that prose which turned false the day obstack got a
- * hosted home — the S5-GATE item this docblock used to defer — is now taken,
- * by `appHost()` below rather than by this function (D340).
+ * Scope: "Sign in", on every public page, and the prompt for coding agents
+ * (`agent-prompt.ts`), whose guide the running app serves with its own addresses.
+ * The buttons that start something lead to the install page, on this host. "Sign in" is
+ * not shown where it would lead to a deployment without accounts. `/` knows its mode and
+ * asks for that. The other pages are the same in both images, so they show it when there
+ * is a host to sign in on; without one, "Open the app" beside it asks for the sign-in
+ * wherever there are accounts. The auth pages' own LINKS stay same-host because their
+ * prose is about THIS deployment ("there is nothing here to sign in to"), and
+ * `appHost()` below names the host in it (D340).
  *
  * WHY THE VALUE IS VALIDATED HERE AND NOWHERE ELSE. Because `/` is prerendered,
  * a wrong value is not a runtime error a request could surface — it is baked
@@ -47,7 +39,7 @@ import "server-only";
  * that some proxies rewrite and every reader mistrusts), and a scheme-less
  * `app.obstack.dev` yields `app.obstack.dev/signup` — a RELATIVE href, so the
  * buttons below would resolve against the marketing host and land back on
- * the dead-end `/signup` this helper exists to route around. Neither is visible
+ * the dead-end page this helper exists to route around. Neither is visible
  * in a diff or in a rendered smoke check; both are trivially visible to
  * `new URL()`. So the build refuses: a malformed origin throws while the page
  * renders, `next build` fails naming the variable, and no deployment can ship

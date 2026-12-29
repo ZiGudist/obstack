@@ -228,7 +228,7 @@ export function TopBar({ live, account, tour, entries }: { live: boolean; accoun
       <div className="relative ml-auto flex items-center gap-2 *:pointer-events-auto">
         {!live && (
           <DemoSignUpLink className="glass-press h-8 rounded-full bg-ink px-3.5 text-[14px] font-semibold text-bg max-sm:px-3 max-sm:[&>svg]:hidden">
-            Sign up
+            Install
           </DemoSignUpLink>
         )}
         <button

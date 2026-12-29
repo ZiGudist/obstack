@@ -132,8 +132,7 @@ hold personal data.
 ## Keep a container out
 
 Start it with `--log-driver local`. `docker logs` still works, and the collector does
-not see it. On the hosted service every log line is an event, and the
-[free plan](/docs/billing-and-plans) has 50,000 a month, so a noisy container is worth
+not see it. A noisy container takes room on your disk, so it is worth
 leaving out.
 
 ## Before you do this in production

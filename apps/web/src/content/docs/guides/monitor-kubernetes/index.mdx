@@ -19,7 +19,7 @@ AKS yet.
 
 | You have | Use |
 |---|---|
-| a cluster, and an obstack somewhere else, hosted or your own | this page |
+| a cluster, and an obstack somewhere else | this page |
 | a cluster, and you want all of obstack inside it | [the Helm chart](/docs/self-hosting/helm-chart). It brings this collector with it |
 
 Do not send both to one workspace, or every number and every line arrives twice.
@@ -55,9 +55,7 @@ You should see one `obstack-node` pod for each node, and one `obstack-cluster` p
 
 **Choose whose logs to send.** The file sends the logs of every namespace. Clusters
 write a lot: our test cluster, with ten small pods, wrote about 12,000 lines an hour.
-On the hosted service every log line is an event, and the
-[free plan](/docs/billing-and-plans) has 50,000 a month. Metrics are not counted. To
-send the logs of two namespaces only:
+To send the logs of two namespaces only:
 
 ```sh
 kubectl set env daemonset/obstack-node --namespace obstack-monitor \
@@ -97,12 +95,10 @@ daemonset/obstack-node deployment/obstack-cluster --namespace obstack-monitor`.
 | Why was it stopped? | **Logs**, service `kubernetes-events`: image pulls, failed probes, back-offs, and containers killed for their memory |
 | How did it change over time? | **Explore**: 18 metrics, by node, namespace, pod or container |
 
-**What it uses of your plan.** Metrics are not events, but their series have a limit. A pod
-with one container makes up to 11, and a node 7. The hosted [free plan](/docs/billing-and-plans)
-takes 3,000 active series, which is about 265 pods on 10 nodes. Pro and your own install
-take 25,000. Every new pod has series of its own, which count until the end of the day in
-UTC. So a job that runs every 5 minutes adds up to 3,168 a day, more than the free plan
-takes.
+**How many series it makes.** A workspace has a limit of 25,000 active ones. A pod
+with one container makes up to 11, and a node 7. That is about
+2,200 pods on 100 nodes. Every new pod has series of its own, which count until the end of the day in
+UTC. So a job that runs every 5 minutes adds up to 3,168 a day.
 
 Log lines carry their pod, namespace, node and service. The level is read from the
 line where the line states one, such as `level=error` or `ERROR`. All others are kept

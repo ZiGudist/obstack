@@ -79,8 +79,8 @@ export default async function LoginPage({
             <Link href="/app" className={POINTER}>
               Open the demo
             </Link>
-            <Link href="/docs/quickstart" className={POINTER}>
-              Read the quickstart
+            <Link href="/docs/self-hosting/install" className={POINTER}>
+              Run it yourself
             </Link>
           </div>
         </div>

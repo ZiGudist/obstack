@@ -24,9 +24,8 @@ tried on a managed cluster such as EKS, GKE or AKS yet.
 - **Grafana can't use obstack as a Prometheus data source.** There is no such address.
 - **There are no recording rules, and Alertmanager files are not read.** You make the
   alert rules in obstack.
-- **It keeps one value a minute**, on the hosted version for 7 days. After that it keeps
-  one for every 15 minutes, for as long as [your plan](/docs/billing-and-plans) says.
-  [Retention](/docs/retention) says how it is on your own install.
+- **It keeps one value a minute for 7 days**, and after that one for every 15 minutes. With
+  telemetry in ClickHouse every minute stays. [Retention](/docs/retention) has the details.
 
 If you live in PromQL, keep Prometheus for that. obstack is for having the numbers
 beside the traces and logs of the same service.
@@ -106,7 +105,7 @@ the name of the pod. Namespace, pod and node are attributes that you can group b
 ## From a Prometheus that you already run
 
 If you [run obstack yourself](/docs/self-hosting/install), your Prometheus can send what
-it scrapes, and you need no collector. The hosted version does not take remote write:
+it scrapes, and you need no collector. A workspace that we host does not take remote write:
 use the collector there.
 
 ```yaml
@@ -194,16 +193,12 @@ serves only native ones gives you `avg` and no percentiles. With it you get
   v0.1.0 from the Helm chart, which counted such totals twice, or something in your
   collector gives counters a start time that is later than their real one.
 
-## What it uses of your plan
+## How many series it makes
 
-**No events.** Only spans and log lines count towards the 50,000 a month of the free
-plan. A node_exporter uses none of them.
-
-What metrics do use is **active series: 3,000 on the hosted free plan, 25,000 on Pro**
-and on your own install. A series is one metric with one combination of attributes. A normal
-node_exporter 1.10 served 1,085 on our test machine with 15 processors. About 23 of those
-were for each processor, so a server with 4 has about 830. Three such servers fit in the
-hosted free plan, and about 30 in Pro. Many disks, mounts and network cards make it more. If you
+Metrics use **active series**, and a workspace takes 25,000. A series is one metric with one
+combination of attributes. A normal node_exporter 1.10 served 1,085 on our test machine with 15
+processors. About 23 of those were for each processor, so a server with 4 has about 830. About
+30 such servers fit in one workspace. Many disks, mounts and network cards make it more. If you
 have no node_exporter yet, [the Linux server guide](/docs/guides/linux-server) answers the
 usual questions with about 70 to 120.
 

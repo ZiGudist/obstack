@@ -169,14 +169,14 @@ RFC 5424 has a full time, and so do ESXi and rsyslog's newer formats. That time 
 unless it is more than 5 minutes ahead or 30 days old. Then the clock of the device is
 wrong, and the time of arrival stands for it here too.
 
-## Keep a loud device from using up your plan
+## Keep a loud device from filling your disk
 
-**Look at this before you connect a firewall.** On the hosted service every line is an
-event, and a firewall can write one for every connection:
+**Look at this before you connect a firewall.** A firewall can
+write a line for every connection:
 
 | One device writes | In a month |
 |---|---|
-| a line every 52 seconds | 50,000, the [free plan](/docs/billing-and-plans) |
+| a line every 52 seconds | 50,000 |
 | a line every 10 seconds | 259,000 |
 | a line every second | 2.6 million |
 | 10 lines a second, as when a busy office logs each connection | 26 million |

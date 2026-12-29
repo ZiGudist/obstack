@@ -22,11 +22,14 @@ _OPENS_SOMETHING = frozenset(
     """.split()
 )
 # And every name that ends so: `reset_password_token`, `client_secret`, `X-Amz-Signature`, `X-Api-Key`.
-_ENDS_SO = (
-    *("token", "secret", "password", "passwd", "signature", "apikey", "accesskey", "accesskeyid"),
-    *("secretkey", "privatekey", "authkey", "licensekey", "subscriptionkey"),
+_ENDS_SO = tuple(
+    """
+    token secret password passwd signature
+    apikey accesskey accesskeyid secretkey privatekey authkey licensekey subscriptionkey
+    """.split()
 )
-_IN_WORDS = re.compile(r"""([?&#])([^\s?&#="'<>]{1,200})=[^\s?&#"'<>]+""")
+_LOGIN = re.compile(r"""://[^\s/?#"'<>]+@""")
+_IN_WORDS = re.compile(r"""(&amp;|\\u0026|[?&#])([^\s?&#="'<>\\]{1,200})=[^\s?&#"'<>\\]+""")
 
 
 def _plain(name: str) -> str:
@@ -38,8 +41,13 @@ def _opens_something(name: str) -> bool:
     return _plain(name) in _OPENS_SOMETHING or _plain(name).endswith(_ENDS_SO)
 
 
-def clean_error(text: str) -> str:
-    """The same in an error, which often says for which address it is, or for which path."""
+def clean_text(text: str) -> str:
+    """The same in an error or a log line, which often says for which address it is.
+
+    There an address can hold a login as well, `postgres://name:password@host`, and
+    its `&` can be written for a page or as JSON.
+    """
+    text = _LOGIN.sub("://REDACTED@", text)
     return _IN_WORDS.sub(lambda m: f"{m[1]}{m[2]}=REDACTED" if _opens_something(m[2]) else m[0], text)
 
 

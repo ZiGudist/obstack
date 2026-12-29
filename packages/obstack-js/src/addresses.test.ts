@@ -32,7 +32,9 @@ test("an error that says for which address it is has no key in it", () => {
   for (const [said, left] of [
     ["request to https://maps.example.com/v1?q=hello&key=made-up failed, reason: no route", "request to https://maps.example.com/v1?q=hello&key=REDACTED failed, reason: no route"],
     ["401 for url '/v1?access_token=made-up#x'", "401 for url '/v1?access_token=REDACTED#x'"],
-    ["is a=b & token = c? key=5", "is a=b & token = c? key=5"],
+    ["no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"],
+    ["GET /v1?q=1&amp;key=made-up, GET /v1?q=1\\u0026key=made-up\\u0026page=2", "GET /v1?q=1&amp;key=REDACTED GET /v1?q=1\\u0026key=REDACTED\\u0026page=2"],
+    ["is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", "is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example"],
   ]) {
     const span = sent({ events: [{ name: "exception", attributes: { "exception.message": said, "exception.stacktrace": `Error: ${said}\n    at send (app.js:1:1)` } }], status: { code: 2, message: said } });
     assert.deepEqual(span.status, { code: 2, message: left });
@@ -52,7 +54,7 @@ test("a header that was refused is on no span, whoever recorded it", () => {
 
 test("a long text takes no time", () => {
   const start = performance.now();
-  for (const piece of ['"', '"a": ', "?", "a=", "&token", "#", "?token=a", "&a=", "x"]) {
+  for (const piece of ['"', '"a": ', "?", "a=", "&token", "#", "?token=a", "&a=", "x", "://", "://a@", "&amp;", "\\u0026"]) {
     const text = piece.repeat(100_000);
     sent({ name: text, attributes: { "url.query": text }, events: [{ name: "exception", attributes: { "exception.message": `${text} is an invalid header value` } }] });
     recordFailure({ recordException() {}, setStatus() {} } as unknown as Span, new Error(text));

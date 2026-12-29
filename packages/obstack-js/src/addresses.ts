@@ -40,9 +40,14 @@ function cleanAddress(text: string): string {
   return query < 0 ? text : text.slice(0, query) + withoutSecrets(text.slice(query));
 }
 
-/** The same in an error, which often says for which address it is, or for which path: `request to https://… failed`. */
+/**
+ * The same in an error, which often says for which address it is, or for which path: `request to https://… failed`.
+ * There an address can hold a login as well, `postgres://name:password@host`, and its `&` can be written for a page or as JSON.
+ */
 const inWords = (text: string): string =>
-  text.replace(/([?&#])([^\s?&#="'<>]{1,200})=[^\s?&#"'<>]+/g, (whole, mark: string, name: string) => (opensSomething(name) ? `${mark}${name}=REDACTED` : whole));
+  text
+    .replace(/:\/\/[^\s/?#"'<>]+@/g, "://REDACTED@")
+    .replace(/(&amp;|\\u0026|[?&#])([^\s?&#="'<>\\]{1,200})=[^\s?&#"'<>\\]+/g, (whole, mark: string, name: string) => (opensSomething(name) ? `${mark}${name}=REDACTED` : whole));
 
 const cleanError = (text: string): string => inWords(withoutHeader(text));
 

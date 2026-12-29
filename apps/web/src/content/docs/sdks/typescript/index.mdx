@@ -312,8 +312,9 @@ The address of each HTTP request your app gets or makes is sent, with what follo
 and for a request it gets also the visitor's IP address and the name of their browser. A
 value that opens something is replaced with `REDACTED`: the one of a parameter such as
 `token`, `code`, `key`, `password`, `session` or `signature`, however the name is written.
-The same goes for an address in the text of an error. Everything else stays, so a search for
-a person's name is sent, and so is a secret in the path of an address.
+The same goes for an address in the text of an error. A login in such an address goes too,
+as in `postgres://name:password@host`. Everything else stays, so a search for a person's name
+is sent, and so is a secret in the path of an address.
 
 ## Next.js
 

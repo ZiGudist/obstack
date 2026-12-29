@@ -12,6 +12,7 @@ import sys
 
 import fake_provider
 import pytest
+from obstack._addresses import clean_text
 from otlp_receiver import Received, receiver
 
 APP = """
@@ -93,12 +94,25 @@ handle.shutdown()
     assert "(hidden by obstack)" in received.raw
 
 
+@pytest.mark.parametrize(
+    ("said", "sent"),
+    [
+        ("no route to postgres://app:made-up@db:5432/shop and redis://:made@up@cache", "no route to postgres://REDACTED@db:5432/shop and redis://REDACTED@cache"),
+        (r"/v1?q=1&amp;key=made-up /v1?q=1\u0026key=made-up\u0026page=2", r"/v1?q=1&amp;key=REDACTED /v1?q=1\u0026key=REDACTED\u0026page=2"),
+        ("is a=b & token = c? key=5, see https://x.example/@me?to=me@x.example", None),
+    ],
+)  # fmt: skip
+def test_an_address_in_a_text(said: str, sent: str | None) -> None:
+    assert clean_text(said) == (sent or said)
+
+
 def test_an_error_that_says_for_which_address_it_is_has_no_key_in_it() -> None:
     with receiver() as listening:
         received = _run(
             APP
             + """
 import httpx
+logging.getLogger("httpx").setLevel(logging.INFO)
 KEY = "-".join(["made", "up"])
 @obstack.trace_tool("look_up")
 def look_up():
@@ -108,14 +122,15 @@ def answer():
     try:
         look_up()
     except Exception:
-        logging.getLogger("shop").exception("the call failed")
+        logging.getLogger("shop").exception("the call failed for /nothing?key=%s", KEY, extra={"address": "/nothing?key=" + KEY})
         raise
 TestClient(app, raise_server_exceptions=False).get("/")
 handle.shutdown()
 """,
             listening.url,
         )
-    assert "the call failed" in received.logs
+    assert "the call failed for /nothing?key=REDACTED" in received.logs
+    assert any(line.startswith("HTTP Request: GET ") for line in received.logs), "httpx logged nothing"
     assert "made-up" not in received.raw
     assert "/nothing?q=hello&key=REDACTED" in received.raw
 

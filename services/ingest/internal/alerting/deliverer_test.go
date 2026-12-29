@@ -183,3 +183,65 @@ func TestAMessageThatWasNotReachedKeepsItsAttempts(t *testing.T) {
 		}
 	}
 }
+
+// A message that has to be sent again keeps the later ones about the same alert back, and no
+// other. A scheduled tick goes on with what one batch had no room for, and does not overtake
+// there either. Behind a channel that is gone, no message waits for long.
+func TestResolvedWaitsForWhatItResolves(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for name, tick := range map[string]func(d *Deliverer) error{
+		"the loop":  func(d *Deliverer) error { return d.DeliverPending(ctx) },
+		"scheduled": func(d *Deliverer) error { return d.Drain(ctx) },
+	} {
+		for _, down := range []int{2, 9} { // for so many ticks
+			f := newFixture(ctx, t)
+			alert := f.seedRule(ctx, t, "alert", traceP95Condition, "warning", f.channelID)
+			other := f.seedRule(ctx, t, "other", traceP95Condition, "warning", f.channelID)
+			f.seedEvent(ctx, t, &alert, &f.channelID, "firing")
+			f.seedEvent(ctx, t, &alert, &f.channelID, "resolved")
+			f.seedEvent(ctx, t, &other, &f.channelID, "other")
+			if name == "scheduled" {
+				for i := range deliverBatch {
+					channel := f.seedChannel(ctx, t, fmt.Sprint("channel ", i), notify.KindWebhook, "https://hooks.example.test/services/efgh", true)
+					f.seedEvent(ctx, t, nil, &channel, "of another channel")
+				}
+			}
+
+			var mu sync.Mutex
+			var sent []string
+			ticks := 0
+			d := NewDeliverer(f.pool, notifierFunc(func(_ context.Context, d notify.Delivery) error {
+				title := d.Payload.Event.Title
+				if title == "of another channel" {
+					return nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				sent = append(sent, title)
+				if ticks <= down {
+					return errors.New("endpoint is down")
+				}
+				return nil
+			}), "")
+			for ticks = 1; ticks <= 4; ticks++ {
+				sent = nil
+				if err := tick(d); err != nil {
+					t.Fatal(err)
+				}
+				want := []string{"firing", "other"}
+				if ticks == 3 {
+					want = []string{"firing", "resolved", "other"} // the first one is sent or given up
+				}
+				if ticks < 4 && !slices.Equal(sent, want) {
+					t.Errorf("%s, down for %d ticks: tick %d sent %q, want %q", name, down, ticks, sent, want)
+				}
+			}
+			for _, e := range f.events(ctx, t) {
+				if want := down == 2; e.delivery == "pending" || (e.delivery == "delivered") != (want || e.title == "of another channel") {
+					t.Errorf("%s, down for %d ticks: %q is %s after %d attempts", name, down, e.title, e.delivery, e.attempts)
+				}
+			}
+		}
+	}
+}

@@ -143,7 +143,8 @@ func (d *Deliverer) Run(ctx context.Context) {
 // a webhook's response time for no gain.
 //
 // $3 is the events a draining tick has already attempted (tick.go), so that one
-// tick never makes two attempts at the same event. The loop passes none.
+// tick never makes two attempts at the same event. One that is still pending keeps
+// the later ones about the same alert back as well (attempt). The loop passes none.
 //
 // turn is an event's place in its own workspace's queue, where the channels take
 // turns too. The batch takes every first place, then every second one, so a
@@ -163,9 +164,11 @@ const claimPendingSQL = `
 	       e.slo_id, s.name, s.indicator, s.target::float8, s.eval_window, s.status
 	  FROM (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY place, created_at, id) AS turn
 	          FROM (SELECT id, workspace_id, created_at,
-	                       row_number() OVER (PARTITION BY workspace_id, channel_id ORDER BY created_at, id) AS place
+	                       row_number() OVER (PARTITION BY workspace_id, channel_id ORDER BY created_at, id) AS place,
+	                       bool_or(id = ANY($3::text[])) OVER (PARTITION BY workspace_id, channel_id, coalesce(rule_id, slo_id, id) ORDER BY created_at, id) AS attempted
 	                  FROM alert_events
-	                 WHERE delivery = 'pending' AND attempts < $1 AND NOT (id = ANY($3::text[]))) by_channel) queue
+	                 WHERE delivery = 'pending' AND attempts < $1) by_channel
+	         WHERE NOT attempted) queue
 	  JOIN alert_events e ON e.id = queue.id
 	  LEFT JOIN notification_channels c ON c.id = e.channel_id AND c.workspace_id = e.workspace_id
 	  LEFT JOIN alert_rules r ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
@@ -245,6 +248,17 @@ func (d *Deliverer) deliverBatch(ctx context.Context, skip []string) (attempted 
 	return attempted, tx.Commit(ctx)
 }
 
+// about is the alert or the objective of an event. A test message has none, and is on its own.
+func (p pendingEvent) about() string {
+	switch {
+	case p.ruleID != nil:
+		return *p.ruleID
+	case p.sloID != nil:
+		return *p.sloID
+	}
+	return p.id
+}
+
 // verdict is what became of one event.
 type verdict struct {
 	eventID  string
@@ -254,6 +268,10 @@ type verdict struct {
 
 // attempt asks every channel of a batch at the same time, and one channel one event
 // after the other, oldest first: "resolved" must not arrive before what it resolves.
+// When that one has to be sent again, what comes after it about the same alert is sent
+// again with it: it counts as attempted, so that no queue grows behind a channel that is
+// gone, but its last attempt is always a real one.
+//
 // A channel that hangs is asked once. The events behind it are not in the answer, and
 // stay as they were for the next batch.
 func (d *Deliverer) attempt(ctx context.Context, pending []pendingEvent) []verdict {
@@ -274,11 +292,16 @@ func (d *Deliverer) attempt(ctx context.Context, pending []pendingEvent) []verdi
 	)
 	for _, events := range byChannel {
 		wg.Go(func() {
+			again := map[string]bool{}
 			for _, e := range events {
 				if time.Since(start) >= d.timeout || ctx.Err() != nil {
 					return
 				}
-				v := d.deliverOne(ctx, e)
+				v := verdict{e.id, "pending", min(e.attempts+1, maxAttempts-1)}
+				if !again[e.about()] {
+					v = d.deliverOne(ctx, e)
+				}
+				again[e.about()] = v.delivery == "pending"
 				mu.Lock()
 				verdicts = append(verdicts, v)
 				mu.Unlock()

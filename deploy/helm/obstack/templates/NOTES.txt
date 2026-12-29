@@ -1,9 +1,9 @@
 {{- /* What `helm install` and `helm upgrade` print. The values compared here are the defaults of values.yaml, which are public. */ -}}
 {{- $bring := list }}
-{{- if and (not .Values.clickhouse.existingSecret) (or (eq .Values.clickhouse.ingestPassword "obstack_ingest_dev") (eq .Values.clickhouse.webPassword "obstack_web_dev")) }}
+{{- if and (not .Values.clickhouse.existingSecret) (or (eq (toString .Values.clickhouse.ingestPassword) "obstack_ingest_dev") (eq (toString .Values.clickhouse.webPassword) "obstack_web_dev")) }}
 {{- $bring = append $bring "clickhouse.existingSecret" }}
 {{- end }}
-{{- if and (not .Values.postgres.managed.enabled) (not .Values.postgres.existingSecret) (eq .Values.postgres.password "obstack_postgres_dev") }}
+{{- if and (not .Values.postgres.managed.enabled) (not .Values.postgres.existingSecret) (eq (toString .Values.postgres.password) "obstack_postgres_dev") }}
 {{- $bring = append $bring "postgres.existingSecret" }}
 {{- end }}
 obstack {{ .Chart.Version }} is in the namespace {{ .Release.Namespace }}.

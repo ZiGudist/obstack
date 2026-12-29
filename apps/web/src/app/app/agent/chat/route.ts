@@ -5,6 +5,7 @@ import { answerTurn } from "@/server/agent/turn";
 import { agentResponse, oneAgentEvent } from "@/server/agent/wire";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
+import { isFromThisApp } from "@/server/same-origin";
 import { getSessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
 
@@ -22,6 +23,7 @@ export async function POST(request: Request): Promise<Response> {
     console.error("[agent] question posted in mock mode: this deployment has no agent");
     return new Response(null, { status: 404 });
   }
+  if (!isFromThisApp(request.headers)) return new Response(null, { status: 403 });
   const session = await getSessionContext();
   if (!session) return new Response(null, { status: 401 });
 

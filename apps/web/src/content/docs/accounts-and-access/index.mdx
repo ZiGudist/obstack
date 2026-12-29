@@ -19,9 +19,9 @@ has: obstack sends no email of any kind, so nothing is verified and nothing has
 to be clicked. The organization is named after you at signup, and the product
 has no control to rename it.
 
-Sign in with the address and the password. Attempts are limited per address —
-5 signups an hour and 10 sign-ins every 10 minutes — and a refused attempt says
-so rather than pretending the password was wrong.
+Sign in with the address and the password. Attempts are limited for each
+network address, not for each account: 5 signups an hour and 10 sign-ins every 10 minutes.
+A refused attempt says so rather than pretending the password was wrong.
 
 If your company has set up [company sign-in](/docs/single-sign-on), choose **Sign in with your
 company** and enter your work email. You need no account and no password for it. The company can
@@ -46,7 +46,8 @@ also require it, and then a password no longer opens an account with one of its 
   of a domain that has [company sign-in](/docs/single-sign-on). An account that came in with
   a company keeps the address the company gave it.
 - **Password** — changed with the current one in hand, within the same 8 to
-  128 characters. The same step can sign out every other session.
+  128 characters. The same step signs out every other session, unless you
+  untick that.
 - **Sessions** — every browser signed in to your account, with when it signed
   in, when it expires, and the address the request arrived from as obstack saw
   it (a proxy's, or none). Any session but the current one is ended from the
@@ -56,9 +57,9 @@ also require it, and then a password no longer opens an account with one of its 
   role your membership holds. You can leave one here, unless you are its last
   owner.
 
-Password attempts and email changes are limited per account, whatever address
-they come from: 5 password attempts every 10 minutes and 5 email changes an
-hour.
+On this page, password attempts and email changes are limited per account,
+whatever address they come from: 5 password attempts every 10 minutes and 5
+email changes an hour.
 
 ## Organizations, workspaces and teammates
 
@@ -101,6 +102,8 @@ other organizations.
 
 **Keys stay.** API keys belong to the workspace, so a program that uses one goes on, and somebody
 who has seen a key can still use it. Revoke the ones that person knew in **Settings → API keys**.
+**Alert channels stay too.** Look at the ones under **Alerts**: a channel that sends to an address of
+that person goes on.
 
 A member can leave on their own, on their account page. The last owner of an organization can
 neither be removed nor leave.

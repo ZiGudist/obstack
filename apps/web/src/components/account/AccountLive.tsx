@@ -245,7 +245,7 @@ function PasswordSection({ feedback }: { feedback: AccountFeedback | null }) {
           </div>
         </div>
         <label className="flex items-center gap-2 text-[14px] text-mid">
-          <input type="checkbox" name="revokeOthers" value="1" className="accent-[var(--color-api)]" />
+          <input type="checkbox" name="revokeOthers" value="1" defaultChecked className="accent-[var(--color-api)]" />
           Also sign out every other session
         </label>
         <div className="flex flex-wrap items-center gap-3">

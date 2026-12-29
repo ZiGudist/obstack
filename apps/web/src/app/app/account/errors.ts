@@ -71,7 +71,7 @@ export type AccountErrorCode = keyof typeof ACCOUNT_ERRORS;
 export const ACCOUNT_NOTICES = {
   name: "Your name is updated.",
   email: "Your email address is updated. Sign in with it from now on.",
-  password: "Your password is changed.",
+  password: "Your password is changed. Other sessions stay signed in.",
   "password-sessions": "Your password is changed, and every other session is signed out.",
   session: "That session is signed out.",
   sessions: "Every other session is signed out.",

@@ -345,7 +345,7 @@ function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string
         </p>
         <p className="mt-1.5">
           API keys belong to the organization and go on working. If {member.name} may know one, make a new key and revoke the old one
-          on the API keys tab.
+          on the API keys tab. Alert channels go on too: look whether one sends to an address of theirs.
         </p>
       </AskFirst>
       {error && (

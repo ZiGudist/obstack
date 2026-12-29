@@ -836,22 +836,24 @@ credential:**
   annotation, the same mechanism `checksum/config` already uses for
   `obstack-users.xml` — but rotating an `existingSecret` is invisible to Helm
   at render time, so that roll is always the manual command above.
-  **Roll `deployment/<release>-ingest` as well, on either path.** Its pods
-  read the password through a `secretKeyRef` (D275), and a reference's NAME
-  and KEY do not change when the Secret's DATA does, so nothing rolls them
-  for you any more — before D275 the password sat in their DSN literal and a
+  **Roll `deployment/<release>-ingest` and `deployment/<release>-web` as well,
+  on either path.** Their pods read the password through a `secretKeyRef`
+  (D275), and a reference's NAME and KEY do not change when the Secret's DATA
+  does, so nothing rolls them for you any more — before D275 the password sat in their DSN literal and a
   `--set` rolled them for free. A ClickHouse that came back on the new
-  password while ingest still holds the old one fails every insert until
-  those pods restart (loudly — D5 — but the rows are gone).
+  password while they still hold the old one fails every insert until
+  those pods restart (loudly — D5 — but the rows are gone), and no page of
+  the app has data.
 - **Postgres** (`obstack`): `POSTGRES_PASSWORD` is read by the image's
   entrypoint at initdb time only (see "Postgres in this chart" above) — a
   Secret update alone rotates nothing on a cluster whose data dir already
   exists. Rotating for real is two steps, in order: `ALTER USER obstack WITH
   PASSWORD '<new>'` against the LIVE database, then update the Secret (chart
   Secret or `existingSecret`) to match and roll
-  `statefulset/<release>-postgres` **and `deployment/<release>-ingest`** (same
-  reason as ClickHouse's above: ingest's Postgres password is a `secretKeyRef`
-  too, so a Secret edit alone never reaches a running pod) so the
+  `statefulset/<release>-postgres` **and `deployment/<release>-ingest` and
+  `deployment/<release>-web`** (same reason as ClickHouse's above: their
+  Postgres password is a `secretKeyRef` too, so a Secret edit alone never
+  reaches a running pod) so the
   migrate/pg-migrate Jobs and ingest's own DSN agree with what the database
   now actually has.
 - **`BETTER_AUTH_SECRET`/`OBSTACK_EXPLAIN_API_KEY`**: the `web` workload
@@ -945,10 +947,11 @@ authored and no machine can re-derive — identity, keys, incidents, alerts,
 dashboards, saved views — so it gets the first backup, a nightly
 
 ```bash
-kubectl exec statefulset/<release>-postgres -- pg_dump -U obstack -Fc obstack > obstack-$(date -u +%F).dump
+(umask 077; kubectl exec statefulset/<release>-postgres -- pg_dump -U obstack -Fc obstack > obstack-$(date -u +%F).dump)
 ```
 
-copied off the node. ClickHouse holds telemetry a retention sweep already
+copied off the node. It holds the addresses of your people and what signs them in, so
+nobody else may read it: that is what `umask 077` is for. ClickHouse holds telemetry a retention sweep already
 treats as expiring; the disk above is for the install that wants it anyway,
 driven by
 

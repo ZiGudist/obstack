@@ -467,17 +467,17 @@ credential:**
   value on the chart's own Secret rolls it for you on the next `helm upgrade`
   through a checksum annotation, but rotating an `existingSecret` is invisible
   to Helm at render time, so that roll is always the manual command. **Roll
-  `deployment/<release>-ingest` as well, on either path** — its pods read the
-  password through a `secretKeyRef`, and a reference's name and key do not
-  change when the Secret's data does. A ClickHouse that came back on the new
-  password while ingest still holds the old one fails every insert until those
-  pods restart.
+  `deployment/<release>-ingest` and `deployment/<release>-web` as well, on either
+  path** — their pods read the password through a `secretKeyRef`, and a
+  reference's name and key do not change when the Secret's data does. A
+  ClickHouse that came back on the new password while they still hold the old one
+  fails every insert, and every page with data on it, until those pods restart.
 - **Postgres** (`postgres.password`). The image reads `POSTGRES_PASSWORD` at
   initdb time only, so a Secret update alone rotates nothing on a cluster whose
   data directory already exists. Rotating for real is two steps, in order:
   `ALTER USER obstack WITH PASSWORD '<new>'` against the live database, then
-  update the Secret and roll `statefulset/<release>-postgres` **and**
-  `deployment/<release>-ingest`.
+  update the Secret and roll `statefulset/<release>-postgres`,
+  `deployment/<release>-ingest` **and** `deployment/<release>-web`.
 - **The web workload's two slots** (`web.betterAuthSecret`, `web.explainApiKey`).
   Update the Secret and roll `deployment/<release>-web`. Rotating the auth secret
   invalidates every live session; users sign in again.

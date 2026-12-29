@@ -154,7 +154,10 @@ export function panelLinks(panel: AgentPanel): string[] {
 }
 
 /** Fenced blocks and inline code, which are never read for links or emphasis. */
-export const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]+`)/;
+export const FENCED = /(```[\s\S]*?(?:```|$))/;
+export const INLINE_CODE = /(`[^`\n]+`)/;
+/** A text in the pieces that the page draws, every second one code. Blocks go first: a mark inside a line could else end at the start of one. */
+export const piecesOf = (text: string): string[] => text.split(FENCED).flatMap((part, i) => (i % 2 === 1 ? part : part.split(INLINE_CODE)));
 export const LINK = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
 /** Whether a link may stay one: the evidence led there, or it is a page of obstack. Outside obstack only a ticket in Linear can be evidence. */
@@ -165,8 +168,7 @@ export const isBacked = (href: string, backed: ReadonlySet<string>): boolean =>
 export const checkLinks = (answer: string, backed: ReadonlySet<string>): string =>
   untilNothingChanges(
     (text) =>
-      text
-        .split(CODE_SPANS)
+      piecesOf(text)
         .map((part, i) =>
           i % 2 === 1
             ? part

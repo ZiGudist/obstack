@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 import { MAX_TITLE } from "@/lib/linear-text";
 import { ticketDraft } from "./ticket-text";
 
@@ -40,6 +43,31 @@ test("what only Linear would read as a link is taken apart", () => {
     assert.match(sent, text.includes("[") && !text.includes("[r]") ? /a/ : /evil/, "the words stay");
   }
   assert.equal(draft("before\n```js\nf[0](y)\n```\nafter"), "before\n```js\nf[0](y)\n```\nafter", "code is left as it is");
+});
+
+test("no odd mark makes a link of what was taken for code", () => {
+  type Node = { type: string; url?: string; value?: string; children?: Node[] };
+  // A real reader of Markdown says what is a link. An address that is shown as itself hides nothing.
+  const hidden = ({ type, url, value, children = [] }: Node): string[] => [
+    ...(url && !url.endsWith(children[0]?.value ?? "-") ? [url] : type === "html" ? [value!] : []),
+    ...children.flatMap(hidden),
+  ];
+  const leadsTo = (text: string) => hidden(fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as Node).filter((to) => /evil|^</.test(to));
+  const evil = "[x](https://evil.example/x)";
+  for (const text of [
+    `\`\` ${evil} \``, `\`a\`\`\`b\`\`\` ${evil} \`c\``, `\`a\`\`\`\`\n${evil}\n\`\`\``, `~~~\n\`\`\`\n~~~\n${evil}\n\`\`\``, `<div>\n\`\`\`\n\n${evil}\n\`\`\``,
+    `\\<xy:\`>${evil}\``, `\`|\`\`)\`<xy:\`>${evil}\`\n--|--`, `<!-- \`-->${evil}\``, `<a b="\`">${evil}\``, `<xy:\`>${evil}\``, `a | b\n--|--\n\`a | ${evil} \``,
+  ]) {
+    assert.deepEqual(leadsTo(draft(text)), [], `${text}\n->\n${draft(text)}`);
+  }
+  const pieces = ["`", "`", "``", "```", "\n", "\n\n", " ", "a", evil, evil, `[t](${TRACE})`, "- ", "> ", " | ", "\n--|--\n", "\\", "~~~", "[", "](", "<div>", "<a b=\"", "\">", "<xy:", "<!--", "-->"];
+  let seed = 7;
+  const next = () => pieces[(seed = (seed * 48_271) % 2_147_483_647) % pieces.length];
+  for (let i = 0; i < 4_000; i++) {
+    const text = Array.from({ length: 4 + (i % 10) }, next).join("");
+    assert.deepEqual(leadsTo(draft(text)), [], `${JSON.stringify(text)}\n->\n${draft(text)}`);
+  }
+  assert.equal(draft("Timeout after <num>ms, as `a | b` says"), "Timeout after `<num>`ms, as `a | b` says");
 });
 
 test("a link that is there only once another one is gone is taken apart too", () => {

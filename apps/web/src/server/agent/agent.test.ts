@@ -96,6 +96,8 @@ test("a link whose words are a link leaves no link behind, however deep", () => 
   for (const depth of [1, 2, 3, 19]) assert.equal(checkLinks(`See ${nested(depth)}.`, new Set([read])), "See this.");
   assert.doesNotMatch(checkLinks(nested(2_000), new Set()), /[[\]]/);
   assert.equal(checkLinks(`[it](${read}) and \`[a](x)\``, new Set([read])), `[it](${read}) and \`[a](x)\``);
+  // The page takes the block out first, and what is left of the line has no code in it.
+  assert.equal(checkLinks("`a```b``` [new](https://linear.app/new) `c`", new Set()), "`a```b``` new `c`");
 });
 
 const TEAM = { id: "team-1", key: "ENG", name: "Engineering" };

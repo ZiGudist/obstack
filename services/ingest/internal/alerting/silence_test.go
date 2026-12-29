@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -476,9 +477,12 @@ func TestAnOutageOfOurOwnIsNotSilence(t *testing.T) {
 func TestNoDataReachesAWebhookAndSlackInWords(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	var mu sync.Mutex // the two channels are asked at the same time
 	bodies := map[string]string{}
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		mu.Lock()
+		defer mu.Unlock()
 		bodies[r.URL.Path] = string(body)
 	}))
 	defer receiver.Close()

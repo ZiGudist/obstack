@@ -1,0 +1,166 @@
+package alerting
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/notify"
+)
+
+// One queue serves every workspace. These are about what one of them can do to the
+// messages of the others.
+
+// anotherWorkspace is a second customer in the same database.
+func (f *fixture) anotherWorkspace(ctx context.Context, t *testing.T, name string) *fixture {
+	t.Helper()
+	other := *f
+	other.workspace = fmt.Sprintf("ws_alert_%s_%d", name, time.Now().UnixNano())
+	if _, err := f.pool.Exec(ctx, "INSERT INTO workspaces (id, org_id) VALUES ($1, 'org_other')", other.workspace); err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+	other.channelID = other.seedChannel(ctx, t, name, notify.KindWebhook, "https://hooks.example.test/services/efgh", true)
+	return &other
+}
+
+// notifierFunc is a notifier that a test writes in place.
+type notifierFunc func(ctx context.Context, d notify.Delivery) error
+
+func (n notifierFunc) Deliver(ctx context.Context, d notify.Delivery) error { return n(ctx, d) }
+
+// Two full batches of older messages wait for an address that never answers. The
+// message of another workspace goes out in the first batch all the same, and does not
+// wait for that address.
+func TestAnAddressThatHangsHoldsUpNoOtherWorkspace(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	f := newFixture(ctx, t)
+	for i := range 2 * deliverBatch {
+		f.seedEvent(ctx, t, nil, &f.channelID, fmt.Sprintf("held up %d", i))
+	}
+	other := f.anotherWorkspace(ctx, t, "other")
+	other.seedEvent(ctx, t, nil, &other.channelID, "on time")
+
+	served := make(chan struct{})
+	d := NewDeliverer(f.pool, notifierFunc(func(ctx context.Context, d notify.Delivery) error {
+		if d.Payload.Workspace == other.workspace {
+			close(served)
+			return nil
+		}
+		select {
+		case <-served:
+			return errors.New("endpoint is down")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}), "")
+	if err := d.DeliverPending(ctx); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if got := other.events(ctx, t)[0].delivery; got != "delivered" {
+		t.Errorf("the other workspace's message is %s after one batch, want delivered", got)
+	}
+}
+
+// Enough workspaces to fill a batch have a long queue of older messages. A new message
+// of one more workspace is still served within a few batches.
+func TestLongQueuesOfManyWorkspacesDoNotStarveANewMessage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	for i := range deliverBatch + 2 {
+		full := f.anotherWorkspace(ctx, t, fmt.Sprintf("full%d", i))
+		if _, err := f.pool.Exec(ctx, `
+			INSERT INTO alert_events (id, workspace_id, channel_id, severity, title, detail, created_at)
+			SELECT $1 || n, $1, $2, 'info', 'old', 'seeded', now() - interval '1 hour'
+			  FROM generate_series(1, 30) AS n`, full.workspace, full.channelID); err != nil {
+			t.Fatalf("seed the queue of a workspace: %v", err)
+		}
+	}
+	f.seedEvent(ctx, t, nil, &f.channelID, "new")
+
+	d := NewDeliverer(f.pool, notifierFunc(func(_ context.Context, d notify.Delivery) error {
+		if d.Payload.Workspace == f.workspace {
+			return nil
+		}
+		return errors.New("endpoint is down")
+	}), "")
+	const batches = 30 // each has it with a chance of 10 in 13
+	for range batches {
+		if err := d.DeliverPending(ctx); err != nil {
+			t.Fatalf("deliver: %v", err)
+		}
+		if f.events(ctx, t)[0].delivery == "delivered" {
+			return
+		}
+	}
+	t.Errorf("the new message was not sent in %d batches", batches)
+}
+
+// Side by side is only for different channels: in one of them "resolved" must not
+// arrive before what it resolves. Each message has the full time to arrive, also when
+// the ones before it were slow.
+func TestAChannelGetsItsMessagesInOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	var want []string
+	for i := range deliverBatch {
+		want = append(want, fmt.Sprintf("message %d", i))
+		f.seedEvent(ctx, t, nil, &f.channelID, want[i])
+	}
+
+	var mu sync.Mutex
+	var got []string
+	var before time.Time
+	d := NewDeliverer(f.pool, notifierFunc(func(ctx context.Context, d notify.Delivery) error {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, d.Payload.Event.Title)
+		end, _ := ctx.Deadline()
+		if !end.After(before) {
+			t.Errorf("%s shares the time of the message before it", d.Payload.Event.Title)
+		}
+		before = end
+		return nil
+	}), "")
+	if err := d.DeliverPending(ctx); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("messages arrived as %q, want %q", got, want)
+	}
+}
+
+// A message that was not sent because the one before it used up the time has not been
+// attempted, and must not count as if it was.
+func TestAMessageThatWasNotReachedKeepsItsAttempts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	for i := range 3 {
+		f.seedEvent(ctx, t, nil, &f.channelID, fmt.Sprintf("message %d", i))
+	}
+
+	d := NewDeliverer(f.pool, notifierFunc(func(ctx context.Context, _ notify.Delivery) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}), "")
+	d.timeout = 50 * time.Millisecond
+	if err := d.DeliverPending(ctx); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	for i, e := range f.events(ctx, t) {
+		want := int16(0)
+		if i == 0 {
+			want = 1
+		}
+		if e.delivery != "pending" || e.attempts != want {
+			t.Errorf("%s is %s after %d attempts, want pending after %d", e.title, e.delivery, e.attempts, want)
+		}
+	}
+}

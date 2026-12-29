@@ -22,6 +22,11 @@ package alerting
 // can do to a third party, and a workspace that trips it is either firing sixty
 // rules a minute or being abused — retrying past three either way is us
 // deciding to keep dialing.
+//
+// One queue serves every workspace, so nothing a workspace does with its own
+// addresses may hold up another's messages. A batch takes the workspaces in turn
+// (claimPendingSQL) and asks its channels side by side (attempt), so it takes no
+// longer when ten of them hang than when one does.
 
 import (
 	"context"
@@ -30,6 +35,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -53,17 +59,16 @@ const (
 	// needs to see, not a thing we retry until it is true.
 	maxAttempts = 3
 
-	// deliverTimeout bounds ONE attempt. internal/notify sets no client
-	// timeout of its own — the context is the only bound, by design — so this
-	// constant is the whole answer to "how long can a customer's endpoint hold
-	// this loop".
+	// deliverTimeout bounds one attempt, and a batch starts none after it has run
+	// that long. internal/notify sets no client timeout of its own — the context
+	// is the only bound, by design — so this constant is the whole answer to "how
+	// long can a customer's endpoint hold this loop": twice this at most, and so
+	// long the claiming transaction stays open. The lock has to be held across
+	// the attempt: that is what stops two replicas delivering the same event.
 	deliverTimeout = 5 * time.Second
 
-	// deliverBatch caps one tick's claimed set, and with it how long the
-	// claiming transaction can stay open: batch × deliverTimeout in the worst
-	// case where every endpoint hangs to its deadline. The lock has to be held
-	// across the attempt — that is what stops two replicas delivering the same
-	// event — so the cap is the bound on that, not a throughput knob.
+	// deliverBatch caps one batch's claimed set, and with it how many channels
+	// are asked at the same time.
 	deliverBatch = 10
 )
 
@@ -94,6 +99,7 @@ type Deliverer struct {
 	pool     *pgxpool.Pool
 	notifier Notifier
 	appURL   string
+	timeout  time.Duration // deliverTimeout; a field so that a test need not wait
 }
 
 // NewDeliverer builds the loop. The notifier carries the egress policy
@@ -103,7 +109,7 @@ type Deliverer struct {
 // appURL is where people open the app (config.EnvAppURL), without a slash at the
 // end. An event's link is a path there; when this is empty a message has no link.
 func NewDeliverer(pool *pgxpool.Pool, n Notifier, appURL string) *Deliverer {
-	return &Deliverer{pool: pool, notifier: n, appURL: appURL}
+	return &Deliverer{pool: pool, notifier: n, appURL: appURL, timeout: deliverTimeout}
 }
 
 // Run drains every DeliverInterval until the context is cancelled. Like the
@@ -139,6 +145,13 @@ func (d *Deliverer) Run(ctx context.Context) {
 // $3 is the events a draining tick has already attempted (tick.go), so that one
 // tick never makes two attempts at the same event. The loop passes none.
 //
+// turn is an event's place in its own workspace's queue, where the channels take
+// turns too. The batch takes every first place, then every second one, so a
+// workspace with a thousand events waits behind its own and not in front of the
+// others'. Equal places go by chance: by age, ten workspaces with a long queue
+// would always come before a new event of an eleventh. delivery and attempts are
+// tested again on e, because the lock reads the row as it is by then.
+//
 // S7.3 (D512): a third LEFT JOIN, to the SLO an event may belong to instead of
 // a rule (D511 — never both, the 0012 CHECK). Its name, objective fields and
 // status ride into the payload's additive `slo` key.
@@ -148,12 +161,17 @@ const claimPendingSQL = `
 	       c.kind, c.target, c.enabled,
 	       r.name, r.severity, r.condition,
 	       e.slo_id, s.name, s.indicator, s.target::float8, s.eval_window, s.status
-	  FROM alert_events e
+	  FROM (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY place, created_at, id) AS turn
+	          FROM (SELECT id, workspace_id, created_at,
+	                       row_number() OVER (PARTITION BY workspace_id, channel_id ORDER BY created_at, id) AS place
+	                  FROM alert_events
+	                 WHERE delivery = 'pending' AND attempts < $1 AND NOT (id = ANY($3::text[]))) by_channel) queue
+	  JOIN alert_events e ON e.id = queue.id
 	  LEFT JOIN notification_channels c ON c.id = e.channel_id
 	  LEFT JOIN alert_rules r ON r.id = e.rule_id
 	  LEFT JOIN slos s ON s.id = e.slo_id
-	 WHERE e.delivery = 'pending' AND e.attempts < $1 AND NOT (e.id = ANY($3::text[]))
-	 ORDER BY e.created_at, e.id
+	 WHERE e.delivery = 'pending' AND e.attempts < $1
+	 ORDER BY queue.turn, random()
 	 LIMIT $2
 	   FOR UPDATE OF e SKIP LOCKED`
 
@@ -218,13 +236,57 @@ func (d *Deliverer) deliverBatch(ctx context.Context, skip []string) (attempted 
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range pending {
-		if err := d.deliverOne(ctx, tx, e); err != nil {
+	for _, v := range d.attempt(ctx, pending) {
+		if err := mark(ctx, tx, v.eventID, v.delivery, v.attempts); err != nil {
 			return nil, err
 		}
-		attempted = append(attempted, e.id)
+		attempted = append(attempted, v.eventID)
 	}
 	return attempted, tx.Commit(ctx)
+}
+
+// verdict is what became of one event.
+type verdict struct {
+	eventID  string
+	delivery string
+	attempts int16
+}
+
+// attempt asks every channel of a batch at the same time, and one channel one event
+// after the other, oldest first: "resolved" must not arrive before what it resolves.
+// A channel that hangs is asked once. The events behind it are not in the answer, and
+// stay as they were for the next batch.
+func (d *Deliverer) attempt(ctx context.Context, pending []pendingEvent) []verdict {
+	start := time.Now()
+	byChannel := map[string][]pendingEvent{}
+	for _, e := range pending {
+		channel := "" // none: nothing is sent, so nothing waits
+		if e.channelID != nil {
+			channel = *e.channelID
+		}
+		byChannel[channel] = append(byChannel[channel], e)
+	}
+
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		verdicts []verdict
+	)
+	for _, events := range byChannel {
+		wg.Go(func() {
+			for _, e := range events {
+				if time.Since(start) >= d.timeout || ctx.Err() != nil {
+					return
+				}
+				v := d.deliverOne(ctx, e)
+				mu.Lock()
+				verdicts = append(verdicts, v)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return verdicts
 }
 
 func claimPending(ctx context.Context, tx pgx.Tx, skip []string) ([]pendingEvent, error) {
@@ -252,16 +314,15 @@ func claimPending(ctx context.Context, tx pgx.Tx, skip []string) ([]pendingEvent
 	return pending, nil
 }
 
-// deliverOne makes at most one attempt and writes the verdict. Its error return
-// is reserved for POSTGRES failures: a refused, rate-limited or unreachable
-// endpoint is a delivery outcome, not a tick failure.
-func (d *Deliverer) deliverOne(ctx context.Context, tx pgx.Tx, e pendingEvent) error {
+// deliverOne makes at most one attempt. It returns no error: a refused,
+// rate-limited or unreachable endpoint is a delivery outcome, not a tick failure.
+func (d *Deliverer) deliverOne(ctx context.Context, e pendingEvent) verdict {
 	if !d.deliverableOrFailed(ctx, e) {
 		deliveries.WithLabelValues(outcomeFailed).Inc()
-		return mark(ctx, tx, e.id, "failed", e.attempts)
+		return verdict{e.id, "failed", e.attempts}
 	}
 
-	attemptCtx, cancel := context.WithTimeout(ctx, deliverTimeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
 
 	err := d.notifier.Deliver(attemptCtx, notify.Delivery{
@@ -273,7 +334,7 @@ func (d *Deliverer) deliverOne(ctx context.Context, tx pgx.Tx, e pendingEvent) e
 
 	if err == nil {
 		deliveries.WithLabelValues(outcomeDelivered).Inc()
-		return mark(ctx, tx, e.id, "delivered", attempts)
+		return verdict{e.id, "delivered", attempts}
 	}
 
 	// Nothing here logs the target: it is a credential (D487), and the errors
@@ -286,10 +347,10 @@ func (d *Deliverer) deliverOne(ctx context.Context, tx pgx.Tx, e pendingEvent) e
 
 	if attempts >= maxAttempts {
 		deliveries.WithLabelValues(outcomeFailed).Inc()
-		return mark(ctx, tx, e.id, "failed", attempts)
+		return verdict{e.id, "failed", attempts}
 	}
 	deliveries.WithLabelValues(outcomeRetrying).Inc()
-	return mark(ctx, tx, e.id, "pending", attempts)
+	return verdict{e.id, "pending", attempts}
 }
 
 // deliverableOrFailed logs the one case worth an operator's attention before

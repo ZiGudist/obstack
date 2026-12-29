@@ -387,6 +387,13 @@ const INSERT_TEST_EVENT_SQL = `
   INSERT INTO alert_events (workspace_id, id, rule_id, channel_id, severity, title, detail, delivery)
        VALUES ($1, $2, NULL, $3, 'info', 'Test notification', $4, 'pending')`;
 
+const WAITING_TEST_SQL = `
+  SELECT e.id
+    FROM alert_events e
+   WHERE e.workspace_id = $1 AND e.channel_id = $2 AND e.delivery = 'pending'
+     AND e.rule_id IS NULL AND e.slo_id IS NULL AND e.title = 'Test notification'
+   LIMIT 1`;
+
 /** The UNIQUE key's violation, translated at the one place it can arise
  *  (the `refusingDuplicateName` precedent, D424): refused, never upserted —
  *  an upsert here would silently replace another row's condition or target. */
@@ -810,6 +817,10 @@ export async function deleteNotificationChannel(
  * this row on its own cadence and attempts real delivery through the same
  * fences and retry a rule-fired event gets, so the outcome the surface later
  * shows (`delivered`/`failed`) is the real one.
+ *
+ * One test per channel waits at a time: the messages of every workspace leave
+ * through one queue, and pressing the button again adds nothing to what the
+ * waiting one will show.
  */
 export async function sendTestNotification(
   workspaceId: string,
@@ -819,9 +830,12 @@ export async function sendTestNotification(
   await lockWorkspace(query, workspaceId);
   const channel = await readChannelRow(workspaceId, channelId, query);
 
-  const id = newEventId();
-  const detail = `Manual test notification for channel “${channel.name}”.`;
-  await query(INSERT_TEST_EVENT_SQL, [workspaceId, id, channelId, detail]);
+  const [waiting] = await query<{ id: string }>(WAITING_TEST_SQL, [workspaceId, channelId]);
+  const id = waiting?.id ?? newEventId();
+  if (!waiting) {
+    const detail = `Manual test notification for channel “${channel.name}”.`;
+    await query(INSERT_TEST_EVENT_SQL, [workspaceId, id, channelId, detail]);
+  }
 
   const [row] = await query<EventRow>(GET_EVENT_SQL, [workspaceId, id]);
   return toEvent(row);

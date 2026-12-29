@@ -519,7 +519,7 @@ FROM (SELECT prompt, completion, size, sum(size) OVER (ROWS BETWEEN UNBOUNDED PR
 WHERE upto - size <= ${MOST_SAID}`;
 
 /** What was said in the model calls of these runs, wherever it is stored. It is only ever compared with. */
-async function readModelTexts(ctx: FixContext, traceIds: string[]): Promise<{ texts: string[]; isWhole: boolean }> {
+export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<{ texts: string[]; isWhole: boolean }> {
   const ids = [...new Set(traceIds)].filter((id) => id !== "");
   if (ids.length === 0) return { texts: [], isWhole: true };
   const read = (rows: string, rowsPg: string) =>

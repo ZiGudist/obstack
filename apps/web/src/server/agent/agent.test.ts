@@ -7,7 +7,7 @@ import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type Ag
 import type { Span, Trace } from "@/lib/types";
 import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
-import { LEFT_OUT } from "@/server/fixes/model-text";
+import { LEFT_OUT, MAY_REPEAT } from "@/server/fixes/model-text";
 import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
@@ -159,6 +159,20 @@ test("prompts and completions never reach the model, from any tool", async () =>
   assert.doesNotMatch(forModel({ spans: [{ llm: { prompt: SECRET, completion: SECRET } }] }), new RegExp(SECRET));
   assert.equal(forModel({ logs: [{ body: JSON.stringify({ content: SECRET }), pod: "chat" }, { body: '{"message":"no stock"}' }] }), JSON.stringify({ logs: [{ body: LEFT_OUT, pod: "chat" }, { body: '{"message":"no stock"}' }] }));
   assert.doesNotMatch(JSON.stringify(tracePanel(trace)), new RegExp(SECRET));
+});
+
+test("a recurring error that repeats what a model said is told without it, and shown as it is", async () => {
+  const said = "Dear Mrs Example, your 3 parcels left the harbour on 14 May and come in 2 days";
+  const titles = [`could not parse: ${said.replace(/\d+/g, "<num>")}`, "no stock for <num>"];
+  const row = (normalized: string) => ({ fingerprint: "f", normalized, span_name: "parse", service: "api", layer: "api", occurrences: 3, spark_buckets: [1], spark_counts: [3], first_seen_epoch_s: 1, last_seen_epoch_s: 2, example_trace_id: TRACE_ID, total_issues: 2 });
+  const read = async (texts: () => object[]) => {
+    const queryRows = async (sql: string) => (sql.includes("total_issues") ? titles.map(row) : sql.includes(".spans") ? texts() : []);
+    const { text, panel } = await runTool("list_issues", {}, { ...ctx, ch: { queryRows } as unknown as AgentContext["ch"] });
+    assert.deepEqual(panel?.kind === "table" && panel.rows.map(({ cells }) => cells[0]), titles);
+    return JSON.parse(text).issues.map((issue: { title: string }) => issue.title);
+  };
+  assert.deepEqual(await read(() => [{ prompt: "", completion: said, is_cut: 0 }]), [`could not parse: ${LEFT_OUT}`, "no stock for <num>"]);
+  assert.deepEqual(await read(() => { throw new Error("too late"); }), [MAY_REPEAT, MAY_REPEAT]);
 });
 
 test("a trace too long to read keeps its failed span, and the cut is stated", async () => {

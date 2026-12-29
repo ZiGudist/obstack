@@ -264,15 +264,20 @@ const MOST_OF_ONE = 200_000;
 
 /**
  * A trace as a model may be told about it when somebody asks: without what was said to and by a
- * model, wherever that stands in a span, and without the same words in an error or a log line.
+ * model, wherever that stands in a span, and without the same words in a name, an error or a log
+ * line. Where more was said than is compared, no sentence stays.
  */
 export function withoutModelText(trace: Trace): Trace {
   const said = saidIn(modelTextsOf(trace));
-  const clean = (text: string) => withoutSaid(text.slice(0, MOST_OF_ONE), said);
+  const named = (text: string) => withoutSaid(text.slice(0, MOST_OF_ONE), said);
+  const clean = (text: string) => (said.isWhole || isOneWord(text) ? named(text) : MAY_REPEAT);
   return {
     ...trace,
+    rootName: named(trace.rootName),
+    k8sEvents: trace.k8sEvents?.map((event) => ({ ...event, label: named(event.label) })),
     spans: trace.spans.map((span) => ({
       ...span,
+      name: named(span.name),
       statusMessage: span.statusMessage && clean(span.statusMessage),
       attrs: Object.fromEntries(Object.entries(attributesWithoutModelText(span)).map(([name, value]) => [name, typeof value === "string" ? clean(value) : value])),
       llm: span.llm && { ...span.llm, prompt: "", completion: "" },

@@ -33,7 +33,8 @@ import { EMPTY_TRACES_FILTERS, tracesHref, tracesSearchString } from "@/lib/trac
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
 import { describeTrace } from "@/server/explain/prompt";
-import { isMessage, LEFT_OUT } from "@/server/fixes/model-text";
+import { readModelTexts } from "@/server/fixes/evidence";
+import { isMessage, LEFT_OUT, MAY_REPEAT, saidIn, withoutSaid } from "@/server/fixes/model-text";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import { searchedRangeMs } from "@/server/look-back";
 import { LinearProblem, type Ticket } from "@/server/linear/types";
@@ -670,5 +671,16 @@ export async function runTool(name: string, input: unknown, ctx: AgentContext, b
   if (result.isError || !result.structuredContent) return { text: result.content[0]?.text ?? "No result.", refused: true };
 
   const { panel, text } = READS[name];
-  return { text: (text ?? forModel)(result.structuredContent), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
+  const told = name === "list_issues" ? await withoutSaidIn(result.structuredContent as unknown as IssuesResult, ctx) : result.structuredContent;
+  return { text: (text ?? forModel)(told), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
+}
+
+/** A title has this in the place of each number and id (`queries/issues.ts`). */
+const withoutNumbers = (text: string) => text.replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{8,}\b|\d+/gi, "<num>");
+
+/** An error can repeat what was said in its run. The page shows it all the same, and the model reads it without. */
+async function withoutSaidIn({ issues, total }: IssuesResult, ctx: AgentContext): Promise<IssuesResult> {
+  const read = readModelTexts(ctx, issues.map((issue) => issue.exampleTraceId));
+  const said = await read.then(({ texts }) => saidIn(texts.flatMap((text) => [text, withoutNumbers(text)])), () => null);
+  return { issues: issues.map((issue) => ({ ...issue, title: said ? withoutSaid(issue.title, said) : MAY_REPEAT })), total };
 }

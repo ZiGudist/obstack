@@ -30,14 +30,16 @@ span name, with an example trace id — and none of the trace's own content: no
 span, no log line and no log body reaches it at all. Explaining a trace is the
 other button's job and is separately metered.
 
-Two things are deliberately withheld from the provider:
+Three things are deliberately withheld from the provider:
 
 - **The LLM spans' prompts and completions.** The *shape* of an LLM span — model,
   tokens, cost, finish reason — is what a root cause is read from; the contents
   are your customers' data, and sending them to a third party is not something
   an Explain click consented to. The same goes for attributes that hold such text,
-  under the names that other libraries give them, and for an error or a log line
-  that repeats it, where obstack recognizes it.
+  under the names that other libraries give them, and for a name, an error or a log
+  line that repeats it, where obstack recognizes it.
+- **Passwords, keys and email addresses**, as well as obstack
+  [can](/docs/horus#what-leaves-your-system) find them.
 - **Everything else in your workspace.** No workspace name, no account, no other
   trace. A summary is about the thing you opened.
 

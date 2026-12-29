@@ -2,6 +2,7 @@ import "server-only";
 import { clip } from "@/lib/agent-panels";
 import { failedAtTheBottom, shownRows, spanTree, type ShownRow, type SpanRow } from "@/lib/span-tree";
 import type { LogRecord, Severity, Trace } from "@/lib/types";
+import { maskSecrets } from "@/server/fixes/mask";
 import { withoutModelText } from "@/server/fixes/model-text";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
@@ -12,15 +13,16 @@ import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
  * ClickHouse facade (D113), so the tenancy question is already answered before
  * this file sees anything.
  *
- * TWO things are deliberately withheld from the provider:
+ * THREE things are deliberately withheld from the provider:
  *
  *  - what was said to and by a model — the customer's own model traffic. The
  *    shape of an LLM span (model, tokens, cost, finish reason) is what a root
  *    cause is read from; the contents are the customer's data and sending them
  *    to a third party is not something an Explain click consented to. They are
  *    in more places than `llm.prompt` and `llm.completion`: every library has
- *    attributes of its own for them, and an error can repeat them
+ *    attributes of its own for them, and a name or an error can repeat them
  *    (`withoutModelText`).
+ *  - passwords, keys and email addresses, as far as `mask.ts` finds them.
  *  - anything that is not on the trace. No workspace name, no account, no
  *    other trace — a summary is about the thing the user opened.
  *
@@ -142,16 +144,16 @@ export function shownLogs(trace: Trace, rows: readonly SpanRow[], max = MAX_LOGS
 }
 
 /**
- * One trace as text, under the caps and the two withholdings above. Exported
- * because the agent reads traces too, and "what a provider may be told about a
- * trace" must have one answer.
+ * One trace as text, under the caps and the withholdings above. Exported because
+ * the agent reads traces too, and "what a provider may be told about a trace" must
+ * have one answer.
  *
  * Over `maxChars`, the end of the text is not what goes: that would lose failed
  * spans and logs without a word. Long values are cut first, and then spans are
  * left out, and the text says both.
  */
 export function describeTrace(trace: Trace, maxChars: number): string {
-  return describeCleaned(withoutModelText(trace), maxChars);
+  return maskSecrets(describeCleaned(withoutModelText(trace), maxChars));
 }
 
 /** The same for a trace that is cleaned already, as Horus does it with more care (`evidence.ts`). */

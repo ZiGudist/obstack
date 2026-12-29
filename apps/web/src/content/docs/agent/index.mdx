@@ -117,9 +117,11 @@ apps wrote them**. When it looks at tickets in Linear, it includes **their title
 them**, with their status and dates.
 
 **obstack leaves out the prompts and completions of your traced LLM calls** where it
-recognizes them, also in the attributes of a step and in an error that repeats them.
-Nothing from another workspace is sent. If your app also writes prompts into its log
-lines, a search through your logs finds them there, and the agent reads them.
+recognizes them, also in the attributes of a step and in an error that repeats them. In a
+trace that the agent opens, passwords, keys and email addresses are hidden as well as
+obstack [can](/docs/horus#what-leaves-your-system). Nothing from another workspace is sent.
+If your app also writes prompts into its log lines, a search through your logs finds them
+there, and the agent reads them.
 
 On Anthropic's own endpoint the default model is Claude Opus 5.6, which requires
 Anthropic to keep requests for 30 days. If Anthropic's safety checks decline a

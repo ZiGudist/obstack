@@ -58,7 +58,8 @@ You need only Git and Docker:
 git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
 ```
 
-It takes a few minutes. Then create your account at <http://localhost:3000/signup>. The
+It downloads about 550 MB and starts. Then create your account at
+<http://localhost:3000/signup>. The
 [self-hosting guide](https://obstack.dev/docs/self-hosting/install) covers your
 first trace, backups, upgrades and building from source, and there is a
 [Helm chart](deploy/helm/obstack/README.md) for Kubernetes.

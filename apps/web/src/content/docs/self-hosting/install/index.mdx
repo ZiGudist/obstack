@@ -15,11 +15,10 @@ and Docker with Compose 2.24 or newer and at least 3 GB of memory.
 git clone https://github.com/ZiGudist/obstack && ./obstack/deploy/self-host/install.sh
 ```
 
-This writes new random passwords to `obstack/deploy/self-host/.env`, builds the images
-from source and starts them. The first build takes a few minutes. Then create your account
-at `http://localhost:3000/signup`.
+This writes new random passwords to `obstack/deploy/self-host/.env`, downloads the images,
+about 550 MB, and starts them. Then create your account at `http://localhost:3000/signup`.
 
-If a port is taken, it stops before the build and says which line of `.env` to change.
+If a port is taken, it stops before the download and says which line of `.env` to change.
 
 Every command below runs in the folder that holds `.env`: `obstack/deploy/self-host`.
 
@@ -124,6 +123,15 @@ git pull
 
 It keeps your settings, passwords and data. Changes to the databases are not undone, so
 the way back to an older release is to restore the backup.
+
+## Build from source
+
+`./install.sh --build` builds the images from your checkout instead of downloading them. The
+first build takes a few minutes. From then on `./install.sh` builds too, also at an upgrade.
+
+An install that builds has a line in `.env` that starts with `COMPOSE_FILE=`. The first
+installs all have it, because there were no images to download yet. To download from now on,
+delete that line and run `./install.sh`. Your settings and data stay.
 
 ## Stop and uninstall
 

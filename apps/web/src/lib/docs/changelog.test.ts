@@ -64,6 +64,7 @@ const BODY_PINS: Record<string, string> = {
 const RENDER_ORDER = [
   "2026-12-29-self-hosting-first",
   "2026-12-29-security-review",
+  "2026-12-29-install-without-a-build",
   "2026-12-28-start-with-n8n",
   "2026-12-28-several-n8n",
   "2026-12-28-scheduled-jobs",

@@ -2,7 +2,7 @@
 # Installs obstack on this machine with Docker, or upgrades the install that is
 # already here. Safe to run again: it keeps .env, and so every secret and setting.
 #
-#   ./install.sh                     pull the released images and start
+#   ./install.sh                     download the released images and start
 #   ./install.sh --build             build the images from this checkout instead
 #   ./install.sh --store postgres    keep telemetry in Postgres, without ClickHouse
 #
@@ -10,9 +10,9 @@
 # ./obstack (or $OBSTACK_DIR). Options then go after `sh -s --`.
 set -eu
 
-# The release this script installs: the commit whose images CI published. Empty means
-# that no published image set has everything this script relies on yet.
-RELEASE=""
+# The release this script installs: the commit whose images are published, for amd64 and
+# arm64. Empty means that no published image set has everything this script relies on.
+RELEASE="be0fcbb0325db5bfa311ba7c2a3cfc948d301273"
 
 FILES_URL="${OBSTACK_FILES_URL:-https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/self-host}"
 
@@ -43,8 +43,8 @@ taken() {
   case "$code" in 3|6|7|127) return 1 ;; esac
 }
 
-# Stops on a port that another program has. Before the build, because Docker finds out
-# only after it, and OrbStack not at all: obstack starts, and the other program answers.
+# Stops on a port that another program has. Before the download or the build, because
+# Docker finds out only after it, and OrbStack not at all: obstack starts, and the other program answers.
 check_ports() {
   busy="" ports="OBSTACK_WEB_PORT:web:3000 OBSTACK_OTLP_HTTP_PORT:ingest:4318 OBSTACK_OTLP_GRPC_PORT:ingest:4317"
   # What must not be suggested: 4318 is free when 4317 is taken, but obstack needs it.
@@ -180,11 +180,15 @@ main() {
     put COMPOSE_FILE docker-compose.yml:docker-compose.build.yml
   else
     put OBSTACK_VERSION "$version"
-    # The published images are for amd64. A Mac can run them anyway, more slowly; an
-    # ARM Linux machine usually cannot.
-    if [ "$arch" != amd64 ] && ! docker manifest inspect "ghcr.io/zigudist/obstack-ingest:sha-$version" 2>/dev/null | grep -q "\"$arch\""; then
-      [ "$(uname -s)" = Darwin ] || die "the released images are for amd64 and this machine is $arch. Clone the repository and run deploy/self-host/install.sh --build"
-      say "The released images are for amd64, so this Mac will emulate them. ./install.sh --build in a checkout makes native ones."
+    # RELEASE is there for both. Another version may be for amd64 alone, as the first ones
+    # were. A Mac can run those anyway, more slowly; an ARM Linux machine usually cannot.
+    case "$version/$arch" in
+      "$RELEASE/amd64"|"$RELEASE/arm64") known=1 ;;
+      *) known="" ;;
+    esac
+    if [ -z "$known" ] && [ "$arch" != amd64 ] && ! docker manifest inspect "ghcr.io/zigudist/obstack-ingest:sha-$version" 2>/dev/null | grep -q "\"$arch\""; then
+      [ "$(uname -s)" = Darwin ] || die "found no images of $version for $arch, which this machine is. Clone the repository and run deploy/self-host/install.sh --build"
+      say "Found no images of $version for $arch, so this Mac will emulate those for amd64. ./install.sh --build in a checkout makes native ones."
       platform=linux/amd64
     fi
   fi
@@ -203,7 +207,10 @@ main() {
       die "the build failed, for the reason above. Run this again to try once more"
     fi
   else
-    say "Starting obstack $version"
+    say "Getting the images of obstack $version, up to 550 MB the first time."
+    # `missing`, so that an edit of .env can be applied without a connection.
+    docker compose pull --policy missing </dev/null ||
+      die "the download failed, for the reason above. Run this again to try once more"
   fi
   started=1
   docker compose up -d --wait --wait-timeout 600 --remove-orphans </dev/null || started=""

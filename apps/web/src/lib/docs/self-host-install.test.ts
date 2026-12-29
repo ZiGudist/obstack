@@ -15,11 +15,13 @@ const REPO_ROOT = path.resolve(path.dirname(import.meta.filename), "../../../../
 const DOCKER = `#!/bin/sh
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
-  "version --format"*) echo amd64 ;;
+  "version --format"*) echo "\${FAKE_ARCH:-amd64}" ;;
+  "manifest inspect"*) exit 1 ;;
   "compose version --short") echo "\${FAKE_COMPOSE:-2.40.3}" ;;
   "info --format"*) echo "\${FAKE_MEMORY:-8000000000}" ;;
   "compose port web 3000") [ -n "\${FAKE_WEB_PORT:-}" ] && echo "127.0.0.1:$FAKE_WEB_PORT" || exit 1 ;;
   "compose port"*) exit 1 ;;
+  "compose pull"*) exit "\${FAKE_PULL:-0}" ;;
   "compose build") exit "\${FAKE_BUILD:-0}" ;;
   "compose up"*) exit "\${FAKE_UP:-0}" ;;
   "compose logs --tail 3 ingest web") echo "ingest | OBSTACK_RETENTION_DAYS must be from 1 to 90" ;;
@@ -29,7 +31,7 @@ esac
 
 interface Machine {
   dir: string;
-  install(env?: Record<string, string>): Promise<{ code: number | null; out: string; docker: string }>;
+  install(env?: Record<string, string>, ...args: string[]): Promise<{ code: number | null; out: string; docker: string }>;
 }
 
 function machine(t: TestContext): Machine {
@@ -49,10 +51,10 @@ function machine(t: TestContext): Machine {
 
   return {
     dir,
-    install: (env = {}) =>
+    install: (env = {}, ...args) =>
       new Promise((resolve) => {
         writeFileSync(log, "");
-        const child = spawn("sh", [path.join(dir, "install.sh")], {
+        const child = spawn("sh", [path.join(dir, "install.sh"), ...args], {
           env: { PATH: `${path.join(root, "bin")}:${process.env.PATH}`, DOCKER_LOG: log, NODE_ENV: "test", ...env },
         });
         let out = "";
@@ -78,7 +80,53 @@ async function freePorts() {
   return { OBSTACK_WEB_PORT: web, OBSTACK_OTLP_HTTP_PORT: http, OBSTACK_OTLP_GRPC_PORT: grpc };
 }
 
-test("the installer finds a taken port before it builds, and says what to change", async (t) => {
+const setting = (dir: string, name: string): string | undefined =>
+  new RegExp(`^${name}=(.*)$`, "m").exec(readFileSync(path.join(dir, ".env"), "utf8"))?.[1];
+
+test("it downloads the release, and builds nothing", async (t) => {
+  const here = machine(t);
+  const { code, out, docker } = await here.install(await freePorts());
+  assert.equal(code, 0, out);
+  assert.match(docker, /compose pull --policy missing\n(.*\n)*compose up/);
+  assert.doesNotMatch(docker, /compose build/);
+  assert.match(setting(here.dir, "OBSTACK_VERSION") ?? "", /^[0-9a-f]{40}$/);
+  assert.equal(setting(here.dir, "COMPOSE_FILE"), undefined);
+});
+
+test("an ARM machine gets the release's own images, also when the registry does not answer", async (t) => {
+  const here = machine(t);
+  const { code, out } = await here.install({ ...(await freePorts()), FAKE_ARCH: "arm64" });
+  assert.equal(code, 0, out);
+  assert.equal(setting(here.dir, "OBSTACK_IMAGE_PLATFORM"), "");
+  assert.doesNotMatch(out, /emulate/);
+});
+
+test("an install that was built from source keeps building, until its COMPOSE_FILE is gone", async (t) => {
+  const here = machine(t);
+  const ports = await freePorts();
+  for (const args of [["--build"], []]) {
+    const { code, out, docker } = await here.install(ports, ...args);
+    assert.equal(code, 0, out);
+    assert.match(docker, /compose build\n(.*\n)*compose up/);
+    assert.doesNotMatch(docker, /compose pull/);
+  }
+
+  const env = path.join(here.dir, ".env");
+  writeFileSync(env, readFileSync(env, "utf8").replace(/^COMPOSE_FILE=.*\n/m, ""));
+  const { code, out, docker } = await here.install(ports);
+  assert.equal(code, 0, out);
+  assert.match(docker, /compose pull/);
+  assert.doesNotMatch(docker, /compose build/);
+});
+
+test("a download that fails says so, and starts nothing", async (t) => {
+  const { code, out, docker } = await machine(t).install({ ...(await freePorts()), FAKE_PULL: "1" });
+  assert.equal(code, 1);
+  assert.match(out, /the download failed, for the reason above/);
+  assert.doesNotMatch(docker, /compose up/);
+});
+
+test("the installer finds a taken port before it downloads, and says what to change", async (t) => {
   const other = await listen();
   t.after(() => other.close());
   const taken = portOf(other);
@@ -88,14 +136,14 @@ test("the installer finds a taken port before it builds, and says what to change
   const first = await here.install({ ...ports, OBSTACK_WEB_PORT: taken });
   assert.equal(first.code, 1);
   assert.match(first.out, new RegExp(`OBSTACK_WEB_PORT=${taken} is taken, \\d+ is free`));
-  assert.doesNotMatch(first.docker, /compose (build|up)/, "nothing was built or started");
+  assert.doesNotMatch(first.docker, /compose (pull|build|up)/, "nothing was downloaded or started");
 
   // What the message asks for. The exported value is the old one, and .env has the last word.
   const env = path.join(here.dir, ".env");
   writeFileSync(env, readFileSync(env, "utf8").replace(`OBSTACK_WEB_PORT=${taken}`, `OBSTACK_WEB_PORT=${ports.OBSTACK_WEB_PORT}`));
   const second = await here.install({ OBSTACK_WEB_PORT: taken });
   assert.equal(second.code, 0, second.out);
-  assert.match(second.docker, /compose build\n(.*\n)*compose up/);
+  assert.match(second.docker, /compose up/);
   assert.ok(second.out.includes(`http://localhost:${ports.OBSTACK_WEB_PORT}/signup`));
 });
 
@@ -135,12 +183,12 @@ test("a port that obstack itself has does not stop an upgrade", async (t) => {
 
 test("a build that fails says so, and names the memory only when there is little", async (t) => {
   const ports = await freePorts();
-  const small = await machine(t).install({ ...ports, FAKE_BUILD: "1", FAKE_MEMORY: "2000000000" });
+  const small = await machine(t).install({ ...ports, FAKE_BUILD: "1", FAKE_MEMORY: "2000000000" }, "--build");
   assert.equal(small.code, 1);
   assert.match(small.out, /the build failed\. Docker has 2000 MB of memory and the build needs about 3000/);
   assert.doesNotMatch(small.docker, /compose up/);
 
-  const large = await machine(t).install({ ...ports, FAKE_BUILD: "1" });
+  const large = await machine(t).install({ ...ports, FAKE_BUILD: "1" }, "--build");
   assert.equal(large.code, 1);
   assert.match(large.out, /the build failed, for the reason above/);
 });

@@ -5,7 +5,7 @@ import type { FixEvidence } from "@/lib/fix-types";
 import { formatSloObjective } from "@/lib/slo-types";
 import { shownRows, spanTree } from "@/lib/span-tree";
 import type { Severity, Span, Trace } from "@/lib/types";
-import { describeTrace, shownLogs } from "@/server/explain/prompt";
+import { describeCleaned, shownLogs } from "@/server/explain/prompt";
 import { SEVERITY_RANK, SEVERITY_RANK_PG } from "@/server/queries/logs";
 import { NORMALIZED_MESSAGE, NORMALIZED_MESSAGE_PG } from "@/server/queries/issues";
 import { splitSearchTerms } from "@/server/queries/traces";
@@ -33,7 +33,7 @@ const LOG_LENGTH = 300;
 const MOST_CHANGES = 15;
 const MOST_BESIDE = 8;
 const MOST_ERRORS = 5;
-/** The spans of a trace that `describeTrace` can show. */
+/** The spans of a trace that `describeCleaned` can show. */
 const MOST_SPANS = 200;
 const VALUE_LENGTH = 3_000;
 /** More of a text than is kept, so that a secret at its end is known as one before it is cut. */
@@ -114,7 +114,7 @@ export async function gatherEvidence(
   const runs: FixEvidence["runs"] = [];
   for (const [i, trace] of traces.entries()) {
     const shown = readable(isCompared ? trace : { ...trace, logs: [] }, said, clean, isSure(trace.id), RUN_LOGS[i]);
-    runs.push({ traceId: line(trace.id, 64), title: titleOf(shown), text: clip(describeTrace(shown, RUN_LENGTHS[i], RUN_LOGS[i]), RUN_LENGTHS[i]) });
+    runs.push({ traceId: line(trace.id, 64), title: titleOf(shown), text: clip(describeCleaned(shown, RUN_LENGTHS[i], RUN_LOGS[i]), RUN_LENGTHS[i]) });
     // Whoever else is waiting for this process gets their turn.
     await new Promise((resolve) => setImmediate(resolve));
   }

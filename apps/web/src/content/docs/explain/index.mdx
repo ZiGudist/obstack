@@ -33,7 +33,9 @@ Two things are deliberately withheld from the provider:
 - **The LLM spans' prompts and completions.** The *shape* of an LLM span — model,
   tokens, cost, finish reason — is what a root cause is read from; the contents
   are your customers' data, and sending them to a third party is not something
-  an Explain click consented to.
+  an Explain click consented to. The same goes for attributes that hold such text,
+  under the names that other libraries give them, and for an error or a log line
+  that repeats it.
 - **Anything that is not on the trace.** No workspace name, no account, no other
   trace. A summary is about the thing you opened.
 

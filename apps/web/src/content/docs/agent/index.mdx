@@ -116,7 +116,8 @@ looks at tickets in Linear, it includes **their titles and descriptions as your 
 them**, with their status and dates.
 
 **The prompts and completions of your traced LLM calls are never sent.** Neither
-is anything from another workspace.
+is anything from another workspace. If your app also writes them into its log lines,
+though, a search through your logs finds them there, and the agent reads them.
 
 On Anthropic's own endpoint the default model is Claude Opus 5.6, which requires
 Anthropic to keep requests for 30 days. If Anthropic's safety checks decline a

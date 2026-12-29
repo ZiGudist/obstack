@@ -237,3 +237,25 @@ export function attributesWithoutModelText(span: Span): Span["attrs"] {
 /** Whether anything of a trace has to be left out. */
 export const holdsModelText = ({ spans }: Trace): boolean =>
   spans.some((span) => Boolean(span.llm?.prompt || span.llm?.completion) || Object.keys(attributesWithoutModelText(span)).length < Object.keys(span.attrs).length);
+
+/** More of one text than any question about a trace has room for. */
+const MOST_OF_ONE = 200_000;
+
+/**
+ * A trace as a model may be told about it when somebody asks: without what was said to and by a
+ * model, wherever that stands in a span, and without the same words in an error or a log line.
+ */
+export function withoutModelText(trace: Trace): Trace {
+  const said = saidIn(modelTextsOf(trace));
+  const clean = (text: string) => withoutSaid(text.slice(0, MOST_OF_ONE), said);
+  return {
+    ...trace,
+    spans: trace.spans.map((span) => ({
+      ...span,
+      statusMessage: span.statusMessage && clean(span.statusMessage),
+      attrs: Object.fromEntries(Object.entries(attributesWithoutModelText(span)).map(([name, value]) => [name, typeof value === "string" ? clean(value) : value])),
+      llm: span.llm && { ...span.llm, prompt: "", completion: "" },
+    })),
+    logs: trace.logs.map((log) => ({ ...log, body: clean(log.body) })),
+  };
+}

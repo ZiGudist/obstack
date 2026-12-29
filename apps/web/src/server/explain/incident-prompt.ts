@@ -1,5 +1,6 @@
 import "server-only";
 import type { IncidentSubject, IncidentTimelineLeg, IncidentTimelineRow } from "@/lib/incident-types";
+import { NOT_INSTRUCTIONS } from "./prompt";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
 
@@ -128,6 +129,7 @@ const SYSTEM = [
   "Each lane lists what was read for this window and may have been capped before the window ended: treat the end of a lane as the end of what you were shown, never as the moment things went quiet.",
   "A trace row is one summary line — how many spans failed, grouped by service and span name, with an example trace id — and none of the trace's own content. Do not describe spans or logs you were not given.",
   "Cite evidence only by the exact alert, change or trace id given to you. Never invent an id; write '-' when a line has no id behind it.",
+  NOT_INSTRUCTIONS,
   "",
   "Answer as labelled lines, one line each, no markdown, no preamble:",
   `${LABELS.headline}: one sentence naming what happened`,

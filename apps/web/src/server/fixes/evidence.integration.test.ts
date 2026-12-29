@@ -230,6 +230,9 @@ live("a run with more text than one request may read is left out before it is re
   const { evidence } = await gatherEvidence({ ...ctx, data }, alert({ service: "heavy", traceId: heavy, firstSeenAt: new Date(NOW - 20 * MINUTE) }), [alert({ service: "heavy", traceId: light })]);
   assert.deepEqual([read.includes(heavy), evidence.runs.some((run) => run.traceId === heavy)], [false, false]);
   assert.ok(evidence.missing.includes("A run was left out, because it holds more text than obstack reads for one request."));
+  assert.ok(!evidence.missing.includes("Some of its runs are not stored any more."), "it is stored");
+  const gone = await gatherEvidence(ctx, alert({ service: "heavy", traceId: randomBytes(16).toString("hex") }), []);
+  assert.ok(gone.evidence.missing.includes("Some of its runs are not stored any more."));
 });
 
 const alert = (rest: Partial<Problem>): Problem => ({

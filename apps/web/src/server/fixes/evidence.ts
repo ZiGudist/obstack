@@ -86,6 +86,7 @@ export async function gatherEvidence(
   const traces: Trace[] = [];
   const sizes = await missing.unless(UNREAD.run, null, () => readSizes(ctx, ids));
   let room = MOST_OF_RUNS;
+  let isOneGone = false;
   // One after another: each is up to four reads, and the pages use the same few connections.
   for (const id of sizes ? ids : []) {
     const size = sizes?.get(id) ?? 0;
@@ -94,8 +95,9 @@ export async function gatherEvidence(
       continue;
     }
     room -= size;
-    const trace = await missing.unless(UNREAD.run, undefined, () => ctx.data.getTrace(id));
+    const trace = await missing.unless<Trace | undefined | null>(UNREAD.run, null, () => ctx.data.getTrace(id));
     if (trace) traces.push(trace);
+    isOneGone ||= trace === undefined;
   }
   const lines = await missing.unless(UNREAD.logs, [], () => readLogs(ctx, main, watched, traces));
 
@@ -156,7 +158,7 @@ export async function gatherEvidence(
     missing: [],
   };
   if (main.source === "error" && ids.length === 0) missing.say("No run of it could be found.");
-  if (traces.length < ids.length && !missing.has(UNREAD.run)) missing.say("Some of its runs are not stored any more.");
+  if (isOneGone) missing.say("Some of its runs are not stored any more.");
   if (lines.length === 0 && !missing.has(UNREAD.logs)) missing.say("There are no log lines at warn or above around it.");
   if (withheld.any) missing.say("What was said to and by a model in these runs was left out.");
   evidence.missing = missing.sentences();

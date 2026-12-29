@@ -400,8 +400,12 @@ function isOrdinary(raw: string, { label, word, before, quoted, spaced, after }:
   return /^[A-Za-z][a-z']*$/.test(value) && /^[ \t]+[A-Za-z(]/.test(after);
 }
 
-/** Whether one of `WEAK_NAMES` stands beside something else: `tests pass: 12`, `bypass=eu1`, `cache_key=user:83`. */
-function isWeak(word: string, before: string, value: string): boolean {
+/**
+ * Whether one of `WEAK_NAMES` stands beside something else: `tests pass: 12`, `bypass=eu1`, `cache_key=user:83`.
+ * The start of a value tells, and a weak one stays in view: a thousand names in it would each read it to its end.
+ */
+function isWeak(word: string, before: string, whole: string): boolean {
+  const value = whole.slice(0, 300);
   if (/^_key$/i.test(word)) return word !== "_KEY" || !isRandom(value);
   // `db_pass` was always clear.
   if (!/^pass$/i.test(word) || /[_-]/.test(before)) return false;

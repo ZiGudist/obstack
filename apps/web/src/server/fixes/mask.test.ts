@@ -459,6 +459,8 @@ const HOSTILE: Record<string, string> = {
   marks: "[hidden: ",
   "marks and names": "[hidden: password",
   secrets: "secret_access_key",
+  settings: "A_KEY=1",
+  "names that end in pass": "pass=.",
   "headers": "cookie: ",
   "header signs": 'cookie: a="',
   "auth headers": "authorization: bearer ",

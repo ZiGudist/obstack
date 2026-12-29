@@ -130,3 +130,24 @@ export function searchHeaders(env: Record<string, string | undefined> = process.
   const sources = siteOrigin(env) === null ? ["/:path*"] : NOT_FOR_SEARCH;
   return sources.map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] }));
 }
+
+/**
+ * `next.config.ts`'s `headers()`: what a browser may do with every answer. No page of ours stands in
+ * a frame, so none may: a page under the same domain could lay the signed-in app under its own and
+ * lead a click to one of its buttons. `Strict-Transport-Security` is not here, because the images are
+ * built before anybody knows whether the server has https.
+ */
+export function browserHeaders() {
+  return [
+    {
+      source: "/:path*",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; object-src 'none'" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        // Not `no-referrer`: with it a form without JavaScript sends `Origin: null`, which Next refuses.
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      ],
+    },
+  ];
+}

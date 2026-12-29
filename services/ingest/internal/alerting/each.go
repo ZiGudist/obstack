@@ -413,6 +413,7 @@ func tell(ctx context.Context, tx pgx.Tx, r claimedRule, c Condition, d differen
 }
 
 // maxLabel is how much of a label and of its name a message repeats, in bytes. The name of a server or a pod has 253 at most.
+// Of two labels whose names are the same after the cut, a message has one.
 const maxLabel = 256
 
 // groupChange is one member of alert_events.groups, which a webhook receives as it is

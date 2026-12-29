@@ -265,7 +265,7 @@ const MOST_OF_ONE = 200_000;
 /**
  * A trace as a model may be told about it when somebody asks: without what was said to and by a
  * model, wherever that stands in a span, and without the same words in a name, an error or a log
- * line. Where more was said than is compared, no sentence stays.
+ * line. Where more was said than is compared, no error and no line stays, and a name does.
  */
 export function withoutModelText(trace: Trace): Trace {
   const said = saidIn(modelTextsOf(trace));

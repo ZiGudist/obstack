@@ -196,9 +196,14 @@ func TestControlRefusesTheAddressBeingDialed(t *testing.T) {
 			t.Errorf("control(%s) under AllowPrivate = %v, want nil", address, err)
 		}
 	}
-	for _, address := range []string{"169.254.169.254:80", "[::ffff:169.254.169.254]:80", "[fe80::1%en0]:80", "[fd00:ec2::254]:80"} {
-		if err := open.control("tcp", address, nil); !errors.Is(err, ErrRefused) {
-			t.Errorf("control(%s) under AllowPrivate = %v, want an ErrRefused", address, err)
+	for _, address := range []string{
+		"169.254.169.254:80", "[::ffff:169.254.169.254]:80", "[fe80::1%en0]:80",
+		"[fd00:ec2::254]:80", "[fd20:ce::254]:80", "[fd00:c1::a9fe:a9fe]:80", "[fd00:42::42]:80", "100.100.100.200:80",
+	} {
+		for _, policy := range []Policy{open, {}} {
+			if err := policy.control("tcp", address, nil); !errors.Is(err, ErrRefused) {
+				t.Errorf("control(%s) with AllowPrivate %v = %v, want an ErrRefused", address, policy.AllowPrivate, err)
+			}
 		}
 	}
 }

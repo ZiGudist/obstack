@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -168,18 +169,25 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 		// hook exists to refuse.
 		return fmt.Errorf("%w: dial address %q was never vetted", ErrRefused, host)
 	}
+	// No webhook receiver lives there, on any network.
+	if a := ip.Unmap().WithZone(""); a.IsLinkLocalUnicast() || slices.Contains(cloudMetadata, a) {
+		return refuseAddr(a, "cloud metadata")
+	}
 	if p.AllowPrivate {
-		// No webhook receiver lives there. AWS has the same thing at an address that
-		// is not link-local too.
-		if a := ip.Unmap().WithZone(""); a.IsLinkLocalUnicast() || a == awsMetadata {
-			return refuseAddr(a, "cloud metadata")
-		}
 		return nil
 	}
 	return checkAddr(ip)
 }
 
-var awsMetadata = netip.MustParseAddr("fd00:ec2::254")
+// cloudMetadata is where clouds hand a machine its keys, apart from the link-local
+// 169.254.169.254 that nearly all of them have.
+var cloudMetadata = []netip.Addr{
+	netip.MustParseAddr("fd00:ec2::254"),      // AWS
+	netip.MustParseAddr("fd20:ce::254"),       // Google Cloud
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud
+	netip.MustParseAddr("fd00:42::42"),        // Scaleway
+	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud
+}
 
 // lookup resolves a name, through the injected resolver in tests and the system
 // resolver everywhere else.

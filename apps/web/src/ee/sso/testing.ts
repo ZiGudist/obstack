@@ -177,9 +177,10 @@ export async function startDns(): Promise<{ address: string; records: Map<string
   return dns;
 }
 
-/** The cookies of one browser. */
+/** The cookies of one browser, and what else it sends with each request. */
 export class Browser {
   readonly cookies = new Map<string, string>();
+  constructor(private readonly also: Record<string, string> = {}) {}
   keep(from: Headers): void {
     for (const line of from.getSetCookie()) {
       const [pair, ...attributes] = line.split("; ");
@@ -190,7 +191,7 @@ export class Browser {
     }
   }
   get headers(): Headers {
-    return new Headers({ cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ") });
+    return new Headers({ ...this.also, cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ") });
   }
 }
 

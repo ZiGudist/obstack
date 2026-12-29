@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { afterSignIn, NEXT_PARAM, pageAfterSignIn, withNext, type AfterSignIn } from "@/lib/after-sign-in";
 import { parseDisplayName } from "@/server/account";
@@ -48,7 +49,7 @@ export async function signUp(formData: FormData): Promise<void> {
   const name = parseDisplayName(given) ?? back("name-invalid", next);
 
   try {
-    await signUpWithWorkspace({ name, email, password });
+    await signUpWithWorkspace({ name, email, password }, await headers());
   } catch (error) {
     // Nothing was left behind — the signup contract (D117) either builds the
     // user, the org and the workspace or none of them, so this is a retry, not

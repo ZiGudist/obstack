@@ -209,12 +209,14 @@ async function assertNotRateLimited(): Promise<void> {
   if (!allowed) throw new RateLimitedError("signup");
 }
 
-/** Signup: better-auth makes the user and the session cookie, the transaction above makes the tenant. */
-export async function signUpWithWorkspace(input: {
-  name: string;
-  email: string;
-  password: string;
-}): Promise<{ orgId: string; workspaceId: string }> {
+/**
+ * Signup: better-auth makes the user and the session cookie, the transaction above makes the
+ * tenant. The request's headers are for the list of sessions: from where, and with which browser.
+ */
+export async function signUpWithWorkspace(
+  input: { name: string; email: string; password: string },
+  headers?: Headers,
+): Promise<{ orgId: string; workspaceId: string }> {
   await assertNotRateLimited();
   // Here and not in a hook: the library signs up inside a transaction, where a second
   // connection could wait for itself.
@@ -222,6 +224,7 @@ export async function signUpWithWorkspace(input: {
 
   const { user } = await getAuth().api.signUpEmail({
     body: { name: input.name, email: input.email, password: input.password },
+    headers,
   });
 
   const client = await getPool().connect();

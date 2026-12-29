@@ -747,6 +747,20 @@ test("rule 11: the new actions have limits", { skip }, async () => {
   await queryRows(`DELETE FROM rate_limits WHERE key LIKE '%:' || $1`, [ip]);
 });
 
+test("the list of sessions says from where and with which browser, however somebody came in", { skip }, async () => {
+  const from = `198.51.100.${1 + Math.floor(Math.random() * 254)}`;
+  const visitor = () => new Browser({ "x-forwarded-for": from, "user-agent": "a browser" });
+  const email = `where@${newDomain()}`;
+  try {
+    assert.equal(await sentTo(() => asRequest(visitor(), () => signUp(form({ name: `sso-it-${RUN}`, email, password: PASSWORD })))), "/app");
+    assert.equal(await sentTo(() => asRequest(visitor(), () => login.logIn(form({ email, password: PASSWORD })))), "/app");
+    const sessions = await queryRows(`SELECT s."ipAddress", s."userAgent" FROM "session" s JOIN "user" u ON u.id = s."userId" WHERE u.email = $1`, [email]);
+    assert.deepEqual(sessions, Array(2).fill({ ipAddress: from, userAgent: "a browser" }));
+  } finally {
+    await queryRows(`DELETE FROM rate_limits WHERE key LIKE $1`, [`%${from}%`]);
+  }
+});
+
 test("somebody who was removed does not come back through the company's sign-in", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
   at.person = { sub: "7", email: `mia@${domain}`, email_verified: true };

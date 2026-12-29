@@ -56,7 +56,8 @@ export async function logIn(formData: FormData): Promise<void> {
   // password still counts, is not told apart from the others.
   const required = await companyRequired(email, queryRows).catch((error: unknown) => back(codeFor(error), next));
   try {
-    await getAuth().api.signInEmail({ body: { email, password } });
+    // The headers are for the list of sessions: from where, and with which browser.
+    await getAuth().api.signInEmail({ body: { email, password }, headers: await headers() });
   } catch (error) {
     back(required ? "company-required" : codeFor(error), next);
   }

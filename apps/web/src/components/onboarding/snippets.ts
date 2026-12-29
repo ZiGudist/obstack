@@ -28,10 +28,10 @@ export type ResolvedEndpoints = { http: string | null; grpc: string | null };
 /** The lines that install our own packages, from their release on GitHub. The SDK pages of
  * the docs and `/llms.txt` show them too. npm 12 refuses an address without the option,
  * and older versions pass over it. */
-const SDK_RELEASE = "https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0";
+const SDK_RELEASE = "https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1";
 export const SDK_INSTALL = {
-  python: `pip install 'obstack-py[fastapi] @ ${SDK_RELEASE}/obstack_py-0.1.0-py3-none-any.whl'`,
-  typescript: `npm install --allow-remote=root ${SDK_RELEASE}/obstack-0.1.0.tgz`,
+  python: `pip install 'obstack-py[fastapi] @ ${SDK_RELEASE}/obstack_py-0.1.1-py3-none-any.whl'`,
+  typescript: `npm install --allow-remote=root ${SDK_RELEASE}/obstack-0.1.1.tgz`,
 };
 
 /**

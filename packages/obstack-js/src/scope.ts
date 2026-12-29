@@ -8,4 +8,4 @@
  * cannot rot silently.
  */
 export const SDK_NAME = "obstack-js"; // the npm name is `obstack`; ingest knows this one
-export const SDK_VERSION = "0.1.0";
+export const SDK_VERSION = "0.1.1";

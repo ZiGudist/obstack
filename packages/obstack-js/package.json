@@ -1,6 +1,6 @@
 {
   "name": "obstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent observability for Node.js in two lines: OpenTelemetry setup, and spans for LLM calls, agent steps and tools",
   "keywords": [
     "opentelemetry",

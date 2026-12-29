@@ -144,7 +144,7 @@ log lines. So say first whose, and only then add the key:
 | name | value |
 |---|---|
 | `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that get the model, separated by commas |
-| `ANTHROPIC_API_KEY` | from the Anthropic console, in a workspace of its own with a spending limit |
+| `OBSTACK_EXPLAIN_API_KEY` | a key from the Anthropic console, in a workspace of its own with a spending limit. Not `ANTHROPIC_API_KEY`: Horus uses that one too when it has no key of its own |
 | `OBSTACK_EXPLAIN_MODE` | leave it unset. `anthropic` connects the model for **every** workspace, unless there is a list |
 | `OBSTACK_FIXES`, and the rest for Horus | see [`apps/web/src/ee/README.md`](../../apps/web/src/ee/README.md) |
 | `OBSTACK_SLACK_WORKSPACES` | the ids of the only workspaces that may connect Horus to Slack. Unset means all of them, and empty means none |

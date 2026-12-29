@@ -111,7 +111,7 @@ app's name, next to the settings above.
 ### Python
 
 ```bash
-pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack_py-0.1.0-py3-none-any.whl'
+pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1/obstack_py-0.1.1-py3-none-any.whl'
 ```
 
 It needs Python 3.10 or newer, and imports as `obstack`.
@@ -146,7 +146,7 @@ async def answer_question(question: str) -> str:
 ### TypeScript
 
 ```bash
-npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1/obstack-0.1.1.tgz
 ```
 
 It needs Node 20 or newer, and imports as `obstack`. Install both SDKs from these

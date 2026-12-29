@@ -130,4 +130,5 @@ export const changelogManifest: readonly ChangelogManifestEntry[] = [
   { slug: "2026-12-28-scheduled-jobs" },
   { slug: "2026-12-28-several-n8n" },
   { slug: "2026-12-28-start-with-n8n" },
+  { slug: "2026-12-29-security-review" },
 ];

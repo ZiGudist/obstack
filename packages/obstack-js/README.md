@@ -15,7 +15,7 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 ## Install
 
 ```bash
-npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1/obstack-0.1.1.tgz
 ```
 
 It imports as `obstack`, and needs Node 20 or newer. Install it from this address,
@@ -368,8 +368,8 @@ To run a version that is not released:
 ```bash
 # pack from the obstack repo root; install from your app's directory
 npm ci --workspace packages/obstack-js   # what it needs to build, once
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-0.1.0.tgz
-npm install ./obstack-0.1.0.tgz
+npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-0.1.1.tgz
+npm install ./obstack-0.1.1.tgz
 ```
 
 Both paths need the leading `./`. `CONTRIBUTING.md` there says how to run the

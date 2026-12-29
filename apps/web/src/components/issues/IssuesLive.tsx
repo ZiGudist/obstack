@@ -136,8 +136,8 @@ export function IssuesLive({ issues, total, fixes, app }: {
                     </Link>
                     <CreateInLinear
                       issue={{
-                        // It leaves the app in an address, and a whole team reads it.
-                        title: maskSecrets(issue.title),
+                        // It leaves the app in an address, and a whole team reads it. The address has room for less than this.
+                        title: maskSecrets(issue.title.slice(0, 2_000)),
                         count: issue.count,
                         window: `${WINDOW_HOURS} hours`,
                         service: issue.service,

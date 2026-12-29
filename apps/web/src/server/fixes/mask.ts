@@ -193,6 +193,7 @@ const LONG_SCHEMES = /^(?:digest|hawk|oauth|signature|mac|aws4-hmac-sha256|aws|s
 function headers(text: string, hide: Hide): string {
   const bareEnd = remembered(text, endOfBare);
   const lineEnd = remembered(text, endOfHeader);
+  const lastOfList = remembered(text, listEnd);
   return replaceValues(text, HEADER, hide, (match) => {
     const { close, sep } = match.groups!;
     const { label, word } = named(match.groups!);
@@ -202,7 +203,7 @@ function headers(text: string, hide: Hide): string {
       if (!value.quoted) value.end = lineEnd(value.start);
       // The word is also in sentences. A cookie has a name, near its start.
       if (!text.slice(value.start, Math.min(value.end, value.start + 300)).includes("=")) return null;
-      return { ...value, end: value.isList ? listEnd(text, value.end) : value.end, label, word, spaced: false };
+      return { ...value, end: value.isList ? lastOfList(value.end) : value.end, label, word, spaced: false };
     }
     const scheme = /^([A-Za-z][\w-]{0,30})[ \t]+(?=\S)/.exec(text.slice(value.start, value.start + 40));
     if (scheme && LONG_SCHEMES.test(scheme[1])) {

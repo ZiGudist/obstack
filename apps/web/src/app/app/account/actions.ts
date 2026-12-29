@@ -112,7 +112,7 @@ export async function updateName(formData: FormData): Promise<void> {
  * (the invite action's rule). The rate limit (D713) counts every attempt that
  * reaches the store, because the taken-address answer this surface gives is
  * the disclosure `/signup` already makes, and a per-account budget is what
- * keeps it from becoming a lookup.
+ * keeps it from becoming a lookup, and the password from being guessed here.
  */
 export async function updateEmail(formData: FormData): Promise<void> {
   const { account, requestHeaders } = await accountSession("update email");
@@ -120,7 +120,8 @@ export async function updateEmail(formData: FormData): Promise<void> {
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-  if (!email) back("email-missing");
+  const currentPassword = String(formData.get("currentPassword") ?? "");
+  if (!email || !currentPassword) back("email-missing");
   if (email === account.email.toLowerCase()) back("email-same");
   const { allowed } = await checkRateLimit("email", account.userId, queryRows).catch((error: unknown) =>
     back(codeFor("update email", error)),
@@ -128,9 +129,10 @@ export async function updateEmail(formData: FormData): Promise<void> {
   if (!allowed) back("email-rate-limited");
 
   try {
-    await changeSignInEmail(account.userId, email, requestHeaders, queryRows);
+    await changeSignInEmail(account.userId, { email, currentPassword }, requestHeaders, queryRows);
   } catch (error) {
-    back(codeFor("update email", error));
+    const code = codeFor("update email", error);
+    back(code === "password-incorrect" ? "email-password-incorrect" : code);
   }
   done("email");
 }

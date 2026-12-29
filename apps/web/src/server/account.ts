@@ -144,14 +144,19 @@ const USER_EMAIL_SQL = `SELECT email FROM "user" WHERE id = $1`;
  *
  * An address of a company's proved domain is refused before any of that, and so
  * is every change to an account that signs in with a company (`sso/rules.ts`).
+ *
+ * The current password is asked for, as for a new password: whoever changes the
+ * address keeps the account, and no email goes to the old one. A session that
+ * somebody left open is not enough for that.
  */
 export async function changeSignInEmail(
   userId: string,
-  newEmail: string,
+  { email: newEmail, currentPassword }: { email: string; currentPassword: string },
   requestHeaders: Headers,
   query: QueryRows,
 ): Promise<void> {
   await requireFreeAddress(userId, newEmail, query);
+  await getAuth().api.verifyPassword({ body: { password: currentPassword }, headers: requestHeaders });
   await getAuth().api.changeEmail({ body: { newEmail }, headers: requestHeaders });
   const [row] = await query<{ email: string }>(USER_EMAIL_SQL, [userId]);
   if (row?.email !== newEmail.toLowerCase()) throw new EmailTaken(newEmail);

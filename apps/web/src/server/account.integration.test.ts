@@ -203,7 +203,7 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
   const [{ n: verificationBefore }] = await queryRows<{ n: string }>(`SELECT count(*)::text AS n FROM "verification" WHERE identifier NOT LIKE 'auth-state:%'`);
 
   const mixedCase = `${PREFIX}-${RUN}-Email-New@Obstack.invalid`;
-  await changeSignInEmail(alice.userId, mixedCase, alice.headers, queryRows);
+  await changeSignInEmail(alice.userId, { email: mixedCase, currentPassword: PASSWORD }, alice.headers, queryRows);
 
   await t.test("the row holds the lower-cased address and the session sees it", async () => {
     assert.equal((await userRow(alice.userId)).email, mixedCase.toLowerCase());
@@ -223,7 +223,7 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
     // (`routes/update-user.mjs`, "Change email attempt for existing email") —
     // this is the answer `changeSignInEmail` reads the row back to correct.
     await assert.rejects(
-      changeSignInEmail(alice.userId, bob.email, alice.headers, queryRows),
+      changeSignInEmail(alice.userId, { email: bob.email, currentPassword: PASSWORD }, alice.headers, queryRows),
       (error: unknown) => {
         assert.ok(error instanceof EmailTaken);
         assert.equal(accountErrorCode(error), "email-taken");
@@ -234,9 +234,22 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
     assert.equal((await userRow(bob.userId)).email, bob.email, "the other account's row must not move either");
   });
 
+  await t.test("an open session is not enough: without the current password the address stays", async () => {
+    for (const currentPassword of ["", `${PASSWORD}-wrong`]) {
+      await assert.rejects(
+        changeSignInEmail(alice.userId, { email: `${PREFIX}-${RUN}-taken-over@obstack.invalid`, currentPassword }, alice.headers, queryRows),
+        (error: unknown) => {
+          assert.equal(accountErrorCode(error), "password-incorrect");
+          return true;
+        },
+      );
+    }
+    assert.equal((await userRow(alice.userId)).email, mixedCase.toLowerCase());
+  });
+
   await t.test("the address already on the account is the library's codeless refusal, mapped", async () => {
     await assert.rejects(
-      changeSignInEmail(alice.userId, mixedCase.toLowerCase(), alice.headers, queryRows),
+      changeSignInEmail(alice.userId, { email: mixedCase.toLowerCase(), currentPassword: PASSWORD }, alice.headers, queryRows),
       (error: unknown) => {
         assert.equal(accountErrorCode(error), "email-same");
         return true;
@@ -246,7 +259,7 @@ test("D709: the address changes, lower-cased, and is what signs in next; a taken
 
   await t.test("a malformed address is the body schema's refusal, mapped — measured against the real call", async () => {
     await assert.rejects(
-      changeSignInEmail(alice.userId, "not-an-address", alice.headers, queryRows),
+      changeSignInEmail(alice.userId, { email: "not-an-address", currentPassword: PASSWORD }, alice.headers, queryRows),
       (error: unknown) => {
         assert.equal(accountErrorCode(error), "email-invalid");
         return true;

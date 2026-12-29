@@ -255,18 +255,18 @@ test("rule 2: an owner of the company keeps the password, and loses the sessions
 test("rule 3: nobody takes an address of a proved domain", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
   const eve = await account(elsewhere("eve"));
-  await assert.rejects(changeSignInEmail(eve.userId, `ceo@${domain}`, eve.browser.headers, queryRows), CompanyAddress);
-  await assert.rejects(changeSignInEmail(eve.userId, `CEO@${domain.toUpperCase()}`, eve.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: `ceo@${domain}`, currentPassword: PASSWORD }, eve.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: `CEO@${domain.toUpperCase()}`, currentPassword: PASSWORD }, eve.browser.headers, queryRows), CompanyAddress);
   const [{ email }] = await queryRows<{ email: string }>(`SELECT email FROM "user" WHERE id = $1`, [eve.userId]);
   assert.equal(email, eve.email);
   // Another domain is as free as before.
-  await changeSignInEmail(eve.userId, elsewhere("eve2"), eve.browser.headers, queryRows);
-  await assert.rejects(changeSignInEmail(eve.userId, owner.email, eve.browser.headers, queryRows), EmailTaken);
+  await changeSignInEmail(eve.userId, { email: elsewhere("eve2"), currentPassword: PASSWORD }, eve.browser.headers, queryRows);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: owner.email, currentPassword: PASSWORD }, eve.browser.headers, queryRows), EmailTaken);
 
   // And somebody who came in with the company does not take their account to another address.
   at.person = { sub: "7", email: `mia@${domain}`, email_verified: true };
   const mia = await signIn(`mia@${domain}`);
-  await assert.rejects(changeSignInEmail(mia.userId!, elsewhere("mia"), mia.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(mia.userId!, { email: elsewhere("mia"), currentPassword: PASSWORD }, mia.browser.headers, queryRows), CompanyAddress);
 
   // Passwords still work here until the company requires its sign-in.
   const tom = await account(`tom@${domain}`);

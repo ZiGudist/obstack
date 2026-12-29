@@ -33,7 +33,8 @@ import {
  */
 export const ACCOUNT_ERRORS = {
   "name-invalid": `Give yourself a name — 1 to ${NAME_MAX} characters, on one line.`,
-  "email-missing": "Enter the email address you want to sign in with.",
+  "email-missing": "Enter the email address you want to sign in with, and your current password.",
+  "email-password-incorrect": "That isn't your current password. Your address stays as it was.",
   "email-invalid": "That email address isn't valid. Use a full address like you@example.com.",
   "email-same": "That's already the address on this account.",
   "email-taken": "That email already has an account. Sign in with it, or choose another address.",

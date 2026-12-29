@@ -163,6 +163,12 @@ function ProfileSection({
               className={FIELD}
             />
           </div>
+          <div className="flex min-w-[160px] flex-1 flex-col gap-1.5">
+            <label className={LABEL} htmlFor="email-password">
+              current password
+            </label>
+            <input id="email-password" name="currentPassword" type="password" autoComplete="current-password" required className={FIELD} />
+          </div>
           <button type="submit" className={SECONDARY}>
             Change email
           </button>

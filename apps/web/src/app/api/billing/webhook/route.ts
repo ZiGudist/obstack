@@ -2,6 +2,10 @@ import { applyWebhook, getBilling } from "@/server/billing";
 import { dataMode } from "@/server/data";
 import { plansApply } from "@/server/plan-limits";
 import { withTransaction } from "@/server/postgres";
+import { readBody } from "@/server/read-body";
+
+/** A delivery holds one subscription, order or checkout, which is some KB. */
+const MOST_BYTES = 1_000_000;
 
 /**
  * Polar's webhook endpoint — the ASYNC RECONCILER, never a UX dependency
@@ -15,9 +19,9 @@ import { withTransaction } from "@/server/postgres";
  *
  * The order of the four steps below is the whole security of this file:
  *
- *  1. the RAW body is read — no framework JSON parse happens before validation,
- *     because a signature is over bytes and re-serialising them is how a valid
- *     signature starts covering a different body;
+ *  1. the RAW body is read, up to a limit — no framework JSON parse happens before
+ *     validation, because a signature is over bytes and re-serialising them is how a
+ *     valid signature starts covering a different body;
  *  2. it is validated (`validateEvent` in sandbox mode, an HMAC in fake mode);
  *     a bad signature is a bare 403 with no body detail — an attacker learns
  *     nothing about which part was wrong;
@@ -40,10 +44,11 @@ export async function POST(request: Request): Promise<Response> {
   // Nor does a self-hosted install with billing off, and there it is no surprise.
   if (!plansApply()) return new Response(null, { status: 404 });
 
-  const rawBody = await request.text();
+  const rawBody = await readBody(request, MOST_BYTES);
+  if (!rawBody) return new Response(null, { status: 413 });
   let event;
   try {
-    event = await getBilling().verifyWebhook(rawBody, Object.fromEntries(request.headers));
+    event = await getBilling().verifyWebhook(rawBody.toString("utf8"), Object.fromEntries(request.headers));
   } catch (error) {
     // The refusal is silent to the SENDER and loud in our log: a deployment
     // whose `POLAR_WEBHOOK_SECRET` is missing rejects every delivery in exactly

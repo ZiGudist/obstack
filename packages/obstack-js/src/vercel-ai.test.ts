@@ -292,3 +292,22 @@ test("a span that is not a Vercel-AI span is left untouched", () => {
   assert.equal(foreign.name, "GET /healthz");
   assert.equal(foreign.kind, SpanKind.SERVER);
 });
+
+test("no header of a call stays on a span, because it can be a key", async () => {
+  const { generateText } = require("ai") as typeof import("ai");
+  const earlier = spans.finishedSpans().length;
+  await generateText({
+    model: model as never,
+    prompt: QUESTION,
+    headers: { Authorization: "Bearer made-up-key", "x-api-key": "made-up-key", "x-team": "made-up-key" },
+    experimental_telemetry: { isEnabled: true, recordInputs: false, recordOutputs: false },
+  });
+  const made = spans.finishedSpans().slice(earlier);
+  assert.equal(made.length, 2);
+  for (const span of made) {
+    assert.match(JSON.stringify(span.attributes), /made-up-key/, `ai ${aiVersion} puts no headers on ${span.name} any more, so nothing has to be taken off`);
+    new VercelAiTranslationProcessor().onEnd(span);
+    assert.doesNotMatch(JSON.stringify(span.attributes), /made-up-key/);
+    assert.deepEqual(Object.keys(span.attributes).filter((key) => key.startsWith("ai.request.headers.")), ["ai.request.headers.user-agent"]);
+  }
+});

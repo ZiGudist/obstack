@@ -292,6 +292,28 @@ test("a row is one line: control characters in a row's text cannot forge a secon
   assert.ok(user.includes(rowId("alert", 99)), "the text itself is still sent — flattened, not censored");
 });
 
+test("a password that a person or their CI wrote is hidden, and ids and times stay", () => {
+  const rows = [row("change", 1, { detail: "deployed with DB_PASSWORD=made-up-1234" }), row("alert", 1), row("trace", 1)];
+  const { user } = buildIncidentPrompt(subject(rows, { summary: "somebody pasted Authorization: Bearer made-up-5678" }));
+  assert.doesNotMatch(user, /made-up/);
+  assert.match(user, /deployed with DB_PASSWORD=\[hidden/);
+  for (const { id, at } of rows) assert.ok(user.includes(`${id} ${at}`), id ?? "");
+});
+
+test("a password is hidden also in colour and where the text is cut, and what is hidden takes nothing of the next text with it", () => {
+  const token = `ghp_${"made0up1".repeat(5)}`;
+  const { user } = buildIncidentPrompt(
+    subject([
+      row("change", 1, { detail: `\u001b[33m${token}\u001b[0m was refused` }),
+      row("change", 2, { detail: `${"word ".repeat(55)}postgres://app:made0up2made0up2@db.example.com/app` }),
+      row("alert", 1, { title: "Invalid cookie: missing", detail: "the answer was 400" }),
+    ]),
+  );
+  assert.doesNotMatch(user, /made0up/);
+  assert.match(user, /was refused/);
+  assert.match(user, /the answer was 400/);
+});
+
 /* ---------------------------------------------------------------- */
 /* The lanes                                                        */
 /* ---------------------------------------------------------------- */

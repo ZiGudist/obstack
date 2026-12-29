@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
@@ -287,6 +288,129 @@ func TestHistoryHasTheNumbersOfItsMinutes(t *testing.T) {
 	minutes = minutesNow(ctx, t, db)
 	for _, step := range []int64{5, 15} {
 		compare(ctx, t, db, minutes, step, daysAgo(now, 1), filledUntil(ctx, t, db, step))
+	}
+}
+
+// One batch has the series of every workspace, so the numbers of one of them must not be
+// able to end it. Postgres refuses to add up two that are near the largest there is.
+func TestTheLargestNumbersOfAWorkspaceDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	now := dbNow(ctx, t, db)
+	from := now.Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	numbers := map[string][2]float64{
+		"largest":  {math.MaxFloat64, math.MaxFloat64},
+		"smallest": {-math.MaxFloat64, -math.MaxFloat64},
+		"infinite": {math.Inf(1), 1},
+		"usual":    {1, 2},
+	}
+	var rows []mapping.MetricRow
+	for i, name := range []string{"largest", "smallest", "infinite", "usual"} {
+		for m := range 2 {
+			value := numbers[name][m]
+			rows = append(rows, mapping.MetricRow{
+				WorkspaceID: "ws_" + name, Name: "limit", Service: "svc", SeriesHash: uint64(i + 1),
+				Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, Value: value, HSum: value, HCount: 1,
+			})
+		}
+	}
+	if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+		t.Fatalf("store points: %v", err)
+	}
+	fill(ctx, t, New(db))
+
+	want := map[string]float64{"largest": 2e300, "smallest": -2e300, "infinite": math.Inf(1), "usual": 3}
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		got := readRows(ctx, t, db, table, "first_minute, last_minute, minutes::bigint")
+		if len(got) != len(want) {
+			t.Fatalf("%s has %d rows, want one of each of %d workspaces", table, len(got), len(want))
+		}
+		for _, r := range got {
+			if sum := want[strings.TrimPrefix(r.WorkspaceID, "ws_")]; r.Sum != sum || r.HSum != sum {
+				t.Errorf("%s, %s: sums %g and %g, want %g", table, r.WorkspaceID, r.Sum, r.HSum, sum)
+			}
+		}
+	}
+}
+
+// Series with very many buckets take longer together than a statement may. They are filled in
+// smaller batches, and the workspace that comes after them gets its history too.
+func TestHeavySeriesDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	from := dbNow(ctx, t, db).Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	var rows []mapping.MetricRow
+	for series := range 101 {
+		for m := range 5 {
+			rows = append(rows, mapping.MetricRow{
+				WorkspaceID: map[bool]string{true: "ws_a_heavy", false: "ws_b_usual"}[series < 100], Name: "size", Service: "svc", SeriesHash: uint64(series + 1),
+				Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, HSum: 1, HCount: 1, Bounds: []float64{1}, BucketCounts: []uint64{1, 0},
+			})
+		}
+	}
+	if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+		t.Fatalf("store points: %v", err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE telemetry.metric_points_1m SET hist_counts = array_fill(1::float8, ARRAY[40000]) WHERE workspace_id = 'ws_a_heavy'"); err != nil {
+		t.Fatalf("widen the histograms: %v", err)
+	}
+	f := New(db)
+	f.statementTime = 400 * time.Millisecond
+	fill(ctx, t, f)
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		var heavy, usual int
+		if err := db.QueryRow(ctx, fmt.Sprintf(`
+			SELECT count(*) FILTER (WHERE workspace_id = 'ws_a_heavy' AND hist_counts[40000] = 5), count(*) FILTER (WHERE workspace_id = 'ws_b_usual')
+			  FROM telemetry.%s`, table)).Scan(&heavy, &usual); err != nil {
+			t.Fatal(err)
+		}
+		if heavy != 100 || usual != 1 {
+			t.Errorf("%s has %d heavy series and %d usual ones, want 100 and 1", table, heavy, usual)
+		}
+	}
+}
+
+// The same for what comes late: three statements for each batch, which have to fit into one transaction.
+func TestHeavyLatePointsDoNotStopTheFill(t *testing.T) {
+	ctx, db := open(t)
+	from := dbNow(ctx, t, db).Add(-3 * time.Hour).Truncate(15 * time.Minute)
+	store := func(minutes ...int) {
+		var rows []mapping.MetricRow
+		for series := range 100 {
+			for _, m := range minutes {
+				rows = append(rows, mapping.MetricRow{
+					WorkspaceID: "ws_heavy", Name: "size", Service: "svc", SeriesHash: uint64(series + 1),
+					Timestamp: from.Add(time.Duration(m) * time.Minute), Type: mapping.MetricTypeHistogram, HSum: 1, HCount: 1, Bounds: []float64{1}, BucketCounts: []uint64{1, 0},
+				})
+			}
+		}
+		if err := pgtelemetry.StoreMetrics(ctx, db, rows); err != nil {
+			t.Fatalf("store points: %v", err)
+		}
+		if _, err := db.Exec(ctx, "UPDATE telemetry.metric_points_1m SET hist_counts = array_fill(1::float8, ARRAY[20000]) WHERE cardinality(hist_counts) < 20000"); err != nil {
+			t.Fatalf("widen the histograms: %v", err)
+		}
+	}
+	store(0, 1)
+	f := New(db)
+	fill(ctx, t, f)
+	store(2, 3, 4)
+	// Out of time before a batch was small enough: no error, and somebody should hear of it.
+	before := testutil.ToFloat64(failures)
+	f.passTime, f.statementTime, f.transactionTime = 0, 30*time.Millisecond, time.Second
+	fill(ctx, t, f)
+	if n := testutil.ToFloat64(failures) - before; n != 1 {
+		t.Errorf("a pass that got nowhere counts as %v failures, want 1", n)
+	}
+	f.passTime, f.statementTime = passTime, 900*time.Millisecond
+	fill(ctx, t, f)
+	for _, table := range []string{"metric_points_5m", "metric_points_15m"} {
+		var whole, late int
+		if err := db.QueryRow(ctx, fmt.Sprintf(`
+			SELECT count(*) FILTER (WHERE hist_counts[20000] = 5), (SELECT count(*) FROM telemetry.metric_late) FROM telemetry.%s`, table)).Scan(&whole, &late); err != nil {
+			t.Fatal(err)
+		}
+		if whole != 100 || late != 0 {
+			t.Errorf("%s has all five minutes of %d series, want 100; %d late points are left", table, whole, late)
+		}
 	}
 }
 
@@ -748,8 +872,8 @@ func TestDeleteOfTheReleaseBefore(t *testing.T) {
 	}
 	compare(ctx, t, db, all, 15, daysAgo(now, 90), filledUntil(ctx, t, db, 15))
 
-	// Its insert is the one of this release (metrics.sql has not changed), and what it
-	// deletes elsewhere has no guard.
+	// Its insert is the one of this release, but for the sums of the largest numbers, and what
+	// it deletes elsewhere has no guard.
 	if _, err := db.Exec(ctx, "DELETE FROM telemetry.metric_points_1m WHERE workspace_id = 'ws_1'"); err != nil {
 		t.Fatal(err)
 	}

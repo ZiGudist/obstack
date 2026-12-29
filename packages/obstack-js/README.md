@@ -15,7 +15,7 @@ against an OpenTelemetry Collector, or against any other OTLP endpoint.
 ## Install
 
 ```bash
-npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack-0.1.0.tgz
+npm install --allow-remote=root https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1/obstack-0.1.1.tgz
 ```
 
 It imports as `obstack`, and needs Node 20 or newer. Install it from this address,
@@ -127,8 +127,8 @@ print a warning.
 - **ES modules on older Node** (before 20.19, or 22 before 22.12), for calls in the
   first moment after `init()`.
 - **A second copy of a client in ES modules**, nested in another package. `init()`
-  finds the one that your entry point, the working directory or the TypeScript SDK itself
-  would import.
+  finds the one that your entry point or the TypeScript SDK itself would import, and in a
+  monorepo the one of the folder you start your app in.
 
 `wrap()` is for these two clients only. In ES modules, a request you make with
 `import { get } from "node:http"` has no client span. With
@@ -315,6 +315,24 @@ part of a write that Anthropic keeps for an hour costs more, and is sent as
 `anthropic.usage.cache_creation.ephemeral_1h_input_tokens`. The spans of `ai` 5
 and 6 keep the counts `ai` gave them.
 
+## Your machine
+
+Everything sent names the machine (`host.name`, `host.arch`), the number of the process and
+the version of Node. The command line, which can hold a password, and the user your app runs
+as stay out of it. OpenTelemetry's own `OTEL_NODE_RESOURCE_DETECTORS` decides otherwise:
+`env` sends none of it, `env,host,process` sends all of it.
+
+## Requests
+
+The address of each HTTP request your app gets or makes is sent, with what follows the `?`,
+and for a request it gets also the visitor's IP address and the name of their browser. A
+value that opens something is replaced with `REDACTED`: the one of a parameter such as
+`token`, `code`, `key`, `password`, `session` or `signature`, however the name is written.
+The same goes for an address in the text of an error. A login in such an address goes too,
+as in `postgres://name:password@host`, as long as a `/`, `?` or `#` in the password is written
+as `%2F`, `%3F` or `%23`. Everything else stays, so a search for a person's name is sent, and
+so is a secret in the path of an address.
+
 ## When something is wrong
 
 A broken telemetry setup never breaks the application:
@@ -350,8 +368,8 @@ To run a version that is not released:
 ```bash
 # pack from the obstack repo root; install from your app's directory
 npm ci --workspace packages/obstack-js   # what it needs to build, once
-npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-0.1.0.tgz
-npm install ./obstack-0.1.0.tgz
+npm pack ./packages/obstack-js --pack-destination /path/to/your-app   # -> obstack-0.1.1.tgz
+npm install ./obstack-0.1.1.tgz
 ```
 
 Both paths need the leading `./`. `CONTRIBUTING.md` there says how to run the

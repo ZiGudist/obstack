@@ -80,7 +80,7 @@ test("servers that took too long are null, and are not read again with the next 
 });
 
 test("names that took too long are those of the lines, until the servers' read has all of them", async () => {
-  const line = { at_ns: "1", trace_id: "", severity_rank: 2, body: "GET /", host: "web-1", print: "0", ...SOURCES[1] };
+  const line = { at_ns: "1", trace_id: "", severity_rank: 2, start: "GET /", host: "web-1", print: "0", ...SOURCES[1] };
   const stopped = () => {
     throw new ReadTimeout("stopped");
   };

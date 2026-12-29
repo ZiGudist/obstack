@@ -31,6 +31,7 @@ import (
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgmigrate"
 	"github.com/ZiGudist/obstack/services/ingest/internal/telemetrytest"
 	"github.com/ZiGudist/obstack/services/ingest/pgmigrations"
+	"github.com/ZiGudist/obstack/services/ingest/telemetrymigrations"
 )
 
 // The serverless mode end to end: the wiring runServerless builds, a real
@@ -169,8 +170,30 @@ func startWith(t *testing.T, change func(*config.Config)) *slsEnv {
 	store := telemetrytest.Open(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	return startOn(t, store, scopedPostgres(ctx, t), change)
+}
 
-	pgDSN := scopedPostgres(ctx, t)
+// startAlone is startServerless for a test that runs the jobs over all workspaces: with
+// telemetry in Postgres it has a database of its own. To the nightly clean-up the
+// workspaces of every other test are gone, and it deletes what they have from before last
+// week.
+func startAlone(t *testing.T) *slsEnv {
+	t.Helper()
+	if !telemetrytest.Postgres() {
+		return startServerless(t)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	own := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
+	dsn := own.Config().ConnString()
+	if _, err := pgmigrate.Run(ctx, dsn, pgmigrations.FS); err != nil {
+		t.Fatalf("postgres migrations: %v", err)
+	}
+	return startOn(t, &telemetrytest.Store{PG: own}, dsn, func(*config.Config) {})
+}
+
+func startOn(t *testing.T, store *telemetrytest.Store, pgDSN string, change func(*config.Config)) *slsEnv {
+	t.Helper()
 	pg, err := pgxpool.New(context.Background(), pgDSN)
 	if err != nil {
 		t.Fatalf("open postgres: %v", err)
@@ -1167,7 +1190,7 @@ func TestServerlessNeverStoresWhatItHasNotCounted(t *testing.T) {
 // Done items 3 and 4: the cron routes are shut without the secret, touch
 // ClickHouse only when something is due, and each does its job once.
 func TestServerlessCronRoutes(t *testing.T) {
-	e := startServerless(t)
+	e := startAlone(t)
 	jobs := []string{"evaluate-rules", "evaluate-slos", "deliver-alerts", "metric-history", "retention"}
 
 	for _, job := range jobs {

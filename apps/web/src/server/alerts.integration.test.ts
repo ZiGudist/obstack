@@ -286,6 +286,13 @@ test("sendTestNotification round-trips through Postgres as one pending, rule-les
     assert.equal(row.channel_id, channel.id);
     assert.equal(row.rule_id, null);
     assert.equal(row.attempts, 0);
+
+    // One queue serves every workspace: the button adds one test at a time to it.
+    const again = await withTransaction((q) => sendTestNotification(a, channel.id, q));
+    assert.equal(again.id, event.id);
+    await queryRows(`UPDATE alert_events SET delivery = 'delivered' WHERE id = $1`, [event.id]);
+    const next = await withTransaction((q) => sendTestNotification(a, channel.id, q));
+    assert.notEqual(next.id, event.id);
   });
 });
 

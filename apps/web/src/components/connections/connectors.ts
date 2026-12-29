@@ -318,7 +318,7 @@ export OTEL_RESOURCE_ATTRIBUTES="service.name=nginx,host.name=$(hostname)"`,
         snippet: String.raw`curl -fsSLO ${CONFIG}/nginx.yaml
 
 docker run -d --name obstack-nginx --restart unless-stopped \
-  --network host --user 0:0 \
+  --network host --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH \
   -v "$PWD/nginx.yaml:/etc/otelcol-contrib/config.yaml:ro" \
   -v /var/log/nginx:/var/log/nginx:ro \
   -v obstack-nginx:/var/lib/otelcol \
@@ -349,7 +349,7 @@ redis-cli ACL SETUSER obstack_monitor on ">$REDIS_PASSWORD" \
       },
       {
         title: "Set the variables",
-        body: "On a machine with Docker that can reach Redis. REDIS_PASSWORD is the one from step 1. OTEL_RESOURCE_ATTRIBUTES says what this Redis is.",
+        body: "On a machine with Docker that can reach Redis. REDIS_PASSWORD is the one from step 1. It crosses the network in the clear unless you turn TLS on, which the guide explains. OTEL_RESOURCE_ATTRIBUTES says what this Redis is.",
         snippet: `export REDIS_ENDPOINT="redis.internal:6379"
 export REDIS_USERNAME="obstack_monitor"
 export OBSTACK_INGEST_ENDPOINT="${OTLP_HTTP_PLACEHOLDER}"
@@ -382,7 +382,7 @@ docker run -d --name obstack-redis --restart unless-stopped \
     connectSteps: [
       {
         title: "Create a Postgres user",
-        body: "Run this in psql as an admin. The last line asks for the password: use letters and digits only, and put it in your secret store. The user can read statistics, not your tables.",
+        body: "Run this in psql as an admin. The last line asks for the password: use letters and digits only, and put it in your secret store. The user can read statistics and the text of running statements, not your tables.",
         snippet: String.raw`CREATE ROLE obstack_monitor LOGIN;
 GRANT pg_read_all_stats TO obstack_monitor;
 \password obstack_monitor`,
@@ -426,7 +426,7 @@ docker run -d --name obstack-postgres --restart unless-stopped \
     connectSteps: [
       {
         title: "Create a MySQL user",
-        body: "Run this where mysql can sign in as an admin, and put the password in your secret store. The user can read statistics, not your tables. A replica and MariaDB need one more right each, which the guide has.",
+        body: "Run this where mysql can sign in as an admin, and put the password in your secret store. The user can read statistics, not your tables. MySQL keeps one example of each kind of statement in them, with its values. The collector does not send it. A replica and MariaDB need one more right each, which the guide has.",
         snippet: String.raw`export MYSQL_PASSWORD="$(openssl rand -hex 32)"
 
 mysql -u root -p <<SQL

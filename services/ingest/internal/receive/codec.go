@@ -8,11 +8,14 @@ import (
 	grpcencoding "google.golang.org/grpc/encoding"
 	"google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/mem"
+
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 )
 
-// recoverCodec is grpc-go's own proto codec plus a recover in Unmarshal, and
-// nothing else: Marshal and Name are the embedded codec's, so the wire format,
-// the buffer pooling and the content-subtype are untouched.
+// recoverCodec is grpc-go's own proto codec plus a look at the message's shape and
+// a recover in Unmarshal, and nothing else: Marshal and Name are the embedded
+// codec's, so the wire format, the buffer pooling and the content-subtype are
+// untouched.
 //
 // It exists because the codec decodes the payload before any interceptor runs,
 // so the D26 panic recovery on the handler chain cannot see a decoder that blows
@@ -40,6 +43,14 @@ func (c recoverCodec) Unmarshal(data mem.BufferSlice, v any) (err error) {
 			err = fmt.Errorf("panic decoding otlp payload: %v", p)
 		}
 	}()
+	if request := requestOf(v); request != nil {
+		whole := data.MaterializeToBuffer(mem.DefaultBufferPool())
+		defer whole.Free()
+		if err := shape.Proto(request, whole.ReadOnlyData()); err != nil {
+			return err
+		}
+		data = mem.BufferSlice{whole} // or the codec would put it together again
+	}
 	return c.CodecV2.Unmarshal(data, v)
 }
 

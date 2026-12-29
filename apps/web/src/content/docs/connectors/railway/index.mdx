@@ -211,7 +211,8 @@ cloud does not take.
 4. Set the start command to `/otelcol-contrib --config=env:OTELCOL_CONFIG`.
 5. In your apps, change the address from step 1 to
    `http://obstack-collector.railway.internal:4318`. For gRPC, use port `4317` and
-   set the protocol to `grpc`. The apps no longer need the key.
+   set the protocol to `grpc`. The apps no longer need the key: every service in the same
+   private network can send this way, and the data arrives with your key.
 
 Keep the start script in every app. The collector cannot tell which deployment or
 region an app runs in. Each Railway environment has its own private network, so

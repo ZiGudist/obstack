@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Copy } from "lucide-react";
+import { useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { StartTourButton } from "@/components/shell/TourGuide";
 import { DemoSignUp } from "@/components/demo/DemoSignUp";
 import { API_KEY_PLACEHOLDER } from "@/components/connections/connectors";
@@ -85,6 +86,7 @@ export function Quickstart(props: QuickstartProps) {
    * lifetime a shown-once key (D98) honestly has.
    */
   const [token, setToken] = useState<string | null>(null);
+  const drawnFor = useDrawnWorkspace();
   const [issuing, startIssuing] = useTransition();
 
   const [status, setStatus] = useState<OnboardingStatus | null>(live?.initialStatus ?? null);
@@ -122,6 +124,7 @@ export function Quickstart(props: QuickstartProps) {
     startIssuing(async () => {
       // `?.` because a REFUSED issue never returns a value: the action redirects
       // (settings' `issueKey` note explains the same shape).
+      formData.set("workspaceId", drawnFor ?? "");
       const result = await live?.issueKey(formData);
       setToken(result?.token ?? null);
     });

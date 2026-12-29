@@ -56,6 +56,9 @@ const trace = (text: string): Trace => ({
 });
 
 /** Every read answers with as much as it may, and `fails` says which do not answer at all. */
+/** How much text the runs hold, which is asked before they are read. */
+const asksForSizes = (sql: string) => sql.endsWith("GROUP BY trace_id");
+
 function context(text: string, fails: RegExp = /^$/, modelTexts: object[] = []): FixContext {
   const answer = (what: string, rows: object[]) => {
     if (fails.test(what)) throw new Error(`no ${what}`);
@@ -64,6 +67,7 @@ function context(text: string, fails: RegExp = /^$/, modelTexts: object[] = []):
   const queryRows = async (sql: string) => {
     if (sql.includes("all_runs")) return answer("runs", Array.from({ length: 5 }, (_, i) => ({ trace_id: i ? `${i}`.repeat(32) : TRACE, all_runs: 38, span_name: `POST /pay ${text}`, message: text })));
     if (sql.includes("severity_rank")) return answer("logs", Array.from({ length: 40 }, (_, i) => ({ at_ms: NOW - 60_000 - i, trace_id: TRACE, severity_rank: 3, service: `shop${text}`, body: `${i} ${text}` })));
+    if (asksForSizes(sql)) return answer("sizes", []);
     return answer("model texts", modelTexts);
   };
   const query = async (sql: string) =>
@@ -164,6 +168,7 @@ const world = (runs: Record<string, Span[]>, said: Record<string, string> | null
   const queryRows = async (sql: string, params: { trace_ids?: string[] }) => {
     if (sql.includes("all_runs")) return [{ trace_id: first, all_runs: 1, span_name: "parse answer", message: QUOTES }];
     if (sql.includes("severity_rank")) return [{ at_ms: NOW - 60_000, trace_id: first, severity_rank: 3, service: "shop", body: QUOTES }];
+    if (asksForSizes(sql)) return [];
     if (said === null) throw new Error("no answer");
     return sql.includes(".logs") ? [] : (params.trace_ids ?? []).flatMap((id) => (id in said ? [{ prompt: "", completion: said[id], is_cut: 0 }] : []));
   };
@@ -199,6 +204,17 @@ test("the problems beside it are compared with what was said in their own runs",
   const found = await gatherEvidence(context, { ...problem, title: "no stock" }, [beside]);
   assert.deepEqual(found.evidence.facts.filter(({ label }) => label === "Also seen"), [{ label: "Also seen", value: "Could not parse the answer: [left out: text of a model call]" }]);
   // An alert lists the errors of its service in the same way: `evidence.integration.test.ts` reads those from a store.
+});
+
+test("a message that a library sends as a log line of its own is not shown, and an error that repeats it is recognised", async () => {
+  const lines = [`{"content":"${"Where is my parcel? ".repeat(300)}","role":"user"}`, JSON.stringify({ finish_reason: "stop", index: 0, message: { content: ANSWER } })];
+  const context = world({ [TRACE]: [one("e")] }, {});
+  const getTrace = async (id: string) => ({ ...(await context.data.getTrace(id))!, logs: lines.map((body, i) => ({ id: `l${i}`, traceId: id, atMs: 1, severity: "info" as const, body, namespace: "", pod: "", container: "app" })) });
+  const found = await gatherEvidence({ ...context, data: { getTrace } as unknown as FixContext["data"] }, problem, []);
+  assert.ok(!quotes(found), evidenceText(found.evidence));
+  assert.doesNotMatch(evidenceText(found.evidence), /parcel/);
+  assert.match(found.evidence.runs[0].text, /exception\.message=Could not parse the answer: \[left out/);
+  assert.ok(found.evidence.missing.includes("What was said to and by a model in these runs was left out."));
 });
 
 test("words of a model with many numbers in them are recognised too, wherever a title shows them", async (t) => {

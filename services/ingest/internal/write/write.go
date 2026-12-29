@@ -31,6 +31,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/mapping"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pgtelemetry"
 	"github.com/ZiGudist/obstack/services/ingest/internal/pricing"
@@ -138,9 +139,9 @@ type Writer struct {
 // reach ClickHouse is a boot failure, not something to discover an hour later
 // when the first export is silently dropped.
 func New(ctx context.Context, cfg Config) (*Writer, error) {
-	opts, err := clickhouse.ParseDSN(cfg.DSN)
+	opts, err := config.ClickHouseOptions(cfg.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("parse CLICKHOUSE_DSN: %w", err)
+		return nil, err
 	}
 	conn, err := clickhouse.Open(opts)
 	if err != nil {

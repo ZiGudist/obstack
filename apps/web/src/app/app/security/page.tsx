@@ -55,7 +55,7 @@ export default function SecurityPage() {
         {[
           { label: "threats · 7d", value: "5", delta: "2 blocked", good: true },
           { label: "injection attempts", value: "2", delta: "1 high-sev", good: false },
-          { label: "redactions · 7d", value: "258", delta: "before storage", good: true },
+          { label: "redactions · 7d", value: "258", delta: "in this design", good: true },
           { label: "egress allowlist", value: "14 hosts", delta: "1 new blocked", good: true },
         ].map((s) => (
           <div key={s.label} className="rounded-lg border border-line bg-surface px-3.5 py-3">
@@ -182,13 +182,6 @@ export default function SecurityPage() {
               ))}
             </div>
           </div>
-
-          <p className="tabular-nums text-[12px] leading-relaxed text-faint">
-            compliance posture (residency, retention, DSR, SOC 2) lives in{" "}
-            <Link href="/app/settings" className="underline decoration-line underline-offset-2 hover:text-mid">
-              Settings → Compliance
-            </Link>
-          </p>
         </section>
       </div>
     </div>

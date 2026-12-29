@@ -17,7 +17,8 @@ MariaDB.
 The container is the standard
 [OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.158.0/receiver/mysqlreceiver)
 with a config file from the obstack repository. It cannot read your tables, and it sends no
-text of a query.
+text of a query. Its MySQL user could read one example of each kind of statement, with the
+values in it, because MySQL keeps those beside the statistics.
 
 ## What you need
 

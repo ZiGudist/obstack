@@ -52,7 +52,8 @@ time of day. In one trace they are already matched.
 
 - **[Explain](/docs/explain)** hands one trace's spans and logs to an AI model and asks
   what failed. Every piece of evidence links to its span or log line. It needs a model
-  connected to the obstack you use, and prompts and answers are never sent to it.
+  connected to the obstack you use. Prompts and answers are left out where obstack
+  recognizes them.
 - **[Your coding agent](/docs/mcp)** can read the same trace over MCP while it has
   your code open. A `read` key cannot change anything.
 

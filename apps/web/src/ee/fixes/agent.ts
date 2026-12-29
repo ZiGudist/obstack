@@ -440,7 +440,7 @@ export function createFixAgent(at: Place = ANTHROPIC): FixAgent {
           type: "user.tool_confirmation",
           tool_use_id: id,
           result: "deny",
-          deny_message: "Nobody is here to allow this. Find a way without it, or finish without it and say so under unsure.",
+          deny_message: "Nobody is here to allow this, so it is not allowed. Don't do the same in another way. Go on without it, and say under unsure what you could not do.",
         })),
       });
     } catch (error) {

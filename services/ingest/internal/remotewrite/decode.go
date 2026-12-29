@@ -12,6 +12,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/shape"
 	"github.com/ZiGudist/obstack/services/ingest/internal/snappyproto"
 )
 
@@ -99,15 +100,22 @@ const (
 func Decode(body []byte, limit int) (Request, error) {
 	req := Request{Types: map[string]string{}}
 	raw, err := snappyproto.Unpack(body, limit)
+	if err == nil {
+		err = shape.Proto(shape.RemoteWrite, raw)
+	}
 	if err != nil {
 		return req, err
 	}
+	labels := 0 // each sample gets its series' labels
 	return req, snappyproto.EachField(raw, func(tag, _ uint64, value []byte) error {
 		switch tag {
 		case requestSeries:
 			series, err := decodeSeries(value)
 			if err != nil {
 				return err
+			}
+			if labels += len(series.Samples) * min(len(series.Labels), maxLabels); labels > shape.MaxParts {
+				return shape.ErrTooMany
 			}
 			req.Series = append(req.Series, series)
 		case requestMetadata:

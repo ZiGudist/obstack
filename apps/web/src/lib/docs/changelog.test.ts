@@ -62,6 +62,7 @@ const BODY_PINS: Record<string, string> = {
 
 /** The render order the page must produce: newest first, ties broken by slug descending (D323). */
 const RENDER_ORDER = [
+  "2026-12-29-security-review",
   "2026-12-28-start-with-n8n",
   "2026-12-28-several-n8n",
   "2026-12-28-scheduled-jobs",

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CODE_SPANS, LINK } from "@/lib/agent-types";
+import { FENCED, INLINE_CODE, LINK } from "@/lib/agent-types";
 import { EvidenceLink } from "./EvidenceLink";
 
 /**
@@ -11,7 +11,7 @@ import { EvidenceLink } from "./EvidenceLink";
 export function AgentText({ text, live }: { text: string; live: boolean }) {
   return (
     <div className="space-y-3 text-[14px] leading-[1.65] text-ink">
-      {text.split(/(```[\s\S]*?(?:```|$))/).map((part, i) =>
+      {text.split(FENCED).map((part, i) =>
         i % 2 === 1 ? <Code key={i} fence={part} /> : part.split(/\n{2,}/).map((block, j) => block.trim() && <Block key={`${i}.${j}`} text={block.trim()} live={live} />),
       )}
     </div>
@@ -51,7 +51,7 @@ function Block({ text, live }: { text: string; live: boolean }) {
 }
 
 function inline(text: string, live: boolean): ReactNode[] {
-  return text.split(CODE_SPANS).flatMap((part, i) => {
+  return text.split(INLINE_CODE).flatMap((part, i) => {
     if (i % 2 === 1) return [<code key={`c${i}`} className="rounded bg-raised px-1 py-0.5 font-mono text-[0.86em] break-words text-ink">{part.replace(/^`+|`+$/g, "")}</code>];
     // Split on links first: odd groups are label, then address.
     return part.split(LINK).map((piece, j, all) => {

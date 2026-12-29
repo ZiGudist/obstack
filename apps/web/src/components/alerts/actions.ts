@@ -5,10 +5,11 @@ import type {
   AlertRuleRow,
   NotificationChannelRow,
 } from "@/lib/alert-types";
+import { WORKSPACE_CHANGED } from "@/lib/workspace-changed";
 import { dataMode } from "@/server/data";
 import * as store from "@/server/alerts";
 import { withTransaction, type TxQuery } from "@/server/postgres";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 
 /**
  * The calls the rules list, the rule editor, channel management and the
@@ -60,12 +61,15 @@ async function mutateRule(
   }
 }
 
-/** The one channel-mutation shape, same discipline. */
+/** The one channel-mutation shape, same discipline. The workspace that is compared is the one that is written to. */
 async function mutateChannel(
   write: (workspaceId: string, query: TxQuery) => Promise<NotificationChannelRow>,
+  drawnFor: string | null = null,
 ): Promise<NotificationChannelActionResult> {
-  const workspaceId = await activeWorkspace();
-  if (workspaceId === null) return null;
+  const session = dataMode === "live" ? await getSessionContext() : null;
+  if (session === null) return null;
+  if (!sameWorkspace(drawnFor, session)) return { refused: WORKSPACE_CHANGED };
+  const { workspaceId } = session;
   try {
     return { channel: await withTransaction((query) => write(workspaceId, query)) };
   } catch (failure) {
@@ -98,8 +102,9 @@ export async function deleteAlertRule(id: string): Promise<AlertRuleRow[] | null
 
 export async function createNotificationChannel(
   input: store.NewNotificationChannel,
+  drawnFor: string | null = null,
 ): Promise<NotificationChannelActionResult> {
-  return mutateChannel((workspaceId, query) => store.createNotificationChannel(workspaceId, input, query));
+  return mutateChannel((workspaceId, query) => store.createNotificationChannel(workspaceId, input, query), drawnFor);
 }
 
 export async function setNotificationChannelEnabled(

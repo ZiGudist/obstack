@@ -46,7 +46,7 @@ export function llmsTxt(sections: readonly LlmsSection[], legal = legalPagesLive
       "dashboards, and alerts to Slack or a webhook on a threshold or when data stops.",
     "- It stores prompts, completions, tokens and cost on the same trace as the request, the agent's steps, the pod it " +
       "ran on and that request's container logs.",
-    "- It serves a read-only MCP endpoint, so a coding agent can read the traces.",
+    "- It serves an MCP endpoint, so a coding agent can read the traces.",
     "- The core is MIT and the SDKs are Apache-2.0. Running it yourself is free, with Docker or Kubernetes.",
     ...(host ? [`- There is a hosted version at ${host}, with a free plan.`] : []),
     `- The SDKs install from a release on GitHub, not by name from PyPI or npm. Python: \`${SDK_INSTALL.python}\`. ` +

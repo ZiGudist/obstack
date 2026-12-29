@@ -199,12 +199,26 @@ type Server struct {
 // New builds the receivers. Nothing is bound until Start.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, errs: make(chan error, 2), changeLimiter: changes.NewLimiter()}
-	s.grpc = s.newGRPCServer()
-	s.http = &http.Server{
-		Handler:           s.httpHandler(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	s.grpc = s.newGRPCServer(recoverCodec{protoCodec()})
+	s.http = HTTPServer(s.httpHandler())
 	return s
+}
+
+// idleTimeout closes a connection that nothing comes over any more. It is between the
+// intervals that senders have, of a minute and of five, so that none finds its connection
+// closed at the moment it sends.
+const idleTimeout = 3 * time.Minute
+
+// HTTPServer serves handler to senders that connect to this process themselves. Each has
+// five minutes for a request, so that one which never gets to its end does not hold its
+// connection for ever.
+func HTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Minute,
+		IdleTimeout:       idleTimeout,
+	}
 }
 
 // Handler is the HTTP routes with no listener, for a process that serves them on

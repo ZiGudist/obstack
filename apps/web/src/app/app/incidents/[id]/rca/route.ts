@@ -17,6 +17,7 @@ import { spendExplainRun } from "@/server/explain/quota";
 import { readIncidentTimeline, type StitchedIncidentTimeline } from "@/server/incident-timeline";
 import { getIncident } from "@/server/incidents";
 import { queryRows } from "@/server/postgres";
+import { isFromThisApp } from "@/server/same-origin";
 import { getSessionContext } from "@/server/session";
 import { getUsage } from "@/server/usage";
 
@@ -117,7 +118,7 @@ export function incidentSubjectOf(
 }
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   // 1. Mock mode has no workspace, no Postgres to meter against and no live RCA
@@ -132,6 +133,7 @@ export async function POST(
   }
 
   // 2.
+  if (!isFromThisApp(request.headers)) return new Response(null, { status: 403 });
   const session = await getSessionContext();
   if (!session) return new Response(null, { status: 401 });
 

@@ -3,6 +3,7 @@ import { answerCallback } from "@/ee/sso";
 import { getAuth } from "@/server/auth";
 import { queryRows } from "@/server/postgres";
 import { checkRateLimit, getClientIp } from "@/server/rate-limit";
+import { readBody } from "@/server/read-body";
 import { ssoOn } from "@/server/sso/switch";
 
 /**
@@ -95,7 +96,12 @@ export async function GET(request: Request): Promise<Response> {
   return handler.GET(request);
 }
 
+/** The library reads the whole body before it looks at anything else, and signing out sends `{}`. */
+const MOST_BYTES = 10_000;
+
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedEndpoint(request.url)) return Response.json(REFUSAL, { status: 404 });
-  return handler.POST(request);
+  const body = await readBody(request, MOST_BYTES);
+  if (!body) return new Response(null, { status: 413 });
+  return handler.POST(new Request(request.url, { method: "POST", headers: request.headers, body: new Uint8Array(body) }));
 }

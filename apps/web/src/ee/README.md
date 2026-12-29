@@ -136,6 +136,10 @@ from this folder. The [page about Horus](https://obstack.dev/docs/horus#run-it-y
 GitHub needs all of its five, and the agent all of its three. With one missing, obstack says
 that this server has no agent. The private key, the client secret and the API key are secrets.
 
+**To replace one of them,** or when somebody may have seen it: make a new one beside the old one
+(GitHub and the provider both take several at a time), change the setting, restart obstack, and
+then delete the old one there. It works until you delete it.
+
 The agent always uses the provider's own address. It does not use `OBSTACK_EXPLAIN_API_KEY` or
 `OBSTACK_EXPLAIN_BASE_URL`, because those can belong to another company.
 

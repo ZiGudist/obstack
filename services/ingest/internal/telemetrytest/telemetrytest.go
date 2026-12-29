@@ -163,7 +163,8 @@ func openPostgres(ctx context.Context, t *testing.T) *pgxpool.Pool {
 }
 
 // OwnPostgres is a new database on the test Postgres with these telemetry migrations, for
-// a test that counts whole tables or moves the clock. It is dropped when the test is over.
+// a test that counts whole tables, moves the clock or runs the nightly clean-up, which
+// takes the workspaces of all other tests for gone. It is dropped when the test is over.
 func OwnPostgres(t *testing.T, files fs.FS) *pgxpool.Pool {
 	t.Helper()
 	NeedPostgres(t)

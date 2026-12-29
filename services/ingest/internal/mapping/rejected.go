@@ -40,6 +40,7 @@ type Rejected struct {
 	Unsupported RejectedRecords // of histograms that came WithoutBuckets
 	Exponential RejectedRecords // of exponential histograms, past maxExpPoints
 	Attributes  RejectedRecords // each has more than maxPointAttrs attributes
+	Buckets     RejectedRecords // of histograms with more than maxBuckets
 	PointTimes  RejectedTimes   // a point without a time is in 1970
 
 	Spans     RejectedRecords // each lacks an id or a start time
@@ -94,7 +95,7 @@ func (r *RejectedRecords) add(name string, count int) {
 
 // Total is the number of records rejected for any reason.
 func (r Rejected) Total() int {
-	return r.NewSeries.Count + r.Unsupported.Count + r.Exponential.Count + r.Attributes.Count + r.PointTimes.total() +
+	return r.NewSeries.Count + r.Unsupported.Count + r.Exponential.Count + r.Attributes.Count + r.Buckets.Count + r.PointTimes.total() +
 		r.Spans.Count + r.SpanTimes.total() + r.LogTimes.total()
 }
 
@@ -134,6 +135,7 @@ func (r Rejected) Message() string {
 	say("metric", r.Exponential, fmt.Sprintf("obstack takes %s exponential histograms in one request. "+
 		"Send smaller batches.", thousands(maxExpPoints)))
 	say("metric", r.Attributes, fmt.Sprintf("each has more than %d attributes. Send fewer.", maxPointAttrs))
+	say("metric", r.Buckets, fmt.Sprintf("each is a histogram with more than %s buckets. Send fewer.", thousands(maxBuckets)))
 	sayTimes("metric", r.PointTimes)
 	say("span", r.Spans, "each lacks a trace id, a span id or a start time, and could not be found again without them. "+
 		"Check what creates these spans.")

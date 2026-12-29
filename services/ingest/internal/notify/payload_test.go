@@ -27,7 +27,8 @@ func TestWebhookPayloadGolden(t *testing.T) {
 }
 
 // (5b) The `slack_webhook` body is a different document entirely — Slack wants
-// `{text}` and would render the versioned JSON as a wall of braces.
+// `{text}` and would render the versioned JSON as a wall of braces. It also says
+// that Slack opens no address that the text names.
 func TestSlackPayloadGolden(t *testing.T) {
 	got, err := encodeBody(KindSlackWebhook, samplePayload())
 	if err != nil {
@@ -35,7 +36,7 @@ func TestSlackPayloadGolden(t *testing.T) {
 	}
 	const want = `{"text":"*Checkout error rate is firing*\n` +
 		`error rate over 5m is 12.4%, above 5%\n` +
-		`<https://obstack.example/app/alerts>"}`
+		`<https://obstack.example/app/alerts>","unfurl_links":false,"unfurl_media":false}`
 	if string(got) != want {
 		t.Errorf("slack body:\n got %s\nwant %s", got, want)
 	}
@@ -66,7 +67,7 @@ func TestRuleLessPayloadEmitsNullRule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encodeBody(slack): %v", err)
 	}
-	const wantSlack = `{"text":"*Test notification*\nSent from obstack to prove this channel works."}`
+	const wantSlack = `{"text":"*Test notification*\nSent from obstack to prove this channel works.","unfurl_links":false,"unfurl_media":false}`
 	if string(slack) != wantSlack {
 		t.Errorf("rule-less slack body:\n got %s\nwant %s", slack, wantSlack)
 	}

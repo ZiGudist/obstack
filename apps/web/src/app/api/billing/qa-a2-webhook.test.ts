@@ -26,8 +26,11 @@ const WS = "ws_qa_a2_alice";
 
 function planWrites() {
   const writes: { workspaceId: string; planId: string }[] = [];
+  let paidBy: unknown = null;
   const query = async <Row>(sql: string, params: unknown[] = []): Promise<Row[]> => {
+    if (sql.includes("LEFT JOIN workspace_plans")) return [{ id: params[0], polar_subscription_id: paidBy }] as Row[];
     if (sql.includes("workspace_plans")) {
+      paidBy = params[3];
       writes.push({ workspaceId: String(params[0]), planId: String(params[1]) });
       return [{ plan_id: params[1] }] as Row[];
     }

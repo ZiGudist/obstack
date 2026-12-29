@@ -73,7 +73,7 @@ Then lower the series limit of the free plan, once. On a site that is live alrea
 do it after ingest and the web app of the same release are out:
 
 ```bash
-docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
   'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE plans SET series_limit = 3000 WHERE id = '"'free'"' RETURNING id, series_limit"'
 ```
 
@@ -88,7 +88,7 @@ a test reads the number from here.
 that is printed in this repo.
 
 ```bash
-docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
   'psql "$OBSTACK_POSTGRES_DSN" -c "UPDATE api_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id = '"'key_dev_local'"' RETURNING id, revoked_at"'
 ```
 
@@ -137,6 +137,19 @@ in its string must own the tables: take the one that ran the migrations.
 Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
+
+**The AI model.** Everything it is asked goes to its provider: prompts, answers, steps and
+log lines. So say first whose, and only then add the key:
+
+| name | value |
+|---|---|
+| `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that get the model, separated by commas |
+| `OBSTACK_EXPLAIN_API_KEY` | a key from the Anthropic console, in a workspace of its own with a spending limit. Not `ANTHROPIC_API_KEY`: Horus uses that one too when it has no key of its own |
+| `OBSTACK_EXPLAIN_MODE` | leave it unset. `anthropic` connects the model for **every** workspace, unless there is a list |
+| `OBSTACK_FIXES`, and the rest for Horus | see [`apps/web/src/ee/README.md`](../../apps/web/src/ee/README.md) |
+| `OBSTACK_SLACK_WORKSPACES` | the ids of the only workspaces that may connect Horus to Slack. Unset means all of them, and empty means none |
+
+Before a customer's workspace gets the model, the privacy page has to say so.
 
 **Payment.** Until the token and the webhook secret are there, the app shows no Upgrade
 button and says that the plans aren't open for payment yet. A plan whose product isn't
@@ -248,8 +261,9 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
 ## Limits
 
 - **4.5 MB per request.** Vercel answers `413` above that, before ingest sees the
-  request. Ingest allows 16 MiB, counted once a compressed body is unpacked. An
-  exporter does not retry a `413`, so keep batches small.
+  request. Ingest allows 16 MiB, counted once a compressed body is unpacked, with
+  at most 250,000 spans, log records or data points in it. Each quantile of a summary
+  counts as one. An exporter does not retry a `413`, so keep batches small.
 - **OTLP over HTTP only**, no gRPC.
 - **When Postgres does not answer for 7 seconds, an export gets `503`** with
   `Retry-After`. So does one whose usage cannot be written: its rows and its usage
@@ -339,7 +353,7 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
      not sell it, so this comes after step 3. Then look at the row:
 
      ```bash
-     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+     docker run --rm --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
        'psql "$OBSTACK_POSTGRES_DSN" -c "SELECT * FROM plans ORDER BY price_usd_month"'
      ```
 
@@ -366,13 +380,13 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
   id from its settings:
 
   ```bash
-  docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine sh -c \
+  docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
     'psql "$OBSTACK_POSTGRES_DSN" -v workspace=ws_... -v events=20000000 -v series=50000 \
       -v days=90 -v explain=5000 -v price=499 -v fixes=20' < deploy/vercel/company-plan.sql
   ```
 
-  It prints what the workspace has now. `days` is how long the data is kept (with ClickHouse
-  never more than 90), and `fixes` is how many Horus may prepare in a month. Its organization
+  It prints what the workspace has now. `days` is how long the data is kept, never more
+  than 90, and `fixes` is how many Horus may prepare in a month. Its organization
   gets company sign-in too (below). Run it again with other numbers to change them. Ingest
   follows within half a minute.
 
@@ -393,6 +407,33 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
     ```
 
     Company sign-in stays until its row is taken away, as below.
+- **Somebody wants to be deleted.** The privacy page promises it within 30 days of the
+  request, older copies of the database included. In this order:
+  1. Make sure that the account is theirs, and ask for the workspace's id from its settings.
+     Ask them to press **Stop** on what Horus is working on, and **Disconnect** for GitHub,
+     Linear and Slack. From step 3 on, that access can only be ended at those three.
+  2. End their subscription in Polar, immediately. A refund alone doesn't end it.
+  3. Delete the workspace, with everything it holds and its organization:
+
+     ```bash
+     docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -v workspace=ws_... -v owner=THEIR_ADDRESS' < deploy/vercel/delete-workspace.sql
+     ```
+
+     It does nothing when the owner has another address, or while Horus is at work. Run it
+     again after a minute: ingest remembers a key for half of one, and what came in since is
+     deleted too. If you forget that, the nightly clean-up takes it after a week.
+  4. Delete the account. Do this for one member at a time: the other members keep theirs.
+
+     ```bash
+     docker run --rm -i --env-file ~/.config/obstack/migrate.env postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 sh -c \
+       'psql "$OBSTACK_POSTGRES_DSN" -v email=THEIR_ADDRESS' < deploy/vercel/delete-account.sql
+     ```
+
+     In workspaces of others, the account's id stays beside what they did there. No name
+     leads to it any more.
+  5. Delete the snapshots and the copies made by hand that are older. Neon's own history ends
+     by itself: with a history of 7 days, steps 3 and 4 have to be done by day 23.
 - **Company sign-in.** Off until it is turned on, in this order:
   1. Run step 2 with `0029_company_sign_in.sql`, before the web app that knows it. It locks
      the tables of accounts and sessions for a moment. If it says `lock timeout`, run it again.
@@ -415,13 +456,14 @@ five jobs once from the project's Cron Jobs settings. All must answer `200`.
 - **Logs worth an alert:** `export not stored`, `cron tick failed`, `metric retention
   failed` (a day of metrics stayed, and the storage grows), and `usage counts not
   written` (with telemetry in Postgres, only counts that are never billed).
-  In the web app: `webhook rejected` (the secret is wrong, and after ten failures in a
-  row Polar switches the endpoint off), `names no workspace` (somebody has a
-  subscription that changed no plan) and `plan check`. That one never logs when all is
-  well: `corrected` means that a webhook didn't come, or not yet, `could not` that
-  Polar or Postgres didn't answer, `left` that Polar doesn't know a subscription that
-  pays for a plan here, and `gives nobody a plan` that somebody pays for a workspace
-  that is gone or was never named. `changed no plan` and `pay for something else` mean
+  In the web app: `plans cost nothing here` (`OBSTACK_BILLING_MODE` is missing, and
+  anybody can take Scale), `webhook rejected` (the secret is wrong, and after ten
+  failures in a row Polar switches the endpoint off), `names no workspace` (somebody
+  has a subscription that changed no plan) and `plan check`. That one never logs when
+  all is well: `corrected` means that a webhook didn't come, or not yet, `could not`
+  that Polar or Postgres didn't answer, `left` (`stays` where a webhook asked) that
+  Polar doesn't know a subscription that pays for a plan here, and `gives nobody a
+  plan` that somebody pays for a workspace that is gone or was never named. `changed no plan` and `pay for something else` mean
   that a live subscription is for a product in none of the four `POLAR_PRODUCT_…`
   settings, or for a plan that isn't in the database yet: that workspace keeps the plan
   it had.

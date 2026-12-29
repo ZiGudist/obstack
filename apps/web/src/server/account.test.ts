@@ -70,6 +70,7 @@ test("D712: the two vocabularies are closed, and every code maps to its own fixe
   assert.deepEqual(Object.keys(ACCOUNT_ERRORS), [
     "name-invalid",
     "email-missing",
+    "email-password-incorrect",
     "email-invalid",
     "email-same",
     "email-taken",
@@ -127,6 +128,7 @@ test("D712: a code lands in the section its first word names, and the generic me
   const expectedErrorSections: Record<AccountErrorCode, ReturnType<typeof sectionOf>> = {
     "name-invalid": "name",
     "email-missing": "email",
+    "email-password-incorrect": "email",
     "email-invalid": "email",
     "email-same": "email",
     "email-taken": "email",

@@ -44,6 +44,14 @@ const ACTIVE_WORKSPACE_SQL = `
    LIMIT 1`;
 
 /**
+ * Whether the page that sent this was drawn for the workspace that the session reads now. Another tab can have
+ * switched in between, and a key or a channel made here would then belong to the wrong company. A page from
+ * before it named one says nothing, and passes.
+ */
+export const sameWorkspace = (drawnFor: unknown, session: SessionContext): boolean =>
+  !drawnFor || drawnFor === session.workspaceId;
+
+/**
  * The resolution half of `getSessionContext`, with the read path passed in
  * rather than imported (D113's rule for the scoped ClickHouse client, applied
  * to this store): it is the half a test can drive without a server.

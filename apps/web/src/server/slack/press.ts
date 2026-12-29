@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { readBody } from "@/server/read-body";
 import { isResponseUrl } from "./client";
 import { isFromSlack, isTimely } from "./signature";
 
@@ -10,27 +11,6 @@ import { isFromSlack, isTimely } from "./signature";
 
 /** Slack sends the whole message or form along. A form with a full menu has some 20 KB, and Slack allows none above 250. */
 const MOST_BYTES = 1_000_000;
-
-/** Null when it is longer than that, or when it breaks off. */
-async function bodyOf(request: Request): Promise<Buffer | null> {
-  const parts: Uint8Array[] = [];
-  let length = 0;
-  const reader = request.body?.getReader();
-  if (!reader) return Buffer.alloc(0);
-  try {
-    for (let next = await reader.read(); !next.done; next = await reader.read()) {
-      length += next.value.byteLength;
-      if (length > MOST_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      parts.push(next.value);
-    }
-  } catch {
-    return null;
-  }
-  return Buffer.concat(parts);
-}
 
 /** Who did it, and where. */
 export interface From {
@@ -119,7 +99,7 @@ function read(body: Buffer): Pressed | Sent | null {
 export async function takePress(request: Request, nowMs: number = Date.now()): Promise<{ status: 200 | 401 | 413; press: Pressed | Sent | null }> {
   const signed = { timestamp: request.headers.get("x-slack-request-timestamp"), signature: request.headers.get("x-slack-signature") };
   if (!isTimely(signed, nowMs)) return { status: 401, press: null };
-  const body = await bodyOf(request);
+  const body = await readBody(request, MOST_BYTES);
   if (!body) return { status: 413, press: null };
   if (!isFromSlack(signed, body, nowMs)) return { status: 401, press: null };
   return { status: 200, press: read(body) };

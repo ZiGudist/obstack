@@ -58,7 +58,7 @@ spec:
         # what makes Postgres notice.
         # Covers only this chart's OWN Secret, same ceiling as ClickHouse's
         # identical annotation — see that file's comment.
-        checksum/secret: {{ .Values.postgres.password | sha256sum }}
+        checksum/secret: {{ .Values.postgres.password | toString | sha256sum }}
       {{- end }}
       labels:
         app.kubernetes.io/name: obstack

@@ -4,6 +4,10 @@
 -- Grouped and in key order for the reasons in spans.sql. Of equals, the last in
 -- the batch wins: `ordinality` is a point's place in it. Bounds and bucket counts
 -- arrive as array literals, because unnest would flatten arrays of arrays.
+--
+-- A number beyond 1e300 is added up as 1e300, as in internal/history/rollup.go. Two of the
+-- largest number, which some programs send for "no limit", have a sum that Postgres
+-- refuses, with the whole export.
 WITH batch AS MATERIALIZED (
     SELECT workspace_id, name, type, unit, service, series_hash, at, value,
            bounds::float8[] AS bounds, bucket_counts::float8[] AS bucket_counts, h_sum, h_count,
@@ -37,7 +41,7 @@ SELECT
     workspace_id,
     series_hash,
     bucket,
-    sum(value),
+    sum(CASE WHEN abs(value) BETWEEN 1e300 AND 1.7976931348623157e308 THEN sign(value) * 1e300 ELSE value END),
     count(*),
     min(value),
     max(value),
@@ -45,13 +49,13 @@ SELECT
     max(at),
     (array_agg(bounds::text ORDER BY ordinality DESC))[1]::float8[],
     telemetry.sum_counts(bucket_counts),
-    sum(h_sum),
+    sum(CASE WHEN abs(h_sum) BETWEEN 1e300 AND 1.7976931348623157e308 THEN sign(h_sum) * 1e300 ELSE h_sum END),
     sum(h_count)
 FROM batch
 GROUP BY workspace_id, series_hash, bucket
 ORDER BY workspace_id COLLATE pg_c_utf8, series_hash, bucket
 ON CONFLICT (workspace_id, series_hash, bucket) DO UPDATE SET
-    sum_delta     = t.sum_delta + excluded.sum_delta,
+    sum_delta     = excluded.sum_delta + CASE WHEN abs(t.sum_delta) BETWEEN 1e300 AND 1.7976931348623157e308 THEN sign(t.sum_delta) * 1e300 ELSE t.sum_delta END,
     points        = t.points + excluded.points,
     gauge_min     = least(t.gauge_min, excluded.gauge_min),
     gauge_max     = greatest(t.gauge_max, excluded.gauge_max),
@@ -59,5 +63,5 @@ ON CONFLICT (workspace_id, series_hash, bucket) DO UPDATE SET
     gauge_last_at = greatest(t.gauge_last_at, excluded.gauge_last_at),
     bounds        = excluded.bounds,
     hist_counts   = telemetry.add_counts(t.hist_counts, excluded.hist_counts),
-    h_sum         = t.h_sum + excluded.h_sum,
+    h_sum         = excluded.h_sum + CASE WHEN abs(t.h_sum) BETWEEN 1e300 AND 1.7976931348623157e308 THEN sign(t.h_sum) * 1e300 ELSE t.h_sum END,
     h_count       = t.h_count + excluded.h_count

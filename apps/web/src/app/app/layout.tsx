@@ -12,6 +12,7 @@ import { ViewShell } from "@/components/shell/View";
 import { AgentBar } from "@/components/home/AgentBar";
 import { LeadProvider } from "@/components/home/Lead";
 import { FloatingAgent } from "@/components/agent/FloatingAgent";
+import { DrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { WorkspaceProvider } from "@/state/workspace-store";
 import { avatarPath } from "@/lib/account-types";
 import { BILLING_PAGE } from "@/lib/after-sign-in";
@@ -141,6 +142,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const view = viewOf(live ? (await cookies()).get(VIEW_COOKIE)?.value : null, defaultView(mode));
   return (
     <WorkspaceProvider>
+      <DrawnWorkspace id={session?.workspaceId ?? null} choices={places}>
       <ViewShell initial={view}>
       <LeadProvider mode={mode} suggestions={suggestions} fixes={fixes}>
         <div className="classic-only">
@@ -167,6 +169,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <FloatingAgent mode={mode} suggestions={suggestions} />
       </LeadProvider>
       </ViewShell>
+      </DrawnWorkspace>
     </WorkspaceProvider>
   );
 }

@@ -7,7 +7,7 @@ import type { AgentModel } from "./model";
 
 export const NO_MODEL_DETAIL =
   "No AI model is connected for this workspace, so the agent cannot answer. Set OBSTACK_EXPLAIN_MODE=anthropic and " +
-  "ANTHROPIC_API_KEY on the server, then restart it.";
+  "ANTHROPIC_API_KEY on the server, or OBSTACK_EXPLAIN_API_KEY where OBSTACK_EXPLAIN_BASE_URL is set, then restart it.";
 
 const none: AgentModel = {
   mode: "anthropic",

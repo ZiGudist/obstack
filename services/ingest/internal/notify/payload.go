@@ -99,9 +99,13 @@ type EventPayload struct {
 	Groups json.RawMessage `json:"groups,omitempty"`
 }
 
-// slackBody is Slack's incoming-webhook shape, and all of it we use.
+// slackBody is Slack's incoming-webhook shape, and all of it we use. Slack opens
+// the addresses that a message names, to show a preview, unless both of the
+// others are false. A title or a detail can name one that came with telemetry.
 type slackBody struct {
-	Text string `json:"text"`
+	Text        string `json:"text"`
+	UnfurlLinks bool   `json:"unfurl_links"`
+	UnfurlMedia bool   `json:"unfurl_media"`
 }
 
 // encodeBody renders the body for one channel kind. An unknown kind is a bug in

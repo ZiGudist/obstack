@@ -16,7 +16,7 @@
   "dependencies": {
     "@ai-sdk/openai": "3.0.97",
     "ai": "6.0.256",
-    "obstack": "file:obstack-0.1.0.tgz",
+    "obstack": "file:obstack-0.1.1.tgz",
     "openai": "7.4.0"
   },
   "//devDependencies": "The compiler and the Node types, at the versions the rest of the repo already resolves. No test framework: this sample IS the test — its evidence is the trace it lands in ClickHouse.",

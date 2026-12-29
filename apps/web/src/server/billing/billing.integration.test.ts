@@ -52,6 +52,7 @@ const paid = (workspaceId: string, dates: Partial<SubscriptionState> = {}): Subs
 const answering = (state: SubscriptionState): BillingClient => ({
   ...fakeBilling,
   getSubscriptionState: async () => state,
+  hasEnded: async () => !state.active,
 });
 
 test("the settings page reads its dates from our own row, as they last were at Polar", { skip }, async () => {
@@ -397,6 +398,27 @@ test("a workspace that pays is never sent to a second checkout, whatever it asks
     assert.deepEqual(await press("pro", on(ws, "scale")), portal);
     assert.deepEqual(await press("scale", on(ws, "pro"), "member"), { refused: "not-owner" });
     assert.deepEqual((await logging(() => press("scale", on(ws, null)))).result, { refused: "unknown-product" });
+  });
+});
+
+test("a bell takes no plan away that nobody paid for, or whose subscription the rail doesn't know", { skip }, async () => {
+  await withWorkspaces(2, async (given, forgotten) => {
+    await queryRows(`INSERT INTO workspace_plans (workspace_id, plan_id) VALUES ($1, 'pro')`, [given]);
+    await convergePlan(forgotten, answering(on(forgotten, "scale")));
+    // What a copy of our own answers after a start, and what a token of the wrong Polar account finds.
+    const nothing = polarWith({}).billing;
+    for (const [ws, lines] of [[given, 0], [forgotten, 1]] as const) {
+      const before = await rowOf(ws);
+      const bell = await logging(() =>
+        withTransaction((query) => applyWebhook({ consumed: "plan", type: "subscription.updated", workspaceId: ws }, query, nothing)),
+      );
+      assert.deepEqual(await rowOf(ws), before);
+      assert.equal(bell.lines.length, lines, bell.lines.join());
+      const old = { ...nothing, getCheckout: async () => ({ status: "succeeded" as const, workspaceId: ws }) };
+      const back = await logging(() => withTransaction((query) => reconcileCheckout("chk_1", ws, query, old)));
+      assert.deepEqual(back.result, { applied: false }, "and an old checkout bought nothing new");
+      assert.deepEqual(await rowOf(ws), before);
+    }
   });
 });
 

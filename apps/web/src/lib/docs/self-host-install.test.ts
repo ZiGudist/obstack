@@ -99,6 +99,15 @@ test("the installer finds a taken port before it builds, and says what to change
   assert.ok(second.out.includes(`http://localhost:${ports.OBSTACK_WEB_PORT}/signup`));
 });
 
+test("ports that are open to other machines are named at the end, and only then", async (t) => {
+  const ports = await freePorts();
+  for (const [bind, open] of [["", false], ["127.0.0.1", false], ["0.0.0.0", true], ["192.0.2.10", true]] as const) {
+    const { code, out } = await machine(t).install({ ...ports, OBSTACK_BIND: bind });
+    assert.equal(code, 0, out);
+    assert.equal(/open to other machines, without HTTPS/.test(out), open, `OBSTACK_BIND=${bind}`);
+  }
+});
+
 test("the port it suggests is not one that obstack needs itself", async (t) => {
   const other = await listen();
   t.after(() => other.close());

@@ -154,6 +154,7 @@ type EngineOpts = {
   referencingSlos?: number;
   ruleCount?: number;
   event?: ReturnType<typeof eventRow> | null;
+  testWaits?: boolean;
   onWrite?: () => never;
 };
 
@@ -171,6 +172,7 @@ function engine({
   referencingSlos = 0,
   ruleCount = 0,
   event = eventRow(),
+  testWaits = false,
   onWrite,
 }: EngineOpts = {}) {
   return (sql: string): unknown[] => {
@@ -198,6 +200,9 @@ function engine({
     }
     if (sql.includes("FROM alert_events e") && sql.includes("e.id = $2")) {
       return event ? [event] : [];
+    }
+    if (sql.includes("FROM alert_events e") && sql.includes("e.delivery = 'pending'")) {
+      return testWaits && event ? [event] : [];
     }
     if (sql.includes("FROM alert_events e")) {
       return event ? [event] : [];
@@ -375,6 +380,22 @@ test("every mutation takes the workspace advisory lock before it does anything e
 test("every shape refusal is judged before Postgres and costs no statement", async () => {
   const cases: [string, (query: never) => Promise<unknown>, string][] = [
     ["blank rule name", (q) => createAlertRule("ws_a", ruleInput({ name: " " }), q), "name is required"],
+    ["a rule name without an end", (q) => createAlertRule("ws_a", ruleInput({ name: "n".repeat(201) }), q), "name must be at most 200 characters"],
+    [
+      "filters without an end",
+      (q) => createAlertRule("ws_a", ruleInput({ condition: { ...CONDITION, filters: { host: "h".repeat(10_000) } } }), q),
+      "the condition is too long: use fewer or shorter filters",
+    ],
+    [
+      "a runbook without an end",
+      (q) => createAlertRule("ws_a", ruleInput({ runbook: `https://example.com/${"r".repeat(2_000)}` }), q),
+      "runbook must be at most 2000 characters",
+    ],
+    [
+      "a target without an end",
+      (q) => createNotificationChannel("ws_a", channelInput({ target: `https://example.com/${"t".repeat(2_000)}` }), q),
+      "target must be at most 2000 characters",
+    ],
     [
       "unknown condition source",
       (q) => createAlertRule("ws_a", ruleInput({ condition: { source: "bogus" } }), q),
@@ -645,6 +666,14 @@ test("sendTestNotification inserts exactly one pending, rule-less event naming t
   assert.equal(result.sloName, null);
   assert.equal(result.severity, "info");
   assert.equal(result.delivery, "pending");
+});
+
+test("a second test for a channel is not added while the first one waits", async () => {
+  const { query, seen } = recordingQuery(engine({ testWaits: true }));
+  const result = await sendTestNotification("ws_a", CHANNEL_ID, query);
+
+  assert.deepEqual(writes(seen), []);
+  assert.equal(result.id, eventRow().id);
 });
 
 // ---- D487: masking ------------------------------------------------------------

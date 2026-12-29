@@ -15,6 +15,7 @@ import type { Member } from "@/mock/workspace";
 import { auditLog } from "@/mock/inbox";
 import { complianceItems } from "@/mock/security";
 import { CompanySignIn } from "@/components/settings/CompanySignIn";
+import { DrawnFor, useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { AskFirst } from "@/components/ui/AskFirst";
 import { Avatar, initialsOf } from "@/components/ui/Avatar";
 import { SampleMark } from "@/components/ui/SampleMark";
@@ -326,10 +327,11 @@ function PendingInviteRow({ invite }: { invite: LiveInvite }) {
 function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, run] = useTransition();
+  const drawnFor = useDrawnWorkspace();
   const remove = () =>
     run(async () => {
       try {
-        setError((await removeTeammate(member.userId)).error);
+        setError((await removeTeammate(member.userId, drawnFor)).error);
       } catch (failure) {
         console.error("[settings] remove member", failure);
         setError(INGEST_UNREACHABLE);
@@ -344,7 +346,7 @@ function RemoveMember({ member, orgName }: { member: LiveMember; orgName: string
         </p>
         <p className="mt-1.5">
           API keys belong to the organization and go on working. If {member.name} may know one, make a new key and revoke the old one
-          on the API keys tab.
+          on the API keys tab. Alert channels go on too: look whether one sends to an address of theirs.
         </p>
       </AskFirst>
       {error && (
@@ -419,6 +421,7 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
         )}
         {owner && (
         <form action={inviteTeammate} className="flex flex-wrap gap-2">
+          <DrawnFor />
           <input
             name="email"
             type="email"
@@ -445,8 +448,8 @@ function LiveMembersTab({ live }: { live: LiveSettings }) {
             <p className="mt-1.5 text-[14px] leading-relaxed text-mid">
               Someone who accepts joins {live.orgName} as a member and can switch to this workspace
               from the workspace switcher. These things stay with you, the owner: who is a member,{" "}
-              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}and what Horus may do with your
-              code. A member can do everything else here.
+              {live.company && live.company.kind !== "not-included" && "how your company signs in, "}
+              {live.billing.eventQuota !== null && "a paid plan, "}and what Horus may do with your code. A member can do everything else here.
             </p>
           </>
         )}
@@ -587,12 +590,14 @@ function IssuedKeyBanner({
 function LiveKeysTab({ live }: { live: LiveSettings }) {
   const [issued, setIssued] = useState<string | null>(null);
   const [issuing, startIssuing] = useTransition();
+  const drawnFor = useDrawnWorkspace();
 
   // `?.` because a REFUSED issue never returns: `issueKey` redirects with an
   // error code, and the value that reaches here while the router navigates is
   // not the one the type describes.
   const issue = (formData: FormData) =>
     startIssuing(async () => {
+      formData.set("workspaceId", drawnFor ?? "");
       const result = await issueKey(formData);
       setIssued(result?.token ?? null);
     });
@@ -837,6 +842,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
               {...plan}
               yearlyButton={
                 <form action={startCheckout}>
+                  <DrawnFor />
                   <input type="hidden" name="planId" value={plan.id} />
                   <input type="hidden" name="every" value="year" />
                   <button
@@ -854,6 +860,7 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
                   neither is forgeable from here (D148/D110). */}
               {(plan.way === "checkout" || plan.way === "polar") && (
                 <form action={plan.way === "checkout" ? startCheckout : manageSubscription}>
+                  {plan.way === "checkout" && <DrawnFor />}
                   {plan.way === "checkout" && <input type="hidden" name="planId" value={plan.id} />}
                   <button
                     type="submit"
@@ -889,8 +896,8 @@ export function LiveBillingTab({ live }: { live: LiveSettings }) {
         </p>
         <p className="mt-1 tabular-nums text-[12px] leading-relaxed text-faint">
           {overQuota
-            ? "over quota — ingestion is sampling now: a sampled-out trace is dropped whole, and every trace that survives stays complete"
-            : "at quota, ingestion degrades to sampled traces instead of a hard cut — nothing is truncated mid-trace"}
+            ? "over quota — ingestion is sampling now: one new trace in ten is stored, and that one whole"
+            : "at quota, ingestion degrades to sampled traces instead of a hard cut"}
         </p>
         {/* Of today and not of the period, so it stands below both notes above. */}
         <div className="mt-4">
@@ -1333,6 +1340,7 @@ function LiveIngestTab({ live }: { live: LiveSettings }) {
           }}
           className="mt-3 flex flex-wrap gap-2"
         >
+          <DrawnFor />
           <input
             name="match"
             required

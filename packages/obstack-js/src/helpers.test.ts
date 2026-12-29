@@ -81,6 +81,16 @@ test("a synchronous application exception propagates untouched and is recorded",
   assert.equal(span.events[0]?.name, "exception");
 });
 
+test("a header that was refused is not in what is recorded, because it can be a key", () => {
+  const send = () => new Headers({ authorization: ["Bearer made", "up"].join("\n") });
+  assert.throws(() => traceTool("refused_header", send), /made\nup/);
+
+  const { events, status } = named("tool.refused_header");
+  const recorded = JSON.stringify([events[0]?.attributes, status]);
+  assert.doesNotMatch(recorded, /made|up"/);
+  assert.match(recorded, /hidden by obstack.* is an invalid header value/);
+});
+
 test("a rejected promise propagates untouched and is recorded", async () => {
   const boom = new Error("step blew up");
   await assert.rejects(

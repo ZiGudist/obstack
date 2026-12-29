@@ -607,11 +607,11 @@ test("(vi) the real stitch over seeded stores: the seven fields reach the prompt
         changeId,
         ws,
         keyId,
-        // Customer text, sent verbatim (clipped at MAX_DETAIL): it names the
-        // incident's own id, another incident's id, and a webhook URL the
-        // customer pasted. None of these is a withholding — D554 withholds
-        // columns obstack selects, not words the customer typed into a column
-        // it sends.
+        // Customer text, clipped at MAX_DETAIL and otherwise sent as it is, but
+        // for a secret in it: it names the incident's own id, another
+        // incident's id, and a webhook URL the customer pasted. The ids are no
+        // withholding — D554 withholds columns obstack selects, not words the
+        // customer typed into a column it sends. The URL is a key, so it is hidden.
         `rolled out by ci; see ${incident.id} and ${OTHER_INCIDENT_ID}; hook ${CUSTOMER_PASTED_URL}`,
         WITHHELD.changeWho,
         WITHHELD.changeRef,
@@ -735,7 +735,8 @@ test("(vi) the real stitch over seeded stores: the seven fields reach the prompt
       assert.ok(alertLine.includes("checkout p95 over 2s") && alertLine.includes("against a threshold of 2000ms"));
       const changeLine = rowLine(changeId);
       assert.ok(changeLine, "no line for the change");
-      assert.ok(changeLine.includes("deploy checkout v2.14.0") && changeLine.includes(CUSTOMER_PASTED_URL));
+      assert.ok(changeLine.includes("deploy checkout v2.14.0") && changeLine.includes("hook https://hooks.slack.com/services/[hidden"), changeLine);
+      assert.ok(!prompt.user.includes(CUSTOMER_PASTED_URL));
       assert.ok(rowLine(leadInId)?.includes("raise checkout pool size"), "the lead-in band's change is not a row");
       // The incident's own id is in the prompt EXACTLY where the customer typed
       // it and nowhere else (the subject's `id` is never printed), and it is

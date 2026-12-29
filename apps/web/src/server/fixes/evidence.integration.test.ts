@@ -31,6 +31,7 @@ const trace = (letter: string) => letter.repeat(32);
 const QUESTION = "My landlord wants to raise the rent by thirty percent, what can I do about it?";
 const ANSWER = "You can ask for the calculation in writing, and in most places there is a limit for each year.";
 const ELSEWHERE = "Please write a birthday poem for my grandmother who likes tulips and old trains.";
+const SENT = "Dear Mrs Example, your parcel left the harbour on Monday and it comes on Thursday.";
 const GITHUB = "gh" + "p_" + "q7Zt2Lx9Vb4Nc8Rm1Ws6Yd3Kf5Hg0JpaB3xY";
 
 const span = (traceId: string, ago: number, rest: object = {}) => ({
@@ -114,6 +115,9 @@ before(async () => {
       log(10 * MINUTE + 950, "from another service", { service: "mailer" }),
       log(10 * MINUTE + 960, "from the ledger, in the same run", { service: "ledger", trace_id: trace("a") }),
       log(10 * MINUTE + 970, "carries a prompt", { prompt: QUESTION }),
+      // A run where a library sent the answer as a log line of its own.
+      log(11 * MINUTE, JSON.stringify({ finish_reason: "stop", index: 0, message: { content: SENT } }), { trace_id: trace("7"), severity_number: 9, severity_text: "INFO" }),
+      log(11 * MINUTE, `not JSON: ${SENT}`, { trace_id: trace("7") }),
       log(5 * HOUR, "long before", {}),
       ...[50, 52, 54].map((minutes) => log(minutes * MINUTE, `Import FAILED for row ${minutes}`, { severity_number: 9, severity_text: "INFO", service: "importer" })),
       log(51 * MINUTE, "import went well", { severity_number: 9, severity_text: "INFO", service: "importer" }),
@@ -154,6 +158,7 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
   assert.match(evidence.runs[0].text, /could not parse the answer 0/);
 
   assert.deepEqual(evidence.logs.map((line) => line.body.replace(/\[.*/, "…")), [
+    "not JSON: …",
     "from the ledger, in the same run",
     "from production",
     "bad request for …",
@@ -161,8 +166,8 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
     "answer was not JSON",
     "gave up after: …",
   ]);
-  assert.deepEqual([evidence.logs[0].service, evidence.logs[3].severity], ["ledger", "WARN"]);
-  assert.equal(evidence.logs[4].at, new Date(NOW - 10 * MINUTE).toISOString());
+  assert.deepEqual([evidence.logs[1].service, evidence.logs[4].severity], ["ledger", "WARN"]);
+  assert.equal(evidence.logs[5].at, new Date(NOW - 10 * MINUTE).toISOString());
 
   assert.deepEqual(evidence.changes.map(({ title, href, who, ref }) => [title, href, who, ref]), [
     ["Reported when it was over", null, "Ann", "a1b2c3d"],
@@ -176,7 +181,7 @@ live("an error: its runs, the lines around it, what changed, and where it is dep
 live("no secret and nothing that was said to a model is in it, wherever it was repeated", async () => {
   const { evidence } = await gather(await problemOf("chat"));
   const all = `${JSON.stringify(evidence)}\n${evidenceText(evidence)}`;
-  for (const word of [GITHUB, "hunter2", "abc123def", "corp.example", "landlord", "thirty percent", "calculation", "grandmother", "tulips", "poem"]) {
+  for (const word of [GITHUB, "hunter2", "abc123def", "corp.example", "landlord", "thirty percent", "calculation", "grandmother", "tulips", "poem", "Mrs Example", "harbour"]) {
     assert.ok(!all.includes(word), word);
   }
   for (const word of ["another workspace", "Another workspace", "staging", "long before", "only for information"]) assert.ok(!all.includes(word), word);
@@ -195,15 +200,41 @@ live("the store reads no more of what was said than has room, and says when ther
   // Few words and the same each time, so that only the reading has a limit here.
   const long = `tell me more about it${" ".repeat(2_900_000)}`;
   await said("fits", [long, long, "short"]);
+  // A Chinese letter has three bytes, and so has this blank. The limit is one of letters, in both stores.
+  await said("chinese", [`请再多告诉我一点${"\u3000".repeat(3_000_000)}`]);
   await said("long", [long, long, long]);
   await said("many", Array.from({ length: 8_001 }, () => "more"));
   await said("lines", [long, long, long], "logs");
-  for (const [service, shown] of [["fits", 1], ["long", 0], ["many", 0], ["lines", 0]] as const) {
+  for (const [service, shown] of [["fits", 1], ["chinese", 1], ["long", 0], ["many", 0], ["lines", 0]] as const) {
     const { gatherEvidence } = await import("./evidence");
     const { evidence } = await gatherEvidence(await context(OTHER), alert({ key: "rule:gone", service, firstSeenAt: new Date(NOW - 20 * MINUTE) }), []);
     assert.equal(evidence.logs.length, shown, service);
     assert.equal(evidence.missing.some((sentence) => /The log lines and the messages .* were left out/.test(sentence)), shown === 0, service);
   }
+});
+
+live("a run with more text than one request may read is left out before it is read", async () => {
+  const text = "tell me more ".repeat(70_000);
+  const [heavy, light] = [randomBytes(16).toString("hex"), randomBytes(16).toString("hex")];
+  const rest = { workspace_id: OTHER, service: "heavy" };
+  await seed.insert({
+    table: "spans",
+    format: "JSONEachRow",
+    values: [
+      ...Array.from({ length: 36 }, (_, i) => span(heavy, 20 * MINUTE + i, { ...rest, duration_ns: "900000000", attributes: { note: text } })),
+      span(light, 20 * MINUTE, { ...rest, duration_ns: "800000000" }),
+    ],
+  });
+  const ctx = await context(OTHER);
+  const read: string[] = [];
+  const data = { ...ctx.data, getTrace: (id: string) => (read.push(id), ctx.data.getTrace(id)) };
+  const { gatherEvidence } = await import("./evidence");
+  const { evidence } = await gatherEvidence({ ...ctx, data }, alert({ service: "heavy", traceId: heavy, firstSeenAt: new Date(NOW - 20 * MINUTE) }), [alert({ service: "heavy", traceId: light })]);
+  assert.deepEqual([read.includes(heavy), evidence.runs.some((run) => run.traceId === heavy)], [false, false]);
+  assert.ok(evidence.missing.includes("A run was left out, because it holds more text than obstack reads for one request."));
+  assert.ok(!evidence.missing.includes("Some of its runs are not stored any more."), "it is stored");
+  const gone = await gatherEvidence(ctx, alert({ service: "heavy", traceId: randomBytes(16).toString("hex") }), []);
+  assert.ok(gone.evidence.missing.includes("Some of its runs are not stored any more."));
 });
 
 const alert = (rest: Partial<Problem>): Problem => ({

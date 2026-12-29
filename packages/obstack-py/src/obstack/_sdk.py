@@ -126,6 +126,7 @@ def _configure() -> Obstack:
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
+    from ._errors import hide_keys
     from ._failures import hide_headers, watch
     from ._sigterm import send_on_sigterm
 
@@ -140,6 +141,7 @@ def _configure() -> Obstack:
             timeout=_export_timeout("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"),
         )
     )
+    hide_keys(spans=processor)
     tracer_provider.add_span_processor(processor)
     trace.set_tracer_provider(tracer_provider)
 
@@ -248,4 +250,8 @@ def _instrument_fastapi(tracer_provider: TracerProvider) -> None:
             "from this process (install obstack-py[fastapi])"
         )
         return
-    FastAPIInstrumentor().instrument(tracer_provider=tracer_provider)
+    from ._addresses import hide_secrets
+
+    FastAPIInstrumentor().instrument(
+        tracer_provider=tracer_provider, server_request_hook=hide_secrets
+    )

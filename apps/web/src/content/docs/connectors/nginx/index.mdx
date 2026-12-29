@@ -61,7 +61,7 @@ export OTEL_RESOURCE_ATTRIBUTES="service.name=nginx,host.name=$(hostname)"
 curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/nginx.yaml
 
 docker run -d --name obstack-nginx --restart unless-stopped \
-  --network host --user 0:0 \
+  --network host --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH \
   -v "$PWD/nginx.yaml:/etc/otelcol-contrib/config.yaml:ro" \
   -v /var/log/nginx:/var/log/nginx:ro \
   -v obstack-nginx:/var/lib/otelcol \
@@ -73,7 +73,8 @@ docker run -d --name obstack-nginx --restart unless-stopped \
 
 - `--network host`, because the numbers are on `127.0.0.1` of the server.
 - `--user 0:0`, because the log files belong to root or to NGINX. They are mounted
-  read-only.
+  read-only. Of root's special rights the container keeps one, to read files that belong
+  to somebody else.
 - The named volume keeps how far each file was read, and what could not be sent yet.
 - The four `NGINX_` variables are [explained below](#leave-out-addresses-and-lines). Without
   them everything is sent as it is.
@@ -92,7 +93,7 @@ Open a page of your site. Some seconds later the request is in **Logs**, under t
 | `Exporting failed. Will retry` | the address of the ingest. The lines wait, and are sent later |
 | `connect: connection refused` after `Failed to fetch nginx stats` | step 1: NGINX was not reloaded, or listens on another port |
 | `expected 200 response, got 404` | step 1: another server block answered. `NGINX_STATUS_URL` has to be the address that `curl` showed |
-| `permission denied` | `--user 0:0` is missing |
+| `permission denied` | `--user 0:0` or `--cap-add DAC_READ_SEARCH` is missing |
 | `failed to compile expression` | `NGINX_DROP_LINES` has a mistake in it |
 | nothing, and no `Started watching file` | your logs are in another folder. Look for `access_log` in the output of `sudo nginx -T`, and mount that folder instead |
 
@@ -169,6 +170,8 @@ export NGINX_HIDE_QUERIES="true"
 |---|---|---|
 | `NGINX_HIDE_ADDRESSES` | `203.0.113.9 - ann [27/Dec/…` | `- - - [27/Dec/…` |
 | `NGINX_HIDE_QUERIES` | `GET /search?q=blue+shoes` | `GET /search?-` |
+
+To check it, open a line in **Logs**: it begins with `- - -`.
 
 The first also empties `client:` in the error log, and the forwarded address at the end of
 the format `main`. It knows no other place: **in a JSON format, or a field of your own, the

@@ -101,7 +101,7 @@ const AI_RESPONSE_OBJECT = "ai.response.object";
  * a `generateText` call emits across its two spans, exactly three are
  * content-bearing — `ai.prompt` (outer), `ai.prompt.messages` (provider call)
  * and `ai.response.text` (both). The other twelve are metadata (`ai.model.*`,
- * `ai.operationId`, `ai.request.headers.*`, `ai.response.finishReason`/`id`/
+ * `ai.operationId`, `ai.request.headers.user-agent`, `ai.response.finishReason`/`id`/
  * `model`/`timestamp`, `ai.settings.*`, `ai.usage.*`) and are kept —
  * `vercel-ai.test.ts` records that enumeration and goes red on an `ai.*`
  * attribute it has not classified.
@@ -125,6 +125,14 @@ const AI_CONTENT_ATTRIBUTES = [
   "ai.toolCall.args",
   "ai.toolCall.result",
 ] as const;
+
+/**
+ * `ai` 5 and 6 put the headers of a call on both of its spans, also when the call says
+ * `recordInputs: false`. One of them can be a key, for a gateway or of one customer. What
+ * stays is the name of the program, which `ai` always sends.
+ */
+const AI_HEADERS = "ai.request.headers.";
+const AI_USER_AGENT = `${AI_HEADERS}user-agent`;
 
 /** The fields of a Span that are readonly on ReadableSpan but plain properties
  *  on the SDK's implementation — which is what actually arrives in onEnd. */
@@ -181,6 +189,9 @@ function translate(span: ReadableSpan): void {
   // Last, and only here: the block above reads these very attributes, so
   // deleting earlier would translate the content into nothing (D92).
   for (const key of AI_CONTENT_ATTRIBUTES) delete mutable.attributes[key];
+  for (const key of Object.keys(mutable.attributes)) {
+    if (key.startsWith(AI_HEADERS) && key !== AI_USER_AGENT) delete mutable.attributes[key];
+  }
 }
 
 /** "openai.chat" -> "openai"; "anthropic" -> "anthropic" (D82). Exported for

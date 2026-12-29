@@ -15,7 +15,8 @@
 # reporting off on every install and adds `ingest.notifier.allowPrivate`,
 # `web.explainBaseUrl` and `web.explainModel`, all default-off. 0.10.0
 # (README.md "Upgrading to 0.10.0") adds `retentionDays` and `plans.enabled`:
-# an install has no plans, and keeps 30 days. 0.13.0 adds `web.aiWorkspaces`.
+# an install has no plans, and keeps 30 days. 0.13.0 adds `web.aiWorkspaces`,
+# and 0.14.0 `collector.nodePorts`.
 #
 # Every image below is pinned to an exact tag (D14 precedent) — bumping one
 # is a deliberate edit here, never a floating tag.
@@ -287,11 +288,11 @@ ingest:
   # internal chat server, an internal pager) can deliver nothing under that
   # fence. `true` renders OBSTACK_NOTIFIER_ALLOW_PRIVATE=true on ingest and
   # switches the fence OFF FOR THE WHOLE PROCESS: every channel target a
-  # workspace member saves is then dialled as typed, private ranges and
-  # cloud metadata endpoints included. Set it only on a cluster whose
-  # network has no such endpoint to protect, and say so in the install's
-  # record. Left false (default) nothing is rendered — the variable's
-  # absence is what a production install is checked for.
+  # workspace member saves is then dialled as typed, private ranges
+  # included. Only the metadata address of a cloud stays refused. Set it
+  # only where everybody who can add an alert channel may reach everything
+  # in that network, and say so in the install's record. Left false
+  # (default) nothing is rendered.
   notifier:
     allowPrivate: false
   # D253 item 5 — see web.resources above for the same reasoning; sized for
@@ -349,6 +350,12 @@ collector:
   # existingSecret here follows. Changing the key in a brought Secret does not
   # roll the collectors by itself: README.md, "Credentials and rotation".
   existingSecret: ""
+  # 0.14.0: opens ports 4317 and 4318 on every node, for apps that send to the
+  # collector of their own node (`status.hostIP`). They ask for no key: whoever
+  # reaches a node writes into the workspace of the key above. Leave it off and
+  # let apps send to the ingest Service with a key of their own. The demo pod
+  # needs these ports, so they are open while `demo.enabled` is true as well.
+  nodePorts: false
   # Must name the demo pod's instrumented container below (D37.3) — the
   # collector's filelog exclusion is keyed on the container name.
   excludeContainer: demo-agent
@@ -420,8 +427,9 @@ demo:
   # genuine NEARBY log source (D37.2) — and it sends under the seeded dev key.
   # kind and CI render it exactly as before (`true`). On a cluster carrying
   # real traffic it is noise, a CPU request and a writer into `ws_demo`: set
-  # `false` and the Deployment and its Service leave the release; nothing else
-  # moves. `collector.excludeContainer` keeps naming its instrumented container
+  # `false` and the Deployment and its Service leave the release, and the node
+  # ports of the collector close (`collector.nodePorts`); nothing else moves.
+  # `collector.excludeContainer` keeps naming its instrumented container
   # either way — that value is a filelog rule keyed on a container NAME, so
   # excluding one that does not exist is a no-op, not a dangling reference.
   enabled: true

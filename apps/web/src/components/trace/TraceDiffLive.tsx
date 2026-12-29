@@ -33,7 +33,8 @@ function rowsFor(a: Trace, b: Trace): DiffRow[] {
   const acc = new Map<string, DiffRow>();
   const add = (t: Trace, side: "a" | "b") => {
     for (const s of t.spans) {
-      const key = s.name.replace(/ \(.*\)$/, ""); // fold "(fallback: …)" variants
+      const note = s.name.endsWith(")") ? s.name.indexOf(" (") : -1;
+      const key = note < 0 ? s.name : s.name.slice(0, note); // fold "(fallback: …)" variants
       const row =
         acc.get(key) ?? { name: key, layer: s.layer, a: null, aCount: 0, b: null, bCount: 0 };
       row[side] = (row[side] ?? 0) + s.durationMs;

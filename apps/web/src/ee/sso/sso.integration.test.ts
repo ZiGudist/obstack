@@ -255,18 +255,18 @@ test("rule 2: an owner of the company keeps the password, and loses the sessions
 test("rule 3: nobody takes an address of a proved domain", { skip }, async () => {
   const { at, domain, owner, orgId } = await company();
   const eve = await account(elsewhere("eve"));
-  await assert.rejects(changeSignInEmail(eve.userId, `ceo@${domain}`, eve.browser.headers, queryRows), CompanyAddress);
-  await assert.rejects(changeSignInEmail(eve.userId, `CEO@${domain.toUpperCase()}`, eve.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: `ceo@${domain}`, currentPassword: PASSWORD }, eve.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: `CEO@${domain.toUpperCase()}`, currentPassword: PASSWORD }, eve.browser.headers, queryRows), CompanyAddress);
   const [{ email }] = await queryRows<{ email: string }>(`SELECT email FROM "user" WHERE id = $1`, [eve.userId]);
   assert.equal(email, eve.email);
   // Another domain is as free as before.
-  await changeSignInEmail(eve.userId, elsewhere("eve2"), eve.browser.headers, queryRows);
-  await assert.rejects(changeSignInEmail(eve.userId, owner.email, eve.browser.headers, queryRows), EmailTaken);
+  await changeSignInEmail(eve.userId, { email: elsewhere("eve2"), currentPassword: PASSWORD }, eve.browser.headers, queryRows);
+  await assert.rejects(changeSignInEmail(eve.userId, { email: owner.email, currentPassword: PASSWORD }, eve.browser.headers, queryRows), EmailTaken);
 
   // And somebody who came in with the company does not take their account to another address.
   at.person = { sub: "7", email: `mia@${domain}`, email_verified: true };
   const mia = await signIn(`mia@${domain}`);
-  await assert.rejects(changeSignInEmail(mia.userId!, elsewhere("mia"), mia.browser.headers, queryRows), CompanyAddress);
+  await assert.rejects(changeSignInEmail(mia.userId!, { email: elsewhere("mia"), currentPassword: PASSWORD }, mia.browser.headers, queryRows), CompanyAddress);
 
   // Passwords still work here until the company requires its sign-in.
   const tom = await account(`tom@${domain}`);
@@ -745,6 +745,20 @@ test("rule 11: the new actions have limits", { skip }, async () => {
     }
   }
   await queryRows(`DELETE FROM rate_limits WHERE key LIKE '%:' || $1`, [ip]);
+});
+
+test("the list of sessions says from where and with which browser, however somebody came in", { skip }, async () => {
+  const from = `198.51.100.${1 + Math.floor(Math.random() * 254)}`;
+  const visitor = () => new Browser({ "x-forwarded-for": from, "user-agent": "a browser" });
+  const email = `where@${newDomain()}`;
+  try {
+    assert.equal(await sentTo(() => asRequest(visitor(), () => signUp(form({ name: `sso-it-${RUN}`, email, password: PASSWORD })))), "/app");
+    assert.equal(await sentTo(() => asRequest(visitor(), () => login.logIn(form({ email, password: PASSWORD })))), "/app");
+    const sessions = await queryRows(`SELECT s."ipAddress", s."userAgent" FROM "session" s JOIN "user" u ON u.id = s."userId" WHERE u.email = $1`, [email]);
+    assert.deepEqual(sessions, Array(2).fill({ ipAddress: from, userAgent: "a browser" }));
+  } finally {
+    await queryRows(`DELETE FROM rate_limits WHERE key LIKE $1`, [`%${from}%`]);
+  }
 });
 
 test("somebody who was removed does not come back through the company's sign-in", { skip }, async () => {

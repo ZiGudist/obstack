@@ -141,7 +141,8 @@ func eachText(ruleName string, c Condition, d difference, unit string) (title, d
 	if len(d.added)+len(d.silent)+len(d.still)+len(d.gone) == 0 {
 		says = append(says, "None is "+side+" "+threshold+" now.")
 	}
-	says = append(says, conditionScope(c)+".")
+	// Only this can be of any length. Without its middle a list would lose what is said of the names in it.
+	says = append(says, short(conditionScope(c), maxDetail)+".")
 	return clean(title), clean(strings.Join(says, " "))
 }
 
@@ -173,9 +174,9 @@ func groupName(labels []string) string {
 	return strings.Join(names, "/")
 }
 
-// clean leaves out what a label can hold and one line of text cannot: Postgres takes
-// neither a NUL nor bytes that are not UTF-8, and a line break would let a label write
-// lines of its own into somebody's channel.
+// clean leaves out what a label or a unit can hold and one line of text cannot: Postgres
+// takes neither a NUL nor bytes that are not UTF-8, and a line break would let its sender
+// write lines of their own into somebody's channel.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {

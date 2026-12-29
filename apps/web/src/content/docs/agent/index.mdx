@@ -110,13 +110,18 @@ pressed, and obstack does not change that ticket afterwards.
 ## What is sent to the AI provider
 
 Your question, the earlier messages in that conversation, and the results of what
-the agent read to answer it. That includes trace and span names, error messages,
-service and pod names, metric values and **log lines as your apps wrote them**. When it
-looks at tickets in Linear, it includes **their titles and descriptions as your team wrote
+the agent read to answer it. That includes trace and span names, the attributes of each
+step, error messages, service and pod names, metric values, alerts, incidents as your team
+wrote them, changes with the names of the people who made them, and **log lines as your
+apps wrote them**. When it looks at tickets in Linear, it includes **their titles and descriptions as your team wrote
 them**, with their status and dates.
 
-**The prompts and completions of your traced LLM calls are never sent.** Neither
-is anything from another workspace.
+**obstack leaves out the prompts and completions of your traced LLM calls** where it
+recognizes them, also in the attributes of a step and in an error that repeats them. In a
+trace that the agent opens, passwords, keys and email addresses are hidden as well as
+obstack [can](/docs/horus#what-leaves-your-system). Nothing from another workspace is sent.
+If your app also writes prompts into its log lines, a search through your logs finds them
+there, and the agent reads them.
 
 On Anthropic's own endpoint the default model is Claude Opus 5.6, which requires
 Anthropic to keep requests for 30 days. If Anthropic's safety checks decline a
@@ -129,7 +134,7 @@ against the same monthly allowance as [Explain](/docs/explain#runs-are-metered).
 
 One answer reads for at most 12 rounds and 4 minutes. A conversation you start is
 private to you. A conversation is kept for as long as your plan keeps data,
-counted from its last question.
+counted from its last question. The plan you have at that moment counts.
 
 ## Connecting a model on a self-hosted deployment
 

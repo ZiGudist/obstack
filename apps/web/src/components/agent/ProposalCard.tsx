@@ -45,7 +45,8 @@ export function ProposalCard({ proposal, demo, onDecided }: { proposal: AgentPro
       <h3 className="mt-0.5 text-[15px] font-semibold break-words text-ink">{proposal.kind === "alert_rule" ? proposal.input.name : proposal.input.title}</h3>
       {proposal.kind === "incident" && (
         <>
-          {proposal.input.summary && <p className="mt-1.5 text-[14px] leading-relaxed whitespace-pre-line text-mid">{proposal.input.summary}</p>}
+          {proposal.input.summary && <p className="mt-1.5 text-[14px] leading-relaxed break-words whitespace-pre-line text-mid">{proposal.input.summary}</p>}
+          {proposal.input.impact && <p className="mt-1.5 text-[14px] leading-relaxed break-words whitespace-pre-line text-mid">Impact: {proposal.input.impact}</p>}
           <p className="mt-1.5 text-[13px] text-faint">
             {proposal.input.severity}, since {proposal.input.startedAt.slice(0, 16).replace("T", " ")} UTC
           </p>

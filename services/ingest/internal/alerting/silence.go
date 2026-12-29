@@ -162,8 +162,11 @@ func (e *Evaluator) settleAfterPause(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-// settle starts silenceSettle over.
-func (e *Evaluator) settle() { e.settlesAt.Store(time.Now().Add(silenceSettle).UnixNano()) }
+// settle starts silenceSettle over. A rule that was put off for as long is taken up to
+// loopMargin before its time, and would wait all over again if this were not over by then.
+func (e *Evaluator) settle() {
+	e.settlesAt.Store(time.Now().Add(silenceSettle - loopMargin).UnixNano())
+}
 
 // readArrivals is the real arrivals: the minutes ago, ascending and each once, in
 // which the condition's data arrived within silenceLookback.

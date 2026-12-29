@@ -2,6 +2,7 @@ import { dataForSessionContext, dataMode } from "@/server/data";
 import { explainResponse, explainSubject, getExplain, oneEvent, overQuotaDetail } from "@/server/explain";
 import { spendExplainRun } from "@/server/explain/quota";
 import { queryRows } from "@/server/postgres";
+import { isFromThisApp } from "@/server/same-origin";
 import { getSessionContext } from "@/server/session";
 
 /**
@@ -49,7 +50,7 @@ import { getSessionContext } from "@/server/session";
  */
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   // Mock mode has no workspace, no Postgres to meter against and no Explain
@@ -61,6 +62,7 @@ export async function POST(
     return new Response(null, { status: 404 });
   }
 
+  if (!isFromThisApp(request.headers)) return new Response(null, { status: 403 });
   const session = await getSessionContext();
   // A fetch is not a navigation: an unauthenticated caller gets the status code
   // rather than a login page rendered inside a stream.

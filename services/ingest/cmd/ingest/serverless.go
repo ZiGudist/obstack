@@ -209,7 +209,12 @@ func serveServerless(ctx context.Context, cfg config.Config, pgDSN string, ln ne
 		defer stopLoops()
 	}
 
-	server := &http.Server{Handler: receive.JoinSlashes(handler), ReadHeaderTimeout: 5 * time.Second}
+	server := receive.HTTPServer(receive.JoinSlashes(handler))
+	if cfg.Serverless {
+		// The host's own proxy is all that connects here, and after a pause every
+		// connection would be one that has been idle for too long.
+		server.ReadTimeout, server.IdleTimeout = 0, 0
+	}
 	slog.Info("ingest listening", "serverless", cfg.Serverless, "addr", ln.Addr().String(),
 		"telemetry_in_postgres", cfg.PostgresTelemetry,
 		"allow_private_notifier_targets", notifyPolicy.AllowPrivate,

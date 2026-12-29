@@ -154,7 +154,10 @@ export function panelLinks(panel: AgentPanel): string[] {
 }
 
 /** Fenced blocks and inline code, which are never read for links or emphasis. */
-export const CODE_SPANS = /(```[\s\S]*?(?:```|$)|`[^`\n]+`)/;
+export const FENCED = /(```[\s\S]*?(?:```|$))/;
+export const INLINE_CODE = /(`[^`\n]+`)/;
+/** A text in the pieces that the page draws, every second one code. Blocks go first: a mark inside a line could else end at the start of one. */
+export const piecesOf = (text: string): string[] => text.split(FENCED).flatMap((part, i) => (i % 2 === 1 ? part : part.split(INLINE_CODE)));
 export const LINK = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
 /** Whether a link may stay one: the evidence led there, or it is a page of obstack. Outside obstack only a ticket in Linear can be evidence. */
@@ -162,15 +165,28 @@ export const isBacked = (href: string, backed: ReadonlySet<string>): boolean =>
   (backed.has(href) && (href.startsWith("/app") || linearHref(href) === href)) || LINKABLE_PAGES.has(href.split(/[?#]/)[0]);
 
 /** A link the evidence does not back becomes its own words. Code is left alone. */
-export function checkLinks(answer: string, backed: ReadonlySet<string>): string {
-  return answer
-    .split(CODE_SPANS)
-    .map((part, i) =>
-      i % 2 === 1
-        ? part
-        : part.replace(LINK, (whole, label: string, href: string) => (isBacked(href, backed) ? whole : label)),
-    )
-    .join("");
+export const checkLinks = (answer: string, backed: ReadonlySet<string>): string =>
+  untilNothingChanges(
+    (text) =>
+      piecesOf(text)
+        .map((part, i) =>
+          i % 2 === 1
+            ? part
+            : part.replace(LINK, (whole, label: string, href: string) => (isBacked(href, backed) ? whole : label)),
+        )
+        .join(""),
+    answer,
+  );
+
+/** What one pass takes away can leave something behind for the next: a link whose label was one, or a secret that had a link in the middle. */
+export function untilNothingChanges(pass: (text: string) => string, text: string): string {
+  for (let passes = 0; passes < 20; passes++) {
+    const next = pass(text);
+    if (next === text) return text;
+    text = next;
+  }
+  // Nobody nests links so deeply for a reader. Without its brackets there is none.
+  return pass(text.replace(/[[\]]/g, ""));
 }
 
 export const AGENT_CONTENT_TYPE = "application/x-ndjson";

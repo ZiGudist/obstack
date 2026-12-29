@@ -22,7 +22,7 @@ Nothing here can raise into an application: a broken endpoint, an unparseable
 """
 
 # Above the imports: the modules below put it on every span they make.
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from ._decorators import trace_agent, trace_tool  # noqa: E402
 from ._sdk import Obstack, init  # noqa: E402

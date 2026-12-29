@@ -162,6 +162,12 @@ export function metersUsage(): boolean {
 }
 
 /**
+ * Is this the hosted app with its billing setting lost? The default is the stand-in, whose checkout
+ * takes no money, and the sandbox takes test cards: any member could have the largest plan.
+ */
+const sellsForNothing = () => process.env.VERCEL_ENV === "production" && dataMode === "live" && ["fake", "polar-sandbox"].includes(billingMode());
+
+/**
  * Start the interval, or decline to (D170): CI, a mock-mode deployment and a
  * local `next dev` all run this function and all start nothing. Nor does
  * Vercel, where an idle instance is frozen and a timer in it fires late or
@@ -172,6 +178,9 @@ export function metersUsage(): boolean {
  * alive — the server's own listener decides that.
  */
 export function startUsageReporter(): NodeJS.Timeout | undefined {
+  if (sellsForNothing()) {
+    console.error(`[billing] plans cost nothing here: OBSTACK_BILLING_MODE is ${JSON.stringify(billingMode())}, and a production deployment sells with "polar"`);
+  }
   if (!metersUsage() || process.env.VERCEL) return undefined;
 
   const timer = setInterval(() => {

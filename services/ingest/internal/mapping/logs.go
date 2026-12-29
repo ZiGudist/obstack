@@ -67,7 +67,7 @@ func mapLogRecord(workspaceID string, res resource, record plog.LogRecord, at pc
 		TraceID:        record.TraceID().String(),
 		SpanID:         record.SpanID().String(),
 		SeverityNumber: uint8(severity),
-		SeverityText:   record.SeverityText(),
+		SeverityText:   clipName(record.SeverityText()),
 		Body:           record.Body().AsString(),
 		Service:        res.service,
 

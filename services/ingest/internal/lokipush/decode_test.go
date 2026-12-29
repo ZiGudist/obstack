@@ -6,11 +6,13 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/snappy"
@@ -235,6 +237,51 @@ func TestDecodeJSON(t *testing.T) {
 		want := append(tc.want, stored)
 		if sorted(req); !reflect.DeepEqual(req.Streams, want) || req.Unread.Lines != tc.unread || (req.Unread.Why != "") != (tc.unread > 0) {
 			t.Errorf("%s: %+v, want %+v and %d unread", name, req, want, tc.unread)
+		}
+	}
+}
+
+// Loki takes no more than so many labels with a line either.
+func TestDecodeTooManyLabels(t *testing.T) {
+	object := func(labels int) string {
+		names := make([]string, labels)
+		for i := range names {
+			names[i] = fmt.Sprintf(`"l%d":"v"`, i)
+		}
+		return "{" + strings.Join(names, ",") + "}"
+	}
+	for name, tc := range map[string]struct {
+		stream, line int
+		read, unread int
+	}{
+		"as many as there can be": {128, 128, 2, 0},
+		"one more with a line":    {1, 129, 1, 1},
+		"one more with a stream":  {129, 1, 0, 2},
+	} {
+		inJSON := fmt.Sprintf(`{"streams":[{"stream":%s,"values":[["1","a",%s],["2","b"]]}]}`, object(tc.stream), object(tc.line))
+		fromJSON, err := lokipush.DecodeJSON([]byte(inJSON))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pairs := strings.NewReplacer(`"l`, "l", `":`, "=").Replace(object(tc.stream))
+		line := appendMessage(nil, 2, []byte("a"))
+		for range tc.line {
+			line = appendMessage(line, 3, appendMessage(nil, 1, []byte("l")))
+		}
+		msg := appendMessage(appendMessage(nil, 1, []byte(pairs)), 2, line)
+		fromProto, err := lokipush.Decode(snappy.Encode(nil, appendMessage(nil, 1, appendMessage(msg, 2, appendMessage(nil, 2, []byte("b"))))), limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range []lokipush.Request{fromJSON, fromProto} {
+			check(t, req, nil)
+			read := 0
+			for _, s := range req.Streams {
+				read += len(s.Entries)
+			}
+			if read != tc.read || req.Unread.Lines != tc.unread {
+				t.Errorf("%s: %d lines read and %+v, want %d and %d", name, read, req.Unread, tc.read, tc.unread)
+			}
 		}
 	}
 }

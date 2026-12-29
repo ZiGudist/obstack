@@ -106,6 +106,8 @@ OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 
 - Python: also \`OTEL_SEMCONV_STABILITY_OPT_IN=http\`.
 - Node: also \`OTEL_LOG_LEVEL=error\`. Without it Node says nothing when an export is refused.
+- Node: also \`OTEL_NODE_RESOURCE_DETECTORS=env,host\`. Without it Node sends the whole command
+  line of the app, which can hold a password, and the name of the user it runs as.
 - The endpoint has no path. The exporter adds \`/v1/traces\` itself.
 - \`%20\` is a space. The exporters decode it, and some drop a header that has a real space.
 - \`delta\` sends what changed. Running totals work too; obstack then has to look up the total before each one.

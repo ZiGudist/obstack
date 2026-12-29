@@ -30,7 +30,8 @@ export function Watching({ on, looked, late, isOwner, demo }: { on: boolean; loo
         <h2 className="text-[15px] font-semibold text-ink">Horus is not watching yet</h2>
         <p className="mt-1.5 max-w-prose text-[14px] leading-relaxed text-mid">
           When you turn this on, Horus looks at your errors, critical alerts and missed SLOs every {LOOKS_EVERY_MINUTES} minutes and opens a request here when one needs
-          fixing. It only asks: nothing is read or changed before an owner says yes.
+          fixing. It only asks: before an owner says yes, it reads no code and changes none. Where Linear, Slack or a channel for urgent requests is set up, it writes there about a
+          new request before that.
         </p>
         {isOwner ? (
           <button type="button" disabled={pending} onClick={() => turn(true)} className={`${PRIMARY} mt-3.5`}>
@@ -194,6 +195,7 @@ function GitHub({ page: { connections, fixer, isOwner }, demo, notice, choice }:
         {available
           ? "On GitHub you choose the repositories that obstack may see. Horus only ever gets a key for one of them, and only after a yes."
           : "This server has no GitHub App, so there is nothing to connect yet."}
+        {connections.length > 0 && " Disconnect ends it here. The app stays installed on GitHub until you remove it there, under Settings → Applications."}
       </p>
       {connections.length > 0 && (
         <ul className="mt-3 divide-y divide-line border-y border-line">

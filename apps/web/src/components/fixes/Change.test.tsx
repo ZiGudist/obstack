@@ -12,6 +12,7 @@ const loader = Module as unknown as { _load: Load };
 const load = loader._load;
 loader._load = function (request, ...rest) {
   if (request === "lucide-react") return { CircleCheck: () => null, CircleX: () => null };
+  if (request === "next/link") return { default: () => null };
   if (request === "./parts") {
     return {
       Panel: ({ title, children }: { title: string; children: unknown }) => [`<${title}> `, children],
@@ -20,7 +21,9 @@ loader._load = function (request, ...rest) {
   }
   return load.call(this, request, ...rest);
 };
-const { Change, Refused } = createRequire(__filename)("./Change") as typeof import("./Change");
+const requireHere = createRequire(__filename);
+const { Change, Refused } = requireHere("./Change") as typeof import("./Change");
+const { Quoted } = requireHere("./Evidence") as typeof import("./Evidence");
 
 function words(node: unknown): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -55,4 +58,24 @@ test("where the code was not kept, the page names the files and says so", () => 
   assert.match(text, /did not keep the code, because it may hold a secret/);
   assert.doesNotMatch(text, /What it ran|Test this change yourself/);
   assert.match(words(Refused({ change: { ...change, patch: "", files: [] } })), /did not keep the code of this change/);
+});
+
+/** The class names around each piece of text. */
+function classesOf(node: unknown, text: string, around = ""): string[] {
+  if (typeof node === "string") return node.includes(text) ? [around] : [];
+  if (Array.isArray(node)) return node.flatMap((child) => classesOf(child, text, around));
+  if (!node || typeof node !== "object") return [];
+  const { type, props } = node as { type: unknown; props: { children?: unknown; className?: string } };
+  if (typeof type === "function") return classesOf((type as (props: object) => unknown)(props), text, around);
+  return classesOf(props.children, text, `${around} ${props.className ?? ""}`);
+}
+
+test("code that stands far to the right is on the page without scrolling", () => {
+  const patch = `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@ ${" ".repeat(400)}far\n-once\n+twice();${" ".repeat(400)}far()\n`;
+  const found = [
+    ...classesOf(Change({ result: { ...change, patch, files: [{ path: "a.js", change: "changed", added: 1, removed: 1 }] }, folded: false }), "far"),
+    ...classesOf(Quoted({ label: "A run", children: `${" ".repeat(400)}far` }), "far"),
+  ];
+  assert.equal(found.length, 3);
+  for (const classes of found) assert.match(classes, / whitespace-pre-wrap wrap-anywhere /);
 });

@@ -108,6 +108,22 @@ test("the same words are found in an error or a log line, with other quotes and 
   assert.equal(withoutSaid('request: {"messages":[{"role":"user","content":"x"}]}', saidIn([])), LEFT_OUT);
 });
 
+test("a log line that is one message of a model call is left out, also when nobody says whose it is", () => {
+  const nothing = saidIn([]);
+  const call = { function: { arguments: "{}", name: "find_parcel" }, id: "call_1", type: "function" };
+  const [question, answer] = [JSON.stringify({ content: QUESTION }), JSON.stringify({ finish_reason: "stop", index: 0, message: { content: ANSWER } })];
+  const tool = JSON.stringify({ content: "error: the parcel service answered 503 three times in a row", id: "call_1" });
+  for (const body of [question, answer, tool, ...[{ content: QUESTION, role: "user" }, { content: [{ text: QUESTION, type: "text" }] }, { role: "assistant", tool_calls: [call] }, { tool_calls: [call] }].map((one) => JSON.stringify(one)), `{"index": 0, "finish_reason": null, "message": {"content": "${ANSWER}"}}`]) {
+    assert.equal(withoutSaid(body, nothing), LEFT_OUT);
+    assert.equal(withoutSaid(`${body.slice(0, -2)}${" and more".repeat(1_000)}`.slice(0, 3_300), nothing), LEFT_OUT, "the end of a long one is not read");
+  }
+  for (const other of ['{"message":"could not reach the database"}', '{"level":"info","content":"x"}', '{"id":7,"msg":"done"}', '{"index":3,"took":12}', "content: hi", ""]) assert.equal(withoutSaid(other, nothing), other);
+
+  const lines = [question, answer, tool, "a line", '{"message":"a line"}'].map((body) => ({ body }));
+  assert.deepEqual([...modelTextsOf({ ...trace(), logs: lines } as unknown as Trace)], [question, answer]);
+  assert.equal(withoutSaid(`could not parse: ${ANSWER}`, saidIn([answer])), `could not parse: ${LEFT_OUT}.`);
+});
+
 test("letters are compared the same way whichever way they are read, in every script", () => {
   // `withoutSaid` keeps the place of each letter and `saidIn` does not, so one that they read differently would hide what was said.
   let seed = 11;
@@ -195,10 +211,11 @@ test("a trace's texts are those of its model calls and of the attributes that ho
 
 test("hostile text takes no longer than other text", { timeout: 60_000 }, () => {
   const said = saidIn([QUESTION, "a".repeat(500_000), '["'.repeat(50_000), "[".repeat(100_000)]);
-  for (const piece of ["a", "\\", '"', "'role'", '"role":', '"messages":', " ", "\\n", "😀", "aaaaaaaaaaaaaaab"]) {
+  for (const piece of ["a", "\\", '"', "'role'", '"role":', '"messages":', '"id":1,', " ", "\\n", "😀", "aaaaaaaaaaaaaaab"]) {
     const text = piece.repeat(Math.ceil(200_000 / piece.length));
     const start = performance.now();
     withoutSaid(text, said);
+    withoutSaid(`{${text}`, said);
     attributesWithoutModelText(span({ [text]: text, x: text }));
     const took = performance.now() - start;
     assert.ok(took < 2_000, `${piece}: ${Math.round(took)} ms`);

@@ -1,5 +1,6 @@
 import "server-only";
 import type { IncidentSubject, IncidentTimelineLeg, IncidentTimelineRow } from "@/lib/incident-types";
+import { MARGIN, masked, NOT_INSTRUCTIONS } from "./prompt";
 import type { ExplainPrompt } from "./types";
 import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
 
@@ -42,7 +43,8 @@ import { EVIDENCE_SEPARATOR, LABELS, NO_REFERENCE } from "./validate";
  * and a subject that arrives wider than its type (a spread store row, a later
  * widening) leaks none of the extra. `incident-prompt.test.ts` proves that
  * with sentinels placed exactly where each withheld thing would sit, RED
- * against `JSON.stringify(incident)`.
+ * against `JSON.stringify(incident)`. What people and their CI wrote into the
+ * fields that ARE read can hold a password: `mask.ts` hides what it finds.
  *
  * The incident's OWN `inc_` id is not sent either: D553 excludes it from the
  * citable set because it is the one self-reference a model reliably reaches
@@ -128,6 +130,7 @@ const SYSTEM = [
   "Each lane lists what was read for this window and may have been capped before the window ended: treat the end of a lane as the end of what you were shown, never as the moment things went quiet.",
   "A trace row is one summary line — how many spans failed, grouped by service and span name, with an example trace id — and none of the trace's own content. Do not describe spans or logs you were not given.",
   "Cite evidence only by the exact alert, change or trace id given to you. Never invent an id; write '-' when a line has no id behind it.",
+  NOT_INSTRUCTIONS,
   "",
   "Answer as labelled lines, one line each, no markdown, no preamble:",
   `${LABELS.headline}: one sentence naming what happened`,
@@ -164,11 +167,14 @@ export function describedIncidentRows(rows: readonly IncidentTimelineRow[]): Inc
  */
 const oneLine = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/g, " ");
 
+/** Masked before it is cut, and by itself: of a cookie, all that follows on its line is hidden. */
+const told = (text: string): string => oneLine(masked(text));
+
 function describeRow(row: IncidentTimelineRow): string {
   const severity = row.severity ? ` ${row.severity}` : "";
-  const service = row.service ? ` ${oneLine(row.service)}` : "";
-  const detail = row.detail ? ` — ${oneLine(row.detail).slice(0, MAX_DETAIL)}` : "";
-  return `  ${row.id ?? NO_REFERENCE} ${row.at}${severity}${service}: ${oneLine(row.title)}${detail}`;
+  const service = row.service ? ` ${told(row.service)}` : "";
+  const detail = row.detail ? ` — ${told(row.detail.slice(0, MAX_DETAIL + MARGIN)).slice(0, MAX_DETAIL)}` : "";
+  return `  ${row.id ?? NO_REFERENCE} ${row.at}${severity}${service}: ${told(row.title)}${detail}`;
 }
 
 function describeIncident(incident: IncidentSubject): string {
@@ -178,10 +184,10 @@ function describeIncident(incident: IncidentSubject): string {
   // The summary is the operator's own prose and may run to several lines;
   // continuation lines are indented so none can be read as a lane heading.
   const summary =
-    incident.summary === "" ? "none written" : incident.summary.split(/\r?\n/).map(oneLine).join("\n  ");
+    incident.summary === "" ? "none written" : masked(incident.summary).split(/\r?\n/).map(oneLine).join("\n  ");
 
   const lines = [
-    `incident: ${oneLine(incident.title)}`,
+    `incident: ${told(incident.title)}`,
     `summary: ${summary}`,
     `window read: ${incident.startedAt} to ${incident.windowEndIso} (end exclusive)`,
   ];

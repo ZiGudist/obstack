@@ -1,11 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { DEFAULT_API_KEY_SCOPE } from "@/lib/mcp-types";
 import { issueApiKey, parseKeyName } from "@/server/api-keys";
 import { dataMode } from "@/server/data";
 import { queryRows } from "@/server/postgres";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 
 /**
  * The quickstart's ONE write: issue this workspace's key so the snippets can
@@ -56,6 +57,10 @@ export async function issueQuickstartKey(formData: FormData): Promise<{ token: s
   // them to read a message on.
   const session = await getSessionContext();
   if (!session) redirect("/login");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) {
+    revalidatePath("/app", "layout");
+    redirect(ONBOARDING_PATH);
+  }
 
   const name = parseKeyName(formData.get("name") ?? DEFAULT_KEY_NAME);
   if (!name) redirect(ONBOARDING_PATH);

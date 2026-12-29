@@ -7,6 +7,7 @@ import { checkLinks, encodeAgentEvent, readAgentStream, type AgentEvent, type Ag
 import type { Span, Trace } from "@/lib/types";
 import type { InfraSnapshot } from "@/lib/infra-types";
 import { createAnthropicAgent } from "@/server/explain/anthropic";
+import { LEFT_OUT, MAY_REPEAT } from "@/server/fixes/model-text";
 import { SaidNo, type Ticket } from "@/server/linear/types";
 import { TOOL_DEFINITIONS } from "@/server/mcp/tools";
 import { ReadTimeout } from "@/server/telemetry-store";
@@ -88,6 +89,17 @@ test("an answer keeps links to what was read and loses every other one", async (
   assert.equal(record.answer, `See [it](/app/traces/${TRACE_ID}), this and that.`);
 });
 
+test("a link whose words are a link leaves no link behind, however deep", () => {
+  const read = `/app/traces/${TRACE_ID}`;
+  const other = "https://linear.app/demo/settings";
+  const nested = (depth: number) => `${"[".repeat(depth)}this${`](${other})`.repeat(depth)}`;
+  for (const depth of [1, 2, 3, 19]) assert.equal(checkLinks(`See ${nested(depth)}.`, new Set([read])), "See this.");
+  assert.doesNotMatch(checkLinks(nested(2_000), new Set()), /[[\]]/);
+  assert.equal(checkLinks(`[it](${read}) and \`[a](x)\``, new Set([read])), `[it](${read}) and \`[a](x)\``);
+  // The page takes the block out first, and what is left of the line has no code in it.
+  assert.equal(checkLinks("`a```b``` [new](https://linear.app/new) `c`", new Set()), "`a```b``` new `c`");
+});
+
 const TEAM = { id: "team-1", key: "ENG", name: "Engineering" };
 const ticket = (n: number, over: Partial<Ticket> = {}): Ticket => ({
   identifier: `ENG-${n}`, title: `Checkout fails ${n}`, url: `https://linear.app/demo/issue/ENG-${n}/checkout-fails`, state: { name: "In Review", type: "started" },
@@ -156,7 +168,28 @@ test("prompts and completions never reach the model, from any tool", async () =>
   assert.match(JSON.stringify(model.asked[1].messages), /rate limited/, "the trace itself did reach it");
   assert.doesNotMatch(JSON.stringify(model.asked), new RegExp(SECRET));
   assert.doesNotMatch(forModel({ spans: [{ llm: { prompt: SECRET, completion: SECRET } }] }), new RegExp(SECRET));
+  assert.equal(forModel({ logs: [{ body: JSON.stringify({ content: SECRET }), pod: "chat" }, { body: '{"message":"no stock"}' }] }), JSON.stringify({ logs: [{ body: LEFT_OUT, pod: "chat" }, { body: '{"message":"no stock"}' }] }));
   assert.doesNotMatch(JSON.stringify(tracePanel(trace)), new RegExp(SECRET));
+});
+
+test("a recurring error that repeats what a model said is told without it, and shown as it is", async () => {
+  const said = "Dear Mrs Example, your 3 parcels left the harbour on 14 May and come in 2 days";
+  const titles = [`could not parse: ${said.replace(/\d+/g, "<num>")}`, "no stock for <num>"];
+  const issue = (normalized: string) => ({ fingerprint: "f", normalized, span_name: "parse", service: "api", layer: "api", occurrences: 3, spark_buckets: [1], spark_counts: [3], first_seen_epoch_s: 1, last_seen_epoch_s: 2, example_trace_id: TRACE_ID, total_issues: 2 });
+  const read = async (texts: () => { trace_id: string; completion: string }[]) => {
+    const queryRows = async (sql: string) =>
+      sql.includes("total_issues") ? titles.map(issue) : !sql.includes(".spans") ? [] : sql.includes("GROUP BY trace_id") ? texts().map(({ trace_id, completion }) => ({ trace_id, size: String(completion.length) })) : texts();
+    const { text, panel } = await runTool("list_issues", {}, { ...ctx, ch: { queryRows } as unknown as AgentContext["ch"] });
+    assert.deepEqual(panel?.kind === "table" && panel.rows.map(({ cells }) => cells[0]), titles);
+    return JSON.parse(text).issues.map((issue: { title: string }) => issue.title);
+  };
+  const row = (completion: string, isCut = 0, traceId = TRACE_ID) => ({ trace_id: traceId, prompt: "", completion, is_cut: isCut });
+  assert.deepEqual(await read(() => [row(said)]), [`could not parse: ${LEFT_OUT}`, "no stock for <num>"]);
+  assert.deepEqual(await read(() => [row(said, 0, "another run")]), titles, "each is compared with its own run");
+  // What could not be compared, or not all of it, is not told.
+  assert.deepEqual(await read(() => { throw new Error("too late"); }), [MAY_REPEAT, MAY_REPEAT]);
+  assert.deepEqual(await read(() => [row("An answer."), row("", 1)]), [MAY_REPEAT, MAY_REPEAT]);
+  assert.deepEqual(await read(() => [row(Array.from({ length: 200_000 }, (_, i) => `word${i}`).join(" "))]), [MAY_REPEAT, MAY_REPEAT]);
 });
 
 test("a trace too long to read keeps its failed span, and the cut is stated", async () => {

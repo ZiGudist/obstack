@@ -755,6 +755,7 @@ test("one line opens whole against a seeded ClickHouse", async (t) => {
   if (skipReason) return t.skip(skipReason);
 
   const { LINE_MATCH_CAP } = await import("./logs");
+  const { LINE_START } = await import("./line-start");
   const { dataForSessionContext } = await import("@/server/data");
   const { logLineResponse } = await import("@/server/log-line");
 
@@ -768,6 +769,7 @@ test("one line opens whole against a seeded ClickHouse", async (t) => {
   const at = (step: number) => chTimestamp(ns + BigInt(step));
   const row = (over: Parameters<typeof logRow>[0]) => logRow({ workspace_id: A, service: "shop", ...over });
   const long = `start ${"é".repeat(20_000)} end`;
+  const longLine = `a line ${"é".repeat(100_000)} its end`;
   const html = '<img src=x onerror="alert(1)">';
 
   await seed.insert({
@@ -791,6 +793,7 @@ test("one line opens whole against a seeded ClickHouse", async (t) => {
       row({ timestamp: at(3), body: "twice", k8s_pod: "", attributes: { try: "1" } }),
       row({ timestamp: at(3), body: "twice", k8s_pod: "", attributes: { try: "2" } }),
       ...Array.from({ length: LINE_MATCH_CAP + 5 }, () => row({ timestamp: at(4), body: "many", k8s_pod: "" })),
+      row({ timestamp: at(7), body: longLine, k8s_pod: "" }),
       // carries GenAI content and no text: not a line of this screen, whatever its id
       row({ timestamp: at(5), body: "", k8s_pod: "", prompt: "secret prompt" }),
       // the other tenant has the very same line at the very same time, and one of its own
@@ -832,6 +835,14 @@ test("one line opens whole against a seeded ClickHouse", async (t) => {
     // Each store keeps its own key order; the screen shows one.
     assert.deepEqual(Object.keys(lines[0].attributes), ["aa.first", "http.response.status_code", "long", "zz.last"]);
     assert.equal((await open(later.id)).lines[0].atNs, String(ns + BigInt(1)));
+  });
+
+  await t.test("a list has the start of a very long line, and the line alone has all of it", async () => {
+    const [line, another] = list.filter((l) => l.body.startsWith("a line é"));
+    assert.equal(another, undefined);
+    assert.equal(line.body.length, LINE_START + "… [cut]".length);
+    assert.match(line.body, /é… \[cut\]$/);
+    assert.equal((await open(line.id)).lines[0].body, longLine);
   });
 
   await t.test("lines of one instant stay apart by service, pod and severity", async () => {

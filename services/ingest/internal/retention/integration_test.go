@@ -109,14 +109,7 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	store := telemetrytest.Open(t)
-	pgDSN := migratedPGSchema(ctx, t)
-
-	pool, err := pgxpool.New(ctx, pgDSN)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	store, pool := openStores(ctx, t)
 
 	stamp := time.Now().UnixNano()
 	freeWS := fmt.Sprintf("ws_ret_free_%d", stamp)
@@ -131,8 +124,8 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 		t.Fatalf("seed workspaces: %v", err)
 	}
 	// Every other workspace the embedded schema seeds (ws_demo) is dropped, so
-	// the sweep sees these two and nothing else: Postgres is a throwaway schema
-	// here but ClickHouse is the shared server, and a sweep that saw ws_demo
+	// the sweep sees these two and nothing else: Postgres is a throwaway here
+	// but ClickHouse is the shared server, and a sweep that saw ws_demo
 	// would mask a local stack's demo telemetry past free's 7 days as a side
 	// effect of running the test suite.
 	if _, err := pool.Exec(ctx, "DELETE FROM workspaces WHERE id NOT IN ($1, $2)", freeWS, proWS); err != nil {
@@ -194,9 +187,10 @@ func TestSweepEnforcesBothDirectionsOnTwoTiers(t *testing.T) {
 	}
 }
 
-// openMetricStores opens the store under test and the accounts. In Postgres both are in a
-// database of the test's own, because it fills the history of every series there is.
-func openMetricStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, *pgxpool.Pool) {
+// openStores opens the store under test and the accounts, for a test that sweeps. In
+// Postgres both are in a database of the test's own: a sweep takes the workspaces of every
+// other test for gone, and deletes what they have from before last week.
+func openStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, *pgxpool.Pool) {
 	t.Helper()
 	if telemetrytest.Postgres() {
 		own := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
@@ -213,26 +207,39 @@ func openMetricStores(ctx context.Context, t *testing.T) (*telemetrytest.Store, 
 	return telemetrytest.Open(t), pool
 }
 
-// No row outlives 90 days, whatever became of its workspace, and nothing younger
-// is touched. ClickHouse has a TTL on every table for that; Postgres has none, so
-// there it is the sweep's job.
+// No row outlives 90 days, whatever its workspace's plan, and nothing younger is
+// touched. ClickHouse has a TTL on every table for that; Postgres has none, so there it
+// is the sweep's job, and there a workspace that is gone keeps its rows for a week.
 func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	store, pool := openMetricStores(ctx, t)
+	store, pool := openStores(ctx, t)
 
-	// The sweep below has no plan to apply: this workspace is in no table, and the
-	// seeded ones must not lose a local stack's data to a test.
+	// The sweep below has no plan to apply, and the seeded workspaces must not lose a
+	// local stack's data to a test.
+	gone := fmt.Sprintf("ws_ret_gone_%d", time.Now().UnixNano())
+	noPlan := fmt.Sprintf("ws_ret_no_plan_%d", time.Now().UnixNano())
 	if _, err := pool.Exec(ctx, "DELETE FROM workspaces"); err != nil {
 		t.Fatalf("drop the seeded workspaces: %v", err)
 	}
-
-	gone := fmt.Sprintf("ws_ret_gone_%d", time.Now().UnixNano())
-	store.Forget(t, gone)
-	for name, age := range map[string]time.Duration{"young": 80 * 24 * time.Hour, "old": 100 * 24 * time.Hour} {
-		seedSpan(t, store, gone, gone+"-t-"+name, age)
-		seedLog(t, store, gone, age)
-		seedMetricPoint(t, store, gone, name, uint64(age), age)
+	if _, err := pool.Exec(ctx, "DELETE FROM plans"); err != nil {
+		t.Fatalf("drop the plans: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO workspaces (id, org_id) VALUES ($1, 'org_ret')", noPlan); err != nil {
+		t.Fatalf("add a workspace: %v", err)
+	}
+	for _, id := range []string{gone, noPlan} {
+		store.Forget(t, id)
+		for name, days := range map[string]time.Duration{"new": 5, "young": 80, "old": 100} {
+			age := days * 24 * time.Hour
+			seedSpan(t, store, id, id+"-t-"+name, age)
+			seedLog(t, store, id, age)
+			seedMetricPoint(t, store, id, name, uint64(age), age)
+		}
+	}
+	want := map[string]uint64{gone: 2, noPlan: 2}
+	if telemetrytest.Postgres() {
+		want[gone] = 1
 	}
 	tables := []string{"spans", "logs", "trace_summaries", "metric_series"}
 	if telemetrytest.Postgres() {
@@ -260,13 +267,15 @@ func TestSweepBoundsTelemetryNoPlanCovers(t *testing.T) {
 		deadline = deadline.Add(30 * time.Second)
 	}
 	for _, table := range tables {
-		got := store.Rows(t, table, gone)
-		for got > 1 && time.Now().Before(deadline) {
-			time.Sleep(50 * time.Millisecond)
-			got = store.Rows(t, table, gone)
-		}
-		if got != 1 {
-			t.Errorf("%s holds %d rows of a deleted workspace, want only the one inside 90 days", table, got)
+		for id, want := range want {
+			got := store.Rows(t, table, id)
+			for got > want && time.Now().Before(deadline) {
+				time.Sleep(50 * time.Millisecond)
+				got = store.Rows(t, table, id)
+			}
+			if got != want {
+				t.Errorf("%s holds %d rows of %s, want %d", table, got, id, want)
+			}
 		}
 	}
 }

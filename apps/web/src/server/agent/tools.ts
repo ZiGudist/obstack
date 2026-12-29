@@ -32,7 +32,9 @@ import { peerLabel, peerSystem, type Topology } from "@/lib/topology-types";
 import { EMPTY_TRACES_FILTERS, tracesHref, tracesSearchString } from "@/lib/traces-filter";
 import type { Layer, Trace } from "@/lib/types";
 import { listNotificationChannels } from "@/server/alerts";
-import { describeTrace } from "@/server/explain/prompt";
+import { describeTrace, MARGIN, masked } from "@/server/explain/prompt";
+import { readModelTextsOfEach } from "@/server/fixes/evidence";
+import { isMessage, isOneWord, LEFT_OUT, MAY_REPEAT, saidIn, utterances, withoutSaid } from "@/server/fixes/model-text";
 import { MAX_INCIDENT_TITLE } from "@/server/incidents";
 import { searchedRangeMs } from "@/server/look-back";
 import { LinearProblem, type Ticket } from "@/server/linear/types";
@@ -114,15 +116,15 @@ const MAX_TEXT = 16_000;
 /**
  * A result as text the model can afford to read. Long lists keep their first
  * rows, and the cut is stated so the answer can say it saw a slice. Prompts and
- * completions are dropped wherever they appear: they are the customer's own
- * model traffic, and Explain's rule about them holds here too.
+ * completions are dropped wherever they appear, also as log lines of their own: they
+ * are the customer's own model traffic, and Explain's rule about them holds here too.
  */
 export function forModel(result: unknown): string {
   for (let rows = MAX_ROWS; ; rows = Math.floor(rows / 2)) {
     const cuts: string[] = [];
     const text = JSON.stringify(result, (key, value) => {
       if (key === "prompt" || key === "completion") return undefined;
-      if (typeof value === "string") return clip(value, MAX_STRING);
+      if (typeof value === "string") return key === "body" && isMessage(value) ? LEFT_OUT : clip(value, MAX_STRING);
       if (!Array.isArray(value)) return value;
       if (value.length === 0 && (key === "spans" || key === "logs")) return undefined;
       if (value.length <= rows) return value;
@@ -201,6 +203,10 @@ function runsHref({ status, attributes, rangeMs }: Args): string {
     }),
   );
 }
+
+/** For what a person or their CI wrote. It can hold a password, and Explain hides it in the same incident. */
+const maskedForModel = (result: unknown): string =>
+  forModel(JSON.parse(JSON.stringify(result, (_, value) => (typeof value === "string" ? masked(value.slice(0, MAX_STRING + MARGIN)) : value))));
 
 /** How each read is named while it runs, and what the page draws from it. */
 const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args) => string; panel?: (result: unknown, args: Args) => AgentPanel | undefined; text?: (result: unknown) => string }> = {
@@ -341,6 +347,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     label: "Read incidents",
     layer: "tool",
     detail: () => "",
+    text: maskedForModel,
     panel: (result) => {
       const { incidents } = result as { incidents: IncidentRow[] };
       return table("incidents", "Incidents", "/app/incidents", ["Incident", "Status", "Started, UTC"], incidents.map((i) => ({ cells: [i.title, i.status, when(i.startedAt)], href: `/app/incidents/${i.id}`, bad: i.status === "ongoing" })));
@@ -354,11 +361,13 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
       const { incident, timeline } = result as { incident: IncidentRow; timeline: IncidentTimeline };
       return table(`incident:${incident.id}`, incident.title, `/app/incidents/${incident.id}`, ["Time, UTC", "What", "Detail"], timeline.entries.map((e) => ({ cells: [when(e.at), e.title, e.detail], bad: e.kind === "alert" || e.kind === "trace" })));
     },
+    text: maskedForModel,
   },
   list_alerts: {
     label: "Read alerts",
     layer: "tool",
     detail: () => "",
+    text: maskedForModel,
     panel: (result) => {
       const { events } = result as { events: AlertEventRow[] };
       return table("alerts", "Alerts that fired", "/app/alerts", ["Alert", "Severity", "Fired, UTC"], events.map((e) => ({ cells: [e.title, e.severity, when(e.at)], bad: e.severity === "critical" })));
@@ -368,6 +377,7 @@ const READS: Record<ReadTool, { label: string; layer: Layer; detail: (args: Args
     label: "Read recent changes",
     layer: "agent",
     detail: () => "",
+    text: maskedForModel,
     panel: (result) => {
       const { changes } = result as { changes: ChangeEventRow[] };
       return table("changes", "Recent changes", "/app/changes", ["Time, UTC", "Change", "Service", "Kind"], changes.map((c) => ({ cells: [when(c.at), c.title, c.service ?? "", c.kind] })));
@@ -669,5 +679,42 @@ export async function runTool(name: string, input: unknown, ctx: AgentContext, b
   if (result.isError || !result.structuredContent) return { text: result.content[0]?.text ?? "No result.", refused: true };
 
   const { panel, text } = READS[name];
-  return { text: (text ?? forModel)(result.structuredContent), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
+  const told = name === "list_issues" ? await withoutSaidIn(result.structuredContent as unknown as IssuesResult, ctx) : result.structuredContent;
+  return { text: (text ?? forModel)(told), refused: false, panel: panel?.(result.structuredContent, parsed.data as Args) };
+}
+
+/**
+ * What was said, as it would stand in a title: with one word for each quote, number and id
+ * (`queries/issues.ts`). An error that begins with "Can't" has a mark in front of it, and
+ * then the marks in the text pair up the other way.
+ */
+function* asInTitles(texts: string[]): Generator<string> {
+  for (const said of texts.flatMap(utterances)) {
+    yield said;
+    for (const mark of ["", "'", '"'].filter((one) => said.includes(one))) {
+      yield `${mark}${said}`.replace(/'[^']*'|"[^"]*"/g, "<str>").replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{8,}\b|\d+/gi, "<num>");
+    }
+  }
+}
+
+/**
+ * An error can repeat what was said in its run. The page shows it all the same, and the model
+ * reads it without. One word alone is mostly the name of an error, and is told of a long run too.
+ */
+async function withoutSaidIn({ issues, total }: IssuesResult, ctx: AgentContext): Promise<IssuesResult> {
+  const read = await readModelTextsOfEach(ctx, issues.map((issue) => issue.exampleTraceId)).catch(() => null);
+  const told = [...issues];
+  // One run after another, because what a title is compared with is many times as large as what was said.
+  for (const traceId of new Set(issues.map((issue) => issue.exampleTraceId))) {
+    const texts = read?.get(traceId) ?? null;
+    const said = saidIn(asInTitles(texts ?? []));
+    for (const [i, issue] of issues.entries()) {
+      if (issue.exampleTraceId !== traceId) continue;
+      const isSure = (texts !== null && said.isWhole) || isOneWord(issue.title);
+      told[i] = { ...issue, title: isSure ? withoutSaid(issue.title.slice(0, 2 * MAX_STRING), said) : MAY_REPEAT };
+    }
+    // Whoever else is waiting for this process gets their turn.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { issues: told, total };
 }

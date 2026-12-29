@@ -576,6 +576,7 @@ test("D121: every code maps to its own fixed copy", () => {
   // is a ruling, not a refactor, so it turns this red on the way in.
   assert.deepEqual(Object.keys(SIGNUP_ERRORS), [
     "missing-fields",
+    "name-invalid",
     "exists",
     "invalid-email",
     "password-short",

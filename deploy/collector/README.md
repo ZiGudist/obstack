@@ -207,7 +207,10 @@ deployment's job. A DaemonSet running this file must provide:
   `health_check` extension binds `0.0.0.0` rather than its localhost
   default.
 - **The pod's own OTLP endpoints, `:4317`/`:4318`**, reachable by the apps
-  that route through it.
+  that route through it, and by nobody else. They take data without a key and
+  send it on with the collector's own, so whoever reaches them writes into your
+  workspace. Where no app sends to them, set `OBSTACK_COLLECTOR_OTLP_HOST` to
+  `127.0.0.1` and open no port on the node.
 - **`K8S_NODE_IP`** (Downward API `status.hostIP`) and **`K8S_NODE_NAME`**
   (`spec.nodeName`) — the kubelet scrape's endpoint and the node name stamped
   on every series it produces. Neither has a default: an unset `K8S_NODE_NAME`

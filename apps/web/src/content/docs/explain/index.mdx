@@ -19,7 +19,9 @@ timeline.
 
 ## What it reads
 
-For a trace: that trace's spans and its correlated logs, and nothing else.
+For a trace: its spans with their attributes, its own log lines, the lines without a
+trace that the same pods wrote from 10 seconds before it to 10 seconds after it, and
+what Kubernetes reported about those pods in that time. Nothing else.
 
 For an incident: the incident's own title and summary, its window, and each
 timeline row's time, kind, id, title and detail. A trace enters an incident's
@@ -28,13 +30,17 @@ span name, with an example trace id — and none of the trace's own content: no
 span, no log line and no log body reaches it at all. Explaining a trace is the
 other button's job and is separately metered.
 
-Two things are deliberately withheld from the provider:
+Three things are deliberately withheld from the provider:
 
 - **The LLM spans' prompts and completions.** The *shape* of an LLM span — model,
   tokens, cost, finish reason — is what a root cause is read from; the contents
   are your customers' data, and sending them to a third party is not something
-  an Explain click consented to.
-- **Anything that is not on the trace.** No workspace name, no account, no other
+  an Explain click consented to. The same goes for attributes that hold such text,
+  under the names that other libraries give them, and for a name, an error or a log
+  line that repeats it, where obstack recognizes it.
+- **Passwords, keys and email addresses**, as well as obstack
+  [can](/docs/horus#what-leaves-your-system) find them.
+- **Everything else in your workspace.** No workspace name, no account, no other
   trace. A summary is about the thing you opened.
 
 The prompt is capped — at most 200 spans, 60 log lines, 300 characters of each
@@ -113,7 +119,7 @@ customers yet, and Explain answers them in fake mode.
 | `OBSTACK_EXPLAIN_MODE` | `fake` (default) or `anthropic`, for every workspace. Not used where `OBSTACK_AI_WORKSPACES` is set |
 | `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that get `anthropic`, separated by commas |
 | `ANTHROPIC_API_KEY` | the cloud path: Anthropic's own endpoint and obstack's default model, Claude Opus 5.6 |
-| `OBSTACK_EXPLAIN_API_KEY` | the self-hosted path: any Anthropic-compatible endpoint |
+| `OBSTACK_EXPLAIN_API_KEY` | the self-hosted path: the key for any Anthropic-compatible endpoint. `ANTHROPIC_API_KEY` is never sent there |
 | `OBSTACK_EXPLAIN_BASE_URL` | that endpoint's base URL |
 | `OBSTACK_EXPLAIN_MODEL` | **required** once a base URL is set |
 
@@ -141,8 +147,8 @@ workspaces. Every other workspace stays in fake mode, and nothing of theirs is s
 and the endpoint are the same for all. The **General** tab of Settings shows a workspace's id. An
 id with a typing mistake connects nobody.
 
-The list alone decides then, also beside `OBSTACK_EXPLAIN_MODE=anthropic`. The one-command
-install doesn't pass this setting on, so every workspace has the model there.
+The list alone decides then, also beside `OBSTACK_EXPLAIN_MODE=anthropic`. In the one-command
+install it is a line in `.env`.
 
 ## The stream
 

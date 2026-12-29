@@ -44,12 +44,11 @@ import {
  */
 
 /**
- * The fake's signing secret, a constant on purpose: it is checked in, it is not
- * a credential, and it lets the e2e drive sign a webhook without provisioning
- * anything. Both Polar rails use `POLAR_WEBHOOK_SECRET` from the environment
- * and this value has no meaning there.
+ * The fake's signing secret, new in each process: a self-hosted copy with plans turned on
+ * answers the webhook's address too, and nobody sends it a real one. Both Polar rails use
+ * `POLAR_WEBHOOK_SECRET` from the environment.
  */
-export const FAKE_WEBHOOK_SECRET = "obstack-fake-webhook-secret";
+const FAKE_WEBHOOK_SECRET = randomBytes(32).toString("hex");
 
 /** The fake's header, named here so the drive and the tests sign the same way. */
 export const FAKE_SIGNATURE_HEADER = "x-obstack-signature";

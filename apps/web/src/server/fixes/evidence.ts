@@ -5,14 +5,14 @@ import type { FixEvidence } from "@/lib/fix-types";
 import { formatSloObjective } from "@/lib/slo-types";
 import { shownRows, spanTree } from "@/lib/span-tree";
 import type { Severity, Span, Trace } from "@/lib/types";
-import { describeTrace, shownLogs } from "@/server/explain/prompt";
+import { describeCleaned, shownLogs } from "@/server/explain/prompt";
 import { SEVERITY_RANK, SEVERITY_RANK_PG } from "@/server/queries/logs";
 import { NORMALIZED_MESSAGE, NORMALIZED_MESSAGE_PG } from "@/server/queries/issues";
 import { splitSearchTerms } from "@/server/queries/traces";
 import { forStore } from "@/server/telemetry-store";
 import { DAY_READ_WAIT_MS, dayReads, inTurn } from "@/server/turns";
 import { maskField, maskSecrets } from "./mask";
-import { attributesWithoutModelText, hasModelCall, holdsModelText, isOneWord, LEFT_OUT, MAY_REPEAT, modelTextsOf, saidIn, withoutSaid, type Said } from "./model-text";
+import { attributesWithoutModelText, hasModelCall, holdsModelText, isOneWord, LEFT_OUT, MAY_REPEAT, MESSAGE, messagesIn, modelTextsOf, saidIn, withoutSaid, type Said } from "./model-text";
 import { DAY_MS, HOUR_MS, oneLine, readErrorKey, readServiceErrors, readWatched, type FixContext, type Watched } from "./problems";
 import { visible } from "./text";
 import type { Problem } from "./types";
@@ -33,7 +33,7 @@ const LOG_LENGTH = 300;
 const MOST_CHANGES = 15;
 const MOST_BESIDE = 8;
 const MOST_ERRORS = 5;
-/** The spans of a trace that `describeTrace` can show. */
+/** The spans of a trace that `describeCleaned` can show. */
 const MOST_SPANS = 200;
 const VALUE_LENGTH = 3_000;
 /** More of a text than is kept, so that a secret at its end is known as one before it is cut. */
@@ -58,6 +58,12 @@ const MOST_SAID = 8_000_000;
 /** What each row of them counts as beside its text, so that there cannot be many small ones either. */
 const ROW_SIZE = 1_000;
 
+/**
+ * The bytes that all runs of one request are read with. Nothing limits how large a run becomes at
+ * ingest, and one turn of the schedule looks at the workspaces of everybody in one process.
+ */
+const MOST_OF_RUNS = 32_000_000;
+
 const MINUTE_MS = 60_000;
 /** CI reports a deploy when it is over, and the new version already failed before that. */
 const REPORTED_LATE_MS = 10 * MINUTE_MS;
@@ -78,10 +84,20 @@ export async function gatherEvidence(
 
   const ids = [...new Set([main.traceId, ...found.ids, ...errors.map((error) => error.traceId)])].filter((id) => id !== null).slice(0, RUN_LENGTHS.length);
   const traces: Trace[] = [];
+  const sizes = await missing.unless(UNREAD.run, null, () => readSizes(ctx, ids));
+  let room = MOST_OF_RUNS;
+  let isOneGone = false;
   // One after another: each is up to four reads, and the pages use the same few connections.
-  for (const id of ids) {
-    const trace = await missing.unless(UNREAD.run, undefined, () => ctx.data.getTrace(id));
+  for (const id of sizes ? ids : []) {
+    const size = sizes?.get(id) ?? 0;
+    if (size > room) {
+      missing.unread(UNREAD.large);
+      continue;
+    }
+    room -= size;
+    const trace = await missing.unless<Trace | undefined | null>(UNREAD.run, null, () => ctx.data.getTrace(id));
     if (trace) traces.push(trace);
+    isOneGone ||= trace === undefined;
   }
   const lines = await missing.unless(UNREAD.logs, [], () => readLogs(ctx, main, watched, traces));
 
@@ -90,7 +106,7 @@ export async function gatherEvidence(
   // Every text here is compared with what was said in the run it is of, also when that run is not shown.
   const quoted = [...errors.slice(0, MOST_ERRORS), ...others.slice(0, MOST_BESIDE)].map((problem) => problem.traceId ?? "");
   const read = await missing.unless(UNREAD.said, null, () => readModelTexts(ctx, [...ids, ...quoted, ...lines.map((line) => line.trace_id)]));
-  const said = saidIn([...traces.flatMap((trace) => [...modelTextsOf(trace)]), ...(read?.texts ?? [])]);
+  const said = saidIn([...traces.flatMap((trace) => [...modelTextsOf(trace)]), ...(read ? [...read.texts.values()].flat() : [])]);
   const isCompared = read !== null && read.isWhole && said.isWhole;
   if (!isCompared) missing.unread(UNREAD.said);
   /** Where nothing could be read of what was said, a run without a model call can still speak for itself. */
@@ -114,7 +130,7 @@ export async function gatherEvidence(
   const runs: FixEvidence["runs"] = [];
   for (const [i, trace] of traces.entries()) {
     const shown = readable(isCompared ? trace : { ...trace, logs: [] }, said, clean, isSure(trace.id), RUN_LOGS[i]);
-    runs.push({ traceId: line(trace.id, 64), title: titleOf(shown), text: clip(describeTrace(shown, RUN_LENGTHS[i], RUN_LOGS[i]), RUN_LENGTHS[i]) });
+    runs.push({ traceId: line(trace.id, 64), title: titleOf(shown), text: clip(describeCleaned(shown, RUN_LENGTHS[i], RUN_LOGS[i]), RUN_LENGTHS[i]) });
     // Whoever else is waiting for this process gets their turn.
     await new Promise((resolve) => setImmediate(resolve));
   }
@@ -142,7 +158,7 @@ export async function gatherEvidence(
     missing: [],
   };
   if (main.source === "error" && ids.length === 0) missing.say("No run of it could be found.");
-  if (traces.length < ids.length && !missing.has(UNREAD.run)) missing.say("Some of its runs are not stored any more.");
+  if (isOneGone) missing.say("Some of its runs are not stored any more.");
   if (lines.length === 0 && !missing.has(UNREAD.logs)) missing.say("There are no log lines at warn or above around it.");
   if (withheld.any) missing.say("What was said to and by a model in these runs was left out.");
   evidence.missing = missing.sentences();
@@ -157,6 +173,7 @@ const UNREAD = {
   runs: "obstack could not read in which other runs it happened.",
   errors: "obstack could not read the errors of the service.",
   run: "obstack could not read one of the runs.",
+  large: "A run was left out, because it holds more text than obstack reads for one request.",
   logs: "obstack could not read the log lines.",
   said: "The log lines and the messages of runs with a model call were left out, because obstack could not check whether they repeat what was said to the model.",
   changes: "obstack could not read what changed before it began.",
@@ -497,33 +514,117 @@ function matching({ service, minSeverity, text }: LogAlertCondition): { where: [
  * text that says there were more. A table with that many rows has gone over it by their number.
  */
 const saidSql = (rows: string) => `
-SELECT CASE WHEN upto > ${MOST_SAID} THEN '' ELSE prompt END AS prompt, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE completion END AS completion, CASE WHEN upto > ${MOST_SAID} THEN 1 ELSE 0 END AS is_cut
-FROM (SELECT prompt, completion, size, sum(size) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS upto FROM (${rows}
+SELECT trace_id, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE prompt END AS prompt, CASE WHEN upto > ${MOST_SAID} THEN '' ELSE completion END AS completion, CASE WHEN upto > ${MOST_SAID} THEN 1 ELSE 0 END AS is_cut
+FROM (SELECT trace_id, prompt, completion, size, sum(size) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS upto FROM (${rows}
     LIMIT ${MOST_SAID / ROW_SIZE + 1}
 ) AS sized) AS summed
 WHERE upto - size <= ${MOST_SAID}`;
 
-/** What was said in the model calls of these runs, wherever it is stored. It is only ever compared with. */
-async function readModelTexts(ctx: FixContext, traceIds: string[]): Promise<{ texts: string[]; isWhole: boolean }> {
-  const ids = [...new Set(traceIds)].filter((id) => id !== "");
-  if (ids.length === 0) return { texts: [], isWhole: true };
-  const read = (table: "spans" | "logs") =>
-    ctx.ch.queryRows<{ prompt: string; completion: string; is_cut: number }>(
-      forStore(
-        saidSql(`
-    SELECT prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
+/** How much of it each run has, without a text. */
+const saidSizesSql = (rows: string, size = "size") => `
+SELECT trace_id, sum(${size}) AS size
+FROM (${rows}) AS sized
+GROUP BY trace_id`;
+/**
+ * Postgres knows the bytes of a long text without unpacking it, and the letters only after. So a
+ * run that is not in Latin letters counts for more here than where its text is read.
+ */
+const BYTES = `octet_length(prompt) + octet_length(completion) + ${ROW_SIZE}`;
+
+const inColumns = (table: "spans" | "logs"): [sql: string, sqlPg: string] => [
+  `
+    SELECT trace_id, prompt, completion, lengthUTF8(prompt) + lengthUTF8(completion) + ${ROW_SIZE} AS size
     FROM obstack.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`),
-        saidSql(`
-    SELECT prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND (prompt != '' OR completion != '')`,
+  `
+    SELECT trace_id, prompt, completion, length(prompt) + length(completion) + ${ROW_SIZE} AS size
     FROM telemetry.${table}
-    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`),
-      ),
-      { trace_ids: ids },
-    );
-  const rows = (await Promise.all([read("spans"), read("logs")])).flat();
-  return { texts: rows.flatMap((row) => [row.prompt, row.completion]).filter(Boolean), isWhole: rows.every((row) => Number(row.is_cut) === 0) };
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND (prompt <> '' OR completion <> '')`,
+];
+const inLines: [sql: string, sqlPg: string] = [
+  `
+    SELECT trace_id, body AS prompt, '' AS completion, lengthUTF8(body) + ${ROW_SIZE} AS size
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)} AND match(body, '${MESSAGE}')`,
+  `
+    SELECT trace_id, body AS prompt, '' AS completion, length(body) + ${ROW_SIZE} AS size
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> '' AND body ~ '${MESSAGE}'`,
+];
+/** Everywhere that what was said in a model call is stored. */
+const SAID = [inColumns("spans"), inColumns("logs"), inLines];
+
+/** What was said in the model calls of these runs, by run and wherever it is stored. It is only ever compared with. */
+export async function readModelTexts(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<{ texts: Map<string, string[]>; isWhole: boolean }> {
+  const ids = [...new Set(traceIds)].filter((id) => id !== "");
+  if (ids.length === 0) return { texts: new Map(), isWhole: true };
+  const [ofSpans, ofLogs, lines] = await Promise.all(
+    SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; prompt: string; completion: string; is_cut: number }>(forStore(saidSql(sql), saidSql(sqlPg)), { trace_ids: ids })),
+  );
+  const texts = new Map<string, string[]>();
+  const add = (traceId: string, text: string) => {
+    if (text) texts.set(traceId, texts.get(traceId) ?? []).get(traceId)!.push(text);
+  };
+  for (const row of [...ofSpans, ...ofLogs]) [row.prompt, row.completion].forEach((text) => add(row.trace_id, text));
+  for (const row of lines) messagesIn([row.prompt]).forEach((text) => add(row.trace_id, text));
+  return { texts, isWhole: [...ofSpans, ...ofLogs, ...lines].every((row) => Number(row.is_cut) === 0) };
 }
+
+/**
+ * The same for runs that have nothing to do with each other. The shortest are read first, so that
+ * only a long one can be missing. That one has `null`.
+ */
+export async function readModelTextsOfEach(ctx: Pick<FixContext, "ch">, traceIds: string[]): Promise<Map<string, string[] | null>> {
+  const found = new Map<string, string[] | null>(traceIds.map((id) => [id, []]));
+  const ids = [...found.keys()].filter((id) => id !== "");
+  if (ids.length === 0) return found;
+  const sizes = new Map<string, number>();
+  const parts = await Promise.all(SAID.map(([sql, sqlPg]) => ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(saidSizesSql(sql), saidSizesSql(sqlPg, BYTES)), { trace_ids: ids })));
+  for (const { trace_id, size } of parts.flat()) sizes.set(trace_id, (sizes.get(trace_id) ?? 0) + Number(size));
+  let room = MOST_SAID;
+  const read: string[] = [];
+  for (const [id, size] of [...sizes].sort(([, a], [, b]) => a - b)) {
+    room -= size;
+    if (room >= 0) read.push(id);
+    else found.set(id, null);
+  }
+  const { texts, isWhole } = await readModelTexts(ctx, read);
+  // More can have arrived since they were measured, and then nobody knows in which run.
+  for (const id of read) found.set(id, isWhole ? (texts.get(id) ?? []) : null);
+  return found;
+}
+
+/** How many bytes each run holds, before any of it is read. */
+async function readSizes(ctx: FixContext, traceIds: string[]): Promise<Map<string, number>> {
+  if (traceIds.length === 0) return new Map();
+  const rows = await ctx.ch.queryRows<{ trace_id: string; size: string }>(forStore(SIZES_SQL, SIZES_SQL_PG), { trace_ids: traceIds });
+  return new Map(rows.map((row) => [row.trace_id, Number(row.size)]));
+}
+
+const SIZES_SQL = `
+SELECT trace_id, toString(sum(size)) AS size
+FROM (
+    SELECT trace_id, byteSize(name, status_message, prompt, completion, attributes) + ${ROW_SIZE} AS size
+    FROM obstack.spans
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)}
+    UNION ALL
+    SELECT trace_id, byteSize(body, prompt, completion) + ${ROW_SIZE} AS size
+    FROM obstack.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id IN {trace_ids:Array(String)}
+)
+GROUP BY trace_id`;
+const SIZES_SQL_PG = `
+SELECT trace_id, sum(size)::text AS size
+FROM (
+    SELECT trace_id, octet_length(name)::bigint + octet_length(status_message) + octet_length(prompt) + octet_length(completion) + octet_length(attributes::text) + ${ROW_SIZE} AS size
+    FROM telemetry.spans
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> ''
+    UNION ALL
+    SELECT trace_id, octet_length(body)::bigint + octet_length(prompt) + octet_length(completion) + ${ROW_SIZE} AS size
+    FROM telemetry.logs
+    WHERE workspace_id = {workspace_id:String} AND trace_id = ANY ({trace_ids:Array(String)}) AND trace_id <> ''
+) AS parts
+GROUP BY trace_id`;
 
 // ------------------------------------------------------------------- changes
 

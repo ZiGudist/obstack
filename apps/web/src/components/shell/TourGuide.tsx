@@ -136,7 +136,7 @@ const steps: TourStep[] = [
     path: "/app/mcp",
     target: "mcp",
     title: "MCP — your agents read this workspace",
-    body: "obstack serves a read-only MCP endpoint your coding agent connects to with a key from Settings → API keys — traces, logs, incidents, SLOs and the rest — plus a setup prompt that gets a new app sending. In the demo it shows the real tools; in your workspace it adds your address and keys.",
+    body: "obstack serves an MCP endpoint your coding agent reads this workspace through, with a key from Settings → API keys — traces, logs, incidents, SLOs and the rest — plus a setup prompt that gets a new app sending. In the demo it shows the real tools; in your workspace it adds your address and keys.",
   },
   {
     path: "/app/agent",

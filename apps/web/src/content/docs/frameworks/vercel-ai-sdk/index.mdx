@@ -36,7 +36,11 @@ quickstart shows both. For Next.js, do step 2 and then go to [In Next.js](#in-ne
    ```sh
    export OBSTACK_API_KEY="<your obstack API key>"
    export OTEL_SERVICE_NAME="support-agent"
+   export OTEL_NODE_RESOURCE_DETECTORS="env,host"
    ```
+
+   Without the last line OpenTelemetry also sends the whole command line of your app,
+   which can hold a password, and the name of the user it runs as.
 
 3. Make a file `telemetry.mjs`:
 
@@ -263,7 +267,8 @@ too.
 
 **A wrong key shows only at the end.** The line above then throws
 `OTLPExporterError: Unauthorized`. A server that goes on running says nothing. Set
-`OTEL_LOG_LEVEL=error` to see the reason. In Next.js set it to `debug`, and look for
+`OTEL_LOG_LEVEL=error` to see the reason. In Next.js set it to `debug`, which prints whole
+prompts and answers too, so only on your own machine, and look for
 `@vercel/otel/otlp: onSuccess 401`: that is a refused key, whatever the word says.
 
 ## Use one source

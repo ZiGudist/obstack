@@ -25,7 +25,8 @@ Docker like a server does. Other distributions have not been tried.
 
 ## What you need
 
-- A Linux server with systemd and Docker, and root on it. It works
+- A Linux server with systemd and Docker 25 or newer, and root on it. With an older Docker,
+  the container could write to disks that are mounted below `/`, such as `/boot`. It works
   [without Docker](#without-docker) too.
 - An obstack API key and the HTTP address of your ingest. The in-app quickstart shows
   both.
@@ -41,7 +42,7 @@ curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/col
 docker run -d --name obstack-journal --restart unless-stopped \
   --user 0:0 --cap-drop ALL --cap-add SYS_CHROOT \
   -v "$PWD/systemd-journal.yaml:/etc/otelcol-contrib/config.yaml:ro" \
-  -v /:/hostfs:ro \
+  -v /:/hostfs:ro --tmpfs /hostfs/run -v /run/log:/hostfs/run/log:ro \
   -v obstack-journal:/var/lib/otelcol \
   -e JOURNAL_UNITS -e JOURNAL_LEVEL -e JOURNAL_DROP_LINES \
   -e OBSTACK_INGEST_ENDPOINT -e OBSTACK_COLLECTOR_API_KEY -e OTEL_RESOURCE_ATTRIBUTES \
@@ -49,6 +50,8 @@ docker run -d --name obstack-journal --restart unless-stopped \
 ```
 
 - `-v /:/hostfs:ro` lets the container read **all files of the server**, and change none.
+  The two options after it leave out `/run`, where Docker and systemd have the sockets that
+  give root on the server, all but the logs in it.
   The collector runs the server's own `journalctl` from there, because the container has
   none, and one of another version may not read this journal. If that is too much, run it
   [without Docker](#without-docker).

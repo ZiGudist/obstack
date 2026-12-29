@@ -120,7 +120,7 @@ import (
 	"maps"
 	"math"
 	"math/bits"
-	"sort"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -138,6 +138,11 @@ const (
 
 // maxPointAttrs is the D363 §2 attribute-count guard.
 const maxPointAttrs = 64
+
+// maxBuckets is how many a histogram may have. They are added up over time for all
+// workspaces together, and a point of a few bytes can have millions. Senders have 15 by
+// default, and an exponential histogram is stored with 467.
+const maxBuckets = 1_000
 
 // MetricRow is one row of obstack.metric_points. Field order is the writer's
 // business; this struct is addressed by name.
@@ -203,6 +208,8 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 	room := maxExpPoints
 	for _, rm := range md.ResourceMetrics().All() {
 		res := mapResource(rm.Resource().Attributes())
+		res.series = newSeriesOf(res)
+		res.attributes = clipNames(res.attributes)
 		for _, sm := range rm.ScopeMetrics().All() {
 			for _, metric := range sm.Metrics().All() {
 				switch metric.Type() {
@@ -219,6 +226,11 @@ func MetricRows(workspaceID string, md pmetric.Metrics, cache *SeriesCache) (row
 				}
 			}
 		}
+	}
+	// Last, because a series is hashed whole: two that differ only after the cut stay two.
+	for i := range rows {
+		r := &rows[i]
+		r.Name, r.Unit, r.Attributes = clipName(r.Name), clipName(r.Unit), clipNames(r.Attributes)
 	}
 	return rows, rejected
 }
@@ -255,7 +267,7 @@ func baseRow(workspaceID string, res resource, metric pmetric.Metric, mtype stri
 		return MetricRow{}, 0, false
 	}
 	pointAttrs := flattenAttributes(attrs)
-	hash = seriesHash(metric.Name(), mtype, res.service, res.attributes, pointAttrs)
+	hash = res.series.hash(metric.Name(), mtype, pointAttrs)
 	row = MetricRow{
 		WorkspaceID:        workspaceID,
 		Name:               metric.Name(),
@@ -364,6 +376,10 @@ func histogramRows(workspaceID string, res resource, metric pmetric.Metric, cach
 	rows := make([]MetricRow, 0, dps.Len())
 	cumulative := hist.AggregationTemporality() == pmetric.AggregationTemporalityCumulative
 	for _, dp := range dps.All() {
+		if max(dp.BucketCounts().Len(), dp.ExplicitBounds().Len()) > maxBuckets {
+			rejected.Buckets.add(metric.Name(), 1)
+			continue
+		}
 		if row, ok := histogramRow(workspaceID, res, metric, MetricTypeHistogram, dp, cumulative, cache, rejected); ok {
 			row.Bounds = dp.ExplicitBounds().AsRaw()
 			row.BucketCounts = dp.BucketCounts().AsRaw()
@@ -438,7 +454,7 @@ func summaryRows(workspaceID string, res resource, metric pmetric.Metric, cache 
 		}
 		full := false
 		for _, row := range summaryPoint(base, dp) {
-			row.SeriesHash = seriesHash(row.Name, summaryType, res.service, res.attributes, row.Attributes)
+			row.SeriesHash = res.series.hash(row.Name, summaryType, row.Attributes)
 			if !cache.touch(workspaceID, row.SeriesHash, rejected.SeriesCap) {
 				full = true
 				continue
@@ -647,45 +663,56 @@ func (c *SeriesCache) touch(workspaceID string, seriesHash uint64, cap int) (adm
 	return true
 }
 
-// mergeAttrs implements D375's mapUpdate(resource_attrs, point_attrs):
-// resource attributes are the base, point attributes win on key collision —
-// mirroring ClickHouse's mapUpdate(map1, map2) semantics exactly (map2
-// overrides map1), so the Go and SQL sides of the identity agree by
-// construction.
-func mergeAttrs(resourceAttrs, pointAttrs map[string]string) map[string]string {
-	merged := make(map[string]string, len(resourceAttrs)+len(pointAttrs))
-	for k, v := range resourceAttrs {
-		merged[k] = v
-	}
-	for k, v := range pointAttrs {
-		merged[k] = v
-	}
-	return merged
+// seriesOf hashes the series of one resource's points. Its attributes are put in order
+// once: to merge and sort them again for each point took most of the time of an export with
+// a large resource.
+type seriesOf struct {
+	service  string
+	resource [][2]string // name and value, by name
+	buf      bytes.Buffer
 }
 
-// seriesHash implements the D363 §1 series identity, amended D375/D378:
-// sipHash64 over the metric name, its type, its service, and the sorted KVs
-// of mapUpdate(resourceAttrs, pointAttrs) — never workspace_id (already a
-// leading ORDER BY column). Fields are length-prefixed so no concatenation of
-// two different (name, type, service, attrs) tuples can produce the same
-// bytes.
-func seriesHash(name, mtype, service string, resourceAttrs, pointAttrs map[string]string) uint64 {
-	merged := mergeAttrs(resourceAttrs, pointAttrs)
-	keys := make([]string, 0, len(merged))
-	for k := range merged {
-		keys = append(keys, k)
+func newSeriesOf(res resource) *seriesOf {
+	s := &seriesOf{service: res.service, resource: make([][2]string, 0, len(res.attributes))}
+	for _, name := range slices.Sorted(maps.Keys(res.attributes)) {
+		s.resource = append(s.resource, [2]string{name, res.attributes[name]})
 	}
-	sort.Strings(keys)
+	return s
+}
 
-	var buf bytes.Buffer
-	writeField(&buf, name)
-	writeField(&buf, mtype)
-	writeField(&buf, service)
-	for _, k := range keys {
-		writeField(&buf, k)
-		writeField(&buf, merged[k])
+// hash implements the D363 §1 series identity, amended D375/D378: sipHash64 over
+// the metric name, its type, its service, and the sorted KVs of
+// mapUpdate(resourceAttrs, pointAttrs) — a point's attribute wins over the
+// resource's of the same name, as in ClickHouse's mapUpdate — and never
+// workspace_id (already a leading ORDER BY column). Fields are length-prefixed
+// so no concatenation of two different (name, type, service, attrs) tuples can
+// produce the same bytes.
+func (s *seriesOf) hash(name, mtype string, point map[string]string) uint64 {
+	s.buf.Reset()
+	writeField(&s.buf, name)
+	writeField(&s.buf, mtype)
+	writeField(&s.buf, s.service)
+	own := slices.Sorted(maps.Keys(point))
+	writeOwn := func() {
+		writeField(&s.buf, own[0])
+		writeField(&s.buf, point[own[0]])
+		own = own[1:]
 	}
-	return sipHash64(0, 0, buf.Bytes())
+	for _, of := range s.resource {
+		for len(own) > 0 && own[0] < of[0] {
+			writeOwn()
+		}
+		if len(own) > 0 && own[0] == of[0] {
+			writeOwn()
+			continue
+		}
+		writeField(&s.buf, of[0])
+		writeField(&s.buf, of[1])
+	}
+	for len(own) > 0 {
+		writeOwn()
+	}
+	return sipHash64(0, 0, s.buf.Bytes())
 }
 
 func writeField(buf *bytes.Buffer, s string) {

@@ -57,9 +57,9 @@ most in that hour. It needs one full hour of data to say so.
 
 Crossing the event quota is deliberately **not** a refusal. An over-quota
 workspace keeps getting `200`s and keeps seeing a tenth of its traffic, whole
-traces at a time: obstack head-samples, one trace in ten survives, and **a
-sampled-out trace is dropped whole while every trace that survives stays
-complete**. Nothing is truncated mid-trace.
+traces at a time: obstack head-samples, one trace in ten survives with all its spans
+and log lines, and **a sampled-out trace is dropped whole**. Only a trace that is under
+way when sampling starts or ends can be stored in part.
 
 A hard cut-off would make the product go dark exactly when someone is trying to
 work out why it is busy. What the degradation costs is counted — in the

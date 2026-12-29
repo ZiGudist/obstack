@@ -62,7 +62,7 @@ const (
 	// just miss a row.
 	sloLateAfter = 2*SLOEvalInterval + 2*time.Minute
 
-	// sloClaimBatch caps one tick's claimed set, the claimBatch reasoning.
+	// sloClaimBatch caps one claim, the claimBatch reasoning.
 	sloClaimBatch = 50
 )
 
@@ -86,15 +86,24 @@ type sloCounts struct {
 
 // claimSLOSQL is D478's mechanism for the slos table — deliberately
 // workspace-blind for the reason claimSQL states (it schedules; the read is
-// workspace_id-first). target is cast to float8 so the arithmetic gets the
-// number the author typed rather than a NUMERIC string.
+// workspace_id-first), and in turns as claimInTurns has them. target is cast to
+// float8 so the arithmetic gets the number the author typed rather than a
+// NUMERIC string.
 const claimSLOSQL = `
-	SELECT id, workspace_id, name, indicator, target::float8, eval_window, channel_id, status
-	  FROM slos
-	 WHERE enabled AND next_eval_at <= now()
-	 ORDER BY next_eval_at
+	SELECT s.id, s.workspace_id, s.name, s.indicator, s.target::float8, s.eval_window, s.channel_id, s.status, ` + sloTooSlow + `
+	  FROM slos s
+	  JOIN (SELECT id, row_number() OVER (PARTITION BY workspace_id ORDER BY next_eval_at, id) AS turn
+	          FROM slos
+	         WHERE enabled AND next_eval_at <= ` + sinceTick + `) due USING (id)
+	 WHERE s.enabled AND s.next_eval_at <= ` + sinceTick + `
+	 ORDER BY s.workspace_id = ANY($2::text[]), ` + sloTooSlow + `, due.turn, s.next_eval_at
 	 LIMIT $1
-	   FOR UPDATE SKIP LOCKED`
+	   FOR UPDATE OF s SKIP LOCKED`
+
+// sloTooSlow is an objective that was due and could not be measured: writeSLOSQL moves
+// evaluated_at and next_eval_at together, SLOEvalInterval apart, and rescheduleSLOSQL only
+// the second. Nearly always the read ran out of time.
+const sloTooSlow = "s.next_eval_at > coalesce(s.evaluated_at, s.created_at) + interval '5 minutes'"
 
 // rescheduleSLOSQL is the fail-open write: nothing but the clock moves.
 const rescheduleSLOSQL = `
@@ -140,50 +149,54 @@ type claimedSLO struct {
 	window      string
 	channelID   *string
 	status      string
+	tooSlow     bool // sloTooSlow
 }
 
-// EvaluateDueSLOs runs one SLO tick: claim, read, write, commit — one
-// transaction, the EvaluateDue shape. Exported for the same reason.
+// EvaluateDueSLOs runs one SLO tick, the EvaluateDue shape. Exported for the same
+// reason.
 func (e *Evaluator) EvaluateDueSLOs(ctx context.Context) error {
-	_, err := e.evaluateDueSLOs(ctx, laterClaimSLOSQL, noBudget)
+	_, err := e.evaluateDueSLOs(ctx, loopClaimSLOSQL, cronBudget)
 	return err
 }
 
 // evaluateDueSLOs is evaluateDue's shape for SLOs.
 func (e *Evaluator) evaluateDueSLOs(ctx context.Context, claimSQL string, budget tickBudget) (unread int, err error) {
+	t := newTick(budget)
+	for more := true; more; {
+		if more, err = e.evaluateSLOBatch(ctx, claimSQL, t); err != nil {
+			return 0, err
+		}
+	}
+	return t.unread, nil
+}
+
+// evaluateSLOBatch is evaluateBatch's shape: claim, read, write, commit — one
+// transaction.
+func (e *Evaluator) evaluateSLOBatch(ctx context.Context, claimSQL string, t *tick) (more bool, err error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("begin slo evaluation: %w", err)
+		return false, fmt.Errorf("begin slo evaluation: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a rollback after commit is a no-op
 
-	claimed, err := claimSLOs(ctx, tx, claimSQL)
-	if err != nil {
-		return 0, err
+	claimed, err := claimSLOs(ctx, tx, claimSQL, t)
+	if err != nil || len(claimed) == 0 {
+		return false, err
 	}
-	if len(claimed) > 0 && e.wake != nil {
+	if t.evaluated == 0 && e.wake != nil {
 		if err := e.wake(ctx); err != nil {
-			return 0, err
+			return false, err
 		}
 	}
-	stop := budget.start()
-	for _, s := range claimed {
-		if stop() {
-			break
-		}
-		read, err := e.evaluateSLO(ctx, tx, s)
-		if err != nil {
-			return 0, err
-		}
-		if !read {
-			unread++
-		}
+	more, err = inTurns(t, claimed, sloClaimBatch, func(s claimedSLO) (bool, error) { return e.evaluateSLO(ctx, tx, s) })
+	if err != nil {
+		return false, err
 	}
-	return unread, tx.Commit(ctx)
+	return more, tx.Commit(ctx)
 }
 
-func claimSLOs(ctx context.Context, tx pgx.Tx, claimSLOSQL string) ([]claimedSLO, error) {
-	rows, err := tx.Query(ctx, claimSLOSQL, sloClaimBatch)
+func claimSLOs(ctx context.Context, tx pgx.Tx, claimSLOSQL string, t *tick) ([]claimedSLO, error) {
+	rows, err := tx.Query(ctx, claimSLOSQL, t.claimArgs(sloClaimBatch)...)
 	if err != nil {
 		return nil, fmt.Errorf("claim due slos: %w", err)
 	}
@@ -193,7 +206,7 @@ func claimSLOs(ctx context.Context, tx pgx.Tx, claimSLOSQL string) ([]claimedSLO
 	for rows.Next() {
 		var s claimedSLO
 		if err := rows.Scan(&s.id, &s.workspaceID, &s.name, &s.indicator, &s.target,
-			&s.window, &s.channelID, &s.status); err != nil {
+			&s.window, &s.channelID, &s.status, &s.tooSlow); err != nil {
 			return nil, fmt.Errorf("scan claimed slo: %w", err)
 		}
 		claimed = append(claimed, s)
@@ -250,7 +263,7 @@ func (e *Evaluator) evaluateSLO(ctx context.Context, tx pgx.Tx, s claimedSLO) (r
 	}
 	title, detail := sloTransitionText(s.name, ind, s.target, s.window, m, m.status)
 	if _, err := tx.Exec(ctx, insertSLOEventSQL,
-		newEventID(), s.workspaceID, s.id, *s.channelID, severity, title, detail); err != nil {
+		newEventID(), s.workspaceID, s.id, *s.channelID, severity, short(title, maxTitle), short(detail, maxDetail)); err != nil {
 		return true, fmt.Errorf("insert slo event for %s: %w", s.id, err)
 	}
 	return true, nil

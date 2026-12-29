@@ -145,6 +145,8 @@ test("every mutation takes the workspace advisory lock before it does anything e
 test("every shape refusal is judged before Postgres and costs no statement", async () => {
   const cases: [string, (query: never) => Promise<unknown>, string][] = [
     ["blank name", (q) => createSlo("ws_a", input({ name: " " }), q), "name is required"],
+    ["a name without an end", (q) => createSlo("ws_a", input({ name: "n".repeat(201) }), q), "name must be at most 200 characters"],
+    ["a service without an end", (q) => createSlo("ws_a", input({ indicator: { kind: "availability", service: "s".repeat(10_000) } }), q), "the name of the service is too long"],
     ["bad kind", (q) => createSlo("ws_a", input({ indicator: { kind: "errors", service: null } }), q), "kind must be one of availability, latency"],
     ["latency without threshold", (q) => createSlo("ws_a", input({ indicator: { kind: "latency", service: null } }), q), "missing key thresholdMs for a latency indicator"],
     ["availability with threshold", (q) => createSlo("ws_a", input({ indicator: { kind: "availability", service: null, thresholdMs: 1 } }), q), "unknown key thresholdMs for an availability indicator"],

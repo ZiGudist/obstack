@@ -163,6 +163,12 @@ function ProfileSection({
               className={FIELD}
             />
           </div>
+          <div className="flex min-w-[160px] flex-1 flex-col gap-1.5">
+            <label className={LABEL} htmlFor="email-password">
+              current password
+            </label>
+            <input id="email-password" name="currentPassword" type="password" autoComplete="current-password" required className={FIELD} />
+          </div>
           <button type="submit" className={SECONDARY}>
             Change email
           </button>
@@ -239,7 +245,7 @@ function PasswordSection({ feedback }: { feedback: AccountFeedback | null }) {
           </div>
         </div>
         <label className="flex items-center gap-2 text-[14px] text-mid">
-          <input type="checkbox" name="revokeOthers" value="1" className="accent-[var(--color-api)]" />
+          <input type="checkbox" name="revokeOthers" value="1" defaultChecked className="accent-[var(--color-api)]" />
           Also sign out every other session
         </label>
         <div className="flex flex-wrap items-center gap-3">

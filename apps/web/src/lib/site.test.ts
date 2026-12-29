@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { pageMetadata, searchHeaders, siteOrigin } from "./site";
+import { browserHeaders, pageMetadata, searchHeaders, siteOrigin } from "./site";
 
 // run with: npm test --workspace apps/web
 //
@@ -65,6 +67,21 @@ test("the website keeps the demo out of search; every other build keeps everythi
     assert.deepEqual(searchHeaders(env), [{ source: "/:path*", headers: NOINDEX }]);
   }
   for (const rule of website) assert.deepEqual(rule.headers, NOINDEX);
+});
+
+test("no answer can stand in a frame, and none is taken for another type", async () => {
+  const [{ source, headers }] = browserHeaders();
+  assert.equal(source, "/:path*");
+  assert.deepEqual(
+    headers.map(({ key, value }) => `${key}: ${value}`),
+    [
+      "Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+      "X-Frame-Options: DENY",
+      "X-Content-Type-Options: nosniff",
+      "Referrer-Policy: strict-origin-when-cross-origin",
+    ],
+  );
+  assert.match(readFileSync(path.join(import.meta.dirname, "../../next.config.ts"), "utf8"), /headers: \(\) => \[\.\.\.searchHeaders\(\), \.\.\.browserHeaders\(\)\]/);
 });
 
 test("a page names its own address on the website, and none anywhere else", () => {

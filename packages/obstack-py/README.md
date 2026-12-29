@@ -16,7 +16,7 @@ Collector, or against any other OTLP endpoint you point it at.
 ## Install
 
 ```bash
-pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.0/obstack_py-0.1.0-py3-none-any.whl'
+pip install 'obstack-py[fastapi] @ https://github.com/ZiGudist/obstack/releases/download/sdk-v0.1.1/obstack_py-0.1.1-py3-none-any.whl'
 ```
 
 It imports as `obstack`, and needs Python 3.10 or newer. Install it from this
@@ -216,6 +216,13 @@ the terminal as before, and `logging.basicConfig()` works before or after
 `init()`. Records are exported at the level your loggers let through, which is
 `WARNING` until you set another.
 
+If you hide secrets in log lines, do it in a record factory
+([`logging.setLogRecordFactory()`](https://docs.python.org/3/library/logging.html#logging.setLogRecordFactory)):
+it sees every record before obstack and your handlers do, but not what you add with `extra`.
+A filter on a logger sees that too, but only for what that logger writes itself, so one on
+the root logger misses all others. And a filter or a formatter on a handler changes only
+what that handler writes, not what obstack gets.
+
 ## When something is wrong
 
 A broken telemetry setup never breaks the application:
@@ -233,6 +240,17 @@ A broken telemetry setup never breaks the application:
   replaced with 10 seconds.
 - Your functions run whether or not a span could be started. Your exceptions come
   through as they were, recorded on the span.
+
+## Requests
+
+The address of each request that FastAPI gets is sent, with what follows the `?`, and with
+the visitor's IP address and the name of their browser. A value that opens something is
+replaced with `REDACTED`: the one of a parameter such as `token`, `code`, `key`, `password`,
+`session` or `signature`, however the name is written. The same goes for an address in the
+text of an error or of a log line. A login in such an address goes too, as in
+`postgres://name:password@host`, as long as a `/`, `?` or `#` in the password is written as
+`%2F`, `%3F` or `%23`. Everything else stays, so a search for a person's name is sent, and
+so is a secret in the path of an address.
 
 ## Environment
 

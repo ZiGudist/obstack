@@ -66,7 +66,7 @@ export OTEL_RESOURCE_ATTRIBUTES="host.name=$(hostname)"
 curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/docker-logs.yaml
 
 docker run -d --name obstack-docker-logs --restart unless-stopped \
-  --user 0:0 --log-driver local \
+  --user 0:0 --cap-drop ALL --log-driver local \
   -v "$PWD/docker-logs.yaml:/etc/otelcol-contrib/config.yaml:ro" \
   -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
   -v obstack-docker-logs:/var/lib/otelcol \
@@ -74,7 +74,8 @@ docker run -d --name obstack-docker-logs --restart unless-stopped \
   otel/opentelemetry-collector-contrib:0.158.0
 ```
 
-- `--user 0:0`, because the log files belong to root. They are mounted read-only.
+- `--user 0:0`, because the log files belong to root. They are mounted read-only, and
+  `--cap-drop ALL` takes from the container every special right that root has.
 - `--log-driver local` keeps the collector from reading its own log.
 - The named volume keeps how far each file was read. After a restart it goes on from
   there.

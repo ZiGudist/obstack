@@ -93,6 +93,7 @@ export function SideNav({
               submits; the button is the same submit for a browser with no
               JavaScript. */}
           <select
+            key={workspaceId}
             name="workspaceId"
             aria-label="Switch workspace"
             defaultValue={workspaceId ?? undefined}

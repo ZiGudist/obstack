@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -82,6 +84,24 @@ func TestBatcherFlushesAtMaxRows(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("batch sizes = %v, want %v", got, want)
 		}
+	}
+}
+
+// Rows of one export share what their resource says until they are written.
+func TestBatcherFlushesAtMuchText(t *testing.T) {
+	rec := &recorder{}
+	b := newBatcher("spans", 1000, time.Hour, func(r mapping.SpanRow) string { return r.WorkspaceID }, rec.insert)
+	rows := spanRows(7)
+	resource := map[string]string{"large": strings.Repeat("r", maxBatchText/3+1)}
+	for i := range rows {
+		rows[i].ResourceAttributes = resource
+	}
+
+	b.enqueue(rows)
+	b.close(context.Background())
+
+	if got, want := rec.sizes(), []int{3, 3, 1}; !slices.Equal(got, want) {
+		t.Fatalf("batch sizes = %v, want %v", got, want)
 	}
 }
 

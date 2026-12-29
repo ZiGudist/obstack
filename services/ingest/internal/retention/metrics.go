@@ -17,7 +17,8 @@ import (
 // Retention of the three metric tables in Postgres. Each day of them is a table (a
 // partition, 0005_metric_days.sql), and is dropped whole once no workspace that has rows
 // in it keeps it any longer. Where the plans differ, the rows of the shorter ones go first,
-// by workspace. A workspace that no plan covers has the outer bound.
+// by workspace. A workspace that no plan covers has the outer bound, and one that is gone
+// has a week.
 //
 // The minutes are what takes the room: 1,440 rows a day for each series. They stay for a
 // week at most, whatever the plan, and never go before their history is filled.
@@ -65,6 +66,8 @@ type metricSweep struct {
 
 	// plans is what each workspace keeps, in days.
 	plans map[string]int32
+	// exists has every workspace that is not gone, or nothing when that is not known.
+	exists map[string]bool
 	// today is the start of the day in UTC, and filled is up to when the minutes have
 	// their history.
 	today, filled int64
@@ -86,7 +89,27 @@ func (m *metricSweep) keeps(workspaceID string, days int32) int32 {
 	if plan, ok := m.plans[workspaceID]; ok {
 		return min(plan, days)
 	}
+	if len(m.exists) > 0 && !m.exists[workspaceID] {
+		return min(goneDays, days)
+	}
 	return min(outerBoundDays, days)
+}
+
+// ask reads which workspaces there are, from their own table and not from the plans.
+func (m *metricSweep) ask(ctx context.Context) error {
+	rows, err := m.pool.Query(ctx, "SELECT id FROM workspaces")
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	m.exists = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m.exists[id] = true
+	}
+	return nil
 }
 
 // longest is for how many days any of the workspaces in a part keeps it. An empty one can
@@ -125,8 +148,11 @@ func (m *metricSweep) sweepDays(ctx context.Context) error {
 		m.report(ctx, err, "metric_points_1m")
 		return ctx.Err()
 	}
-	var err error
-	if m.filled, err = m.history.FilledUntil(ctx); err != nil {
+	err := m.ask(ctx)
+	if err == nil {
+		m.filled, err = m.history.FilledUntil(ctx)
+	}
+	if err != nil {
 		m.report(ctx, err, "metric_points_1m")
 		return ctx.Err()
 	}
@@ -281,7 +307,7 @@ func (m *metricSweep) workspacesIn(ctx context.Context, name string) ([]string, 
 		WITH RECURSIVE w AS (
 			SELECT min(workspace_id) AS id FROM %[1]s
 			UNION ALL SELECT (SELECT min(workspace_id) FROM %[1]s WHERE workspace_id > w.id) FROM w WHERE w.id IS NOT NULL)
-		SELECT id FROM w WHERE id IS NOT NULL`, partName(name)))
+		SELECT id FROM w WHERE id IS NOT NULL ORDER BY random()`, partName(name)))
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ import {
   turnCompanyOn,
   type SetupResult,
 } from "@/app/app/settings/company-actions";
+import { DrawnFor, useDrawnWorkspace } from "@/components/shell/DrawnWorkspace";
 import { AskFirst } from "@/components/ui/AskFirst";
 import { SIGN_IN_RESULTS, type CompanySignInState, type CompanySignInView, type SignInResult } from "@/lib/company-sign-in";
 
@@ -92,6 +93,7 @@ function Provider({ company, pending, run, close }: { company: CompanySignInView
   );
   return (
     <form onSubmit={save} className="mt-3 flex flex-col gap-3">
+      <DrawnFor />
       {field("domain", "Your company's domain, as in its email addresses", "example.com", { defaultValue: company?.domain })}
       {field("issuer", "Issuer", "https://accounts.google.com", { defaultValue: company?.issuer, inputMode: "url" })}
       {field("clientId", "Client id", "", { defaultValue: company?.clientId })}
@@ -123,7 +125,8 @@ const people = (n: number) => (n === 1 ? "1 member has" : `${n} members have`);
 function Setup({ company, callbackUrl, pending, run }: { company: CompanySignInView; callbackUrl: string; pending: boolean; run: Run }) {
   const [editing, setEditing] = useState(false);
   const { domain, on, proved, required, stopsOn, tested, withoutPassword } = company;
-  const act = (work: () => Promise<SetupResult>) => () => run(work);
+  const drawnFor = useDrawnWorkspace();
+  const act = (work: (drawnFor: string | null) => Promise<SetupResult>) => () => run(() => work(drawnFor));
   const locked = withoutPassword > 0 && (
     <> {people(withoutPassword)} no password, because they signed in with the company. They can&rsquo;t get in until it is on again.</>
   );

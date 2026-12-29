@@ -33,8 +33,9 @@ stopped, and the list says that too.
 Behind the sweep, the ClickHouse tables carry a **90-day TTL** as an outer bound. That
 ordering matters: a sweep that stops running degrades to keeping telemetry
 *longer* than the plan says — the benign direction — never to unbounded growth.
-The two Postgres tables — alert events and change events — have no outer bound
-of their own: for them, a stopped sweep keeps rows until it runs again.
+What is kept in Postgres has no outer bound of its own: alert events and change
+events always, and traces, logs and metrics too where they are in Postgres, as on
+the hosted obstack. There a stopped sweep keeps rows until it runs again.
 
 A span, log line or data point that is older than 90 days when it arrives, or more
 than 7 days ahead, is not stored and does not count towards your usage. The answer to
@@ -54,7 +55,8 @@ are still right. In which of the minutes something happened can no longer be see
 - Explore and dashboards show up to 24 hours, so nothing changes in them.
 - A server that went quiet more than 7 days ago keeps its page. Its charts then have a
   point for every 15 minutes, also over an hour or 6 hours.
-- With telemetry in ClickHouse, every minute stays for the whole retention.
+- With telemetry in ClickHouse, every minute stays for the whole retention. The single
+  values, as they came in, stay for 3 days.
 
 ## "Deleted" means two different things at two different times
 
@@ -112,7 +114,7 @@ plan's window, and the incident page says so when it does.
 A request from [Horus](/docs/horus) is kept too, with the record of who said yes
 and what was done. Its evidence, what the commands of Horus printed, and a change that
 obstack refused are not: they can quote your telemetry, so they are emptied once your
-plan's window has passed.
+plan's window has passed. The plan you have when obstack collects the evidence counts.
 
 ## Operational notes
 

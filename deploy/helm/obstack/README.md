@@ -90,6 +90,30 @@ not a gap to silently fill:**
   either way.
 - A second chart. M4 extends this one in place; a parallel chart is drift.
 
+## Upgrading to 0.14.0
+
+**The node collector takes nothing from other pods any more, unless you ask for it.** Every
+node had ports 4317 and 4318 open. They take traces and logs without a key, and the
+collector sends them on with its own, so every pod in the cluster, and whoever could reach
+a node's address, could write into the workspace of that key. Nothing could be read that
+way. The ports are now open while `demo.enabled` is true, because the demo pod uses them,
+and with `collector.nodePorts: true`.
+
+What changes for an install that is running:
+
+- **With `demo.enabled: false`, the ports close and the node collector rolls once.** It goes
+  on reading the logs of its node and the kubelet.
+- **An app of yours that sends to its own node** (`status.hostIP`) sends to the ingest
+  Service instead, with a key of its own:
+  `http://<release>-ingest.<namespace>.svc:4318`. Or set `collector.nodePorts: true`, and
+  let a firewall keep others away from these two ports.
+- With the demo on, everything is as before, and the node collector rolls once.
+
+**An install says when its database passwords are the public ones.** `values.yaml` has
+passwords for a trial, and every pod in the cluster can sign in with them. `helm install`
+and `helm upgrade` now end with a warning while a release uses them. "Credentials and
+rotation" below says how to bring your own, and how to change them later.
+
 ## Upgrading to 0.13.0
 
 **An AI model for some workspaces only.** `web.aiWorkspaces` is a list of workspace ids.
@@ -812,22 +836,24 @@ credential:**
   annotation, the same mechanism `checksum/config` already uses for
   `obstack-users.xml` — but rotating an `existingSecret` is invisible to Helm
   at render time, so that roll is always the manual command above.
-  **Roll `deployment/<release>-ingest` as well, on either path.** Its pods
-  read the password through a `secretKeyRef` (D275), and a reference's NAME
-  and KEY do not change when the Secret's DATA does, so nothing rolls them
-  for you any more — before D275 the password sat in their DSN literal and a
+  **Roll `deployment/<release>-ingest` and `deployment/<release>-web` as well,
+  on either path.** Their pods read the password through a `secretKeyRef`
+  (D275), and a reference's NAME and KEY do not change when the Secret's DATA
+  does, so nothing rolls them for you any more — before D275 the password sat in their DSN literal and a
   `--set` rolled them for free. A ClickHouse that came back on the new
-  password while ingest still holds the old one fails every insert until
-  those pods restart (loudly — D5 — but the rows are gone).
+  password while they still hold the old one fails every insert until
+  those pods restart (loudly — D5 — but the rows are gone), and no page of
+  the app has data.
 - **Postgres** (`obstack`): `POSTGRES_PASSWORD` is read by the image's
   entrypoint at initdb time only (see "Postgres in this chart" above) — a
   Secret update alone rotates nothing on a cluster whose data dir already
   exists. Rotating for real is two steps, in order: `ALTER USER obstack WITH
   PASSWORD '<new>'` against the LIVE database, then update the Secret (chart
   Secret or `existingSecret`) to match and roll
-  `statefulset/<release>-postgres` **and `deployment/<release>-ingest`** (same
-  reason as ClickHouse's above: ingest's Postgres password is a `secretKeyRef`
-  too, so a Secret edit alone never reaches a running pod) so the
+  `statefulset/<release>-postgres` **and `deployment/<release>-ingest` and
+  `deployment/<release>-web`** (same reason as ClickHouse's above: their
+  Postgres password is a `secretKeyRef` too, so a Secret edit alone never
+  reaches a running pod) so the
   migrate/pg-migrate Jobs and ingest's own DSN agree with what the database
   now actually has.
 - **`BETTER_AUTH_SECRET`/`OBSTACK_EXPLAIN_API_KEY`**: the `web` workload
@@ -921,10 +947,11 @@ authored and no machine can re-derive — identity, keys, incidents, alerts,
 dashboards, saved views — so it gets the first backup, a nightly
 
 ```bash
-kubectl exec statefulset/<release>-postgres -- pg_dump -U obstack -Fc obstack > obstack-$(date -u +%F).dump
+(umask 077; kubectl exec statefulset/<release>-postgres -- pg_dump -U obstack -Fc obstack > obstack-$(date -u +%F).dump)
 ```
 
-copied off the node. ClickHouse holds telemetry a retention sweep already
+copied off the node. It holds the addresses of your people and what signs them in, so
+nobody else may read it: that is what `umask 077` is for. ClickHouse holds telemetry a retention sweep already
 treats as expiring; the disk above is for the install that wants it anyway,
 driven by
 
@@ -957,8 +984,9 @@ config.yaml assumes of its DaemonSet" section states:
   Secret or `collector.existingSecret` — `collector.apiKey` is never a
   pod-spec literal; "Credentials and rotation" above), `OBSTACK_INGEST_ENDPOINT`,
   `OBSTACK_COLLECTOR_EXCLUDE_CONTAINER` (the demo pod's instrumented
-  container name — `values.yaml`'s `collector.excludeContainer`) and
-  `OBSTACK_COLLECTOR_STORAGE_DIR`;
+  container name — `values.yaml`'s `collector.excludeContainer`),
+  `OBSTACK_COLLECTOR_STORAGE_DIR` and `OBSTACK_COLLECTOR_OTLP_HOST` (who may
+  send to it: this pod alone, or everybody while the node ports are open);
 - `K8S_NODE_IP` (Downward API `status.hostIP`) and `K8S_NODE_NAME`
   (`spec.nodeName`): the kubelet scrape's endpoint, and the node name stamped
   onto pod and container series, which `kubelet_stats` sets on node-level
@@ -978,8 +1006,12 @@ cannot read or write either.
 
 **App-side routing (D37.1):** the demo pod reaches its own node's collector
 via the Downward API's `status.hostIP` plus the DaemonSet's `hostPort`
-(`4317`/`4318`) rather than a cluster `Service` — the standard DaemonSet
-collector pattern, and the only way `k8s_attributes`' `from: connection` pod
+(`4317`/`4318`) rather than a cluster `Service`. These ports take data without
+a key and the collector adds its own, so they are open only while the demo is on
+or `collector.nodePorts` is true ("Upgrading to 0.14.0" above). An app of your own
+sends to the ingest Service with a key.
+
+The node's own port is also the only way `k8s_attributes`' `from: connection` pod
 association can see a real, un-NATed source IP instead of a Service's. Even
 so, a pod calling its own node's IP through a `hostPort` is a same-node
 hairpin, and hairpin traffic is commonly SNAT'd for the return path to route
@@ -989,9 +1021,8 @@ a second, documented pod-association rule for exactly this case
 (`resource_attribute` `k8s.pod.name`/`k8s.namespace.name`), so the demo
 pod's `OTEL_RESOURCE_ATTRIBUTES` stamps both via the Downward API
 (`templates/demo/deployment.yaml`) — this is what actually makes SOLID rows carry
-pod metadata, not the connection alone. Any app instrumented against this
-chart's collector needs the same two resource attributes for the same
-reason.
+pod metadata, not the connection alone. Any app that sends to its node's
+collector needs the same two resource attributes for the same reason.
 
 ## The cluster collector (events + cluster metrics)
 

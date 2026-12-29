@@ -1,0 +1,14 @@
+export const frontmatter = {
+  date: "2026-12-29",
+  kind: "fixed",
+  title: "A security review of all of obstack",
+};
+
+We read all of obstack for ways in which it could harm the people who use it. In the hosted app we found no way for a stranger to read a workspace that isn't theirs. We did find other problems. The most serious ones are fixed, and we go on with the rest.
+
+- **Your account:** a new password signs out your other sessions unless you clear a box, and changing your sign-in address takes your current password. A tab from before you switched workspaces says so, and makes no keys or payments in the wrong one.
+- **Alerts and metrics:** one sender can no longer hold up the alerts or the metric history of others. There are [limits on one request](/docs/sdks/bring-your-own-otel#how-large-one-request-can-be), far above what SDKs and collectors send.
+- **Passwords and keys:** more of them are hidden in what obstack sends on, such as a ticket, and in what an AI model reads where one is connected.
+- **SDKs:** version 0.1.1 for [Python](/docs/sdks/python#requests) and [TypeScript](/docs/sdks/typescript#requests) takes sign-in codes, tokens and passwords out of the addresses that it sends. In Node it also leaves out the command line of your app. Install it from the new address in **Quickstart**.
+
+If you run your own copy, please update it. Version 0.14.0 of the [Helm chart](/docs/self-hosting/helm-chart) closes two ports on every node that took data without a key. An app that sends to its own node then sends to ingest with a key, or you set `collector.nodePorts: true`. If you gave obstack another address for its AI model, that address now gets only `OBSTACK_EXPLAIN_API_KEY`.

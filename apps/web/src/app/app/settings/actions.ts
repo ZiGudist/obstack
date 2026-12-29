@@ -16,7 +16,7 @@ import { cancelInvite, createInvite } from "@/server/invites";
 import { endMembership } from "@/server/members";
 import { queryRows, withTransaction } from "@/server/postgres";
 import { checkRateLimit } from "@/server/rate-limit";
-import { getSessionContext } from "@/server/session";
+import { getSessionContext, sameWorkspace } from "@/server/session";
 import { SETTINGS_ERRORS, settingsErrorCode, type SettingsErrorCode } from "./errors";
 
 /**
@@ -109,6 +109,10 @@ async function settingsSession(where: string) {
  */
 export async function issueKey(formData: FormData): Promise<{ token: string }> {
   const session = await settingsSession("issue key");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) {
+    revalidatePath("/app", "layout");
+    back("workspace-changed");
+  }
 
   const name = parseKeyName(formData.get("name"));
   if (!name) back("key-name-invalid");
@@ -161,6 +165,10 @@ export async function revokeKey(formData: FormData): Promise<void> {
  */
 export async function inviteTeammate(formData: FormData): Promise<void> {
   const session = await settingsSession("invite teammate");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) {
+    revalidatePath("/app", "layout");
+    back("workspace-changed");
+  }
 
   const email = String(formData.get("email") ?? "").trim();
   if (!email) back("invite-email-missing");
@@ -196,8 +204,9 @@ export async function cancelInvitation(formData: FormData): Promise<void> {
  * caller. It answers with a value, because the question it was asked from is
  * open on the page and a refusal belongs beside it.
  */
-export async function removeTeammate(userId: string): Promise<OverrideResult> {
+export async function removeTeammate(userId: string, drawnFor: string | null = null): Promise<OverrideResult> {
   const session = await settingsSession("remove member");
+  if (!sameWorkspace(drawnFor, session)) return refused("workspace-changed-since");
   if (typeof userId !== "string") return refused("member-not-found");
 
   try {
@@ -241,6 +250,7 @@ const refused = (code: SettingsErrorCode): OverrideResult => ({ error: SETTINGS_
  */
 export async function saveOverride(formData: FormData): Promise<OverrideResult> {
   const session = await settingsSession("save price override");
+  if (!sameWorkspace(formData.get("workspaceId"), session)) return refused("workspace-changed-since");
 
   const match = parseOverrideMatch(formData.get("match"));
   const inputPerMTok = parsePricePerMTok(formData.get("inputPerMTok"));

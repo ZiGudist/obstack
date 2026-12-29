@@ -2,6 +2,8 @@
 # (deploy/collector/config.yaml), one collector per node. Everything below is
 # the contract deploy/collector/README.md's "What config.yaml assumes of its
 # DaemonSet" section states this deployment must provide.
+{{- /* 0.14.0: whether anybody but this pod may send OTLP to it. See `ports` below. */}}
+{{- $nodePorts := or .Values.demo.enabled .Values.collector.nodePorts }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -78,6 +80,8 @@ spec:
               value: {{ .Values.collector.excludeContainer | quote }}
             - name: OBSTACK_COLLECTOR_STORAGE_DIR
               value: {{ .Values.collector.storageDir | quote }}
+            - name: OBSTACK_COLLECTOR_OTLP_HOST
+              value: {{ if $nodePorts }}0.0.0.0{{ else }}127.0.0.1{{ end }}
             # The two facts `kubelet_stats` cannot learn for itself (D452,
             # D453), both from the Downward API because only the kubelet knows
             # them at schedule time.
@@ -106,12 +110,19 @@ spec:
             # IP: the same-node hairpin SNATs it away (measured — see
             # templates/demo/deployment.yaml), which is why the association
             # leads with the stamped resource attributes (D43).
+            #
+            # 0.14.0: only while something uses them. These ports take data
+            # without a key and the collector sends it on with its own, so with
+            # them open every pod, and whoever reaches the node, can write into
+            # the workspace of that key.
+            {{- if $nodePorts }}
             - name: otlp-grpc
               containerPort: 4317
               hostPort: 4317
             - name: otlp-http
               containerPort: 4318
               hostPort: 4318
+            {{- end }}
             - name: health
               containerPort: 13133
           volumeMounts:

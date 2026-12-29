@@ -171,8 +171,7 @@ func (e *Evaluator) evaluateJob(ctx context.Context, tx pgx.Tx, r claimedRule, c
 		evalsFailed.Inc()
 		slog.Warn("alert rule's job could not be looked for",
 			"workspace", r.workspaceID, "rule", r.id, "error", err)
-		// A store that stopped a heavy read has answered: it is up.
-		return whyUnread(err) == becauseSlow, unchecked(ctx, tx, r.id, whyUnread(err))
+		return false, unchecked(ctx, tx, r.id, whyUnread(err))
 	}
 
 	if ranAgain || leftOut {

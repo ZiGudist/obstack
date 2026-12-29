@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -19,10 +20,10 @@ import (
 // this the drive cannot prove delivery at all — and a fence nothing exercises is
 // a fence nobody notices breaking.
 //
-// Production never sets it. That is not a convention: the deploy touchpoint
-// verifies its absence, because the failure mode of a stray `true` in a
-// production environment is a webhook target pointed at the cloud metadata
-// endpoint and an SSRF with a UI in front of it.
+// Beside those it is for a self-hosted copy in a network that has no way out, whose
+// owner trusts everybody who can add an alert channel with everything it reaches.
+// Where people sign up by themselves it must not be set: nothing here checks that,
+// but the start-up log says which way it is.
 const EnvAllowPrivate = "OBSTACK_NOTIFIER_ALLOW_PRIVATE"
 
 // ErrRefused is what every egress-policy refusal wraps. Callers distinguish
@@ -37,8 +38,8 @@ var ErrRefused = errors.New("notify: refused by egress policy")
 // a fence.
 type Policy struct {
 	// AllowPrivate relaxes the scheme and address checks together: plain HTTP
-	// becomes acceptable and no address range is refused. Compose and CI only;
-	// see EnvAllowPrivate.
+	// becomes acceptable and no address range is refused, but for the one where
+	// clouds hand out a machine's keys. See EnvAllowPrivate.
 	AllowPrivate bool
 
 	// resolve maps a hostname to its addresses. Unexported and unset outside
@@ -114,7 +115,7 @@ func (p Policy) dialContext(ctx context.Context, network, addr string) (net.Conn
 	dialer := &net.Dialer{Control: p.control}
 	if p.AllowPrivate {
 		// D492: compose reaches its receiver by name on a private address.
-		// Control still runs and is inert under this policy.
+		// Control still runs, and refuses next to nothing under this policy.
 		return dialer.DialContext(ctx, network, addr)
 	}
 
@@ -157,9 +158,6 @@ func (p Policy) dialContext(ctx context.Context, network, addr string) (net.Conn
 // statements above it. Any future path into this dialer — a redirect, a retry,
 // an HTTP/2 coalesced connection, a refactor — passes through here.
 func (p Policy) control(_, address string, _ syscall.RawConn) error {
-	if p.AllowPrivate {
-		return nil
-	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return fmt.Errorf("%w: malformed dial address", ErrRefused)
@@ -171,7 +169,43 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 		// hook exists to refuse.
 		return fmt.Errorf("%w: dial address %q was never vetted", ErrRefused, host)
 	}
+	// No webhook receiver lives there, on any network.
+	if a := reached(ip); a.IsLinkLocalUnicast() || slices.Contains(cloudMetadata, a) {
+		return refuseAddr(a, "cloud metadata")
+	}
+	if p.AllowPrivate {
+		return nil
+	}
 	return checkAddr(ip)
+}
+
+// cloudMetadata is where clouds hand a machine its keys, apart from the link-local
+// 169.254.169.254 that nearly all of them have.
+var cloudMetadata = []netip.Addr{
+	netip.MustParseAddr("fd00:ec2::254"),      // AWS
+	netip.MustParseAddr("fd00:ec2::23"),       // AWS, for a pod of EKS
+	netip.MustParseAddr("fd20:ce::254"),       // Google Cloud
+	netip.MustParseAddr("fd00:c1::a9fe:a9fe"), // Oracle Cloud
+	netip.MustParseAddr("fd00:42::42"),        // Scaleway
+	netip.MustParseAddr("100.100.100.200"),    // Alibaba Cloud
+	netip.MustParseAddr("fd00:a9fe:a9fe::1"),  // Linode
+	netip.MustParseAddr("168.63.129.16"),      // Azure
+	netip.MustParseAddr("192.0.0.192"),        // Oracle Cloud, before its present network
+}
+
+// translated is what a network without IPv4 of its own turns into it (NAT64). Behind one,
+// every receiver that has only IPv4 is found at such an address.
+var translated = netip.MustParsePrefix("64:ff9b::/96")
+
+// reached is where a connection to ip ends: ::ffff:169.254.169.254 is 169.254.169.254
+// wearing a hat.
+func reached(ip netip.Addr) netip.Addr {
+	a := ip.Unmap().WithZone("")
+	if translated.Contains(a) {
+		b := a.As16()
+		return netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return a
 }
 
 // lookup resolves a name, through the injected resolver in tests and the system
@@ -191,8 +225,7 @@ func (p Policy) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 // slip in beside a bug fix, because each addition is a webhook target somebody
 // might legitimately have.
 func checkAddr(ip netip.Addr) error {
-	// ::ffff:169.254.169.254 is 169.254.169.254 wearing a hat.
-	a := ip.Unmap()
+	a := reached(ip)
 	switch {
 	case !a.IsValid():
 		return fmt.Errorf("%w: invalid address", ErrRefused)

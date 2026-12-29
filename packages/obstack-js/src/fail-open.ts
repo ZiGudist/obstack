@@ -17,6 +17,15 @@ export function swallowed(what: string, error: unknown): void {
   diag.warn(`obstack: ${what} failed and was ignored (telemetry only)`, error);
 }
 
+const REFUSED = '" is an invalid header value';
+
+/** `fetch` quotes a header it refuses, and that can be a key that was saved with a line break in it. */
+export function withoutHeader(text: string): string {
+  const quoted = text.indexOf('"');
+  const end = text.lastIndexOf(REFUSED);
+  return quoted >= 0 && quoted < end ? `${text.slice(0, quoted)}"(hidden by obstack)${text.slice(end)}` : text;
+}
+
 /**
  * An application exception is evidence, not noise: it is recorded on the span
  * and sets the status to ERROR. It is never swallowed — the caller re-throws it
@@ -24,11 +33,12 @@ export function swallowed(what: string, error: unknown): void {
  */
 export function recordFailure(span: Span, error: unknown): void {
   try {
-    span.recordException(error instanceof Error ? error : String(error));
-    span.setStatus({
-      code: SpanStatusCode.ERROR,
-      message: error instanceof Error ? error.message : String(error),
-    });
+    const message = error instanceof Error ? error.message : String(error);
+    const shown = withoutHeader(message);
+    if (!(error instanceof Error)) span.recordException(shown);
+    else if (shown === message) span.recordException(error);
+    else span.recordException({ name: error.name, message: shown, stack: error.stack && withoutHeader(error.stack) });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: shown });
   } catch (failure) {
     swallowed("recording an exception on a span", failure);
   }

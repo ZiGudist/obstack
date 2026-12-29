@@ -27,9 +27,11 @@ search in obstack, on the **Logs** page.
 - The HTTP address of your ingest, which ends in `:4318`, and an obstack API key. The
   in-app quickstart shows both.
 - Reach. An obstack from our installer answers only on its own machine, at `127.0.0.1`.
-  For an agent on another machine or in a container, set
-  [`OBSTACK_BIND`](/docs/self-hosting/install#settings), and write the machine's address
-  instead of `localhost`. If you have a proxy with HTTPS in front, use the proxy's.
+  For an agent on another machine or in a container, use the address of
+  [a proxy with HTTPS in front](/docs/self-hosting/install#let-other-machines-in). On a
+  private network, `OBSTACK_BIND` with the machine's private address does it too. Write that
+  address instead of `localhost`. The key then crosses that network in the clear, and the
+  app is open there as well.
 
 Each block below is only the part that sends. What you have for reading logs stays as it
 is.

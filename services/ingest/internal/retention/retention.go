@@ -68,6 +68,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
+	"github.com/ZiGudist/obstack/services/ingest/internal/config"
 	"github.com/ZiGudist/obstack/services/ingest/internal/wake"
 )
 
@@ -113,13 +114,15 @@ const (
 
 // plansSQL resolves every workspace to its retention, absent row = free — the
 // D163 rule in the query rather than in code, the same COALESCE shape the web
-// tier's usage read documents at 0005_metering.sql.
+// tier's usage read documents at 0005_metering.sql. In another order each time: a
+// scheduled pass has a time limit, and with a fixed order the workspaces behind a very
+// large one would never have their turn.
 const plansSQL = `
 	SELECT w.id, p.retention_days
 	  FROM workspaces w
 	  LEFT JOIN workspace_plans wp ON wp.workspace_id = w.id
 	  JOIN plans p ON p.id = COALESCE(wp.plan_id, 'free')
-	 ORDER BY w.id`
+	 ORDER BY random()`
 
 // The deletes, one per swept table. Predicates match each table's own time
 // column; the summaries cut on max_seen_date per the retained semantic above.
@@ -227,7 +230,7 @@ type Sweeper struct {
 	// outerWorkspaces lists: those with rows there, whether or not they still exist
 	// (postgres.go).
 	outer           []pgDelete
-	outerWorkspaces func(ctx context.Context) ([]string, error)
+	outerWorkspaces func(ctx context.Context) ([]workspaceRetention, error)
 }
 
 // Config describes one sweeper.
@@ -264,9 +267,9 @@ func New(ctx context.Context, cfg Config) (*Sweeper, error) {
 		}, nil
 	}
 
-	opts, err := clickhouse.ParseDSN(cfg.DSN)
+	opts, err := config.ClickHouseOptions(cfg.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("parse CLICKHOUSE_DSN: %w", err)
+		return nil, err
 	}
 	conn, err := clickhouse.Open(opts)
 	if err != nil {
@@ -389,9 +392,15 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 	if s.postgresTelemetry {
 		clickhouse, postgres = nil, slices.Concat(telemetryDeletes, pgDeletes)
 		metrics = s.metricSweep(workspaces)
-		if err := metrics.sweepDays(ctx); err != nil {
-			return err
+		some, cancel := aThird(ctx)
+		err := metrics.sweepDays(some)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
+		// The next pass goes on where this one was. The late points of one workspace can take
+		// longer than there is, and what the others are to lose must not wait for them.
+		metrics.report(ctx, err, "metric_points_1m")
 	}
 
 	failed := 0
@@ -469,6 +478,15 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		return fmt.Errorf("%d retention statements failed", failed)
 	}
 	return nil
+}
+
+// aThird is ctx with a third of the time that it has left, where it has an end.
+func aThird(ctx context.Context) (context.Context, context.CancelFunc) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, time.Until(end)/3)
 }
 
 // sweepPostgresTable drains one table for one workspace in pgBatch-sized

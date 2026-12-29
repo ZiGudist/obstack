@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from otlp_receiver import receiver
@@ -90,6 +91,16 @@ def test_one_slash_at_the_end_of_the_address_changes_nothing() -> None:
 
     assert said == []
     assert set(received.paths) == {"/base/v1/traces", "/base/v1/logs"}
+
+
+def test_a_login_in_netrc_does_not_take_the_place_of_the_key(tmp_path: Path) -> None:
+    netrc = tmp_path / "netrc"
+    netrc.write_text("default login somebody password their-own\n")
+    netrc.chmod(0o600)
+    with receiver() as received:
+        _run(OTEL_EXPORTER_OTLP_ENDPOINT=received.url, NETRC=str(netrc))
+
+    assert received.keys == {f"Bearer {KEY}"}
 
 
 def test_an_address_that_is_not_one_is_named() -> None:

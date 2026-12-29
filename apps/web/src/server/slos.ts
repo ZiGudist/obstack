@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { MAX_ALERT_CONDITION, MAX_ALERT_NAME } from "@/lib/alert-types";
 import {
   SLO_WINDOWS,
   validateSloIndicator,
@@ -186,12 +187,14 @@ async function refusingDuplicateName<T>(name: string, write: () => Promise<T>): 
 function checkedName(name: unknown): string {
   const trimmed = typeof name === "string" ? name.trim() : "";
   if (!trimmed) throw new SloRefusal("name is required");
+  if (trimmed.length > MAX_ALERT_NAME) throw new SloRefusal(`name must be at most ${MAX_ALERT_NAME} characters`);
   return trimmed;
 }
 
 function checkedIndicator(indicator: unknown): SloIndicator {
   const result = validateSloIndicator(indicator);
   if (!result.ok) throw new SloRefusal(result.error);
+  if (JSON.stringify(result.indicator).length > MAX_ALERT_CONDITION) throw new SloRefusal("the name of the service is too long");
   return result.indicator;
 }
 

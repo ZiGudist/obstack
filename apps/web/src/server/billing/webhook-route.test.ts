@@ -32,6 +32,21 @@ const post = async (body: string, headers: Record<string, string>): Promise<Resp
   );
 };
 
+test("a body longer than any delivery is not read to its end", async () => {
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      sent += 1;
+      if (sent > 30) return controller.close();
+      controller.enqueue(new Uint8Array(100_000));
+    },
+  });
+  const { POST } = await import("@/app/api/billing/webhook/route");
+  const request = new Request("https://obstack.dev/api/billing/webhook", { method: "POST", body, duplex: "half" } as RequestInit);
+  assert.equal((await POST(request)).status, 413);
+  assert.ok(sent < 20, `${sent} pieces were taken`);
+});
+
 test("a delivery whose signature does not hold gets a bare 403 (D169)", async () => {
   const body = JSON.stringify({ type: "order.paid", data: {} });
 

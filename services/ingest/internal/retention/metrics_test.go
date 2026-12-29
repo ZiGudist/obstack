@@ -3,6 +3,7 @@ package retention
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -67,6 +68,14 @@ func upTo(days []int, longest int) []int {
 
 func sweepMetrics(ctx context.Context, t *testing.T, db *pgxpool.Pool, plans ...workspaceRetention) (failed int) {
 	t.Helper()
+	if _, err := db.Exec(ctx, "CREATE TABLE IF NOT EXISTS workspaces (id text PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range append(plans[:len(plans):len(plans)], workspaceRetention{workspaceID: "no-plan"}) {
+		if _, err := db.Exec(ctx, "INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT DO NOTHING", w.workspaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	m := (&Sweeper{pool: db, pgDel: pgDeleter(db)}).metricSweep(plans)
 	if err := m.sweepDays(ctx); err != nil {
 		t.Fatal(err)
@@ -91,8 +100,8 @@ func seriesOf(ctx context.Context, t *testing.T, db *pgxpool.Pool, workspaceID s
 }
 
 // Minutes go after a week, five minutes after two days and quarters of an hour with the
-// plan, or at 90 days for a workspace that is no more. A plan that is shorter than one of
-// these is shorter in each table.
+// plan, at 90 days for a workspace that no plan covers, or after a week for one that is no
+// more. A plan that is shorter than one of these is shorter in each table.
 func TestMetricsGoByTheDay(t *testing.T) {
 	db := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -105,8 +114,8 @@ func TestMetricsGoByTheDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	days := []int{0, 1, 2, 3, 4, 6, 7, 8, 9, 20, 30, 31, 40, 80, 90, 91, 94}
-	plans := map[string]int{"free": 7, "pro": 30, "short": 3, "gone": 90}
-	sendDays(ctx, t, db, []string{"free", "pro", "short", "gone"}, days...)
+	plans := map[string]int{"free": 7, "pro": 30, "short": 3, "no-plan": 90, "gone": 7}
+	sendDays(ctx, t, db, slices.Collect(maps.Keys(plans)), days...)
 	sweep := func() int {
 		return sweepMetrics(ctx, t, db, workspaceRetention{"free", 7}, workspaceRetention{"pro", 30}, workspaceRetention{"short", 3})
 	}
@@ -165,6 +174,43 @@ func TestMetricsGoByTheDay(t *testing.T) {
 	// Of the quarters: the days up to the 90th that have one.
 	if want := map[string]int{"metric_points_1m": 7, "metric_points_5m": 2, "metric_points_15m": len(upTo(days, 90)) - 1}; !reflect.DeepEqual(left, want) {
 		t.Errorf("tables of past days: %v, want %v", left, want)
+	}
+}
+
+// The days of the metric tables come first in a sweep, and whatever they wait for, the rest
+// of it still has its turn.
+func TestTheDaysOfMetricsLeaveTimeForTheRest(t *testing.T) {
+	db := telemetrytest.OwnPostgres(t, telemetrymigrations.FS)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background()) //nolint:errcheck // it only holds the lock
+	if _, err := tx.Exec(ctx, "LOCK TABLE telemetry.metric_history"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "CREATE TABLE workspaces (id text PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	swept := map[string]bool{}
+	s := &Sweeper{
+		pool:              db,
+		postgresTelemetry: true,
+		plans: func(context.Context) ([]workspaceRetention, error) {
+			return []workspaceRetention{{"other", 7}}, nil
+		},
+		pgDel: func(_ context.Context, table, _, _ string, _ int32) (int64, error) {
+			swept[table] = true
+			return 0, nil
+		},
+	}
+	if err := s.Sweep(ctx); err == nil {
+		t.Error("the days were not dropped, and the sweep does not say so")
+	}
+	if !swept["logs"] || !swept["spans"] {
+		t.Errorf("swept only %v", slices.Collect(maps.Keys(swept)))
 	}
 }
 

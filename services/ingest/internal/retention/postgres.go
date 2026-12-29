@@ -54,13 +54,18 @@ func counterDeletes(schema string) []pgDelete {
 }
 
 // outerBoundDays is the TTL every ClickHouse table carries on its own (migrations
-// 0004 and 0005). It holds for rows no plan is applied to, such as those of a
-// workspace that has been deleted.
+// 0004 and 0005). It holds for rows no plan is applied to.
 const outerBoundDays = config.MaxRetentionDays
 
+// goneDays is for how long telemetry in Postgres outlives its workspace. Whoever deletes
+// a workspace deletes that too (deploy/vercel/delete-workspace.sql). This takes what was
+// forgotten, and what came in while a key was still remembered.
+const goneDays = 7
+
 // telemetryWorkspacesSQL steps through each table's leading index column, one
-// probe per workspace, where a DISTINCT would read every row.
-const telemetryWorkspacesSQL = `
+// probe per workspace, where a DISTINCT would read every row. Whether a workspace is
+// gone is asked of its own table: one without a plan is not.
+var telemetryWorkspacesSQL = `
 WITH RECURSIVE
   s AS (SELECT min(workspace_id) AS id FROM telemetry.spans
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.spans WHERE workspace_id > s.id) FROM s WHERE s.id IS NOT NULL),
@@ -68,28 +73,38 @@ WITH RECURSIVE
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.logs WHERE workspace_id > l.id) FROM l WHERE l.id IS NOT NULL),
   t AS (SELECT min(workspace_id) AS id FROM telemetry.trace_summaries
         UNION ALL SELECT (SELECT min(workspace_id) FROM telemetry.trace_summaries WHERE workspace_id > t.id) FROM t WHERE t.id IS NOT NULL)
-SELECT id FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t
-                UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL`
+SELECT id, ` + outerDays("every.id") + ` FROM (SELECT id FROM s UNION SELECT id FROM l UNION SELECT id FROM t
+                UNION SELECT workspace_id FROM telemetry.counter_workspaces) AS every WHERE id IS NOT NULL
+ ORDER BY random()`
 
 // counterWorkspacesSQL is telemetryWorkspacesSQL where the telemetry is in ClickHouse,
 // whose tables have a TTL for the rest.
-const counterWorkspacesSQL = `SELECT workspace_id FROM counter_workspaces`
+var counterWorkspacesSQL = `SELECT workspace_id, ` + outerDays("workspace_id") + ` FROM counter_workspaces ORDER BY random()`
 
-func workspacesReader(pool *pgxpool.Pool, sql string) func(ctx context.Context) ([]string, error) {
-	return func(ctx context.Context) ([]string, error) {
+// outerDays is the bound of one workspace in SQL. A database without any workspace has a
+// problem of its own, and nothing in it is taken for gone.
+func outerDays(id string) string {
+	return fmt.Sprintf("CASE WHEN EXISTS (SELECT 1 FROM workspaces w WHERE w.id = %s) OR NOT EXISTS (SELECT 1 FROM workspaces) THEN %d ELSE %d END",
+		id, outerBoundDays, goneDays)
+}
+
+func workspacesReader(pool *pgxpool.Pool, sql string) func(ctx context.Context) ([]workspaceRetention, error) {
+	return func(ctx context.Context) ([]workspaceRetention, error) {
 		ctx, cancel := context.WithTimeout(ctx, planQueryTimeout)
 		defer cancel()
 		rows, err := pool.Query(ctx, sql)
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, pgx.RowTo[string])
+		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (w workspaceRetention, err error) {
+			return w, row.Scan(&w.workspaceID, &w.retentionDays)
+		})
 	}
 }
 
 // sweepOuterBound applies the 90-day bound to every workspace that has telemetry in
-// Postgres, or counter baselines beside the accounts, whatever its plan and whether or
-// not it still exists. Failures are counted and skipped as they are in Sweep; the
+// Postgres, or counter baselines beside the accounts, whatever its plan, and goneDays to
+// one that no longer exists. Failures are counted and skipped as they are in Sweep; the
 // error is a pass that ran out of time.
 func (s *Sweeper) sweepOuterBound(ctx context.Context) (failed int, err error) {
 	workspaces, err := s.outerWorkspaces(ctx)
@@ -101,16 +116,16 @@ func (s *Sweeper) sweepOuterBound(ctx context.Context) (failed int, err error) {
 		slog.Error("retention sweep could not list the workspaces with rows in Postgres", "error", err)
 		return 1, nil
 	}
-	for _, id := range workspaces {
+	for _, w := range workspaces {
 		for _, d := range s.outer {
-			_, err := s.sweepPostgresTable(ctx, d.table, d.sql, workspaceRetention{id, outerBoundDays})
+			_, err := s.sweepPostgresTable(ctx, d.table, d.sql, w)
 			if ctx.Err() != nil {
 				return failed, ctx.Err()
 			}
 			if err != nil {
 				failed++
 				sweepFailures.Inc()
-				slog.Error("retention delete failed at the outer bound", "workspace", id, "table", d.table, "error", err)
+				slog.Error("retention delete failed at the outer bound", "workspace", w.workspaceID, "table", d.table, "error", err)
 			}
 		}
 	}

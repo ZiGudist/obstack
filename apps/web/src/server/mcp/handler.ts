@@ -1,5 +1,5 @@
 import "server-only";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
+import { readRequestBody, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { MCP_RATE_LIMIT } from "@/lib/mcp-types";
 import type { ResolvedApiKey } from "@/server/api-keys";
 import type { DataMode } from "@/server/data";
@@ -29,7 +29,10 @@ import { checkRateLimit } from "@/server/rate-limit";
  *      would hold an idle server instance open for every client that asks.
  *      Nothing is lost — this server sends no notifications — and a stock
  *      client treats the 405 as "no stream" and carries on.
- *   5. one server + one stateless JSON transport per request (D641): no
+ *   5. a list of messages is refused with 400: the SDK takes up to 100 in one
+ *      request, and the window counts requests. The protocol has had no lists
+ *      since its version of June 2025, and its client sends each message alone.
+ *   6. one server + one stateless JSON transport per request (D641): no
  *      session id issued, none validated, nothing to sweep; everything else in
  *      the method matrix (DELETE with no session, a missing Accept) is the
  *      SDK's answer, never ours to restate.
@@ -57,6 +60,12 @@ export function bearerToken(header: string | null): string | null {
   return m ? m[1] : null;
 }
 
+/** Reads a copy, so that the transport still gets the body, with its own answers to what is too large or no JSON. */
+async function isList(request: Request): Promise<boolean> {
+  const body = await readRequestBody(request.clone(), MCP_BODY_BYTES_MAX);
+  return !body.tooLarge && /^\s*\[/.test(body.text);
+}
+
 const unauthorized = () =>
   new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer realm="obstack"' } });
 
@@ -78,6 +87,10 @@ export function mcpRequestHandler(deps: McpHandlerDeps): (request: Request) => P
         status: 429,
         headers: { "retry-after": String(Math.ceil(MCP_RATE_LIMIT.windowMs / 1000)) },
       });
+    }
+    if (request.method === "POST" && (await isList(request))) {
+      const error = { code: -32600, message: "Invalid Request: send one message in each request" };
+      return Response.json({ jsonrpc: "2.0", error, id: null }, { status: 400 });
     }
     const server = createMcpServer(deps.contextFor(key));
     const transport = new WebStandardStreamableHTTPServerTransport({

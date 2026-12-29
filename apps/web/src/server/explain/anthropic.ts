@@ -103,14 +103,25 @@ interface ExplainConfig {
  * Read every time rather than cached: configuration is a deployment fact a
  * process can be restarted into, and a cached "not configured" would outlive
  * the fix. The client built from it IS cached — that is a connection pool.
+ * Another address gets the key that is meant for it, never the one of Anthropic.
  */
 function readConfig(override?: string): ExplainConfig | null {
   const baseURL = process.env.OBSTACK_EXPLAIN_BASE_URL?.trim();
-  const apiKey = (process.env.OBSTACK_EXPLAIN_API_KEY || process.env.ANTHROPIC_API_KEY || "").trim();
+  const apiKey = process.env.OBSTACK_EXPLAIN_API_KEY?.trim() || (baseURL ? "" : process.env.ANTHROPIC_API_KEY?.trim());
   const model = override?.trim() || process.env.OBSTACK_EXPLAIN_MODEL?.trim() || (baseURL ? "" : DEFAULT_MODEL);
   if (!apiKey || !model) return null;
   return { apiKey, baseURL: baseURL || undefined, model };
 }
+
+/**
+ * The SDK's own log is off, because at its lowest level it prints whole requests. The address is
+ * named and there is no token, or it takes both from the environment: a trace and the key would go
+ * where `ANTHROPIC_BASE_URL` says, and `ANTHROPIC_AUTH_TOKEN` to somebody else's address as well.
+ */
+const connect = ({ apiKey, baseURL = "https://api.anthropic.com" }: ExplainConfig) => new Anthropic({ apiKey, authToken: null, baseURL, timeout: TIMEOUT_MS, logLevel: "off" });
+
+/** What a log may hold of a provider's error. Its text is left out: it can repeat the request. */
+const named = (error: InstanceType<typeof Anthropic.APIError>): string => `${error.name} status ${error.status ?? "none"} request ${error.requestID ?? "none"}`;
 
 export function createAnthropicExplain(): ExplainProvider {
   let client: Anthropic | undefined;
@@ -135,7 +146,7 @@ export function createAnthropicExplain(): ExplainProvider {
       // credential changed under us — a rotated key must not need a restart.
       const identity = `${config.apiKey}\0${config.baseURL ?? ""}`;
       if (!client || clientKey !== identity) {
-        client = new Anthropic({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: TIMEOUT_MS });
+        client = connect(config);
         clientKey = identity;
       }
 
@@ -147,14 +158,19 @@ export function createAnthropicExplain(): ExplainProvider {
       const answer = config.baseURL
         ? client.messages.stream({ ...request, max_tokens: GATEWAY_MAX_TOKENS })
         : client.beta.messages.stream({ ...request, max_tokens: MAX_TOKENS, ...onAnthropic(config.model) });
-      for await (const event of answer) {
-        if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-          yield event.delta.text;
+      try {
+        for await (const event of answer) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            yield event.delta.text;
+          }
+          // Cut off inside its last line, an answer still parses, so the stop is what says it is not whole.
+          if (event.type === "message_delta" && (event.delta.stop_reason === "refusal" || event.delta.stop_reason === "max_tokens")) {
+            throw new ExplainFormatError(`stopped early (${event.delta.stop_reason})`);
+          }
         }
-        // Cut off inside its last line, an answer still parses, so the stop is what says it is not whole.
-        if (event.type === "message_delta" && (event.delta.stop_reason === "refusal" || event.delta.stop_reason === "max_tokens")) {
-          throw new ExplainFormatError(`stopped early (${event.delta.stop_reason})`);
-        }
+      } catch (error) {
+        // Whoever catches this logs it whole.
+        throw error instanceof Anthropic.APIError ? new Error(`the model provider answered ${named(error)}`) : error;
       }
     },
   };
@@ -180,7 +196,7 @@ export function createAnthropicAgent(): AgentModel {
     async *respond({ system, tools, messages, signal }) {
       const config = agentConfig();
       if (!config) throw new Error("the agent has no model configured");
-      const client = new Anthropic({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: TIMEOUT_MS });
+      const client = connect(config);
       const request = { model: config.model, max_tokens: MAX_TOKENS, system };
       try {
         const stream = config.baseURL
@@ -238,7 +254,7 @@ function describeFailure(error: unknown): string {
     console.error("[agent] model call failed:", error instanceof Error ? error.name : typeof error);
     return "The answer from the AI model could not be read. Ask again.";
   }
-  console.error(`[agent] model call failed: ${error.name} status ${error.status ?? "none"} request ${error.requestID ?? "none"}`);
+  console.error(`[agent] model call failed: ${named(error)}`);
   if (error.status === 401 || error.status === 403) return "The AI provider did not accept this deployment's API key.";
   if (error.status === 429 || (error.status ?? 0) >= 500) return "The AI provider is busy or down. Ask again in a minute.";
   if (error.status === undefined) return "The AI provider could not be reached. Ask again in a minute.";

@@ -1,6 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import {
+  MAX_ALERT_ADDRESS,
+  MAX_ALERT_CONDITION,
+  MAX_ALERT_NAME,
   uncheckedText,
   validateAlertCondition,
   type AlertCondition,
@@ -387,6 +390,13 @@ const INSERT_TEST_EVENT_SQL = `
   INSERT INTO alert_events (workspace_id, id, rule_id, channel_id, severity, title, detail, delivery)
        VALUES ($1, $2, NULL, $3, 'info', 'Test notification', $4, 'pending')`;
 
+const WAITING_TEST_SQL = `
+  SELECT e.id
+    FROM alert_events e
+   WHERE e.workspace_id = $1 AND e.channel_id = $2 AND e.delivery = 'pending'
+     AND e.rule_id IS NULL AND e.slo_id IS NULL AND e.title = 'Test notification'
+   LIMIT 1`;
+
 /** The UNIQUE key's violation, translated at the one place it can arise
  *  (the `refusingDuplicateName` precedent, D424): refused, never upserted —
  *  an upsert here would silently replace another row's condition or target. */
@@ -404,7 +414,13 @@ async function refusingDuplicateName<T>(name: string, write: () => Promise<T>): 
 function checkedName(name: unknown): string {
   const trimmed = typeof name === "string" ? name.trim() : "";
   if (!trimmed) throw new AlertRefusal("name is required");
+  if (trimmed.length > MAX_ALERT_NAME) throw new AlertRefusal(`name must be at most ${MAX_ALERT_NAME} characters`);
   return trimmed;
+}
+
+function checkedAddress(address: string, field: string): string {
+  if (address.length > MAX_ALERT_ADDRESS) throw new AlertRefusal(`${field} must be at most ${MAX_ALERT_ADDRESS} characters`);
+  return address;
 }
 
 function checkedSeverity(severity: unknown): AlertSeverity {
@@ -418,7 +434,7 @@ function checkedRunbook(runbook: unknown): string | null {
   if (runbook === null || runbook === undefined) return null;
   if (typeof runbook !== "string") throw new AlertRefusal("runbook must be a URL or nothing at all");
   const trimmed = runbook.trim();
-  return trimmed === "" ? null : trimmed;
+  return trimmed === "" ? null : checkedAddress(trimmed, "runbook");
 }
 
 /** D483 (web half): a rule the Go evaluator cannot parse must be unwritable —
@@ -427,6 +443,7 @@ function checkedRunbook(runbook: unknown): string | null {
 function checkedCondition(condition: unknown): AlertCondition {
   const result = validateAlertCondition(condition);
   if (!result.ok) throw new AlertRefusal(result.error);
+  if (JSON.stringify(result.condition).length > MAX_ALERT_CONDITION) throw new AlertRefusal("the condition is too long: use fewer or shorter filters");
   return result.condition;
 }
 
@@ -714,7 +731,7 @@ function checkedChannelInput(input: NewNotificationChannel): { name: string; kin
   if (!CHANNEL_KINDS.includes(input.kind)) {
     throw new AlertRefusal(`kind must be one of ${CHANNEL_KINDS.join(", ")}`);
   }
-  const target = typeof input.target === "string" ? input.target.trim() : "";
+  const target = checkedAddress(typeof input.target === "string" ? input.target.trim() : "", "target");
   if (!target) throw new AlertRefusal("target is required");
   let parsed: URL;
   try {
@@ -810,6 +827,10 @@ export async function deleteNotificationChannel(
  * this row on its own cadence and attempts real delivery through the same
  * fences and retry a rule-fired event gets, so the outcome the surface later
  * shows (`delivered`/`failed`) is the real one.
+ *
+ * One test per channel waits at a time: the messages of every workspace leave
+ * through one queue, and pressing the button again adds nothing to what the
+ * waiting one will show.
  */
 export async function sendTestNotification(
   workspaceId: string,
@@ -819,9 +840,12 @@ export async function sendTestNotification(
   await lockWorkspace(query, workspaceId);
   const channel = await readChannelRow(workspaceId, channelId, query);
 
-  const id = newEventId();
-  const detail = `Manual test notification for channel “${channel.name}”.`;
-  await query(INSERT_TEST_EVENT_SQL, [workspaceId, id, channelId, detail]);
+  const [waiting] = await query<{ id: string }>(WAITING_TEST_SQL, [workspaceId, channelId]);
+  const id = waiting?.id ?? newEventId();
+  if (!waiting) {
+    const detail = `Manual test notification for channel “${channel.name}”.`;
+    await query(INSERT_TEST_EVENT_SQL, [workspaceId, id, channelId, detail]);
+  }
 
   const [row] = await query<EventRow>(GET_EVENT_SQL, [workspaceId, id]);
   return toEvent(row);

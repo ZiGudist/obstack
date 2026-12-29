@@ -28,7 +28,7 @@ npm ci --workspace packages/obstack-js
 npm pack ./packages/obstack-js --pack-destination ./demo/sdk-sample-ts
 
 cd demo/sdk-sample-ts
-npm install ./obstack-0.1.0.tgz   # already recorded in package.json; plain `npm install` does the same
+npm install ./obstack-0.1.1.tgz   # already recorded in package.json; plain `npm install` does the same
 npm install
 npm run build
 
@@ -77,7 +77,7 @@ It comes in as the tarball `npm pack` produces, not as a
 workspace link: the tarball is the artifact a customer gets, so this run
 exercises its `files`, `exports` and type declarations rather than reaching
 around them into `src/`. `package.json` records it as
-`"obstack": "file:obstack-0.1.0.tgz"`; the tarball itself is a build
+`"obstack": "file:obstack-0.1.1.tgz"`; the tarball itself is a build
 product and is gitignored, along with the lockfile it would pin by integrity
 hash. Everything else is exact-pinned — this is an app, and an app that resolves
 a different `ai` tomorrow stops being evidence.

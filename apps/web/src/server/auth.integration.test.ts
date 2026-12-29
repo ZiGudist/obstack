@@ -503,6 +503,18 @@ async function realSessionCookie(email: string): Promise<string> {
   return String(setCookie).split(";")[0];
 }
 
+test("signing out ends the session, as the button in the app asks for it", async (t) => {
+  if (noPostgres(t)) return;
+  const cookie = await realSessionCookie((await signUpStranger("leaver")).email);
+  const signedIn = async () => (await GET(new Request(at("/get-session"), { headers: { cookie } }))).json();
+  assert.ok(await signedIn());
+  const response = await POST(
+    new Request(at("/sign-out"), { method: "POST", headers: { cookie, origin: ORIGIN, "content-type": "application/json" }, body: "{}" }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await signedIn(), null);
+});
+
 test("D128: every refused endpoint answers 404 to a REAL session and moves no row", async (t) => {
   if (noPostgres(t)) return;
 

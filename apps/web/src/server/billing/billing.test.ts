@@ -33,13 +33,14 @@ delete process.env.POLAR_WEBHOOK_SECRET;
  * `pg_advisory_xact_lock` before it writes, so the lock `SELECT` is a call too,
  * and "which plan did we write" is a question about the writes alone.
  */
-function recorder() {
+function recorder(paidBy: string | null = null) {
   const calls: { sql: string; params: unknown[] }[] = [];
   const query = async <Row>(sql: string, params: unknown[] = []): Promise<Row[]> => {
     calls.push({ sql, params });
-    return (sql.includes("INSERT INTO workspace_plans") ? [{ plan_id: params[1] }] : []) as Row[];
+    if (sql.includes("INSERT INTO workspace_plans")) return [{ plan_id: params[1] }] as Row[];
+    return (sql.includes("LEFT JOIN workspace_plans") ? [{ id: params[0], polar_subscription_id: paidBy }] : []) as Row[];
   };
-  const plans = () => calls.filter((call) => call.sql.includes("workspace_plans"));
+  const plans = () => calls.filter((call) => call.sql.includes("INSERT INTO workspace_plans"));
   return { calls, plans, query: query as never };
 }
 
@@ -430,8 +431,9 @@ test("reconcileCheckout converges to the rail's present, not the checkout (D195)
     planId: "pro",
     returnPath: "/app/settings",
   });
+  const { subscriptionId } = await fakeBilling.getSubscriptionState("ws_converge");
   setFakeSubscription("ws_converge", null); // the rail revoked it after payment
-  const store = recorder();
+  const store = recorder(subscriptionId);
 
   const result = await reconcileCheckout(created.checkoutId, "ws_converge", store.query);
 
@@ -499,6 +501,7 @@ test("syncPlanFromRail takes the workspace lock BEFORE it writes, and converges 
   // rail reports on the inactive row.
   const gone: BillingClient = {
     ...fakeBilling,
+    hasEnded: async (id) => id === "sub_x",
     getSubscriptionState: async () => ({
       active: false,
       planId: null,
@@ -508,7 +511,7 @@ test("syncPlanFromRail takes the workspace lock BEFORE it writes, and converges 
       endsAt: new Date(),
     }),
   };
-  const store2 = recorder();
+  const store2 = recorder("sub_x");
   assert.equal(await syncPlanFromRail("ws_lock", store2.query, gone), "free");
   assert.deepEqual(store2.plans()[0].params, ["ws_lock", "free", null, null, null, null]);
 });
@@ -540,8 +543,9 @@ test("applyWebhook is a DOORBELL: it converges to the rail, never the payload (D
   // A forged or reordered `active`. The doorbell reads the workspace's PRESENT
   // subscription, which is revoked, and writes free with both ids nulled. This
   // is why a re-delivered `active` cannot undo a revocation that followed it.
+  setFakeSubscription("ws_doorbell", { active: true, planId: "pro", customerId: "cus_d", subscriptionId: "sub_d" });
   setFakeSubscription("ws_doorbell", null);
-  const store = recorder();
+  const store = recorder("sub_d");
 
   await applyWebhook(
     {

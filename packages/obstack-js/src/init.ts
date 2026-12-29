@@ -4,6 +4,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { SecretsProcessor } from "./addresses";
 import { batchSettings } from "./batches";
 import { warnAboutBundled } from "./bundled";
 import { classesOf, isImported, patchClasses, patchImported, warnAboutRequired } from "./es-modules";
@@ -11,6 +12,7 @@ import { swallowed } from "./fail-open";
 import { watched } from "./failures";
 import { AnthropicInstrumentation } from "./instrumentation/anthropic";
 import { OpenAIInstrumentation } from "./instrumentation/openai";
+import { resourceDetectors } from "./resource";
 import { limited, metricExporters } from "./shutdown";
 import { VercelAiTranslationProcessor, followVercelAiStreams } from "./vercel-ai";
 import { registerVercelAiV7Integration } from "./vercel-ai-v7";
@@ -71,6 +73,7 @@ export function init(): ObstackSDK {
     // need its setdefault — that is a real difference between the two SDKs, not
     // an inconsistency to iron out.
     const node = new NodeSDK({
+      resourceDetectors: resourceDetectors(),
       // `spanProcessors` rather than `traceExporter` because the Vercel-AI
       // translation has to be a processor, and the two options are mutually
       // exclusive in NodeSDK. The cost is that OTEL_BSP_* batch tuning has to be
@@ -79,6 +82,7 @@ export function init(): ObstackSDK {
       // read by the exporter itself, from the environment, as usual.
       spanProcessors: [
         new VercelAiTranslationProcessor(),
+        new SecretsProcessor(),
         new BatchSpanProcessor({ exporter: traces, ...batchSettings("OTEL_BSP") }),
       ],
       // Logs get a provider and an exporter and nothing else this sprint

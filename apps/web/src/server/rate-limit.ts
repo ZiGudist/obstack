@@ -1,4 +1,5 @@
 import "server-only";
+import { isIPv6 } from "node:net";
 import { headers } from "next/headers";
 import { MCP_RATE_LIMIT } from "@/lib/mcp-types";
 import type { QueryRows } from "@/server/postgres";
@@ -179,11 +180,23 @@ export class RateLimitedError extends Error {
  * app writes, whether it appends or replaces. Vercel's edge replaces: it
  * overwrites the header with the client's own address, so there is one hop and
  * it is the rightmost. No header at all names no client → `null`.
+ *
+ * An IPv6 address counts by its first half, as it does in better-auth: one line has every address of
+ * the second half, and each would have an allowance of its own.
  */
 export function clientIpFromForwarded(headerValue: string | null): string | null {
   if (!headerValue) return null;
-  const hops = headerValue.split(",").map((h) => h.trim()).filter(Boolean);
-  return hops.length ? hops[hops.length - 1]! : null;
+  const hop = headerValue.split(",").map((h) => h.trim()).filter(Boolean).at(-1);
+  if (!hop) return null;
+  // Some proxies write a port, which is another one for each connection.
+  const address = hop.replace(/^\[(.*)\](:\d+)?$/, "$1").replace(/^([\d.]+):\d+$/, "$1");
+  if (!isIPv6(address)) return address;
+
+  const [start, end] = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1).split("::").map((side) => side.split(":").filter(Boolean));
+  const groups = end ? [...start, ...Array<string>(8 - start.length - end.length).fill("0"), ...end] : start;
+  if (groups.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") return `${groups.slice(0, 4).join(":")}::/64`;
+  // An IPv4 address, written as IPv6.
+  return groups.slice(6).flatMap((group) => [parseInt(group, 16) >> 8, parseInt(group, 16) & 255]).join(".");
 }
 
 /**

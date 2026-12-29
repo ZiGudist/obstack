@@ -13,9 +13,9 @@ Use GitHub's private form:
 You can also find it on the repository's **Security** tab. Only you and the
 maintainers can see what you write there.
 
-If the form isn't available, open an issue that says only "I'd like to report a
-security problem", with no details, and a maintainer will arrange a private way
-to talk.
+If the form isn't available, write to the address on our
+[contact page](https://obstack.dev/contact) that you'd like to report a security
+problem, and we'll arrange a private way to talk.
 
 ## What to include
 
@@ -37,7 +37,8 @@ promise a response time, and we don't pay for reports.
 ## Which versions get fixes
 
 Fixes go to the newest code on `master`. There are no older release lines that
-get separate fixes.
+get separate fixes. If you run a copy or use an SDK, nobody writes to you about one:
+press **Watch**, **Custom**, and choose **Security alerts** and **Releases** on GitHub.
 
 ## Testing safely
 

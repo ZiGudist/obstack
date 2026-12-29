@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -407,6 +408,32 @@ func TestAnUnreadableStoreIsAFailedEvaluationAndNotSilence(t *testing.T) {
 	}
 }
 
+// The loop takes a rule a little before its time. One that waits after an outage has to be
+// checked then, and not to wait for as long again.
+func TestARuleWaitsOnceAfterAnOutage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	rule := f.seedRule(ctx, t, "Queue depth", alertOnNoDataCond, "critical", f.channelID)
+	s := &telemetry{}
+	s.stopped(every(1, 7))
+	ev := s.evaluator(f)
+
+	ev.settle()
+	wantTitles(t, "right after the outage", f.tick(ctx, t, ev, rule))
+	passed := silenceSettle - loopMargin/2
+	ev.settlesAt.Add(-int64(passed))
+	if _, err := f.pool.Exec(ctx, "UPDATE alert_rules SET next_eval_at = next_eval_at - $1::interval", passed); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.EvaluateDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if events := f.events(ctx, t); len(events) != 1 || events[0].title != "Queue depth: no data" {
+		t.Errorf("some seconds before the wait is over: events = %+v, want one that says no data", events)
+	}
+}
+
 // One rule too heavy to answer in time is not the store being down, and must not
 // keep every other rule from noticing a silence.
 func TestOneSlowRuleDoesNotHoldBackTheOthers(t *testing.T) {
@@ -476,9 +503,12 @@ func TestAnOutageOfOurOwnIsNotSilence(t *testing.T) {
 func TestNoDataReachesAWebhookAndSlackInWords(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	var mu sync.Mutex // the two channels are asked at the same time
 	bodies := map[string]string{}
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		mu.Lock()
+		defer mu.Unlock()
 		bodies[r.URL.Path] = string(body)
 	}))
 	defer receiver.Close()
@@ -508,7 +538,7 @@ func TestNoDataReachesAWebhookAndSlackInWords(t *testing.T) {
 	if want := "queue.depth (gauge max) over the last 5m, alerting when above 100 or when no data arrives"; payload.Rule == nil || payload.Rule.Condition != want {
 		t.Errorf("webhook rule = %+v, want the condition %q", payload.Rule, want)
 	}
-	if want := `{"text":"*Queue depth too: no data*\n` + detail + `"}`; bodies["/slack"] != want {
+	if want := `{"text":"*Queue depth too: no data*\n` + detail + `","unfurl_links":false,"unfurl_media":false}`; bodies["/slack"] != want {
 		t.Errorf("slack got %s, want %s", bodies["/slack"], want)
 	}
 }

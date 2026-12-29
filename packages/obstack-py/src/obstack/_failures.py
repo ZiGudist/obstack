@@ -181,6 +181,9 @@ def _session(signal: str) -> Any:
 
     session = WatchedSession()
     session.signal = signal
+    # Without one, requests takes a login for this address, or for any, from ~/.netrc,
+    # and sends that in place of the key.
+    session.auth = lambda request: request
     return session
 
 

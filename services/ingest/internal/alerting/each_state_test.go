@@ -321,6 +321,43 @@ func TestALabelThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
 	}
 }
 
+// A unit is a sender's text as well.
+func TestAUnitThatCannotBeStoredHoldsNobodyBack(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	units := map[string]string{SourceMetric: "\x00\n\xff" + strings.Repeat("x", 100), SourceTrace: "ms"}
+	f.seedRule(ctx, t, "Odd", metricGaugeAvgCond, "critical", f.channelID)
+	f.seedRule(ctx, t, "Other", traceP95Condition, "critical", f.channelID)
+	ev := &Evaluator{pool: f.pool, eval: func(_ context.Context, _ string, c Condition) (observation, error) {
+		return observation{value: 9000, unit: units[c.Source], hasData: true}, nil
+	}}
+	if err := ev.EvaluateDue(ctx); err != nil {
+		t.Error(err)
+	}
+	titles := []string{}
+	for _, e := range f.events(ctx, t) {
+		titles = append(titles, e.title)
+	}
+	slices.Sort(titles)
+	odd := "  \uFFFD" + strings.Repeat("x", maxUnitRunes-3) + "…"
+	wantTitles(t, "an odd unit", titles, "Odd: 9000"+odd+" > 80"+odd, "Other: 9000ms > 500ms")
+}
+
+// What a firing rule said last is read from the end of its title, where a unit
+// stands. One that reads like "no data" would have it speak again every minute.
+func TestAUnitIsNotTakenForNoData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	rule := f.seedRule(ctx, t, "Odd", metricGaugeAvgCond, "critical", f.channelID)
+	ev := &Evaluator{pool: f.pool, eval: func(context.Context, string, Condition) (observation, error) {
+		return observation{value: 9000, unit: "@all" + noDataSuffix, hasData: true}, nil
+	}}
+	f.tick(ctx, t, ev, rule)
+	wantTitles(t, "still over", f.tick(ctx, t, ev, rule), "Odd: 9000all no data > 80all no data")
+}
+
 // ---- how many messages --------------------------------------------------------
 
 // inbox is a webhook that counts, and can be out of order.
@@ -433,6 +470,37 @@ func (s storedFleet) goesQuiet(ctx context.Context, t *testing.T, name string) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Who is back must not read as who is still above, however long the names are.
+func TestAMessageWithManyNamesKeepsWhatItSaysOfThem(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := newFixture(ctx, t)
+	rule := f.seedRule(ctx, t, "Disk", `{"source":"metric","metric":"disk","type":"gauge","agg":"max","window":"5m","op":">","threshold":80,"filters":{},"groupBy":["server"]}`, "critical", f.channelID)
+	servers := &standIn{}
+	name := func(what string, i int) string { return fmt.Sprintf("%s-%02d-", what, i) }
+	sends := func(what string, value float64) {
+		for i := range 10 {
+			servers.sends(name(what, i)+strings.Repeat("ü", 60), value)
+		}
+	}
+	sends("still", 95)
+	sends("back", 95)
+	ev := servers.evaluator(f.pool)
+	f.minutes(ctx, t, ev, rule, 1)
+	sends("back", 40)
+	sends("new", 95)
+	f.minutes(ctx, t, ev, rule, 6)
+	last := slices.MaxFunc(f.events(ctx, t), func(a, b eventRow) int { return len(a.detail) - len(b.detail) }).detail
+	at := -1
+	for _, part := range []string{name("new", 9), ". Still above: " + name("still", 0), name("still", 9), ". Back: " + name("back", 0), name("back", 9), "disk (gauge max) over the last 5m."} {
+		next := strings.Index(last, part)
+		if next <= at {
+			t.Fatalf("%q is missing or out of order in %q", part, last)
+		}
+		at = next
 	}
 }
 
@@ -620,8 +688,8 @@ func TestARuleWithoutGroupsIsAsBefore(t *testing.T) {
 			t.Errorf("%s: sent %q\nwant %q", when, traced.sent, want)
 		}
 	}
-	tick("fires", "begin", claimSQL, pausedSQL, insertEventSQL, fireSQL, "commit")
-	tick("goes on", "begin", claimSQL, pausedSQL, lastEventSQL, rescheduleSQL, "commit")
+	tick("fires", "begin", loopClaimSQL, pausedSQL, insertEventSQL, fireSQL, "commit")
+	tick("goes on", "begin", loopClaimSQL, pausedSQL, lastEventSQL, rescheduleSQL, "commit")
 
 	if err := NewDeliverer(f.pool, notify.New(testPolicy(t)), "https://obstack.test").DeliverPending(ctx); err != nil {
 		t.Fatal(err)

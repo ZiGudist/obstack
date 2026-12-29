@@ -73,7 +73,7 @@ export const redactionStats = {
     { label: "credit cards", count: 1 },
     { label: "IBANs", count: 2 },
   ],
-  note: "redacted at ingest, before storage — originals never touch disk",
+  note: "in this design: taken out on arrival, before anything is stored",
 };
 
 export const redactionRules = [
@@ -92,5 +92,5 @@ export const redactionRules = [
  * not do is left out here. The docs list it (`what-obstack-does-not-do`).
  */
 export const complianceItems = [
-  { control: "Retention", status: "ok", detail: "7 days on Free, 30 days on Pro and Scale, then deleted" },
+  { control: "Retention", status: "ok", detail: "for the days of your plan, or of your own install's setting, then deleted" },
 ];

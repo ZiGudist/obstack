@@ -95,7 +95,8 @@ export AZURE_EVENT_HUB_CONNECTION_STRING="$(az eventhubs eventhub authorization-
 
 curl -fsSLO https://raw.githubusercontent.com/ZiGudist/obstack/master/deploy/collector/connectors/azure-monitor.yaml
 
-docker run -d --name obstack-azure-monitor --restart unless-stopped --user 0 \
+docker run -d --name obstack-azure-monitor --restart unless-stopped \
+  --user 0 --cap-drop ALL \
   -v "$PWD/azure-monitor.yaml:/etc/otelcol-contrib/config.yaml:ro" \
   -v obstack-azure-monitor:/var/lib/obstack-collector \
   -e AZURE_EVENT_HUB_CONNECTION_STRING \
@@ -105,7 +106,8 @@ docker run -d --name obstack-azure-monitor --restart unless-stopped --user 0 \
 ```
 
 The second volume remembers how far the collector has read, so a restart carries
-on where it stopped. `--user 0` lets it write there.
+on where it stopped. `--user 0` lets it write there, and `--cap-drop ALL` takes from
+it every special right that root has.
 
 Run one container for each hub, and only one. Two containers on the same hub
 store everything twice.

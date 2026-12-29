@@ -6,6 +6,7 @@ import { HowToRead } from "@/components/ui/HowToRead";
 import { RECENT_HOURS, WINDOW_HOURS, type Issue, type IssueStatus } from "@/lib/issues-types";
 import { CreateInLinear } from "./CreateInLinear";
 import { shortMinute } from "@/lib/format";
+import { maskSecrets } from "@/server/fixes/mask";
 
 /**
  * The issues surface, live branch (D367/D392): a SERVER component fed entirely
@@ -135,7 +136,8 @@ export function IssuesLive({ issues, total, fixes, app }: {
                     </Link>
                     <CreateInLinear
                       issue={{
-                        title: issue.title,
+                        // It leaves the app in an address, and a whole team reads it. The address has room for less than this.
+                        title: maskSecrets(issue.title.slice(0, 2_000)),
                         count: issue.count,
                         window: `${WINDOW_HOURS} hours`,
                         service: issue.service,

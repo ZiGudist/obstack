@@ -82,7 +82,7 @@ write_env() {
 ANTHROPIC_API_KEY=
 # Days of telemetry to keep, 1 to 90.
 OBSTACK_RETENTION_DAYS=30
-# Where the ports listen. 127.0.0.1 is this machine only.
+# Where the ports listen. 127.0.0.1 is this machine only, and right with a proxy on it.
 OBSTACK_BIND=${OBSTACK_BIND:-127.0.0.1}
 OBSTACK_WEB_PORT=${OBSTACK_WEB_PORT:-3000}
 OBSTACK_OTLP_HTTP_PORT=${OBSTACK_OTLP_HTTP_PORT:-4318}
@@ -229,6 +229,10 @@ main() {
   url="${url:-http://localhost:$(get OBSTACK_WEB_PORT)}"
   say ""
   say "obstack is running at $url"
+  case "$(get OBSTACK_BIND)" in
+    ""|127.0.0.1|localhost) ;;
+    *) say "Its ports are open to other machines, without HTTPS. With a proxy on this machine, set OBSTACK_BIND=127.0.0.1 in .env and run this again." ;;
+  esac
   say "New here? Create your account at $url/signup. Then open Quickstart: it gives you an API key and waits for your first trace."
   say "Everything about this install is in $(pwd)"
 }

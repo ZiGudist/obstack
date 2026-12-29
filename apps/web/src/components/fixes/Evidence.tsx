@@ -17,7 +17,7 @@ export function Evidence({ evidence, beside, folded, copy }: { evidence: FixEvid
   if (!evidence) {
     return (
       <Panel title="Evidence">
-        <p className={LINE}>The evidence and what Horus’s commands printed are no longer here. They can quote your telemetry, so they go when your workspace no longer keeps that. The rest of the record stays.</p>
+        <p className={LINE}>The evidence and what Horus’s commands printed are no longer here. They can quote your telemetry, so they stay only for the days of the plan you had then. The rest of the record stays.</p>
         {beside.length > 0 && (
           <div className="mt-4">
             <Beside problems={beside} />
@@ -172,10 +172,10 @@ function Beside({ problems }: { problems: FixProblem[] }) {
   );
 }
 
-/** Text of somebody else's making, as it was written, in a box that scrolls. */
+/** Text of somebody else's making, as it was written, in a box that scrolls down and not to the side. */
 export function Quoted({ label, children }: { label: string; children: string }) {
   return (
-    <pre tabIndex={0} role="region" aria-label={label} data-scroll className="max-h-80 overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[13px] leading-relaxed text-mid -outline-offset-2">
+    <pre tabIndex={0} role="region" aria-label={label} data-scroll className="max-h-80 overflow-auto rounded-md border border-line bg-bg px-3 py-2 font-mono text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-mid -outline-offset-2">
       {children}
     </pre>
   );

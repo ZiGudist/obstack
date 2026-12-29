@@ -62,12 +62,19 @@ export interface TraceSearchResult {
 }
 
 /**
+ * Each word is a pass over every row of the window, and an address holds thousands of them. The
+ * text of an alert rule has 200 characters, so all of its words are looked for (`searchTerms` in
+ * services/ingest/internal/alerting/condition.go).
+ */
+const SEARCH_WORDS_MAX = 100;
+
+/**
  * Whitespace-split free text into terms (../search-contract.md). Both
  * implementations tokenize through this one function, so the "what is a term"
  * clause of the contract cannot fork between modes.
  */
 export function splitSearchTerms(q: string): string[] {
-  return q.split(/\s+/).filter(Boolean);
+  return q.split(/\s+/).filter(Boolean).slice(0, SEARCH_WORDS_MAX);
 }
 
 /**

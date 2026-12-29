@@ -10,7 +10,7 @@ this file and a fork between them is the parity bug T1 exists to close (D13):
 
 - **Terms**: the query is whitespace-split into terms (`splitSearchTerms` —
   both implementations tokenize through that one function); an empty query is
-  no free-text constraint.
+  no free-text constraint. Of a longer text the first 100 words are looked for.
 - **Matching**: case-insensitive substring. A term matches a trace if ANY field
   in the trace's reach set contains it; **AND across terms** — every term must
   match, each on any field independently.

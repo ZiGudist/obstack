@@ -20,6 +20,13 @@ test("the evaluator reads a line's severity, and what is a line at all, as the L
   }
 });
 
+test("a search looks for 100 words at most, which is all that a rule's text can hold", () => {
+  const limit = Number(/const maxLogText = (\d+)/.exec(readFileSync(path.join(ALERTING, "condition.go"), "utf8"))![1]);
+  const longest = Array.from({ length: limit / 2 }, (_, i) => String.fromCodePoint(0x4e00 + i));
+  assert.deepEqual(splitSearchTerms(longest.join(" ")), longest);
+  assert.equal(splitSearchTerms("a ".repeat(7_000)).length, longest.length);
+});
+
 test("the evaluator splits a text into the same words", () => {
   const { terms } = JSON.parse(readFileSync(path.join(ALERTING, "testdata/log-fixtures.json"), "utf8")) as {
     terms: { text: string; terms: string[] }[];

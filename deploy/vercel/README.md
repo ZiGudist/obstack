@@ -138,6 +138,19 @@ Leave `OBSTACK_PUBLIC_OTLP_GRPC_ENDPOINT` unset: there is no gRPC here, and the
 quickstart then shows HTTP only. The website project needs only
 `OBSTACK_DATA_MODE=mock` and `OBSTACK_APP_ORIGIN`. Redeploy after any change.
 
+**The AI model.** Everything it is asked goes to its provider: prompts, answers, steps and
+log lines. So say first whose, and only then add the key:
+
+| name | value |
+|---|---|
+| `OBSTACK_AI_WORKSPACES` | the ids of the only workspaces that get the model, separated by commas |
+| `ANTHROPIC_API_KEY` | from the Anthropic console, in a workspace of its own with a spending limit |
+| `OBSTACK_EXPLAIN_MODE` | leave it unset. `anthropic` connects the model for **every** workspace, unless there is a list |
+| `OBSTACK_FIXES`, and the rest for Horus | see [`apps/web/src/ee/README.md`](../../apps/web/src/ee/README.md) |
+| `OBSTACK_SLACK_WORKSPACES` | the ids of the only workspaces that may connect Horus to Slack. Unset means all of them, and empty means none |
+
+Before a customer's workspace gets the model, the privacy page has to say so.
+
 **Payment.** Until the token and the webhook secret are there, the app shows no Upgrade
 button and says that the plans aren't open for payment yet. A plan whose product isn't
 set has no button either, and closes no other plan. Set them, redeploy, and the buttons

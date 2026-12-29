@@ -6,6 +6,7 @@
 BEGIN;
 
 SELECT coalesce((SELECT org_id FROM workspaces WHERE id = :'workspace'), '') AS org \gset
+SELECT :'org' = '' AS not_there \gset
 SELECT :'org' <> '' AND NOT EXISTS (
          SELECT FROM "member" m JOIN "user" u ON u.id = m."userId"
           WHERE m."organizationId" = :'org' AND m.role = 'owner' AND lower(u.email) = lower(:'owner')) AS not_theirs,
@@ -18,6 +19,9 @@ SELECT :'org' <> '' AND NOT EXISTS (
 \if :at_work
   \echo 'Horus is at work here, or its last run is not deleted yet. Stop it first. Nothing was deleted.'
   \quit
+\endif
+\if :not_there
+  \echo 'There is no workspace with this id. That is right the second time. The first time, check the id.'
 \endif
 
 SELECT what AS "not ended before this" FROM (VALUES
@@ -54,4 +58,8 @@ SELECT string_agg(format('SELECT %L AS "still has rows", count(*) FROM %s WHERE 
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id'
  WHERE c.relnamespace IN (to_regnamespace('telemetry'), to_regnamespace('public')) AND c.relkind IN ('r', 'p')
    AND NOT c.relispartition AND c.relname <> 'metric_history_job' \gexec
-\echo 'The workspace is deleted. Nothing of it is left when no table is named above.'
+\if :not_there
+  \echo 'Nothing with this id is left when no table is named above.'
+\else
+  \echo 'The workspace is deleted. Nothing of it is left when no table is named above.'
+\endif

@@ -16,13 +16,17 @@ _OPENS_SOMETHING = frozenset(
     """
     jwt otp assertion samlrequest samlresponse
     code authcode authorizationcode verificationcode confirmationcode invitecode invitationcode resetcode logincode securitycode
-    key apikey accesskey secretkey privatekey subscriptionkey awsaccesskeyid xamzcredential
+    key pin xamzcredential
     pwd passphrase passcode credential credentials
     auth authorization session sessionid sid sig hmac
     """.split()
 )
-# And every name that ends so: `reset_password_token`, `client_secret`, `X-Amz-Signature`.
-_ENDS_SO = ("token", "secret", "password", "passwd", "signature")
+# And every name that ends so: `reset_password_token`, `client_secret`, `X-Amz-Signature`, `X-Api-Key`.
+_ENDS_SO = (
+    *("token", "secret", "password", "passwd", "signature", "apikey", "accesskey", "accesskeyid"),
+    *("secretkey", "privatekey", "authkey", "licensekey", "subscriptionkey"),
+)
+_IN_WORDS = re.compile(r"""([?&#])([^\s?&#="'<>]{1,200})=[^\s?&#"'<>]+""")
 
 
 def _plain(name: str) -> str:
@@ -30,11 +34,20 @@ def _plain(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", unquote_plus(name).lower())
 
 
+def _opens_something(name: str) -> bool:
+    return _plain(name) in _OPENS_SOMETHING or _plain(name).endswith(_ENDS_SO)
+
+
+def clean_error(text: str) -> str:
+    """The same in an error, which often says for which address it is, or for which path."""
+    return _IN_WORDS.sub(lambda m: f"{m[1]}{m[2]}=REDACTED" if _opens_something(m[2]) else m[0], text)
+
+
 def _without_secrets(query: str) -> str:
     parts = query.split("&")
     for i, part in enumerate(parts):
         name, _, value = part.partition("=")
-        if value and (_plain(name) in _OPENS_SOMETHING or _plain(name).endswith(_ENDS_SO)):
+        if value and _opens_something(name):
             parts[i] = f"{name}=REDACTED"
     return "&".join(parts)
 

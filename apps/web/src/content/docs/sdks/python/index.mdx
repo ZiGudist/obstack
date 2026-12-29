@@ -241,8 +241,9 @@ exporter that fails while the span is closing.
 The address of each request that FastAPI gets is sent, with what follows the `?`, and with
 the visitor's IP address and the name of their browser. A value that opens something is
 replaced with `REDACTED`: the one of a parameter such as `token`, `code`, `key`, `password`,
-`session` or `signature`, however the name is written. Everything else stays, so a search
-for a person's name is sent, and so is a secret in the path of an address.
+`session` or `signature`, however the name is written. The same goes for an address in the
+text of an error. Everything else stays, so a search for a person's name is sent, and so is
+a secret in the path of an address.
 
 ## Environment
 

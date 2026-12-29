@@ -19,6 +19,25 @@ test("Next.js puts the whole address of a fetch into the name of its span", () =
   assert.equal(span.name, `fetch GET ${hidden}`);
   assert.deepEqual(span.attributes, { "next.span_name": `fetch GET ${hidden}`, "http.url": hidden, "http.method": "GET" });
   assert.equal(sent({ name: "GET /what" }).name, "GET /what");
+  assert.deepEqual(sent({ name: undefined, attributes: { "http.url": address } }).attributes, { "http.url": hidden }, "a span without a name");
+});
+
+test("however a key is called, it is not sent", () => {
+  for (const name of ["x-api-key", "google_api_key", "AWSAccessKeyId", "access_key_id", "authKey", "license%5Fkey", "Ocp-Apim-Subscription-Key", "pin"]) {
+    assert.deepEqual(sent({ attributes: { "url.query": `${name}=made-up&monkey=2` } }).attributes, { "url.query": `${name}=REDACTED&monkey=2` });
+  }
+});
+
+test("an error that says for which address it is has no key in it", () => {
+  for (const [said, left] of [
+    ["request to https://maps.example.com/v1?q=hello&key=made-up failed, reason: no route", "request to https://maps.example.com/v1?q=hello&key=REDACTED failed, reason: no route"],
+    ["401 for url '/v1?access_token=made-up#x'", "401 for url '/v1?access_token=REDACTED#x'"],
+    ["is a=b & token = c? key=5", "is a=b & token = c? key=5"],
+  ]) {
+    const span = sent({ events: [{ name: "exception", attributes: { "exception.message": said, "exception.stacktrace": `Error: ${said}\n    at send (app.js:1:1)` } }], status: { code: 2, message: said } });
+    assert.deepEqual(span.status, { code: 2, message: left });
+    assert.deepEqual(span.events, [{ name: "exception", attributes: { "exception.message": left, "exception.stacktrace": `Error: ${left}\n    at send (app.js:1:1)` } }]);
+  }
 });
 
 test("a header that was refused is on no span, whoever recorded it", () => {
@@ -33,7 +52,7 @@ test("a header that was refused is on no span, whoever recorded it", () => {
 
 test("a long text takes no time", () => {
   const start = performance.now();
-  for (const piece of ['"', '"a": ', "?", "a=", "&token", "#"]) {
+  for (const piece of ['"', '"a": ', "?", "a=", "&token", "#", "?token=a", "&a=", "x"]) {
     const text = piece.repeat(100_000);
     sent({ name: text, attributes: { "url.query": text }, events: [{ name: "exception", attributes: { "exception.message": `${text} is an invalid header value` } }] });
     recordFailure({ recordException() {}, setStatus() {} } as unknown as Span, new Error(text));

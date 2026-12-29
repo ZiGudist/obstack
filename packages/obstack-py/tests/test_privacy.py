@@ -25,7 +25,8 @@ app = FastAPI()
 SECRETS = [
     "token", "code", "key", "api_key", "apiKey", "API-KEY", "api%5Fkey", "access_token",
     "accessToken", "client_secret", "Password", "sessionId", "X-Amz-Signature", "sig",
-    "user[reset_password_token]", "verification_code",
+    "user[reset_password_token]", "verification_code", "x-api-key", "google_api_key",
+    "AWSAccessKeyId", "auth_key", "license_key", "pin",
 ]  # fmt: skip
 
 
@@ -90,6 +91,33 @@ handle.shutdown()
     assert len(failed) >= 2, "neither the tool's span nor the request's says that it failed"
     assert "made-up" not in received.raw
     assert "(hidden by obstack)" in received.raw
+
+
+def test_an_error_that_says_for_which_address_it_is_has_no_key_in_it() -> None:
+    with receiver() as listening:
+        received = _run(
+            APP
+            + """
+import httpx
+KEY = "-".join(["made", "up"])
+@obstack.trace_tool("look_up")
+def look_up():
+    httpx.get(sys.argv[1] + "/nothing?q=hello&key=" + KEY).raise_for_status()
+@app.get("/")
+def answer():
+    try:
+        look_up()
+    except Exception:
+        logging.getLogger("shop").exception("the call failed")
+        raise
+TestClient(app, raise_server_exceptions=False).get("/")
+handle.shutdown()
+""",
+            listening.url,
+        )
+    assert "the call failed" in received.logs
+    assert "made-up" not in received.raw
+    assert "/nothing?q=hello&key=REDACTED" in received.raw
 
 
 def _run(source: str, *args: str) -> Received:

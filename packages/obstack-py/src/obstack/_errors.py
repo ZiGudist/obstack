@@ -8,6 +8,10 @@ error.", but the one behind it is in the stack trace all the same.
 It is done just before the export, for spans and for log lines, because everybody
 who sees an error records it: the span of the call, the ones around it, FastAPI's
 instrumentation, and an application that logs it.
+
+An error of httpx or requests says for which address it is. A key in there goes
+the same way as in the address of a request (`_addresses.py`). What an application
+writes into the line itself stays.
 """
 
 from __future__ import annotations
@@ -18,6 +22,8 @@ from typing import Any
 
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.trace import Status
+
+from obstack._addresses import clean_error
 
 _log = logging.getLogger(__name__)
 
@@ -46,7 +52,11 @@ def _try(clean: Any, record: Any) -> Any:
 def _clean(value: Any) -> Any:
     if not isinstance(value, str):
         return value
-    return _QUOTED_HEADER.sub(r"\1(hidden by obstack)", value)
+    return clean_error(_without_header(value))
+
+
+def _without_header(value: Any) -> Any:
+    return _QUOTED_HEADER.sub(r"\1(hidden by obstack)", value) if isinstance(value, str) else value
 
 
 def _clean_span(span: ReadableSpan) -> ReadableSpan:
@@ -77,8 +87,8 @@ def _clean_span(span: ReadableSpan) -> ReadableSpan:
 
 def _clean_log(emitted: Any) -> Any:
     record = emitted.log_record
-    record.body = _clean(record.body)
+    record.body = _without_header(record.body)
     for name, value in list((record.attributes or {}).items()):
-        if (cleaned := _clean(value)) != value:
+        if (cleaned := (_clean if name.startswith("exception.") else _without_header)(value)) != value:
             record.attributes[name] = cleaned
     return emitted

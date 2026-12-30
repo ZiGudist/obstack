@@ -22,12 +22,14 @@ third on Kubernetes 1.35. Older systems with cgroup v1 were not tried.
 ## With Docker
 
 ```sh
-docker inspect --format 'code {{.State.ExitCode}}, out of memory {{.State.OOMKilled}}, limit {{.HostConfig.Memory}}' my-container
+docker inspect --format '{{.State.OOMKilled}} {{.HostConfig.Memory}}' my-container
 ```
+
+It prints whether it was out of memory, and its limit in bytes:
 
 | Out of memory | Limit | What happened |
 |---|---|---|
-| `true` | a number | most likely it went over its own limit, in bytes |
+| `true` | a number | most likely it went over its own limit |
 | `true` | `0` | it has no limit, so the server itself ran out of memory |
 | `false` | any | it was killed for another reason, mostly [a stop that took too long](#it-didnt-stop-in-time) |
 

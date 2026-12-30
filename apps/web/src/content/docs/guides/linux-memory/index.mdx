@@ -1,0 +1,119 @@
+export const frontmatter = {
+  title: "Linux memory looks full",
+  searchTitle: "Linux memory almost full? Read \"available\"",
+  description: "Why a Linux server shows almost no free memory and is fine, how to see a real shortage, and how to find what uses the memory.",
+};
+
+# Linux memory looks full: is it a problem?
+
+Mostly not. Linux uses memory that nobody needs to keep files it has read, and gives it back
+when a program asks. So **free** is close to zero on a healthy server. Read **available**.
+
+**Status.** Tested on Debian 13 with 1.4 GiB of memory. The numbers below are from there.
+
+## Read `available`, not `free`
+
+```sh
+free -h
+```
+
+We read one file of 900 MB, and nothing else happened:
+
+| | used | free | buff/cache | available |
+|---|---|---|---|---|
+| before | 245Mi | 1.2Gi | 57Mi | 1.2Gi |
+| after reading the file | 281Mi | 288Mi | 982Mi | **1.2Gi** |
+
+Almost all the free memory is gone, and a program can still have as much as before. We then
+started one that took 860 MiB. It got them at once, and the cache shrank.
+
+| Column | What it means |
+|---|---|
+| `used` | programs, and the kernel itself |
+| `free` | used for nothing at all. A low number is normal |
+| `buff/cache` | files that were read or written. Most of it can be given back |
+| `available` | what a new program could get now. **This is the one to watch** |
+| `shared` | files in memory, such as in `/dev/shm`. They are part of `buff/cache`, and **can't** be given back |
+
+## When it is a real shortage
+
+One of these is enough to look further:
+
+- **`available` stays under about 10%.**
+- **It keeps swapping.** Run `vmstat 1 5` and look at `si` and `so`, the memory that comes
+  back from the disk and goes to it. The first line is an average since the start, so skip
+  it. Zeros are good. Thousands, line after line, mean that programs wait for the disk.
+- **Linux killed something:** `sudo journalctl -k -g 'out of memory'`.
+
+**Used swap alone is no problem.** On our server 184 MiB stayed in swap after the shortage
+was over, with `si` and `so` at zero. That is memory which nobody has asked for since.
+
+Newer systems also say how long programs had to wait for memory:
+
+```sh
+cat /proc/pressure/memory
+```
+
+`some avg10=13.63` means that in the last 10 seconds, something waited 13.63% of the time.
+Near zero is fine.
+
+## Find what uses it
+
+By process, the biggest first. `RSS` is in KiB:
+
+```sh
+ps -eo pid,comm,rss,%mem --sort=-rss | head
+```
+
+By container:
+
+```sh
+docker stats --no-stream
+```
+
+By service, with systemd. Press `q` to leave:
+
+```sh
+sudo systemd-cgtop -m
+```
+
+If those don't add up to `used`, look at `shared` in `free -h`, and in `/dev/shm` and `/tmp`:
+on many systems, files there are in memory.
+
+## What to do
+
+- **One program grows for days**: a leak. Restart it to get through the night, and fix it.
+- **One container takes all**: give it a limit, `docker run --memory 512m`. Then it is killed
+  and not something else. [Exit code 137](/docs/guides/exit-code-137) is how that looks.
+- **Everything is as it should be, and it is still short**: the server is too small.
+- **A server without swap** kills a program at the first peak. A small swap file gives you
+  time to notice.
+
+**Don't empty the cache.** `echo 3 > /proc/sys/vm/drop_caches` makes `free` look better, and
+then every file has to be read from the disk again.
+
+## See it before it runs out
+
+`free` shows this moment. For "since when" and "what changed", something has to keep the
+numbers. With obstack, which is open source and runs on your own server:
+
+1. [Monitor the Linux server](/docs/guides/linux-server). The memory in the list under
+   **Infrastructure** is `used` from above, **without the cache**, so a server that only reads
+   files doesn't look full.
+2. In **Alerts**, make a rule: metric `system.memory.utilization`, filter `state` is `used`,
+   watch **each server**, min over 15 minutes above 0.9. With **min**, a short peak is no
+   alert.
+3. [See what each container uses](/docs/guides/docker-containers), to know which one it was.
+
+Swapping, `si` and `so` from above, is the metric `system.paging.operations` with the filter
+`type` is `major`.
+
+**What it doesn't do:** it has no number for `available` or for the pressure, and it doesn't
+list processes. It says that memory got short and when. For "which process", you still sign
+in to the server.
+
+## Next
+
+- [Exit code 137](/docs/guides/exit-code-137)
+- [A server's disk is full](/docs/guides/disk-full)
+- [Run obstack on your own server](/docs/self-hosting/install)

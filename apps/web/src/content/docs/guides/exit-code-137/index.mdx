@@ -1,0 +1,155 @@
+export const frontmatter = {
+  title: "Exit code 137",
+  searchTitle: "Exit code 137: what killed your container",
+  description: "137 means that something killed the container. Find out in one command whether it was the memory limit, the whole server, or a stop that took too long.",
+};
+
+# Exit code 137: what killed your container
+
+Exit code 137 is 128 + 9. Signal 9 is SIGKILL: the program didn't crash, something killed
+it, and it had no chance to write why. There are three usual reasons:
+
+1. The container went over **its own memory limit**.
+2. **The whole server** ran out of memory, and Linux chose this container.
+3. It was told to stop, **didn't stop in time**, and was killed.
+
+The first two need less memory use or more memory. The third has nothing to do with memory,
+so find out which one it is before you raise a limit.
+
+**Status.** We made each of these happen: with Docker 26 on Debian 13, and the first and the
+third on Kubernetes 1.35. Older systems with cgroup v1 were not tried.
+
+## With Docker
+
+```sh
+docker inspect --format '{{.State.OOMKilled}} {{.HostConfig.Memory}}' my-container
+```
+
+It prints whether it was out of memory, and its limit in bytes:
+
+| Out of memory | Limit | What happened |
+|---|---|---|
+| `true` | a number | most likely it went over its own limit |
+| `true` | `0` | it has no limit, so the server itself ran out of memory |
+| `false` | any | it was killed for another reason, mostly [a stop that took too long](#it-didnt-stop-in-time) |
+
+**A limit doesn't rule out the second reason**: a server can run out while a container is
+still below its limit. The kernel's own line settles it:
+
+```sh
+sudo journalctl -k -g 'out of memory'
+```
+
+| The line starts with | Who ran out |
+|---|---|
+| `Memory cgroup out of memory: Killed process` | the container, at its limit |
+| `Out of memory: Killed process` | the whole server |
+
+It names the process and how much it had: `anon-rss:65032kB` is about 64 MiB. This shows
+the lines since the server started. Without systemd, look in `sudo dmesg -T`.
+
+**`OOMKilled` can be true with exit code 0.** Docker sets it when any process in the
+container was killed for its memory. If a script started that process and went on, the
+container looks healthy, or ends with 0, and the work is missing. So look at it also when a
+job "succeeded" without a result.
+
+## With Kubernetes
+
+```sh
+kubectl get pods -o custom-columns='POD:.metadata.name,CODE:.status.containerStatuses[*].lastState.terminated.exitCode,REASON:.status.containerStatuses[*].lastState.terminated.reason,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+```text
+POD            CODE   REASON      RESTARTS
+over-limit     137    OOMKilled   3
+probe-kill     137    Error       3
+```
+
+- **`OOMKilled`**: out of memory, most often at the container's own limit. Kubernetes makes
+  no event of it, so `kubectl get events` doesn't show it.
+- **`Error`** with 137: it was told to stop and was killed. `kubectl describe pod` says why
+  at the bottom, for example `Container app failed liveness probe, will be restarted`.
+
+On Kubernetes 1.35, when one process of a container goes over the limit, all processes in
+that container are killed. With Docker it is only the one.
+
+## It went over its limit
+
+Look at how it got there before you change the number:
+
+- **It climbs for hours and never falls.** That is a leak, or a cache without an end. A
+  higher limit only moves the moment.
+- **It jumps with one request or one job.** Then that one needs the memory: a big file, a
+  report, a query without a limit. Make it smaller, or give the container room for it.
+- **It is flat and close to the limit.** The limit is too low. Raise it.
+
+`docker stats` and `kubectl top pod` show only this moment, and after the kill it is over.
+You need the numbers from before: [see below](#see-it-before-it-happens).
+
+## The server ran out of memory
+
+Linux picks mostly the process that uses the most, and that need not be the one that
+causes the trouble. Give every container a limit, so that one of them can't take the server
+down:
+
+```sh
+docker run --memory 512m my-image
+```
+
+Then find out what else took the memory:
+[Linux memory looks full](/docs/guides/linux-memory).
+
+## It didn't stop in time
+
+`docker stop` sends SIGTERM, waits 10 seconds, and then kills. Kubernetes waits 30 seconds,
+unless `terminationGracePeriodSeconds` says something else. We stopped the same small Python
+program in four ways:
+
+| How it runs | Took | Exit code |
+|---|---|---|
+| `python3 app.py`, which ignores SIGTERM | 11 s | 137 |
+| started by a shell: `sh -c "python3 app.py; ..."` | 11 s | 137 |
+| the same program with `docker run --init` | 1 s | 143 |
+| it handles SIGTERM | 1 s | 0 |
+
+The first process of a container gets no default for SIGTERM: if it doesn't handle the
+signal, nothing happens. So:
+
+- **Handle SIGTERM in your app**: finish the open requests, then exit.
+- **Or start it with `--init`**, in Compose `init: true`. 143 is 128 + 15, which is a normal
+  stop.
+- **Don't put a shell in front.** It doesn't pass SIGTERM on, so your app never hears it, even
+  if it could handle it. Write `CMD ["python3", "app.py"]` and not
+  `CMD python3 app.py`. In a start script, let the last line be `exec python3 app.py`.
+- If it really needs longer: `docker stop -t 60`, or a longer
+  `terminationGracePeriodSeconds`.
+
+**If a liveness probe killed it**, the app was too slow to answer, or not up yet. Give it a
+`startupProbe`, or a longer `timeoutSeconds`. A container that is short of processor time
+answers late too.
+
+## See it before it happens
+
+You can watch this with any monitoring tool. With obstack, which is open source and runs on
+your own server:
+
+| | Docker | Kubernetes |
+|---|---|---|
+| Guide | [what each container uses](/docs/guides/docker-containers) | [monitor a cluster](/docs/guides/monitor-kubernetes) |
+| Memory before the kill | a chart for each container | a chart for each container |
+| An alert before the limit | above a number of bytes that you choose | above 90% of the container's limit |
+| An alert when it keeps restarting | yes | yes |
+| A line for the kill itself | the kernel's line, with [the systemd journal](/docs/guides/systemd-journal) | `OOMKilled: container "app" ran out of memory` |
+
+For the kernel's line, make a rule in **Alerts** on **log lines**: service `kernel`, text
+`out of memory`, more than 0 in 5 minutes. It covers containers and everything else on the
+server.
+
+**What it doesn't do:** for Docker, obstack doesn't show the exit code of a container, and
+doesn't say which of the three reasons it was. The kernel's line does, for the first two.
+
+## Next
+
+- [Linux memory looks full](/docs/guides/linux-memory)
+- [A server's disk is full](/docs/guides/disk-full)
+- [Run obstack on your own server](/docs/self-hosting/install)

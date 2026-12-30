@@ -1,0 +1,151 @@
+export const frontmatter = {
+  title: "A server's disk is full",
+  searchTitle: "Linux disk full: find what takes the space",
+  description: "\"No space left on device\": find what fills the disk of a Linux server, also when du and df disagree, and free it without losing data.",
+};
+
+# Linux disk full: find what takes the space
+
+"No space left on device" stops databases and logs at once. Go through this in
+order: which disk, which folder, then the three places that a normal search misses:
+**container logs, deleted files that are still open, and inodes**.
+
+**Status.** Tested on Debian 13 with Docker 26: we filled a disk in each of these ways,
+found it with the command shown, and freed it.
+
+## 1. Which disk, and is it space at all?
+
+```sh
+df -h -x tmpfs -x devtmpfs
+df -i -x tmpfs -x devtmpfs
+```
+
+The first shows space, the second **inodes**, one for each file. A disk with no inodes left
+says "No space left on device" too, with gigabytes free. On ours, `df -h` said 2% used and
+`df -i` 100%. Then go to [too many small files](#too-many-small-files).
+
+On ext4, `df` says 100% while root can still write, because some of the disk is kept for
+root. So you can still sign in and clean up.
+
+## 2. Which folder?
+
+```sh
+sudo du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -20
+```
+
+`-x` stays on this disk. Use the folder that is too big in place of `/` and run it again. Or
+go for single files:
+
+```sh
+sudo find / -xdev -type f -size +100M -exec ls -lh {} + 2>/dev/null
+```
+
+**Compare the first line of `du` with `df`.** If `df` says clearly more, the space is in
+[deleted files](#deleted-files-that-are-still-open).
+
+## Docker
+
+```sh
+docker system df
+```
+
+**This leaves out the logs of the containers.** On our server it said 30 kB for a container
+whose log had 263 MB. So look at them too:
+
+```sh
+sudo sh -c 'du -h /var/lib/docker/containers/*/*-json.log | sort -rh | head'
+```
+
+Without a setting, Docker keeps every line that a container ever printed. Set a limit in
+`/etc/docker/daemon.json`. If the file exists, add the lines to it:
+
+```json
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+```
+
+Then run `sudo systemctl restart docker`, which **stops your containers for a moment**.
+The limit is only for containers that are created from now on. So create the noisy one again,
+with Compose by `docker compose up -d --force-recreate`. That also deletes its old log, and
+the space is free. The same container then stayed under 30 MB.
+
+**Don't empty the log with `truncate`**, though many pages say so. Docker's manual warns
+against touching these files. We did it to a container that was writing: in two of three
+tests `docker logs` hung afterwards, and once Docker used a whole processor core until we
+restarted it.
+
+For images and the rest:
+
+| Command | What it deletes |
+|---|---|
+| `docker system prune` | stopped containers, unused networks, images without a name, build cache |
+| `docker system prune -a` | the same, and **every image** that no container uses |
+| `docker volume prune` | volumes without a name that no container uses |
+| `docker volume prune -a` | **every** volume that no container uses, **also with a name. That can be your database** |
+
+The last one is the dangerous one after `docker system prune`: that deleted your stopped
+containers, so their volumes now count as unused. Look at `docker volume ls` first.
+
+## Deleted files that are still open
+
+A file that a program has open keeps its space after you delete it. `du` can't see it, `df`
+counts it. It is mostly a log that somebody removed by hand:
+
+```sh
+sudo lsof -nP +L1
+```
+
+```text
+COMMAND  PID USER FD   TYPE DEVICE  SIZE/OFF NLINK NODE NAME
+python3 3628 root 3w   REG  254,1 629145600     0   33 /var/log/app.log (deleted)
+```
+
+Restart the program in the first column. On our server that freed 600 MB at once. For next
+time: let `logrotate` handle the file, and don't delete a log that is in use.
+
+## The journal and packages
+
+```sh
+journalctl --disk-usage
+sudo journalctl --rotate --vacuum-size=200M
+```
+
+The second command deletes the oldest lines until 200 MB are left. To keep it there, set
+`SystemMaxUse=200M` in `/etc/systemd/journald.conf` and restart `systemd-journald`.
+
+On Debian and Ubuntu, `sudo apt-get clean` deletes downloaded packages. They were 210 MB on
+ours.
+
+## Too many small files
+
+```sh
+sudo du --inodes -x --max-depth=3 / 2>/dev/null | sort -rn | head -20
+```
+
+It is often a folder of sessions, a cache or a mail queue that nobody empties. Delete the old
+files, and find out why nothing does it for you.
+
+## Get an alert before it is full
+
+A disk fills for weeks and is noticed in one night. With obstack, which is open source and
+runs on your own server:
+
+1. [Monitor the Linux server](/docs/guides/linux-server). It shows the fullest disk of each
+   server, and a chart of each disk over a day or a week. A steady line is a log, and a step
+   is a deploy or a backup.
+2. In **Alerts**, make the rule from that guide: `system.filesystem.utilization`, **each
+   server**, max over 15 minutes above 0.85. It covers all your servers, also those you add
+   later.
+
+**What it doesn't do:** it doesn't watch inodes, and it doesn't say which folder grew. The
+commands above do.
+
+If a job cleans up or makes the backups, [know when it didn't run](/docs/guides/cron-jobs).
+
+## Next
+
+- [Linux memory looks full](/docs/guides/linux-memory)
+- [Exit code 137](/docs/guides/exit-code-137)
+- [Run obstack on your own server](/docs/self-hosting/install)

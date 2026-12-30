@@ -105,9 +105,12 @@ numbers. With obstack, which is open source and runs on your own server:
    alert.
 3. [See what each container uses](/docs/guides/docker-containers), to know which one it was.
 
-**What it doesn't do:** it has no number for `available`, for `si` and `so`, or for the
-pressure, and it doesn't list processes. It says that memory got short and when. For
-"which process", you still sign in to the server.
+Swapping, `si` and `so` from above, is the metric `system.paging.operations` with the filter
+`type` is `major`.
+
+**What it doesn't do:** it has no number for `available` or for the pressure, and it doesn't
+list processes. It says that memory got short and when. For "which process", you still sign
+in to the server.
 
 ## Next
 

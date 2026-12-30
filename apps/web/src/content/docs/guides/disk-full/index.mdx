@@ -66,10 +66,11 @@ Without a setting, Docker keeps every line that a container ever printed. Set a 
 }
 ```
 
-Then run `sudo systemctl restart docker`, which **stops your containers for a moment**.
-The limit is only for containers that are created from now on. So create the noisy one again,
-with Compose by `docker compose up -d --force-recreate`. That also deletes its old log, and
-the space is free. The same container then stayed under 30 MB.
+Then run `sudo systemctl restart docker`. **It stops your running containers.** Those with a
+restart policy come back by themselves, and the others you have to start again. The limit is
+only for containers that are created from now on. So create the noisy one again, with
+Compose by `docker compose up -d --force-recreate`. That also deletes its old log, and the
+space is free. The same container then stayed under 30 MB.
 
 **Don't empty the log with `truncate`**, though many pages say so. Docker's manual warns
 against touching these files. We did it to a container that was writing: in two of three

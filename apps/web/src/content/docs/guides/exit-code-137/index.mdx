@@ -118,7 +118,8 @@ signal, nothing happens. So:
 - **Handle SIGTERM in your app**: finish the open requests, then exit.
 - **Or start it with `--init`**, in Compose `init: true`. 143 is 128 + 15, which is a normal
   stop.
-- **Don't put a shell in front.** Write `CMD ["python3", "app.py"]` and not
+- **Don't put a shell in front.** It doesn't pass SIGTERM on, so your app never hears it, even
+  if it could handle it. Write `CMD ["python3", "app.py"]` and not
   `CMD python3 app.py`. In a start script, let the last line be `exec python3 app.py`.
 - If it really needs longer: `docker stop -t 60`, or a longer
   `terminationGracePeriodSeconds`.

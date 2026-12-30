@@ -9,6 +9,7 @@ import { StructuredData } from "@/components/shell/StructuredData";
 import { DocsPage } from "@/components/docs/DocsPage";
 import { NextStep } from "@/components/docs/NextStep";
 import { appHost, appHref } from "@/lib/app-href";
+import { appLinkLabel } from "@/lib/app-link";
 import { docsStaticParams, hrefFor } from "@/lib/docs/docs";
 import { docsMetadata, loadDoc } from "@/lib/docs/load";
 import { docsStructuredData } from "@/lib/structured-data";
@@ -33,11 +34,10 @@ import { docsStructuredData } from "@/lib/structured-data";
  * the app shell, where the reader already has a nav and is already in the
  * product.
  *
- * THE CTA SAYS "Open the app", not "Open the demo". `/app` is the demo only in
- * the mock image: in the live image an anonymous reader is redirected to
- * `/login` (`app/app/layout.tsx`) and a signed-in operator lands in their own
- * workspace. The label has to be true of both, because this page is one build
- * (D251/D267) and a mode branch here is exactly what `docs.test.ts` bans.
+ * THE CTA'S LABEL IS `appLinkLabel()`, never a word of its own: `/app` is the demo
+ * on the website and the reader's own workspace in an obstack that somebody runs.
+ * The words of the docs stay the same in both, and a mode branch in this file is
+ * what `docs.test.ts` bans.
  */
 
 export const dynamicParams = false;
@@ -103,7 +103,7 @@ export default async function PublicDocsPage({
               className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
               style={{ background: "var(--color-ink)" }}
             >
-              Open the app <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
+              {appLinkLabel()} <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
             </Link>
           </div>
         </div>

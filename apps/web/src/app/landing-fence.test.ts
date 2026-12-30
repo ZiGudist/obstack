@@ -1245,14 +1245,13 @@ test("(f) every screenshot is the one the manifest pins, at the size it records"
  * redirected to `/login` (`app/app/layout.tsx`) and a signed-in one lands in
  * their own workspace with their own ingested telemetry in it.
  *
- * So the word is only available to a page that can KNOW which image it is in.
- * `/docs`, `/status` and `/changelog` cannot: they take no mode branch and ship
- * the same bytes to both, so a link they render must be called the app.
- * `/login`, `/signup` and `/` can, and do — what they say about the demo sits on
- * the `dataMode === "mock"` arm (D150/D157), the one that cannot reach the live
- * image, so there the word is earned. `/` joined them last: while it could not
- * tell its two images apart it had to say "Open the app" in both, and on the
- * public site that hid the demo from the people it was built for.
+ * So the word is only available where the build is KNOWN. `/login`, `/signup` and
+ * `/` ask it themselves: what they say about the demo sits on the
+ * `dataMode === "mock"` arm (D150/D157), the one that cannot reach the live image.
+ * `/docs`, `/status`, `/changelog` and the pages in `WebsitePage` take no mode
+ * branch, so they spell no word of their own: `lib/app-link.ts` knows the build and
+ * names the button for all of them. Until it did, they said "Open the app" in both
+ * images, and on the public site that hid the demo from the people it was built for.
  *
  * WHY THIS ARM EXISTS. The S4.4 enumeration rated the landing's three demo
  * labels TRUE, on the reading its own header records: it walked the public
@@ -1279,7 +1278,7 @@ function appLinkLabels(src: string): string[] {
   );
 }
 
-/** The public pages that are the same bytes in both images. `/pricing` and `/contact` share one frame. */
+/** The public pages that take no mode branch. `/pricing` and `/contact` share one frame. */
 const SINGLE_BUILD_PAGES: readonly [string, string][] = [
   ["app/docs/[[...slug]]/page.tsx", read(path.join(APP, "docs/[[...slug]]/page.tsx"))],
   ["app/status/page.tsx", read(path.join(APP, "status/page.tsx"))],
@@ -1288,22 +1287,13 @@ const SINGLE_BUILD_PAGES: readonly [string, string][] = [
 ];
 
 test("(g) a link to /app is called a demo only where the mode is known", () => {
-  // Those that cannot know.
-  let labelled = 0;
+  // Those that take no mode branch: the label is the helper's, and only that.
   for (const [name, src] of SINGLE_BUILD_PAGES) {
-    const labels = appLinkLabels(src);
-    assert.ok(labels.length > 0, `${name} renders no link to /app — the extraction is reading the wrong shape`);
-    labelled += labels.length;
-    for (const label of labels) {
-      assert.ok(label.length > 0, `${name} renders a link to /app with no label at all`);
-      assert.ok(
-        !/demo/i.test(label),
-        `${name} calls /app a demo ("${label}"), and this page is the same bytes in the live image, ` +
-          "where /app is the reader's own workspace behind /login",
-      );
-    }
+    const children = [...src.matchAll(/href="\/app"[^>]*>([\s\S]*?)<\/Link>/g)].map((m) => m[1]);
+    assert.equal(children.length, 1, `${name} renders ${children.length} links to /app`);
+    assert.match(children[0], /\{appLinkLabel\(\)\}/, `${name}'s link to /app does not take its label from lib/app-link.ts`);
+    assert.deepEqual(appLinkLabels(src), [""], `${name} spells a label of its own for /app`);
   }
-  assert.ok(labelled >= 4, `only ${labelled} labels were read across these pages`);
 
   // The landing's three, exactly — one in the nav, one in the hero, one in the
   // closing CTA. They are one claim in three places, and the way they went
@@ -1369,18 +1359,21 @@ test("(g) a link to /app is called a demo only where the mode is known", () => {
   assert.ok(/demo/i.test(appLinkLabels(planted)[0]), "the rule stopped folding case");
 });
 
-test("(g') the built landing page calls /app what this build's /app is", (t) => {
-  if (!requireBuild(t, "the label on the landing page's links to /app")) return;
+test("(g') the built public pages call /app what this build's /app is", (t) => {
+  if (!requireBuild(t, "the label on the public pages' links to /app")) return;
   const page = (name: string) => decodeEntities(read(path.join(PRERENDER, name)));
 
   // Which image this is, read off something other than the page under test: only
   // the demo prerenders its app. The live one reads a session on every request.
   const mock = existsSync(path.join(PRERENDER, "app.html"));
   const index = page("index.html");
-  const labels = [...index.matchAll(/<a\b[^>]*href="\/app"[^>]*>([\s\S]*?)<\/a>/g)].map((m) =>
-    m[1].replace(/<[^>]*>/g, "").trim(),
-  );
+  const labelsOn = (html: string) =>
+    [...html.matchAll(/<a\b[^>]*href="\/app"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").trim());
+  const labels = labelsOn(index);
   const expected = mock ? "Try the demo" : "Open the app";
+  for (const name of ["docs.html", "docs/self-hosting/install.html", "changelog.html", "status.html", "pricing.html", "contact.html"]) {
+    assert.deepEqual(labelsOn(page(name)), [expected], `the ${mock ? "mock" : "live"} build's ${name} mislabels /app`);
+  }
   assert.deepEqual(labels, [expected, expected, expected], `the ${mock ? "mock" : "live"} build's landing page mislabels /app`);
 
   // The screenshots' caption is true in both images: they are pictures of the

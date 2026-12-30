@@ -133,6 +133,10 @@ An install that builds has a line in `.env` that starts with `COMPOSE_FILE=`. Th
 installs all have it, because there were no images to download yet. To download from now on,
 delete that line and run `./install.sh`. Your settings and data stay.
 
+**The published images can be older than what you built**, and changes to the databases are
+not undone. `RELEASE` at the top of `install.sh` is the commit that they come from. If you
+built from a later one, keep building until newer images are out.
+
 ## Stop and uninstall
 
 `docker compose down` stops obstack and keeps the data. `./install.sh` starts it again.

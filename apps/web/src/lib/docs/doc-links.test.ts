@@ -178,7 +178,7 @@ test("the rendered body links stay on the mount the reader is on", (t) => {
     t.skip(`${why} — skipped locally, fails on CI`);
     return;
   }
-  assert.equal(docsManifest.length, 74); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +16 under /docs/connectors; +15 under /docs/guides; +7 under /docs/compare; +/docs/horus; +8 under /docs/frameworks; +/docs/single-sign-on
+  assert.equal(docsManifest.length, 77); // S8.1 T5: +/docs/mcp; D715: +/docs/accounts-and-access; +/docs/agent; +5 under /docs/gateways; /docs/self-hosting/install; +/docs/coding-agents; +16 under /docs/connectors; +18 under /docs/guides; +7 under /docs/compare; +/docs/horus; +8 under /docs/frameworks; +/docs/single-sign-on
   let checkedBodyLinks = 0;
   for (const p of pages) {
     const at = `/${p.slug.join("/")}`;

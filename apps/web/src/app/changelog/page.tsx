@@ -5,6 +5,7 @@ import { FooterLinks } from "@/components/marketing/FooterLinks";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { appHost, appHref } from "@/lib/app-href";
+import { appLinkLabel } from "@/lib/app-link";
 import { formatEntryDate, type ChangelogKind } from "@/lib/docs/changelog";
 import { loadChangelog } from "@/lib/docs/changelog-load";
 import { pageMetadata } from "@/lib/site";
@@ -56,12 +57,6 @@ export default async function ChangelogPage() {
           <Link href="/" aria-label="obstack home">
             <Wordmark bar />
           </Link>
-          {/*
-            "Open the app", not "the demo". `/app` is a demo in one of the two
-            images only: in the live image an anonymous reader is redirected to
-            `/login` and a signed-in one lands in their own workspace. This page
-            is the same bytes in both, so the label has to be true in both.
-          */}
           <div className="flex items-center gap-2 max-sm:gap-1">
             {/* A phone has no room for these here. They are in the footer. */}
             <Link href="/pricing" className="px-2 text-[13px] font-medium text-mid hover:text-ink max-sm:hidden">
@@ -82,7 +77,7 @@ export default async function ChangelogPage() {
               className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
               style={{ background: "var(--color-ink)" }}
             >
-              Open the app <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
+              {appLinkLabel()} <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
             </Link>
           </div>
         </div>

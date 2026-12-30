@@ -6,11 +6,11 @@ import { FooterLinks } from "@/components/marketing/FooterLinks";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { appHost, appHref } from "@/lib/app-href";
+import { appLinkLabel } from "@/lib/app-link";
 
 /**
  * The top bar and the footer around a page of the website, with the look of `/changelog`
- * and `/status`. The website and the hosted app serve the same bytes, so the button says
- * "Open the app", which is true of both.
+ * and `/status`. What the button to `/app` is called comes from `appLinkLabel()`.
  */
 export function WebsitePage({ children }: { children: ReactNode }) {
   return (
@@ -40,7 +40,7 @@ export function WebsitePage({ children }: { children: ReactNode }) {
               className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium text-bg"
               style={{ background: "var(--color-ink)" }}
             >
-              Open the app <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
+              {appLinkLabel()} <ArrowRight className="h-3.5 w-3.5 max-sm:hidden" />
             </Link>
           </div>
         </div>

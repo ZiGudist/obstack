@@ -243,6 +243,7 @@ const SHARED_RENDER_PATH: Record<string, string> = {
   "components/onboarding/AgentPrompt.tsx": "the prompt for coding agents, with its copy button — the landing page and the in-app quickstart render it too",
   "lib/agent-prompt.ts": "the ONE definition of that prompt — `lib/agent-prompt.test.ts` guards it",
   "lib/app-href.ts": "where the running app is, for the address inside that prompt — `lib/app-href.test.ts` guards it",
+  "lib/app-link.ts": "what the button to `/app` is called in this build — `lib/app-link.test.ts` guards it",
   "lib/mcp-types.ts": "the MCP contract the docs, the server and the live page share (S8.1 D647) — `lib/mcp-types.test.ts` guards it",
   "components/marketing/CommunityLinks.tsx": "GitHub and Discord, on every public page's header and footer — `CommunityLinks.test.tsx` guards it",
   "components/marketing/FooterLinks.tsx": "the price and the contact page, in every public page's footer — `CommunityLinks.test.tsx` guards it",

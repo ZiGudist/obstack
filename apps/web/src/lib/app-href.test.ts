@@ -161,7 +161,7 @@ test("every public page has a sign-in link, and only where there are accounts", 
   const page = read("app/page.tsx");
   assert.match(page, /const signsIn = dataMode === "live" \|\| host !== null;/);
   assert.equal(page.match(/\{signsIn && \(\s*<Link href=\{appHref\("\/login"\)\}/g)?.length, 2);
-  // These do not know their mode (`landing-fence.test.ts` (g)). The host alone decides.
+  // On these the host alone decides.
   for (const file of [
     "components/marketing/WebsitePage.tsx",
     "components/marketing/FooterLinks.tsx",

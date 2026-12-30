@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Star } from "lucide-react";
 import { LookSwitch } from "@/components/shell/LookSwitch";
 import { Wordmark } from "@/components/shell/Wordmark";
 import { AgentTools } from "@/components/marketing/AgentTools";
@@ -205,7 +206,11 @@ export default function Landing() {
               <a href={GITHUB_URL} target="_blank" rel="noopener">
                 on GitHub
               </a>
-              , under the MIT licence.
+              , under the MIT licence.{" "}
+              <a href={GITHUB_URL} target="_blank" rel="noopener" className="star-link">
+                <Star aria-hidden="true" />
+                Star on GitHub
+              </a>
             </p>
           </div>
         </section>

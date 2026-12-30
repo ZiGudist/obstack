@@ -384,6 +384,16 @@
   text-decoration: underline;
   text-underline-offset: 0.25em;
 }
+.star-link {
+  white-space: nowrap;
+}
+.star-link svg {
+  display: inline;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.3em;
+  vertical-align: -0.125em;
+}
 .demo-trace {
   margin-top: 1.25rem;
   text-align: center;
